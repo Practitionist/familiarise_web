@@ -149,7 +149,7 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
 - Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed.
-- A paid invoice stays paid, so the note leaves the organisation in credit; nothing is sent or netted by itself.
+- A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](04-invoices-purchase-orders-and-dunning.md#credit-left-on-a-paid-invoice). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
 
 ### Who paid decides what counts
@@ -158,7 +158,7 @@ The limit counts a booking only when the organisation's own money paid for it, w
 
 ### Mentorships
 
-A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
+A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing. The expert then reads that nothing was saved, that the payment from the learner's organisation did not go through, and to try again later or ask the learner to contact it (402, `ORGANISATION_PAYMENT_FAILED`), never an amount.
 
 **On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 

@@ -13,6 +13,7 @@ import type { OrgRole } from "@prisma/client";
 import type { OrgSurface } from "@/lib/auth/org-permissions";
 
 let mockRole: OrgRole = vi.hoisted(() => "MANAGER");
+let mockUnusedCredit = vi.hoisted(() => 0);
 
 // The real permission matrix, with the viewer's role swapped per test.
 vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", async () => {
@@ -40,6 +41,7 @@ vi.mock(
         fundingSource: "INVOICE",
         walletLeftPaise: 0,
         memberPaid: false,
+        unusedCreditPaise: mockUnusedCredit,
       };
     }),
   }),
@@ -162,6 +164,19 @@ describe("Billing for a reader without billing.manage", () => {
     const text = await render(<BillingPageClient orgId="org-1" />);
     expect(text).not.toContain(READ_ONLY_LINE);
   });
+});
+
+it("Billing says how much credit the next invoice will use, and nothing when there is none", async () => {
+  mockRole = "OWNER";
+  expect(await render(<BillingPageClient orgId="org-1" />)).not.toContain(
+    "credit",
+  );
+  act(() => root.unmount());
+  mockUnusedCredit = 680_000;
+  expect(await render(<BillingPageClient orgId="org-1" />)).toContain(
+    "₹6,800 credit, used on your next invoice.",
+  );
+  mockUnusedCredit = 0;
 });
 
 describe("Purchase orders for a reader without purchaseOrders.manage", async () => {

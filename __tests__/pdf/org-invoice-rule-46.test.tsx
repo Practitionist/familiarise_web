@@ -90,6 +90,29 @@ it("an inter-state invoice names the place of supply, the IGST rate and no rever
   );
 });
 
+it("credit from an earlier invoice is a line under a total that does not change, with what is left to pay", async () => {
+  const heads = {
+    placeOfSupply: "29",
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+  };
+  expect(await linesOf(invoice(heads))).not.toContain("To pay");
+  const lines = await linesOf({
+    ...invoice(heads),
+    creditTaken: [{ invoiceNumber: "WIPRO-2026-000", amountPaise: 1_180_000 }],
+  });
+  const total = lines.indexOf("Total");
+  expect(lines.slice(total, total + 6)).toEqual([
+    "Total",
+    "₹1,18,000.00",
+    "Credit from earlier invoices (WIPRO-2026-000)",
+    "-₹11,800.00",
+    "To pay",
+    "₹1,06,200.00",
+  ]);
+});
+
 it("an intra-state invoice prints each half at 9%", async () => {
   const lines = await linesOf(
     invoice({

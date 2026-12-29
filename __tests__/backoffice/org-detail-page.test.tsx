@@ -20,6 +20,7 @@ import {
 } from "vitest";
 import * as React from "react";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -519,6 +520,16 @@ describe("the Overview", () => {
       "href",
       "/dashboard/admin/organizations/org-1?tab=invoices",
     );
+  });
+
+  it("says how much credit the next invoice will use, only when there is some", () => {
+    renderPage();
+    expect(screen.queryByText("Unused credit")).toBeNull();
+    cleanup();
+    renderPage(organisation({ unusedCreditPaise: 680_000 }));
+    expect(
+      screen.getByText("₹6,800.00, used on their next invoice"),
+    ).toBeInTheDocument();
   });
 
   it("says in words what the organisation may do, with no Can label", () => {

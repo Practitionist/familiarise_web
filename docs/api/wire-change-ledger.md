@@ -1213,6 +1213,26 @@ Nothing is renamed. One response key is added, a refusal comes earlier, and only
 | `GET .../programs/[programId]/assignments/[assignmentId]` | res | `utilizations` held every booking under the place                                       | only those the organisation paid for                                                                           |
 | `POST /api/checkout`                                      | res | sold a mentorship with no session left on the organisation                              | 402 `PROGRAM_SESSION_CAP_REACHED` with `error`, before any order                                               |
 
+### 6.47 Credit an organisation's next invoice uses (`claude/invoice-credit-next-invoice`)
+
+Nothing is renamed. `outstandingPaise` keeps its name and now also leaves out what credit of earlier invoices paid. A `creditTaken` or `creditGiven` entry is `{ invoiceId, invoiceNumber, amountPaise }`.
+
+| Route                                                                 | Dir  | Old                                                                           | New                                                                                                              |
+| --------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/billing-account/invoices/[invoiceId]` | res  | absent                                                                        | `creditTaken`: earlier invoices' credit that paid part of it; `creditGiven`: its own credit that paid later ones |
+| `GET /api/organizations/[orgId]/billing`                              | res  | absent                                                                        | `unusedCreditPaise`, which the next invoice uses by itself                                                       |
+| the same route                                                        | res  | `creditUsedPaise` counted unpaid invoices at their full total                 | what they still owe                                                                                              |
+| `GET /api/organizations/[orgId]/analytics`                            | res  | `invoices.outstandingPaise` was the full total of unpaid invoices             | what they still owe                                                                                              |
+| `GET /api/admin/invoices?scope=b2b`                                   | res  | absent                                                                        | `creditTaken`; the CSV gains "Credit from earlier invoices" before "Outstanding"                                 |
+| `GET /api/admin/organizations/[orgId]/sections/invoices`              | res  | absent                                                                        | `outstandingPaise` and `creditTaken` on each row                                                                 |
+| `POST /api/admin/organizations/[orgId]/invoices/[invoiceId]/issue`    | res  | absent                                                                        | `creditPaise` and `toPayPaise`                                                                                   |
+| `POST /api/admin/organizations/[orgId]/invoices/[invoiceId]/void`     | res  | absent                                                                        | 409 `INVOICE_CREDIT_USED_ELSEWHERE` when its own credit already paid a later invoice                             |
+| `invoice.issued` webhook                                              | data | absent                                                                        | `creditPaise` and `amountDuePaise`                                                                               |
+| `invoice.paid` webhook                                                | data | absent                                                                        | `creditPaise`; `paidPaise` is 0 when credit paid all of it                                                       |
+| `PATCH /api/bookings/mentorships/[mentorshipId]/allocate`             | res  | 500 when the organisation's wallet could not pay for a session past its limit | 402 `ORGANISATION_PAYMENT_FAILED` with a sentence for the expert                                                 |
+
+In the database, `InvoiceCreditUse` is new.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

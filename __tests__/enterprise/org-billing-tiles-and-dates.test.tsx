@@ -251,6 +251,66 @@ describe("one instant prints one day in a Los Angeles browser", () => {
   });
 });
 
+describe("credit of an earlier invoice on the invoice's page", () => {
+  const use = (invoiceNumber: string, amountPaise: number) => ({
+    invoiceId: `id-${invoiceNumber}`,
+    invoiceNumber,
+    amountPaise,
+  });
+  async function openInvoice(over: object) {
+    const invoice = {
+      id: "inv-7",
+      invoiceNumber: "ACME-0007",
+      status: "ISSUED",
+      totalPaise: 5_000_000,
+      outstandingPaise: 3_820_000,
+      subtotalPaise: 4_237_288,
+      igstPaise: 762_712,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      issuedAt: LATE_UTC,
+      dueDate: LATE_UTC,
+      paidAt: null,
+      lineGroups: [],
+      contractTerm: null,
+      creditNotes: [],
+      ...over,
+    };
+    global.fetch = vi.fn(async function () {
+      return { ok: true, status: 200, json: async () => ({ invoice }) };
+    }) as unknown as typeof fetch;
+    render(wrap(<InvoicePage orgId="org-1" invoiceId="inv-7" />));
+    await screen.findByText("Total");
+    return [...document.querySelectorAll("dl > div")].map(
+      (row) => row.textContent,
+    );
+  }
+
+  it("is a line under the total, naming the invoice it came from", async () => {
+    const lines = await openInvoice({
+      creditTaken: [use("ACME-0001", 1_180_000)],
+    });
+    const total = lines.indexOf("Total₹50,000");
+    expect(lines.slice(total, total + 3)).toEqual([
+      "Total₹50,000",
+      "Credit from earlier invoices−₹11,800 from invoice ACME-0001",
+      "To pay₹38,200",
+    ]);
+    expect(
+      screen.getByRole("link", { name: "invoice ACME-0001" }),
+    ).toHaveProperty("href", expect.stringContaining("/id-ACME-0001"));
+  });
+
+  it("is owed again on an invoice that is due again after lending it", async () => {
+    const lines = await openInvoice({
+      outstandingPaise: 6_180_000,
+      creditGiven: [use("ACME-0009", 1_180_000)],
+    });
+    expect(lines).toContain("Credit already used+₹11,800 on invoice ACME-0009");
+    expect(lines).toContain("To pay₹61,800");
+  });
+});
+
 describe("money figures at phone width", () => {
   /** The columns the figures sit in from sm; a phone gets one, the grid's own default. */
   const columns = (label: string) =>

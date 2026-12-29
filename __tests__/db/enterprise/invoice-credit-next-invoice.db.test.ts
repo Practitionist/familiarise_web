@@ -7,156 +7,40 @@ import { beforeEach, describe, expect, it } from "vitest";
 
 import "./harness-overage-door";
 import { runDunning } from "../../../jobs/billing/dunning";
-import { withSerializableRetry } from "../../../lib/db/serializable-retry";
-import {
-  createOrgInvoice,
-  issueDraftOrgInvoice,
-} from "../../../lib/payments/billing/create-org-invoice";
-import {
-  readCreditUses,
-  readUnusedCreditPaise,
-  invoiceOutstandingPaise,
-} from "../../../lib/payments/billing/invoice-balance";
-import {
-  applyOrgInvoiceCapture,
-  recordBankTransferReceipt,
-} from "../../../lib/payments/billing/org-invoice-settlement";
-import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
-import { mintInvoiceRefundCreditNote } from "../../../lib/payments/operations/refund";
-import prisma, { type Tx } from "../../../lib/prisma";
+import { issueDraftOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
+import { mintLicenceInvoice } from "../../../lib/payments/billing/licence-invoice";
+import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
+import prisma from "../../../lib/prisma";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { EXTRA_CHARGE, seedOrgChargedSeat } from "../booking/harness-overage";
 import { gatewayId } from "../booking/harness-webhook";
+import {
+  BIG,
+  CREDIT,
+  credit,
+  issue,
+  left,
+  lose,
+  type Paid,
+  paidInvoice,
+  payByCard,
+  raise,
+  serializable,
+  SMALL,
+  standing,
+  usesOf,
+  voidIt,
+  withCredit,
+} from "./harness-invoice-credit";
 import {
   addressedOrg,
   bill,
   findingsOf,
   refund,
 } from "./harness-member-charge";
-import { opened, verdict } from "./harness-receipt-disputes";
 
 runAsRegisteredPlatform();
-
-const CREDIT = EXTRA_CHARGE;
-/** What a manual invoice of this much before GST asks for, and what it asks with it. */
-const BIG = { before: 4_237_288, total: 5_000_000 };
-const SMALL = { before: 423_729, total: 500_000 };
-
-interface Seat {
-  orgId: string;
-  userId: string;
-  parentId: string;
-}
-interface Paid extends Seat {
-  source: string;
-  sourcePayment: string;
-}
-
-const serializable = <T>(run: (tx: Tx) => Promise<T>) =>
-  withSerializableRetry(() =>
-    prisma.$transaction(run, {
-      isolationLevel: "Serializable",
-      maxWait: 10_000,
-      timeout: 15_000,
-    }),
-  );
-
-/** The organisation pays what an invoice asks for by card. */
-async function payByCard({ orgId }: Seat, invoiceId: string) {
-  const gatewayPaymentId = gatewayId("pay");
-  const capturedPaise = await invoiceOutstandingPaise(prisma, invoiceId);
-  const outcome = await prisma.$transaction((tx) =>
-    applyOrgInvoiceCapture(tx, {
-      invoiceId,
-      gatewayPaymentId,
-      gatewayOrderId: gatewayId("order"),
-      capturedPaise,
-      captureTime: { kind: "signed_event", at: new Date() },
-      notesOrganizationId: orgId,
-    }),
-  );
-  expect(outcome.kind).toBe("PAID");
-  return gatewayPaymentId;
-}
-
-/** An invoice for ₹11,800.00, paid by card. */
-async function paidInvoice(): Promise<Paid> {
-  const seat = await seedOrgChargedSeat("LICENSE", {
-    beforeCharge: (s) => addressedOrg(s),
-  });
-  const source = (await bill(seat)).invoiceId!;
-  return { ...seat, source, sourcePayment: await payByCard(seat, source) };
-}
-
-/** The booking on that invoice went back, so its credit note leaves all of it as credit. */
-async function withCredit(): Promise<Paid> {
-  const org = await paidInvoice();
-  await refund(org);
-  return org;
-}
-
-const raise = (
-  tx: Tx,
-  { orgId }: Seat,
-  unitPrice: number,
-  issueImmediately: boolean,
-) =>
-  createOrgInvoice(tx, {
-    orgId,
-    actorOrgMembershipId: null as never,
-    input: {
-      items: [{ description: "Programme fee", quantity: 1, unitPrice }],
-      dueDate: new Date(Date.now() + 30 * 86_400_000),
-      issueImmediately,
-    },
-  });
-const issue = async (org: Seat, { before }: { before: number }) =>
-  (await prisma.$transaction((tx) => raise(tx, org, before, true))).invoice.id;
-
-const standing = async (invoiceId: string) => {
-  const { status, totalPaise, igstPaise, cgstPaise, sgstPaise } =
-    await prisma.organizationInvoice.findUniqueOrThrow({
-      where: { id: invoiceId },
-    });
-  return {
-    status,
-    total: totalPaise,
-    gst: igstPaise + cgstPaise + sgstPaise,
-    toPay: await invoiceOutstandingPaise(prisma, invoiceId),
-  };
-};
-const left = ({ orgId }: Seat) => readUnusedCreditPaise(prisma, orgId);
-const usesOf = async (invoiceId: string) =>
-  (await readCreditUses(prisma, [invoiceId]))(invoiceId);
-const voidIt = (
-  { orgId }: Seat,
-  invoiceId: string,
-  mode: "REBILL" | "FORGIVE" = "FORGIVE",
-) =>
-  prisma.$transaction((tx) =>
-    voidOrgInvoice(tx, {
-      organizationId: orgId,
-      invoiceId,
-      mode,
-      reason: "wrong address",
-      actorOrgMembershipId: null as never,
-    }),
-  );
-/** A credit note on an invoice, for a reason of its own. */
-const credit = (invoiceId: string, amountPaise: number) =>
-  prisma.$transaction((tx) =>
-    mintInvoiceRefundCreditNote(tx, {
-      invoiceId,
-      gatewayRefundId: `rfnd_${randomUUID()}`,
-      amountPaise,
-      reason: "agreed with the organisation",
-    }),
-  );
-const lose = async (gatewayPaymentId: string, paise: number) => {
-  const { disputeId } = await opened(gatewayPaymentId, paise / 100);
-  await verdict(disputeId, "lost", paise);
-};
 
 describe("the next invoice takes the credit", () => {
   let org: Paid;
@@ -218,6 +102,48 @@ describe("the next invoice takes the credit", () => {
       settled: null,
     });
     expect(await left(org)).toBe(0);
+  });
+
+  it.each([
+    ["issued: it pays its part", false, CREDIT],
+    ["held for a purchase order: it takes none", true, 0],
+  ])("a licence invoice %s", async (_, requiresPO, taken) => {
+    const { billingAccountId } =
+      await prisma.organizationInvoice.findFirstOrThrow({
+        where: { organizationId: org.orgId },
+        select: { billingAccountId: true },
+      });
+    const contract = await prisma.contract.findFirstOrThrow({
+      where: { organizationId: org.orgId },
+      select: { id: true },
+    });
+    const minted = await serializable((tx) =>
+      mintLicenceInvoice(tx, {
+        org: {
+          id: org.orgId,
+          slug: "licensed",
+          invoiceNumberPrefix: null,
+          requiresPO,
+          dataResidencyRegion: "IN",
+        },
+        billingAccountId,
+        contractId: contract.id,
+        paymentTermsDays: 30,
+        lines: [
+          { description: "Licence", quantity: 1, unitPricePaise: BIG.before },
+        ],
+        cycleStart: new Date("2026-11-01T00:00:00Z"),
+        cycleEnd: new Date("2026-12-01T00:00:00Z"),
+        supplierStateCode: "06",
+      }),
+    );
+    expect(minted.credit?.creditPaise ?? 0).toBe(taken);
+    expect(await standing(minted.invoiceId)).toMatchObject({
+      status: requiresPO ? "DRAFT" : "ISSUED",
+      total: BIG.total,
+      toPay: BIG.total - taken,
+    });
+    expect(await left(org)).toBe(CREDIT - taken);
   });
 
   it("two invoices issued at the same moment never use the same credit", async () => {
