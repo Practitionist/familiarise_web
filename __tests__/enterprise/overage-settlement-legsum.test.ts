@@ -828,6 +828,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       },
       ledgerTransaction: {
         findUnique: vi.fn().mockResolvedValue({ id: "txn_booking" }),
+        count: vi.fn().mockResolvedValue(0),
       },
       ...holds.db,
     };

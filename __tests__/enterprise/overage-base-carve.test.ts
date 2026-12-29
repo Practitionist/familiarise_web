@@ -290,11 +290,10 @@ describe("recarveOverageBase", () => {
         count: a.where.source === "WALLET" ? 1 : 0,
       };
     });
-    t.ledgerEntry = {
-      findFirst: vi.fn().mockResolvedValue({ amountPaise: 100 }),
-    };
     t.ledgerTransaction = {
       findUnique: vi.fn().mockResolvedValue({ id: "booking-txn" }),
+      findFirst: vi.fn().mockResolvedValue({ entries: [{ amountPaise: 100 }] }),
+      count: vi.fn().mockResolvedValue(0),
     };
     const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });
     t.billingAccount = { update: accountLock };

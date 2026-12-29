@@ -113,6 +113,7 @@ function world(balances: Record<string, number>) {
       }),
     },
     ledgerTransaction: {
+      count: async () => 0,
       findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
         where.idempotencyKey.startsWith("booking:") ||
         posted.has(where.idempotencyKey)
