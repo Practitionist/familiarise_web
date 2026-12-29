@@ -224,6 +224,10 @@ describe("an order that holds a parked foreign capture beside the booking's own"
     ["two captures", [usd, inr]],
     ["two INR captures", [inr, { ...inr, id: "pay_other" }]],
     ["only the foreign one", [usd]],
+    [
+      "a refunded capture and a later one",
+      [inr, { ...inr, id: "pay_first", status: "refunded" }],
+    ],
   ])(
     "without a stored capture, %s are never guessed between",
     async (_label, items) => {
@@ -235,10 +239,23 @@ describe("an order that holds a parked foreign capture beside the booking's own"
     },
   );
 
-  it("falls back to the order's one capture", async () => {
+  it("has nothing left to refund on an order whose one capture went back whole", async () => {
+    ordersFetchPayments.mockResolvedValue({
+      count: 1,
+      items: [{ ...inr, status: "refunded" }],
+    });
+    await expect(refund(null)).rejects.toMatchObject({ code: "NOT_CAPTURED" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { status: "failed" },
+    // An authorisation Razorpay let go was never captured.
+    { status: "refunded", captured: false },
+  ])("falls back to the order's one capture beside %o", async (earlier) => {
     ordersFetchPayments.mockResolvedValue({
       count: 2,
-      items: [{ ...inr, id: "pay_declined", status: "failed" }, inr],
+      items: [{ ...inr, id: "pay_earlier", ...earlier }, inr],
     });
     await refund();
     expect(refundedPaymentId()).toBe("pay_inr");

@@ -1038,7 +1038,7 @@ function refundResultOf(
 
 type RazorpaySdkClient = NonNullable<ReturnType<typeof getRazorpayClient>>;
 
-/** The order's one captured payment; refusing an order that holds none, or more than one to choose from. */
+/** The order's one captured payment; refusing an order that holds none, or that ever captured more than one. */
 async function capturedPaymentIdOfOrder(
   razorpayClient: RazorpaySdkClient,
   orderId: string,
@@ -1059,6 +1059,10 @@ async function capturedPaymentIdOfOrder(
   // An order can carry failed attempts before the captured one, and one with
   // no captured payment has nothing to refund, so never fall back to items[0].
   const captured = payments.items.filter((p) => p.status === "captured");
+  // A capture already refunded whole may have been this booking's, so it counts; a refunded authorisation never was one.
+  const refunded = payments.items.filter(
+    (p) => p.status === "refunded" && p.captured !== false,
+  );
   if (captured.length === 0) {
     throw new RefundError(
       `Order ${orderId} has no captured payment — nothing to refund`,
@@ -1069,11 +1073,11 @@ async function capturedPaymentIdOfOrder(
   const [payment] = captured;
   const currency = gatewayCurrencySchema.nullish().parse(payment.currency);
   if (
-    captured.length > 1 ||
+    captured.length + refunded.length > 1 ||
     (currency ?? expectedCurrency) !== expectedCurrency
   )
     throw new RefundError(
-      `Order ${orderId} holds ${captured.length} captured payment(s), and none is known to be this booking's`,
+      `Order ${orderId} holds ${captured.length} captured and ${refunded.length} refunded payment(s), and none is known to be this booking's`,
       "CAPTURE_AMBIGUOUS",
       "RAZORPAY",
     );

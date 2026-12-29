@@ -21,7 +21,7 @@ Official citations:
 
 ---
 
-**Which capture.** `refundPayment` passes `capturedPaymentId` (`Payment.gatewayPaymentId`), and the refund goes to it. With none stored, `capturedPaymentIdOfOrder` accepts the order only when it holds exactly one capture, in INR; otherwise `CAPTURE_AMBIGUOUS`, a definitive refusal, because an order can also hold a parked capture in another currency.
+**Which capture.** `refundPayment` passes `capturedPaymentId` (`Payment.gatewayPaymentId`), and the refund goes to it. With none stored, `capturedPaymentIdOfOrder` accepts the order only when exactly one payment was ever captured on it, in INR; otherwise `CAPTURE_AMBIGUOUS`, a definitive refusal, because an order can also hold a parked capture in another currency or an earlier capture already refunded whole.
 
 ## 1. Why `postRefund` Uses Raw `fetch` Instead of `razorpay-node`
 
@@ -58,7 +58,7 @@ Razorpay refunds are created against a **Payment ID (`pay_...`)**, whereas `Paym
 
 - **Outbound (`createRazorpayRefund`)**:
   - Refunds the `pay_...` ID it is given: `capturedPaymentId`, else a `paymentIntentId` that starts with `pay_`.
-  - Otherwise, calls `capturedPaymentIdOfOrder(razorpayClient, orderId, expectedCurrency)`, which accepts the order only when exactly one payment is captured in that currency (`NOT_CAPTURED` when none is captured, `CAPTURE_AMBIGUOUS` otherwise). Never pick among several: failed attempts and parked captures share the same `order_id`.
+  - Otherwise, calls `capturedPaymentIdOfOrder(razorpayClient, orderId, expectedCurrency)`, which accepts the order only when exactly one payment is captured in that currency and no other capture was refunded whole (`NOT_CAPTURED` when none is captured now, `CAPTURE_AMBIGUOUS` otherwise). Never pick among several: failed attempts and parked captures share the same `order_id`.
 - **Inbound Webhooks (`refund.created`, `refund.processed`, `refund.failed`)**:
   - Webhook payloads carry `payload.refund.entity.payment_id` (`pay_...`), not `order_id`.
   - `razorpay-dispatch.ts` queries `prisma.payment.findFirst({ where: { gatewayPaymentId: refundEvent.payment_id } })` first, calling `razorpayClient.payments.fetch(refundEvent.payment_id)` only as a fallback when `gatewayPaymentId` is unpopulated.
