@@ -53,6 +53,7 @@ Open and closed describe what the caller does on a Redis error. Read the owner f
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------- | -------------------------------------------- | ------------------------------------- |
 | `rl:ba:<digest of IP and path>`                                                                                                                                              | `lib/auth/rate-limit.ts`                            | The rule's window                            | Open                                  |
 | `rl:acct:signin:…`                                                                                                                                                           | `lib/auth/account-throttle.ts`                      | 15 minutes; a wait lasts as long as the wait | Open                                  |
+| `rl:mobile-password:…`, `rl:mobile-wrong-code:…`                                                                                                                             | `lib/mobile/v1/limits.ts`                           | 15 minutes and 24 hours                      | Open                                  |
 | `rl:<action>:…`                                                                                                                                                              | `lib/rate-limit.ts`                                 | Two of the limiter's windows                 | Open                                  |
 | `rl:mail-recipient:…`                                                                                                                                                        | `lib/email/recipient-cap.ts`                        | About twice its 24-hour window               | Open                                  |
 | `slot-booking:…`, `event-checkout:…`, `learner-booking:…`, `appointment-lock:…`, `request-cap:…`, `auto-allocate:…` and the approval, payment-mint and digital-product locks | `utils/appointmentlock.ts`                          | 30 to 75 seconds                             | Closed: a typed 503                   |
@@ -146,7 +147,7 @@ Upstash's queue and workflow products are not used: scheduled work runs on the t
 ## Where in code
 
 - `lib/redis.ts`: the clients, the circuit breaker, `acquireLock` and release.
-- `lib/redis-edge.ts`, `lib/rate-limit.ts`, `lib/auth/rate-limit.ts`, `lib/auth/account-throttle.ts`: limits.
+- `lib/redis-edge.ts`, `lib/rate-limit.ts`, `lib/auth/rate-limit.ts`, `lib/auth/account-throttle.ts`, `lib/mobile/v1/limits.ts`: limits.
 - `utils/appointmentlock.ts`: booking locks.
 - `lib/maintenance-keys.ts`, `lib/maintenance.ts`, `lib/maintenance-edge.ts`, `lib/maintenance-cron.ts`: the mirror.
 - `lib/meetings/stage-holders.ts`, `lib/meetings/stage-qa.ts`: room state.
