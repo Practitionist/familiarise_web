@@ -109,6 +109,10 @@ function mockTx(opts: MockOpts = {}) {
       },
       payment: {
         findUnique: vi.fn().mockResolvedValue(parent),
+        // Nothing of the booking was refunded.
+        findUniqueOrThrow: vi
+          .fn()
+          .mockResolvedValue({ amountPaise: 1_000, refunds: [], disputes: [] }),
         // No accrual of the base's own.
         findFirst: vi.fn().mockResolvedValue(null),
         update: paymentUpdate,
@@ -120,6 +124,7 @@ function mockTx(opts: MockOpts = {}) {
         updateMany: legUpdateMany,
       },
       organizationInvoice: { updateMany: invoiceUpdateMany },
+      ledgerTransaction: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never,
   };
 }
@@ -292,7 +297,12 @@ describe("recarveOverageBase", () => {
     });
     t.ledgerTransaction = {
       findUnique: vi.fn().mockResolvedValue({ id: "booking-txn" }),
-      findFirst: vi.fn().mockResolvedValue({ entries: [{ amountPaise: 100 }] }),
+      findFirst: vi.fn().mockResolvedValue({
+        entries: [
+          { amountPaise: 200, account: { kind: "WALLET" } },
+          { amountPaise: 100, account: { kind: "ORG_RECEIVABLE" } },
+        ],
+      }),
       count: vi.fn().mockResolvedValue(0),
     };
     const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });

@@ -809,8 +809,14 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
           billableToOrgInvoiceId: null,
           billingAccountId: "ba_wallet_1",
         }),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({
+          amountPaise: 60_000,
+          refunds: [],
+          disputes: [],
+        }),
         updateMany: paymentUpdateMany,
       },
+      billingAccount: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
       paymentLeg: {
         findUnique: vi
           .fn()
@@ -828,6 +834,7 @@ describe("restoreOverageBaseCarve — WALLET and LICENSE parent rails", () => {
       },
       ledgerTransaction: {
         findUnique: vi.fn().mockResolvedValue({ id: "txn_booking" }),
+        findFirst: vi.fn().mockResolvedValue(null),
         count: vi.fn().mockResolvedValue(0),
       },
       ...holds.db,

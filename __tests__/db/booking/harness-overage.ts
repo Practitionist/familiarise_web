@@ -305,10 +305,14 @@ export async function seedJournalledSeat(rail: SeatRail) {
   return seat;
 }
 
-/** The same seat reached later: ₹3,000 was journalled, then a session past the limit was scheduled and carved. */
-export async function seedLaterCarvedSeat(rail: SeatRail): Promise<CarvedSeat> {
+/** The same seat reached later: ₹3,000 was journalled, then a session past the limit was scheduled and carved, after `beforeCarve`. */
+export async function seedLaterCarvedSeat(
+  rail: SeatRail,
+  beforeCarve?: (parentId: string) => Promise<unknown>,
+): Promise<CarvedSeat> {
   const { utilizationId, ...seat } = await seedOrgBooking(rail, SEAT);
   await journalSeat(seat, rail, SEAT);
+  await beforeCarve?.(seat.parentId);
   await prisma.creditPoolConfig.updateMany({
     where: { program: { contract: { organizationId: seat.orgId } } },
     data: { overageBehavior: "CHARGE_MEMBER", creditBudgetPaise: SEAT },

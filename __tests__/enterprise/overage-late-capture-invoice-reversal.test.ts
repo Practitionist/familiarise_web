@@ -56,6 +56,7 @@ vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
   recarveOverageBase: vi.fn().mockResolvedValue("recarved"),
   restoredBaseWasRefunded: vi.fn().mockResolvedValue(false),
   releaseOverageHeldParentEarnings: vi.fn().mockResolvedValue(undefined),
+  takeCreditedBaseOff: vi.fn().mockResolvedValue(undefined),
 }));
 const mockRefund = vi.hoisted(() =>
   vi.fn().mockResolvedValue({ status: "SUCCEEDED" }),
@@ -81,6 +82,7 @@ import { transitionOverage } from "../../lib/payments/billing/overage-transition
 import {
   invoicedBaseOf,
   recarveOverageBase,
+  takeCreditedBaseOff,
 } from "../../lib/payments/billing/overage-base-carve";
 import { mintInvoiceRefundCreditNote } from "../../lib/payments/operations/refund";
 import { recordSystemError } from "../../lib/enterprise/system-events";
@@ -128,6 +130,7 @@ const billedBase = {
   invoiceId: "inv1",
   overageEventId: "oe1",
   supplyPaymentId: "parent1",
+  journalled: true,
 };
 
 const INVOICE = { invoiceNumber: "ACME-2026-0001" };
@@ -212,7 +215,7 @@ describe("late capture after the parent was invoiced", () => {
     expect(mockPost).toHaveBeenNthCalledWith(2, tx, {
       idempotencyKey: REVERSAL_KEY,
       kind: "OVERAGE_MEMBER",
-      paymentId: "side1",
+      paymentId: "parent1",
       invoiceId: "inv1",
       description: expect.stringContaining("side1"),
       postings: [
@@ -302,7 +305,7 @@ describe("late capture after the parent was invoiced", () => {
     [{ creditNoteId: "cn1", totalPaise: 40_000 }, 40_000],
     [{ creditNoteId: null, outcome: "FULLY_CREDITED" }, 0],
   ])(
-    "moves the receivable by exactly what the note credited: %j",
+    "moves the receivable and the billed payment by exactly what the note credited: %j",
     async (minted, movedPaise) => {
       mockRecarve.mockResolvedValue("invoiced");
       mockMint.mockResolvedValue(minted);
@@ -310,6 +313,9 @@ describe("late capture after the parent was invoiced", () => {
       await handleOverageMemberSuccess("order_abc", MARGINAL);
 
       expect(netPosted("ORG_RECEIVABLE", "org1")).toBe(movedPaise);
+      expect(
+        vi.mocked(takeCreditedBaseOff).mock.calls.map(([, , paise]) => paise),
+      ).toEqual(movedPaise > 0 ? [movedPaise] : []);
     },
   );
 

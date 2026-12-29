@@ -30,17 +30,18 @@ import {
  * the member's payment doesn't double-collect with the org's invoice.
  *
  * Both are gated by the caller's CAS transition (run ONLY when the claim
- * matched a row), which makes them exactly-once per edge. A parent already on an
- * invoice keeps its leg: the restore puts what the org still owes of the base on
- * a child accrual of its own, billed by the next rollup, and a recarve takes it
- * back off there until an issued invoice bills it ("invoiced").
+ * matched a row), which makes them exactly-once per edge. A restore gives back only
+ * what the org still owes of the base. A parent already on an invoice, or partly
+ * refunded, keeps its leg: the restore puts that part on a child accrual of its
+ * own, billed by the next rollup, and a recarve takes it back off there until an
+ * issued invoice bills it ("invoiced").
  *
  * Dependency-light (Prisma types only) so the sweep jobs can import it.
  */
 
 /**
  * "receivable": a wallet parent's base the wallet could not fully cover, booked as ORG_RECEIVABLE.
- * "next-invoice": the parent was already invoiced, so the base waits for the invoice after it.
+ * "next-invoice": the parent was already invoiced or partly refunded, so a child accrual carries the base.
  */
 export type RestoreOutcome =
   "restored" | "none" | "receivable" | "next-invoice";
@@ -252,7 +253,7 @@ interface BaseHolder {
   billableToOrgInvoiceId: string | null;
 }
 
-/** The child accrual holding a base whose booking was already invoiced: its leg names the overage event. */
+/** The child accrual holding a base kept off its booking: its leg names the overage event. */
 export async function baseAccrualOf(
   tx: Pick<Tx, "payment">,
   overageEventId: string,
@@ -268,20 +269,64 @@ export async function baseAccrualOf(
   });
 }
 
-/** What the organisation still owes of a carved base: the part the booking's refunds left. */
-async function owedBasePaise(
-  tx: Pick<Tx, "payment">,
-  basePaise: number,
+/** A base's last cut from its booking: what it took, and an id that orders it among the refunds. */
+async function lastBaseCut(
+  tx: Pick<Tx, "ledgerTransaction">,
+  event: { id: string; basePaise: number },
   parentPaymentId: string,
-): Promise<number> {
-  const leftPaise = await unreturnedPaise(tx, parentPaymentId);
-  const { amountPaise } = await tx.payment.findUniqueOrThrow({
-    where: { id: parentPaymentId },
-    select: { amountPaise: true },
+): Promise<{ id: string; paise: number }> {
+  const recut = await tx.ledgerTransaction.findFirst({
+    where: {
+      paymentId: parentPaymentId,
+      OR: [
+        { idempotencyKey: { startsWith: `overage-base-off:${event.id}` } },
+        { idempotencyKey: { startsWith: `overage-recarve:${event.id}` } },
+      ],
+    },
+    orderBy: { id: "desc" },
+    select: {
+      id: true,
+      entries: {
+        where: { direction: "DEBIT", account: { kind: "DISCOUNT" } },
+        select: { amountPaise: true },
+      },
+    },
   });
-  return amountPaise > 0
-    ? prorate(basePaise, leftPaise, amountPaise)
-    : basePaise;
+  // The event is written with the first cut.
+  return recut
+    ? { id: recut.id, paise: sumPaise(recut.entries[0]?.amountPaise) }
+    : { id: event.id, paise: event.basePaise };
+}
+
+/**
+ * What the organisation still owes of a carved base: the part the booking's refunds
+ * left. A refund made while the base was on the booking already took its share, so only
+ * those since the last cut count, on what that cut took. Locks the booking's row.
+ */
+async function owedBasePaise(
+  tx: Pick<Tx, "payment" | "ledgerTransaction">,
+  event: { id: string; basePaise: number },
+  parentPaymentId: string,
+): Promise<{ owedPaise: number; bookingRefunded: boolean }> {
+  const leftPaise = await unreturnedPaise(tx, parentPaymentId);
+  const cut = await lastBaseCut(tx, event, parentPaymentId);
+  const sinceCut = { where: { id: { gt: cut.id } } };
+  const { amountPaise, ...since } = await tx.payment.findUniqueOrThrow({
+    where: { id: parentPaymentId },
+    select: {
+      amountPaise: true,
+      refunds: { ...REFUNDABLE_BALANCE_SELECT.refunds, ...sinceCut },
+      disputes: { ...REFUNDABLE_BALANCE_SELECT.disputes, ...sinceCut },
+    },
+  });
+  const sincePaise = amountPaise - refundableBalancePaise(amountPaise, since);
+  return {
+    owedPaise:
+      sincePaise > 0
+        ? prorate(cut.paise, leftPaise, leftPaise + sincePaise)
+        : cut.paise,
+    bookingRefunded: leftPaise < amountPaise,
+  };
 }
 
 /** Whether the parent's `booking:<id>` journal has posted; until then it tallies the live legs itself. */
@@ -382,8 +427,8 @@ async function journalBookingBase(
 async function accrueBaseToNextInvoice(
   tx: Tx,
   { event, parent }: CarveContext,
+  paise: number,
 ): Promise<"next-invoice" | "none"> {
-  const paise = await owedBasePaise(tx, event.basePaise, parent.id);
   if (paise <= 0) return "none";
   const booking = await tx.payment.findUniqueOrThrow({
     where: { id: parent.id },
@@ -391,7 +436,7 @@ async function accrueBaseToNextInvoice(
   });
   if (!parent.organizationId) {
     throw new Error(
-      `Invoiced payment ${parent.id} has no organisation to bill`,
+      `Payment ${parent.id} has no organisation to bill its overage base to`,
     );
   }
   const accrual = await tx.payment.create({
@@ -476,7 +521,7 @@ export async function lowerBaseAccrualsAfterRefund(
     const owed =
       event.chargeStatus === "REVERSED"
         ? 0
-        : await owedBasePaise(tx, event.basePaise, parentPaymentId);
+        : (await owedBasePaise(tx, event, parentPaymentId)).owedPaise;
     const excess = accrual.amountPaise - owed;
     if (excess <= 0) continue;
     if ((await lowerBaseAccrual(tx, accrual, excess)) === "invoiced") {
@@ -596,12 +641,12 @@ async function debitWalletUpTo(
 }
 
 /**
- * FAILED edge: return the carved basePaise to the parent's INVOICE_ACCRUAL
- * or WALLET leg + amount, or to the next invoice when the parent is already on
- * one, and release any overage-held earnings on the parent
- * payment. For LICENSE parents (whose booking leg is ₹0 and cannot absorb the
- * uncollected over-cap base), leave parent earnings held so uncollected base
- * is never disbursed. A wallet short of the base gives what it holds and the
+ * FAILED edge: return what the org still owes of the carved basePaise to the
+ * parent's INVOICE_ACCRUAL or WALLET leg + amount, or to a child accrual when the
+ * parent is already invoiced or partly refunded, and release any overage-held
+ * earnings on the parent payment. For LICENSE parents (whose booking leg is ₹0
+ * and cannot absorb the uncollected over-cap base), leave parent earnings held so
+ * uncollected base is never disbursed. A wallet short of the base gives what it holds and the
  * rest books as ORG_RECEIVABLE ("receivable"). Call ONLY after a successful
  * PENDING→FAILED CAS, in the same tx.
  */
@@ -641,12 +686,21 @@ export async function restoreOverageBaseCarve(
     select: { amountPaise: true },
   });
   if (walletLeg) {
-    let walletPaise = ctx.event.basePaise;
-    if (ctx.parent.billingAccountId) {
+    const { billingAccountId } = ctx.parent;
+    if (billingAccountId) {
+      // The account before the booking, the order a refund to the wallet locks them in.
+      await tx.billingAccount.updateMany({
+        where: { id: billingAccountId },
+        data: { walletBalancePaise: { increment: 0 } },
+      });
+    }
+    const { owedPaise } = await owedBasePaise(tx, ctx.event, ctx.parent.id);
+    let walletPaise = owedPaise;
+    if (billingAccountId && owedPaise > 0) {
       const { ownerOrgId, debitedPaise } = await debitWalletUpTo(
         tx,
-        ctx.parent.billingAccountId,
-        ctx.event.basePaise,
+        billingAccountId,
+        owedPaise,
         ctx.parent.id,
       );
       walletPaise = debitedPaise;
@@ -655,7 +709,7 @@ export async function restoreOverageBaseCarve(
         ownerOrgId,
         overageEventId: ctx.event.id,
         walletPaise,
-        receivablePaise: ctx.event.basePaise - walletPaise,
+        receivablePaise: owedPaise - walletPaise,
       });
     }
     // Only the wallet-covered part joins the WALLET leg; the rest lives on ORG_RECEIVABLE.
@@ -676,19 +730,30 @@ export async function restoreOverageBaseCarve(
       ctx.parent.id,
       ctx.sidePaymentId,
     );
-    return walletPaise < ctx.event.basePaise ? "receivable" : "restored";
+    if (owedPaise <= 0) return "none";
+    return walletPaise < owedPaise ? "receivable" : "restored";
   }
 
+  const { owedPaise, bookingRefunded } = await owedBasePaise(
+    tx,
+    ctx.event,
+    ctx.parent.id,
+  );
   // Guarded parent-first write: the invoiced check rides the UPDATE's WHERE
   // (re-evaluated under the row lock), so a rollup stamping
   // billableToOrgInvoiceId between our read and this write yields count 0
-  // instead of silently diverging the leg from the issued document.
-  const parentBumped = await tx.payment.updateMany({
-    where: { id: ctx.parent.id, billableToOrgInvoiceId: null },
-    data: { amountPaise: { increment: ctx.event.basePaise } },
-  });
-  if (parentBumped.count === 0) {
-    const outcome = await accrueBaseToNextInvoice(tx, ctx);
+  // instead of silently diverging the leg from the issued document. A refunded
+  // booking keeps its leg too: a part of the base on it could not be told apart.
+  const onBooking =
+    !bookingRefunded &&
+    (
+      await tx.payment.updateMany({
+        where: { id: ctx.parent.id, billableToOrgInvoiceId: null },
+        data: { amountPaise: { increment: ctx.event.basePaise } },
+      })
+    ).count > 0;
+  if (!onBooking) {
+    const outcome = await accrueBaseToNextInvoice(tx, ctx, owedPaise);
     await releaseOverageHeldParentEarnings(
       tx,
       ctx.parent.id,
@@ -743,8 +808,33 @@ async function takeBaseOff(
   return "recarved";
 }
 
+/**
+ * Takes a base credited by a note off the payment its invoice bills, so what a later
+ * refund returns to the organisation is measured on what it still bears.
+ */
+export async function takeCreditedBaseOff(
+  tx: Pick<Tx, "payment" | "paymentLeg">,
+  billed: { supplyPaymentId: string; invoiceId: string },
+  paise: number,
+): Promise<void> {
+  const cut = await tx.payment.updateMany({
+    where: {
+      id: billed.supplyPaymentId,
+      billableToOrgInvoiceId: billed.invoiceId,
+      amountPaise: { gte: paise },
+    },
+    data: { amountPaise: { decrement: paise } },
+  });
+  if (cut.count === 0) {
+    throw new Error(
+      `takeCreditedBaseOff: payment ${billed.supplyPaymentId} no longer holds the ${paise} paise credited on invoice ${billed.invoiceId}`,
+    );
+  }
+  await carveAccrualLeg(tx, billed.supplyPaymentId, paise);
+}
+
 /** Takes the restored base off the accrual leg, or throws so the caller's transaction rolls back. */
-export async function carveAccrualLeg(
+async function carveAccrualLeg(
   tx: Pick<Tx, "paymentLeg">,
   parentId: string,
   basePaise: number,
@@ -765,32 +855,42 @@ export async function carveAccrualLeg(
 }
 
 /**
- * The part of a wallet parent's restored base the wallet could not cover, booked as
- * ORG_RECEIVABLE. Only the event's last move counts: a recarve cleared the restores before it.
+ * What a wallet parent's last restore put back: on its WALLET leg, and on
+ * ORG_RECEIVABLE for what the wallet could not cover. A recarve cleared the restores before it.
  */
-async function restoredReceivablePaise(
+async function restoredOnWallet(
   tx: Pick<Tx, "ledgerTransaction">,
-  overageEventId: string,
+  event: { id: string; basePaise: number },
   parentPaymentId: string,
-): Promise<number> {
+): Promise<{ legPaise: number; receivablePaise: number }> {
   const last = await tx.ledgerTransaction.findFirst({
     where: {
       paymentId: parentPaymentId,
       OR: [
-        { idempotencyKey: { startsWith: `overage-restore:${overageEventId}` } },
-        { idempotencyKey: { startsWith: `overage-recarve:${overageEventId}` } },
+        { idempotencyKey: { startsWith: `overage-restore:${event.id}` } },
+        { idempotencyKey: { startsWith: `overage-recarve:${event.id}` } },
       ],
     },
     // The id is minted at the insert, after the event's row was won; `postedAt` is the transaction's start.
     orderBy: { id: "desc" },
     select: {
       entries: {
-        where: { direction: "DEBIT", account: { kind: "ORG_RECEIVABLE" } },
-        select: { amountPaise: true },
+        where: {
+          direction: "DEBIT",
+          account: { kind: { in: ["WALLET", "ORG_RECEIVABLE"] } },
+        },
+        select: { amountPaise: true, account: { select: { kind: true } } },
       },
     },
   });
-  return sumPaise(last?.entries[0]?.amountPaise);
+  const debited = (kind: "WALLET" | "ORG_RECEIVABLE") =>
+    sumPaise(last?.entries.find((e) => e.account.kind === kind)?.amountPaise);
+  const receivablePaise = debited("ORG_RECEIVABLE");
+  // Until the booking journal posts, a restore writes no WALLET line: all but the receivable is on the leg.
+  const legPaise = (await hasBookingJournal(tx, parentPaymentId))
+    ? debited("WALLET")
+    : event.basePaise - receivablePaise;
+  return { legPaise, receivablePaise };
 }
 
 /**
@@ -834,10 +934,12 @@ export async function restoredBaseWasRefunded(
   if (legs.some((leg) => leg.source === "LICENSE")) return false;
   // On its own accrual the base was already lowered to what the refunds left of it.
   if (await baseAccrualOf(tx, ctx.event.id, ctx.parent.id)) return false;
-  const onReceivable = legs.some((leg) => leg.source === "WALLET")
-    ? await restoredReceivablePaise(tx, ctx.event.id, ctx.parent.id)
-    : 0;
-  const cutPaise = ctx.event.basePaise - onReceivable;
+  let cutPaise = ctx.event.basePaise;
+  if (legs.some((leg) => leg.source === "WALLET")) {
+    const back = await restoredOnWallet(tx, ctx.event, ctx.parent.id);
+    // Nothing went back when the refunds had left nothing of the base.
+    if (back.legPaise + back.receivablePaise > 0) cutPaise = back.legPaise;
+  }
   return cutPaise > 0 && cutPaise > (await unreturnedPaise(tx, ctx.parent.id));
 }
 
@@ -851,12 +953,11 @@ async function recarveWalletBase(
   ctx: CarveContext,
 ): Promise<RecarveOutcome> {
   const { event, parent } = ctx;
-  const receivablePaise = await restoredReceivablePaise(
+  const { legPaise, receivablePaise } = await restoredOnWallet(
     tx,
-    event.id,
+    event,
     parent.id,
   );
-  const legPaise = event.basePaise - receivablePaise;
 
   if (legPaise > 0) {
     const carved = await tx.paymentLeg.updateMany({
@@ -978,15 +1079,19 @@ export async function recarveOverageBase(
   return outcome;
 }
 
-/** Which invoiced payment bills a restored base, and how much of it: its own accrual, else the booking it went back onto. */
+/**
+ * Which invoiced payment bills a restored base, and how much of it: its own accrual, else
+ * the booking it went back onto. `journalled` is false while no journal carries it yet.
+ */
 export async function invoicedBaseOf(
-  tx: Pick<Tx, "overageEvent" | "payment">,
+  tx: Pick<Tx, "overageEvent" | "payment" | "ledgerTransaction">,
   ref: CarveRef,
 ): Promise<{
   basePaise: number;
   invoiceId: string;
   overageEventId: string;
   supplyPaymentId: string;
+  journalled: boolean;
 } | null> {
   const ctx = await loadCarveContext(tx, ref);
   if (!ctx || ctx.event.basePaise <= 0) return null;
@@ -998,5 +1103,6 @@ export async function invoicedBaseOf(
     invoiceId: holder.billableToOrgInvoiceId,
     overageEventId: ctx.event.id,
     supplyPaymentId: holder.id,
+    journalled: accrual !== null || (await hasBookingJournal(tx, holder.id)),
   };
 }

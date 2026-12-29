@@ -116,7 +116,7 @@ The member or the organisation pays for going over a programme cap. In the examp
 | Base put back on what the organisation is invoiced (`overage-base:`) | Dr `ORG_RECEIVABLE` / Cr `DISCOUNT`; taken off again (`overage-base-off:`), the mirror         |
 | Member pays after the base was invoiced                              | Dr `DISCOUNT` / Cr `ORG_RECEIVABLE`, by the credit note's total (`overage-recarve-invoice:`)   |
 
-A base moved again after a retry numbers its key (`overage-restore:<eventId>:2`), and nothing posts while the booking journal has not: that journal counts the leg itself. Paying after invoicing moves no `GST_PAYABLE`. With no credit note nothing posts, and a system error asks for a manual check.
+A base moved again after a retry numbers its key (`overage-restore:<eventId>:2`), and nothing posts while the booking journal has not: that journal counts the leg itself. Paying after invoicing moves no `GST_PAYABLE`, and its line sits on the payment that billed the base, so a later refund of the booking returns that `DISCOUNT`. With no credit note nothing posts, and a system error asks for a manual check.
 
 The child accrual exists when the booking cannot carry the charge on its own `OVERAGE_INVOICE_ACCRUAL` leg. When it can, the booking journal posts it.
 

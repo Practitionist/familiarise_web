@@ -33,6 +33,7 @@ import {
   releaseOverageHeldParentEarnings,
   restoredBaseWasRefunded,
   restoreOverageBaseCarve,
+  takeCreditedBaseOff,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
   recordSystemErrorSafe,
@@ -495,6 +496,7 @@ async function neutraliseInvoicedOverageBase(
     invoiceId,
     overageEventId,
     supplyPaymentId,
+    journalled,
   } = args;
   const key = `overage-recarve-invoice:${sidePaymentId}`;
 
@@ -518,12 +520,20 @@ async function neutraliseInvoicedOverageBase(
       `${invoice?.invoiceNumber ?? invoiceId}`,
   });
 
-  // The member's base pays down the receivable by exactly what the note takes off the invoice.
-  if (organizationId && creditedPaise > 0) {
+  // The payment that billed the base, and the receivable, fall by exactly what the note takes off the invoice.
+  if (creditedPaise > 0) {
+    await takeCreditedBaseOff(
+      tx,
+      { supplyPaymentId, invoiceId },
+      creditedPaise,
+    );
+  }
+  // On the billed payment, whose DISCOUNT a later refund returns; a journal not posted yet counts the leg itself.
+  if (organizationId && creditedPaise > 0 && journalled) {
     await postLedgerTxn(tx, {
       idempotencyKey: key,
       kind: "OVERAGE_MEMBER",
-      paymentId: sidePaymentId,
+      paymentId: supplyPaymentId,
       invoiceId,
       description: `Overage base already invoiced — move the member's base for side-payment ${sidePaymentId} onto the org's receivable`,
       postings: [

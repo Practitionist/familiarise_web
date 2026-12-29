@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Rate cards and overage
@@ -161,53 +161,7 @@ Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an 
 
 ### A member who never pays
 
-A `PENDING` member charge counts toward the ceiling, so two [jobs](../70-operations/01-scheduled-jobs.md) retire it. `sweep-abandoned-overage-charges` fails one whose order was never started, after 7 days and silently. `timeout-member-overages` fails any unpaid one after 14 days, stamps `chargeTimedOutAt` and tells the member. For a charge created on Tuesday 12 January 2027 at 14:00 IST, never started, the sweep fails it on 19 January at 15:00 IST; if the member had started paying, the timeout fails it on 27 January at 05:05 IST.
-
-Both, and a charge the gateway declines, give the carved base back in the same transaction as the `FAILED` claim:
-
-- an invoice leg gets it back, and `Dr ORG_RECEIVABLE / Cr DISCOUNT` (`overage-base:<eventId>`) follows once the booking journal has posted, unless the parent is already on an invoice or a draft: then [the next invoice](#the-booking-was-already-invoiced-when-the-charge-failed) carries it;
-- a wallet is debited again, and what it no longer holds becomes `ORG_RECEIVABLE` (`overage-restore:<eventId>`);
-- a `LICENSE` parent has nothing to take it, so the earnings stay held.
-
-The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A charge can fail, be retried and fail again: from the second time on, each of these keys ends in `:2`, `:3` and so on. A retry or a late capture carves it back out (`overage-recarve:<eventId>` on a wallet, `overage-base-off:<eventId>` on an invoice leg), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after an issued invoice billed the base also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Only a `LICENSE` parent leaves the base with nobody, so an admin settles that overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
-
-### The booking was already invoiced when the charge failed
-
-**Decided** 29 December 2026 by the owner. **Enforced by** `restoreOverageBaseCarve`, `lowerBaseAccrualsAfterRefund` and `invoicedBaseOf` (`lib/payments/billing/overage-base-carve.ts`).
-
-An issued invoice is never changed, and a draft's lines cannot be edited, so the base waits for the organisation's next invoice as a payment of its own: a child of the booking, born `SUCCEEDED`, whose one `INVOICE_ACCRUAL` leg names the overage event in `sourceRef`. It posts `Dr ORG_RECEIVABLE / Cr DISCOUNT` (`overage-base:<childPaymentId>`). It carries no GST: the booking's own line already bills the tax of the full price. The rollup bills it once, like any booking. Example: a ₹3,000.00 booking, ₹2,400.00 of it already invoiced, and a member who never pays ₹600.00.
-
-| What happens next                                         | The next invoice | The organisation is credited |
-| --------------------------------------------------------- | ---------------- | ---------------------------- |
-| Nothing                                                   | ₹600.00          | none                         |
-| The member pays before it is billed                       | none             | none                         |
-| The member pays after it is billed                        | ₹600.00          | ₹600.00 on that invoice      |
-| The booking is refunded in full, or reversed, before that | none             | for the refund only          |
-| Half of a booking still running is refunded before that   | ₹300.00          | for the refund only          |
-
-- The member's money is kept in every row where they pay. A retry from the charge page is refused (409) only once an issued invoice bills the base.
-- Taking it off posts the mirror (`overage-base-off:<childPaymentId>:<amount before>`). On a draft, the draft must then be cancelled and generated again.
-- An invoice voided to re-bill, the booking's or the base's, returns both to the next rollup, less what a member paid.
-- A refund after an issued invoice billed the base leaves it billed and records `OVERAGE_BASE_INVOICED` for a credit note by hand.
-
-### When the booking was refunded while the base was back
-
-**Decided** 28 December 2026 by the owner. **Enforced by** `restoredBaseWasRefunded` (`lib/payments/billing/overage-base-carve.ts`), asked by the retry route and by the capture, and by the trigger `payment_amount_vs_refunds`.
-
-The base can come off the booking again only while refunds and lost chargebacks fit in what is left. Once they exceed the carved amount:
-
-- a retry is refused (409) before a charge is made: "You don’t need to pay this. Most of this booking was already refunded.";
-- a payment that arrives anyway is parked and goes back to the member in full, once, through the automatic refund. The member's event closes `REVERSED`, so nothing is asked again. The refund is sent after that commit; one that fails stays owed on the payment and `retry-auto-refunds` sends it again;
-- the booking, its legs, the wallet or receivable, the journals and the earnings stay as they were, on a wallet, an accrual, a draft or an issued invoice.
-
-| Step                                                         | Booking payment | Refunded  |
-| ------------------------------------------------------------ | --------------- | --------- |
-| A ₹3,000.00 seat carved at checkout; the member owes ₹600.00 | ₹2,400.00       | none      |
-| The member's charge fails and the base goes back             | ₹3,000.00       | none      |
-| The learner leaves                                           | ₹3,000.00       | ₹2,800.00 |
-| The member's ₹600.00 arrives late and is returned            | ₹3,000.00       | ₹2,800.00 |
-
-The organisation bears the ₹200.00 that was not refunded. The simple rule was chosen because money can never go out twice; an exact split of the late payment is kept for later. With ₹2,400.00 or less refunded the payment is kept and the base comes off as before.
+The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of a failed charge, a refund, an invoice and a late payment, is on [unpaid member charges](06-unpaid-member-charges.md).
 
 ## Where in code
 
