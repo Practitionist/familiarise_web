@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { Prisma } from "@prisma/client";
 import {
   afterAll,
   beforeEach,
@@ -95,7 +96,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
 
     expect(delegate.findFirst).toHaveBeenCalledWith({
       where: { jobName: "dunning", status: "RUNNING" },
-      select: { id: true, startedAt: true, createdAt: true },
+      select: { id: true, startedAt: true, createdAt: true, result: true },
     });
     expect(delegate.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -194,6 +195,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         id: "exec-old",
         status: "RUNNING",
         startedAt: { lte: expect.any(Date) },
+        result: { equals: Prisma.DbNull },
       },
       data: {
         status: "FAILED",

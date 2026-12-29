@@ -34,7 +34,10 @@ import { billsPerPerson } from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { voidReversedOverageAccruals } from "@/lib/payments/billing/overage-accrual-void";
-import { releaseOverageHeldParentEarnings } from "@/lib/payments/billing/overage-base-carve";
+import {
+  lowerBaseAccrualsAfterRefund,
+  releaseOverageHeldParentEarnings,
+} from "@/lib/payments/billing/overage-base-carve";
 
 // #780 — reads come through the extended client (money as number); the raw
 // model type still says bigint.
@@ -802,8 +805,10 @@ export async function reverseBookingUtilization(
       undefined,
       { fromIn: ["PENDING", "ACCRUED", "FAILED"] },
     );
-    // A reversed member overage no longer owes the base its parent's hold guards.
+    // A reversed member overage no longer owes the base its parent's hold guards,
+    // nor the organisation the base put on its next invoice.
     if (reversed > 0) {
+      await lowerBaseAccrualsAfterRefund(tx, params.paymentId);
       await releaseOverageHeldParentEarnings(tx, params.paymentId);
     }
   }
