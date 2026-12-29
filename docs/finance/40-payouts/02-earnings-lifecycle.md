@@ -126,7 +126,7 @@ A row is HELD exactly when it carries at least one active `EarningsHold`. `lib/p
 
 Each owner releases only its own hold, so winning a chargeback does not free money that a ban or an operator still holds. Three constraints in `prisma/sql/check-constraints.sql` keep this honest: `earnings_hold_one_earning` makes each hold name exactly one earning, and `earnings_hold_active_consultant_key` and `earnings_hold_active_org_key` allow one active hold per earning, reason and source.
 
-An operator release is refused while the payment has an open refund or an open chargeback, and it clears only `OPERATOR` and `MODERATION` holds. Operator hold and release are admin money doors, so they carry step-up, a reason and an ops-log row, and they are blocked while maintenance is DEGRADED (`/api/admin/earnings` in `WRITE_BLOCKED_IN_DEGRADED`, `lib/maintenance-edge.ts`).
+An operator release is refused while the payment has an open refund or an open chargeback, and it clears only `OPERATOR` and `MODERATION` holds. Operator hold and release are admin money doors, so they carry a reason and an ops-log row, the release also needs a fresh sign-in, and they are blocked while maintenance is DEGRADED (`/api/admin/earnings` in `WRITE_BLOCKED_IN_DEGRADED`, `lib/maintenance-edge.ts`).
 
 A chargeback hold first [stops any payout not yet sent](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent) that had batched the payment's earnings, which returns them to READY so the hold can freeze them. A payout whose send started is left alone, so a chargeback only freezes money that has not left.
 

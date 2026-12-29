@@ -144,16 +144,21 @@ const remove = (org: SeededOrg, force = true) =>
   });
 
 /** The organisation's Owner is the operator every organisation route sees. */
-function actAsOwner(org: SeededOrg) {
+function actAsOwner(org: SeededOrg, signedInMinutesAgo = 0) {
   orgOperator.current = {
     member: { id: org.ownerMembershipId, role: "OWNER" },
     org: { canHost: true, canSponsor: false, name: "Host org" },
-    session: { user: { id: org.ownerUserId, name: "Operator" } },
+    session: {
+      user: { id: org.ownerUserId, name: "Operator" },
+      session: {
+        createdAt: new Date(Date.now() - signedInMinutesAgo * 60_000),
+      },
+    },
   };
 }
 
-async function patch(org: SeededOrg, body: object) {
-  actAsOwner(org);
+async function patch(org: SeededOrg, body: object, signedInMinutesAgo = 0) {
+  actAsOwner(org, signedInMinutesAgo);
   const res = await patchMember(
     new NextRequest("https://app.test/api/members", {
       method: "PATCH",
@@ -804,4 +809,43 @@ describe("the room of a session that is on now", () => {
       role: null,
     });
   });
+});
+
+describe("moving where an expert is paid", () => {
+  const recipientOf = async (org: SeededOrg) =>
+    (
+      await prisma.orgMembership.findUniqueOrThrow({
+        where: { id: org.memberId },
+        select: { payoutRecipient: true },
+      })
+    ).payoutRecipient;
+
+  it.each([
+    ["by name", { payoutRecipient: "SELF" }],
+    ["by dropping the Expert persona", { role: "MANAGER", persona: null }],
+  ])(
+    "%s asks for a fresh sign-in and changes nothing without one",
+    async (_name, body) => {
+      const org = await seedOrgWithExpert();
+      await prisma.orgMembership.update({
+        where: { id: org.memberId },
+        data: { payoutRecipient: "ORGANIZATION" },
+      });
+
+      expect(await patch(org, body, 16)).toMatchObject({
+        status: 403,
+        body: { code: "REAUTH_REQUIRED" },
+      });
+      expect(await recipientOf(org)).toBe("ORGANIZATION");
+      expect((await membershipOf(org.memberId)).status).toBe("ACTIVE");
+
+      // Saving the form with the recipient it already has moves nothing.
+      expect(
+        (await patch(org, { payoutRecipient: "ORGANIZATION" }, 16)).status,
+      ).toBe(200);
+
+      expect((await patch(org, body)).status).toBe(200);
+      expect(await recipientOf(org)).toBe("SELF");
+    },
+  );
 });
