@@ -8,6 +8,7 @@ import {
   refundedAtGateway,
   showStandInSheet,
 } from "../support/gateway";
+import { owedToExpert } from "../support/ledger";
 import {
   BUYING_LEARNER,
   PAID_EXPERT,
@@ -38,19 +39,6 @@ const booking = () =>
     },
   });
 const payment = async () => (await booking())?.appointment?.payments[0];
-
-/** What the books say the platform owes this expert, in paise. */
-async function owedToExpert(expertProfileId: string): Promise<number> {
-  const entries = await db.ledgerEntry.findMany({
-    where: { account: { kind: "EXPERT_PAYABLE", expertProfileId } },
-    select: { direction: true, amountPaise: true },
-  });
-  return entries.reduce(
-    (owed, { direction, amountPaise }) =>
-      owed + (direction === "CREDIT" ? 1 : -1) * Number(amountPaise),
-    0,
-  );
-}
 
 test.afterAll(() => db.$disconnect());
 
@@ -104,7 +92,7 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   ]);
 
   // The expert's share is on the books once the money is.
-  await expect.poll(() => owedToExpert(expert.id)).toBeGreaterThan(0);
+  await expect.poll(() => owedToExpert(db, expert.id)).toBeGreaterThan(0);
 
   const later = await context.newPage();
   await later.goto(home);
@@ -128,5 +116,5 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   ]);
 
   // A session that was refunded in full earns the expert nothing.
-  await expect.poll(() => owedToExpert(expert.id)).toBe(0);
+  await expect.poll(() => owedToExpert(db, expert.id)).toBe(0);
 });

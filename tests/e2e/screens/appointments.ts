@@ -27,7 +27,7 @@ export function appointmentsScreen(page: Page) {
         .first()
         .click();
     },
-    async showTab(name: "Upcoming" | "Cancelled") {
+    async showTab(name: "Upcoming" | "Needs you" | "Cancelled") {
       await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
     },
     booking,
@@ -50,6 +50,16 @@ export function appointmentsScreen(page: Page) {
     askToCancel,
     cancelDialog,
     confirmCancel,
+    /** The host cancels for everyone, so the button promises the refund. */
+    async confirmCancelAndRefund() {
+      await cancelDialog
+        .getByRole("button", { name: "Cancel and refund" })
+        .click();
+    },
+    /** An approved request waiting for its payment. */
+    async payNow(title: string) {
+      await panel.getByRole("link", { name: `Pay now ${title}` }).click();
+    },
     async cancelBooking(title: string) {
       await askToCancel(title);
       await confirmCancel();
@@ -60,8 +70,12 @@ export function appointmentsScreen(page: Page) {
       await page.getByRole("menuitem", { name: "Leave event" }).click();
     },
     leaveDialog,
+    leaveButton: leaveDialog.getByRole("button", { name: "Yes, Leave" }),
     async confirmLeave() {
       await leaveDialog.getByRole("button", { name: "Yes, Leave" }).click();
+    },
+    async stay() {
+      await leaveDialog.getByRole("button", { name: "Stay enrolled" }).click();
     },
     leftNotice: page.getByText("Left event", { exact: true }).first(),
     // The toast is also announced to screen readers, so the words can match twice.

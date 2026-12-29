@@ -4,6 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 import {
   APP_PORT,
   APP_URL,
+  isGstRegistered,
   localAppEnv,
   RAZORPAY_PORT,
   REDIS_REST_PORT,
@@ -11,6 +12,8 @@ import {
 
 // Refuses a database or Redis on another machine before anything starts.
 const env = localAppEnv();
+// One run serves the app in one GST regime, and only the registered one bills organisations.
+const suite = isGstRegistered() ? "organisations" : "local";
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -21,7 +24,12 @@ export default defineConfig({
   retries: 0,
   timeout: 90_000,
   expect: { timeout: 20_000 },
-  reporter: [["list"], ["html", { open: "never" }]],
+  // A folder for each suite, so the second run keeps what the first one left.
+  outputDir: `test-results/${suite}`,
+  reporter: [
+    ["list"],
+    ["html", { open: "never", outputFolder: `playwright-report/${suite}` }],
+  ],
   globalSetup: "./tests/e2e/support/global-setup.ts",
   use: {
     baseURL: APP_URL,
@@ -32,8 +40,8 @@ export default defineConfig({
   },
   projects: [
     {
-      name: "local",
-      testDir: "./tests/e2e/local",
+      name: suite,
+      testDir: `./tests/e2e/${suite}`,
       use: { ...devices["Desktop Chrome"] },
     },
   ],

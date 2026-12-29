@@ -1,5 +1,10 @@
 /** Writes the fixture in `people.ts` into an empty, migrated database. */
-import { type BookingMode, DayOfWeek, type PrismaClient } from "@prisma/client";
+import {
+  type BookingMode,
+  DayOfWeek,
+  type Prisma,
+  type PrismaClient,
+} from "@prisma/client";
 import bcrypt from "bcrypt";
 import { symmetricEncrypt } from "better-auth/crypto";
 
@@ -10,6 +15,7 @@ import {
   APPROVED_PLAN,
   ASKING_LEARNER,
   BUYING_LEARNER,
+  CLASS_BUYER,
   CLASS_HOST,
   CLASS_LEARNER,
   DECLINED_PLAN,
@@ -21,33 +27,47 @@ import {
   HOURS_PLAN,
   INVITEE,
   LEARNER,
+  MENTEE,
+  MENTOR,
   MOVABLE_PLAN,
   MOVING_EXPERT,
   MOVING_LEARNER,
   NOTICES_LEARNER,
   ORG_OWNER,
   ORGANISATION,
+  PAID_CLASS,
+  PAID_CLASS_HOST,
   PAID_EXPERT,
+  PAID_MENTORSHIP,
   PAID_PLAN,
+  PAID_REQUEST_EXPERT,
+  PAID_REQUEST_PLAN,
+  PAID_WEBINAR,
+  PAID_WEBINAR_HOST,
   PASSWORD,
   PROFILE_EXPERT,
   PROFILE_PLAN,
   REFUNDABLE_PLAN,
+  REQUEST_BUYER,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
   TRIAL_EXPERT,
   TRIAL_LEARNER,
   TRIAL_PLAN,
   UNONBOARDED_LEARNER,
+  WEBINAR_BUYER,
   WEBINAR_HOST,
   WEBINAR_LEARNER,
   STAFF,
 } from "./people";
+import { seedOrganisations } from "./seed-organisations";
+
+type Person = { name: string; email: string; phone?: string };
 
 /** A verified account with a password and the consents sign-up records, onboarded unless told otherwise. */
 async function person(
   db: PrismaClient,
-  { name, email }: { name: string; email: string },
+  { name, email, phone }: Person,
   passwordHash: string,
   { onboarded = true }: { onboarded?: boolean } = {},
 ) {
@@ -56,6 +76,7 @@ async function person(
     data: {
       name,
       email,
+      phone,
       emailVerified: true,
       ...(onboarded && {
         onboardingCompleted: true,
@@ -134,7 +155,7 @@ async function verifiedExpert(
   }: {
     windows?: typeof EVERY_DAY;
     bookingMode?: BookingMode;
-    mentorshipPlans?: (typeof TRIAL_PLAN)[];
+    mentorshipPlans?: Prisma.MentorshipPlanCreateWithoutExpertProfileInput[];
   } = {},
 ) {
   const user = await person(db, who, passwordHash);
@@ -157,20 +178,29 @@ async function verifiedExpert(
   });
 }
 
-/** A published webinar with one session ten days out, which its host is already seated on. */
-async function freeWebinar(
+const HOUR_MS = 60 * 60 * 1000;
+/** Soon enough that a learner's leave no longer returns everything, and late enough to outlast the run. */
+const halfADayFromNow = () => new Date(Date.now() + 12 * HOUR_MS);
+
+/** 12:00 UTC, which is 17:30 in India, this many days from now. */
+function daysFromNow(days: number, minutes = 0): Date {
+  const day = new Date();
+  day.setUTCDate(day.getUTCDate() + days);
+  day.setUTCHours(12, minutes, 0, 0);
+  return day;
+}
+
+/** A published webinar with one session, which its host is already seated on. */
+async function publishedWebinar(
   db: PrismaClient,
   host: { id: string; userId: string },
+  plan: typeof FREE_WEBINAR,
+  startsAt: Date,
 ) {
-  const startsAt = new Date();
-  startsAt.setUTCDate(startsAt.getUTCDate() + 10);
-  startsAt.setUTCHours(12, 0, 0, 0);
-  const endsAt = new Date(
-    startsAt.getTime() + FREE_WEBINAR.durationInHours * 60 * 60 * 1000,
-  );
+  const endsAt = new Date(startsAt.getTime() + plan.durationInHours * HOUR_MS);
   await db.webinarPlan.create({
     data: {
-      ...FREE_WEBINAR,
+      ...plan,
       expertProfileId: host.id,
       webinars: {
         create: {
@@ -202,26 +232,25 @@ async function freeWebinar(
   });
 }
 
-/** A published class with every session placed, a week apart from next week at 18:00 in India. */
-async function freeClass(
+/** A published class with every session placed, a week apart. */
+async function publishedClass(
   db: PrismaClient,
   host: { id: string; userId: string },
+  terms: typeof FREE_CLASS,
+  first: Date,
 ) {
-  const first = new Date();
-  first.setUTCHours(12, 30, 0, 0);
-  const hourMs = 60 * 60 * 1000;
-  const sessions = Array.from({ length: FREE_CLASS.totalSessions }, (_, i) => {
-    const startsAt = new Date(first.getTime() + (i + 1) * 7 * 24 * hourMs);
+  const sessions = Array.from({ length: terms.totalSessions }, (_, i) => {
+    const startsAt = new Date(first.getTime() + i * 7 * 24 * HOUR_MS);
     return {
       ordinal: i + 1,
       startsAt,
-      endsAt: new Date(startsAt.getTime() + hourMs),
+      endsAt: new Date(startsAt.getTime() + HOUR_MS),
       expertProfileId: host.id,
     };
   });
   const plan = await db.classPlan.create({
     data: {
-      ...FREE_CLASS,
+      ...terms,
       description: "Practise speaking to a room, a little every week.",
       expertProfileId: host.id,
     },
@@ -251,7 +280,7 @@ export async function seed(db: PrismaClient): Promise<void> {
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
   await seedStaff(db, STAFF, passwordHash);
 
-  const learner = async (who: { name: string; email: string }) => {
+  const learner = async (who: Person) => {
     const user = await person(db, who, passwordHash);
     await db.learnerProfile.create({ data: { userId: user.id } });
     return user;
@@ -267,6 +296,10 @@ export async function seed(db: PrismaClient): Promise<void> {
     INVITEE,
     ASKING_LEARNER,
     BUYING_LEARNER,
+    CLASS_BUYER,
+    WEBINAR_BUYER,
+    MENTEE,
+    REQUEST_BUYER,
   ]) {
     await learner(who);
   }
@@ -317,12 +350,47 @@ export async function seed(db: PrismaClient): Promise<void> {
   await verifiedExpert(db, PROFILE_EXPERT, passwordHash, domain.id, [
     PROFILE_PLAN,
   ]);
-  await freeWebinar(
+  await verifiedExpert(db, MENTOR, passwordHash, domain.id, [], {
+    mentorshipPlans: [PAID_MENTORSHIP],
+  });
+  await verifiedExpert(
     db,
-    await verifiedExpert(db, WEBINAR_HOST, passwordHash, domain.id, []),
+    PAID_REQUEST_EXPERT,
+    passwordHash,
+    domain.id,
+    [PAID_REQUEST_PLAN],
+    { bookingMode: "REQUEST" },
   );
-  await freeClass(
+  const host = (who: Person) =>
+    verifiedExpert(db, who, passwordHash, domain.id, []);
+  await publishedWebinar(
     db,
-    await verifiedExpert(db, CLASS_HOST, passwordHash, domain.id, []),
+    await host(WEBINAR_HOST),
+    FREE_WEBINAR,
+    daysFromNow(10),
   );
+  await publishedClass(
+    db,
+    await host(CLASS_HOST),
+    FREE_CLASS,
+    daysFromNow(7, 30),
+  );
+  await publishedWebinar(
+    db,
+    await host(PAID_WEBINAR_HOST),
+    PAID_WEBINAR,
+    halfADayFromNow(),
+  );
+  await publishedClass(
+    db,
+    await host(PAID_CLASS_HOST),
+    PAID_CLASS,
+    halfADayFromNow(),
+  );
+
+  await seedOrganisations(db, {
+    learner,
+    expert: (who, plan) =>
+      verifiedExpert(db, who, passwordHash, domain.id, [plan]),
+  });
 }
