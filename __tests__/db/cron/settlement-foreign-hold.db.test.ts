@@ -185,13 +185,13 @@ it("a checkpoint saved while another run takes the lease over is not lost: the r
       .poll(
         async () =>
           (
-            await prisma.$queryRaw<{ waiting: bigint }[]>`
-              SELECT count(*) AS waiting FROM pg_stat_activity
+            await prisma.$queryRaw<{ waiting: number }[]>`
+              SELECT count(*)::int AS waiting FROM pg_stat_activity
               WHERE wait_event_type = 'Lock' AND query LIKE '%SystemJobExecution%'`
           )[0].waiting,
         { timeout: 4_000 },
       )
-      .toBe(1n);
+      .toBe(1);
   });
 
   expect(await taking).toBeInstanceOf(CronLockHeldError);
