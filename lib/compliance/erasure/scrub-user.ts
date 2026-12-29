@@ -952,10 +952,11 @@ async function storedFilesOutcome(
   userId: string,
   failures: string[],
   startedAt: Date,
+  stagedAt?: Date,
 ): Promise<VendorStepOutcome> {
   if (failures.length > 0) return outcomeOf(failures);
   try {
-    const until = await storedFilesConfirmableAt(db, userId);
+    const until = await storedFilesConfirmableAt(db, userId, stagedAt);
     if (startedAt >= until) return { kind: "sent" };
     return {
       kind: "held",
@@ -1020,10 +1021,11 @@ async function retryErasedUserVendorCleanup(
   return vendorFailures;
 }
 
-/** The retry sweep's STORAGE step: one deletion pass and the outcome to record for it. */
+/** The retry sweep's STORAGE step, staged at `stagedAt`: one deletion pass and the outcome to record for it. */
 export async function redriveErasedUserStoredFiles(
   prisma: Db,
   userId: string,
+  stagedAt?: Date,
 ): Promise<VendorStepOutcome> {
   const startedAt = new Date();
   const erased = await prisma.user.findUnique({
@@ -1035,7 +1037,7 @@ export async function redriveErasedUserStoredFiles(
     userId,
     erased ?? { image: null, profileDisplayImage: null, pseudonymousId: null },
   );
-  return storedFilesOutcome(prisma, userId, failures, startedAt);
+  return storedFilesOutcome(prisma, userId, failures, startedAt, stagedAt);
 }
 
 /**

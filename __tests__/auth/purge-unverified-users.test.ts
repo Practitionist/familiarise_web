@@ -7,14 +7,12 @@ const mockFindMany = vi.hoisted(() => vi.fn());
 const mockDeleteMany = vi.hoisted(() => vi.fn());
 const mockReport = vi.hoisted(() => vi.fn());
 const mockRemoveSubscriber = vi.hoisted(() => vi.fn());
-const mockPurgeFiles = vi.hoisted(() =>
-  vi.fn(async (_db: unknown, _id: string): Promise<string[]> => []),
-);
 const mockTx = vi.hoisted(() => ({
   $queryRaw: vi.fn(),
   user: { findFirst: vi.fn(), deleteMany: vi.fn() },
   invitation: { findFirst: vi.fn() },
   consentArtifact: { findFirst: vi.fn(), updateMany: vi.fn() },
+  erasureRequest: { create: vi.fn() },
 }));
 const mockStamp = vi.hoisted(() => vi.fn());
 const mockScrubMail = vi.hoisted(() => vi.fn());
@@ -27,6 +25,7 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...args: unknown[]) => mockFindMany(...args),
       deleteMany: (...args: unknown[]) => mockDeleteMany(...args),
     },
+    $queryRaw: async () => [],
     $transaction: (run: (tx: unknown) => unknown) => run(mockTx),
   },
 }));
@@ -48,9 +47,6 @@ vi.mock("../../lib/compliance/dpdp", () => ({
 }));
 vi.mock("../../lib/compliance/erasure/mail-footprint", () => ({
   scrubMailFootprintTx: (...args: unknown[]) => mockScrubMail(...args),
-}));
-vi.mock("../../lib/compliance/erasure/profile-files", () => ({
-  purgeProfileFiles: (db: unknown, id: string) => mockPurgeFiles(db, id),
 }));
 vi.mock("../../lib/compliance/erasure/scrub-user", () => ({
   derivePseudonym: (id: string) => `pseudonym:${id}`,
@@ -136,14 +132,13 @@ describe("a verified account that never finished onboarding", () => {
   beforeEach(() => {
     mockFindMany.mockResolvedValue([{ id: "u1", emailVerified: true }]);
     mockRemoveSubscriber.mockResolvedValue(undefined);
-    mockPurgeFiles.mockResolvedValue([]);
     mockTx.user.findFirst.mockResolvedValue({ email: "asha@example.com" });
     mockTx.invitation.findFirst.mockResolvedValue(null);
     mockTx.consentArtifact.findFirst.mockResolvedValue({ id: "c1" });
     mockTx.user.deleteMany.mockResolvedValue({ count: 1 });
   });
 
-  it("is deleted under the predicate, with its files, and its consent record outlives it", async () => {
+  it("is deleted under the predicate, its files are staged with it, and its consent record outlives it", async () => {
     await expect(run()).resolves.toMatchObject({ success: true, purged: 1 });
 
     expect(mockTx.user.deleteMany.mock.calls[0][0].where).toEqual({
@@ -157,7 +152,10 @@ describe("a verified account that never finished onboarding", () => {
     expect(mockStamp).toHaveBeenCalledWith([{ sessions: ["s1"] }], {
       forgetUser: true,
     });
-    expect(mockPurgeFiles).toHaveBeenCalledWith(expect.anything(), "u1");
+    expect(mockTx.erasureRequest.create.mock.calls[0][0].data).toMatchObject({
+      status: "IN_PROGRESS",
+      vendorErasureRetries: { create: { vendor: "STORAGE", vendorRef: "u1" } },
+    });
   });
 
   it.each([
@@ -191,20 +189,6 @@ describe("a verified account that never finished onboarding", () => {
     await expect(run()).resolves.toMatchObject({ success: true, purged: 0 });
 
     expect(mockTx.user.deleteMany).not.toHaveBeenCalled();
-  });
-
-  it("stops the run when its files cannot be deleted, so no other account loses the rows naming them", async () => {
-    mockFindMany.mockResolvedValue([
-      { id: "u1", emailVerified: true },
-      { id: "u2", emailVerified: true },
-    ]);
-    mockPurgeFiles.mockResolvedValue(["profile-images: not confirmed"]);
-
-    await expect(run()).resolves.toMatchObject({ scanned: 2, purged: 1 });
-
-    expect(mockReport.mock.calls[0][1].extra).toMatchObject({
-      fileUserIds: ["u1"],
-    });
   });
 });
 

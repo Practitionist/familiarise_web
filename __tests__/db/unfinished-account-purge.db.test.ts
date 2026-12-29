@@ -11,12 +11,6 @@ vi.mock("../../lib/novu/subscriber", () => ({
   removeSubscriber: vi.fn(async () => undefined),
   deleteSubscriber: vi.fn(async () => true),
 }));
-vi.mock("../../lib/compliance/erasure/profile-files", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../lib/compliance/erasure/profile-files")
-  >("../../lib/compliance/erasure/profile-files")),
-  purgeProfileFiles: vi.fn(async () => []),
-}));
 // The job's mutual exclusion is a lease the database tier need not hold.
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
   ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
@@ -70,15 +64,14 @@ it("deletes at 30 days, whatever the sign-in method, and never before or once on
   expect(await exists(onboarded.id)).toBe(true);
 });
 
-it("spares an account whose address has a pending invitation", async () => {
-  const invited = await account({ ageDays: 31 });
+async function invite(email: string) {
   const inviter = await account({ ageDays: 1, onboardingCompleted: true });
   const organization = await prisma.organization.create({
     data: { name: "Purge", slug: `purge-${randomUUID()}` },
   });
-  const invitation = await prisma.invitation.create({
+  return prisma.invitation.create({
     data: {
-      email: invited.email,
+      email,
       inviterId: inviter.id,
       organizationId: organization.id,
       role: "MEMBER",
@@ -87,6 +80,23 @@ it("spares an account whose address has a pending invitation", async () => {
       expiresAt: new Date(Date.now() + DAY),
     },
   });
+}
+
+it("reaches past invited accounts, however old, when the page is one account long", async () => {
+  // Older than any other row the shared database holds.
+  const invited = await account({ ageDays: 20_000 });
+  await invite(invited.email.toUpperCase());
+  const next = await account({ ageDays: 19_999 });
+
+  await purgeUnverifiedUsers({ limit: 1 });
+
+  expect(await exists(invited.id)).toBe(true);
+  expect(await exists(next.id)).toBe(false);
+});
+
+it("spares an account whose address has a pending invitation", async () => {
+  const invited = await account({ ageDays: 31 });
+  const invitation = await invite(invited.email);
 
   await purgeUnverifiedUsers();
   expect(await exists(invited.id)).toBe(true);

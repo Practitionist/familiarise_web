@@ -11,7 +11,7 @@ import {
 } from "@/lib/auth/unfinished-account";
 import { checkConsent, withdrawConsent } from "@/lib/compliance/dpdp";
 import { scrubMailFootprintTx } from "@/lib/compliance/erasure/mail-footprint";
-import { purgeProfileFiles } from "@/lib/compliance/erasure/profile-files";
+import { stageRemovedAccountFilesTx } from "@/lib/compliance/erasure/request-completion";
 import { derivePseudonym } from "@/lib/compliance/erasure/scrub-user";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { removeSubscriber } from "@/lib/novu/subscriber";
@@ -87,10 +87,24 @@ export function unfinishedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
   };
 }
 
+/** Verified, unfinished accounts past the window whose address has a pending invitation. */
+async function invitedUnfinishedUserIds(now: Date): Promise<string[]> {
+  const rows = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT u."id" FROM "User" u
+    WHERE u."emailVerified" AND NOT u."onboardingCompleted"
+      AND u."createdAt" < ${daysBefore(now, UNFINISHED_ACCOUNT_TTL_DAYS)}
+      AND EXISTS (
+        SELECT 1 FROM "Invitation" i
+        WHERE lower(i."email") = lower(u."email")
+          AND i."status" = 'PENDING' AND i."expiresAt" > ${now})`;
+  return rows.map(({ id }) => id);
+}
+
 /**
  * Deletes one verified, unfinished account and answers whether it did. The rows
  * that outlive it lose their link to the person: consent artifacts are withdrawn
- * and keep a pseudonymous subject, and the access log keeps its 180 days.
+ * and keep a pseudonymous subject, and the access log keeps its 180 days. Its
+ * uploaded files are left to the erasure retry sweep, staged with the delete.
  */
 async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
   const where = { ...unfinishedUserPurgeWhere(now), id };
@@ -133,6 +147,11 @@ async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
     // Rolls the consent and session writes back with it.
     if (count === 0) throw new Error("The account no longer qualifies");
     await detachSessionAccessLogs(tx, id);
+    await stageRemovedAccountFilesTx(
+      tx,
+      id,
+      "Files of an account that never finished onboarding",
+    );
     return sessions.ended;
   });
   if (!ended) return false;
@@ -162,8 +181,15 @@ export async function purgeUnverifiedUsers(
     async () => {
       const now = opts.now ?? new Date();
       const unverified = unverifiedUserPurgeWhere(now);
+      // Left out before the limit: spared accounts would fill the oldest-first page on every run.
+      const invited = await invitedUnfinishedUserIds(now);
       const candidates = await prisma.user.findMany({
-        where: { OR: [unverified, unfinishedUserPurgeWhere(now)] },
+        where: {
+          OR: [
+            unverified,
+            { ...unfinishedUserPurgeWhere(now), id: { notIn: invited } },
+          ],
+        },
         select: { id: true, emailVerified: true },
         orderBy: { createdAt: "asc" },
         take: opts.limit ?? DEFAULT_PURGE_LIMIT,
@@ -172,7 +198,6 @@ export async function purgeUnverifiedUsers(
       let purged = 0;
       const failures: string[] = [];
       const subscriberFailures: string[] = [];
-      const fileFailures: string[] = [];
       for (const { id, emailVerified } of candidates) {
         if (Date.now() - startedAt >= START_BUDGET_MS) break;
         let deleted = false;
@@ -188,19 +213,9 @@ export async function purgeUnverifiedUsers(
         purged += 1;
         // Best effort: users synced before verification gated Novu still have one.
         await removeSubscriber(id).catch(() => subscriberFailures.push(id));
-        // Uploads need a session, so only a verified account can have left any.
-        if (emailVerified && (await purgeProfileFiles(prisma, id)).length > 0) {
-          fileFailures.push(id);
-          // Storage is failing: the rest keep the rows that name their files.
-          break;
-        }
       }
 
-      if (
-        failures.length > 0 ||
-        subscriberFailures.length > 0 ||
-        fileFailures.length > 0
-      ) {
+      if (failures.length > 0 || subscriberFailures.length > 0) {
         reportSentryMessage("UNVERIFIED_USER_PURGE_FAILURES", {
           subsystem: "auth",
           level: "warning",
@@ -209,7 +224,6 @@ export async function purgeUnverifiedUsers(
             userIds: failures.slice(0, 20),
             subscriberDeleteFailed: subscriberFailures.length,
             subscriberUserIds: subscriberFailures.slice(0, 20),
-            fileUserIds: fileFailures,
           },
         });
       }
