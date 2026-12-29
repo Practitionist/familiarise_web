@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
+import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
@@ -110,6 +111,12 @@ describe.each(Object.keys(GOES))("a learner who %s", (how) => {
     await releaseEarningsFromHold();
     expect((await pay(w))[0]).toEqual(["READY", SHARE]);
 
+    // The staff limit judges the ₹1,500 the ruling is about to send.
+    expect(
+      await sessionRefundCharges(prisma, w.cls.occurrenceIds[0], "CUT_SHORT"),
+    ).toEqual([
+      expect.objectContaining({ paymentId: w.seat.paymentId, newPaise: UNIT }),
+    ]);
     await ruled(w.cls, 1, "CUT_SHORT");
     expect((await pay(w))[0]).toEqual(["PENDING", SHARE]);
 

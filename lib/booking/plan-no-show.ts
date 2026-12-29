@@ -197,6 +197,7 @@ export async function applyPlanNoShowTx(
   },
 ): Promise<PlanNoShowApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
+    relationLoadStrategy: "join",
     where: { id: args.occurrenceId },
     select: PLAN_NO_SHOW_SELECT,
   });
@@ -311,6 +312,7 @@ export async function oweCancelledPlanVoidTx(
   occurrenceId: string,
 ): Promise<PlanNoShowApplied | null> {
   const occ = await tx.appointmentOccurrence.findUnique({
+    relationLoadStrategy: "join",
     where: { id: occurrenceId },
     select: PLAN_NO_SHOW_SELECT,
   });
