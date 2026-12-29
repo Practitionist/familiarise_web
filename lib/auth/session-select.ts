@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 import { deriveDeviceLabel } from "@/lib/auth/device-label";
+import prisma from "@/lib/prisma";
 
 /**
  * The session visibility boundary; see docs/authentication/architecture.md.
@@ -57,5 +58,32 @@ export function toPublicSession(
     lastSeenAt: row.updatedAt,
     expiresAt: row.expiresAt,
     isCurrent: currentSessionId !== undefined && row.id === currentSessionId,
+  };
+}
+
+const activeSessionsOf = (userId: string) => ({
+  userId,
+  expiresAt: { gt: new Date() },
+});
+
+export const countActiveSessions = (userId: string) =>
+  prisma.session.count({ where: activeSessionsOf(userId) });
+
+/** One page of a user's unexpired sessions, newest first; `cursor` is the last id of the page before. */
+export async function readActiveSessions(
+  userId: string,
+  page: { limit: number; cursor?: string; currentSessionId: string },
+): Promise<{ sessions: PublicSession[]; nextCursor: string | null }> {
+  const rows = await prisma.session.findMany({
+    where: activeSessionsOf(userId),
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: page.limit + 1,
+    ...(page.cursor ? { cursor: { id: page.cursor }, skip: 1 } : {}),
+    select: SESSION_PUBLIC_SELECT,
+  });
+  const shown = rows.slice(0, page.limit);
+  return {
+    sessions: shown.map((row) => toPublicSession(row, page.currentSessionId)),
+    nextCursor: rows.length > page.limit ? shown[shown.length - 1].id : null,
   };
 }

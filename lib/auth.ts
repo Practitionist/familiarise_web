@@ -1,7 +1,6 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { nextCookies } from "better-auth/next-js";
 import { admin, customSession, emailOTP, twoFactor } from "better-auth/plugins";
 import { adminAc, userAc, defaultAc } from "better-auth/plugins/admin/access";
 import { sso } from "@better-auth/sso";
@@ -34,6 +33,7 @@ import {
   welcomeVerifiedUser,
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
+import { browserCookies } from "@/lib/auth/browser-cookies";
 import { corePolicy } from "@/lib/auth/core-policy";
 import { socialIdentityPolicy } from "@/lib/auth/identity-policy";
 import { verificationPassword } from "@/lib/auth/verification-password";
@@ -105,6 +105,7 @@ import {
   refusePasskeyOfEndedSession,
 } from "@/lib/auth/passkey-policy";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { isMobileRequest } from "@/lib/mobile/v1/request-scope";
 import {
   isSentryIdentityEnabled,
   resolveSentryUserId,
@@ -115,6 +116,8 @@ import {
 const staffAc = defaultAc.newRole({
   user: ["list", "get"],
 });
+
+const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
@@ -221,6 +224,14 @@ export const auth = betterAuth({
         throw new APIError("BAD_REQUEST", {
           message: "organizationSlug is not supported",
         });
+      }
+      // Only the app sends an ID token, through a door that requires its nonce and takes it once.
+      if (
+        ID_TOKEN_PATHS.has(ctx.path ?? "") &&
+        ctx.body?.idToken &&
+        !isMobileRequest()
+      ) {
+        throw new APIError("NOT_FOUND");
       }
       await assertTwoFactorRequestPolicy(ctx);
       await assertOperatorMayEnableTwoFactor(ctx);
@@ -470,6 +481,13 @@ export const auth = betterAuth({
             select: { email: true, role: true, twoFactorEnabled: true },
           });
 
+          // Before the row exists: the app has no second factor for staff.
+          if (isMobileRequest() && isBackofficeRole(user?.role)) {
+            throw new APIError("FORBIDDEN", {
+              message: "Staff and admin accounts sign in on the web.",
+              code: "OPERATOR_ACCOUNT_WEB_ONLY",
+            });
+          }
           if (refusesOperatorSession(user?.role, ctx?.path)) {
             throw new APIError("FORBIDDEN", {
               message:
@@ -781,7 +799,7 @@ export const auth = betterAuth({
         session: publicSession(session),
       };
     }),
-    nextCookies(), // Must be last
+    browserCookies(), // Must be last
   ],
 });
 

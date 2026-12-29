@@ -18,6 +18,8 @@ export function deriveDeviceLabel(
     return "Unknown device";
   }
   const ua = userAgent;
+  const app = detectApp(ua);
+  if (app) return app;
 
   const os = detectOs(ua);
   const browser = detectBrowser(ua);
@@ -27,6 +29,19 @@ export function deriveDeviceLabel(
   if (browser === "Unknown browser") return os;
   if (os === "Unknown OS") return browser;
   return `${browser} on ${os}`;
+}
+
+/**
+ * The app sends `Familiarise/1.0.0 (Android 14; Google Pixel 8)`, so it can be
+ * named with its phone, or with the system when the phone is not known.
+ */
+function detectApp(ua: string): string | null {
+  const parts = /^Familiarise\/\S+ \(([^;()]*)(?:; ([^;()]*))?\)$/.exec(ua);
+  if (!parts) return null;
+  const phone = parts[2]?.trim().slice(0, 60);
+  if (phone) return `Familiarise app on ${phone}`;
+  const system = /^(Android|iOS)\b/.exec(parts[1])?.[1];
+  return system ? `Familiarise app on ${system}` : "Familiarise app";
 }
 
 function detectOs(ua: string): string {

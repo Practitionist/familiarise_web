@@ -2,6 +2,7 @@ import type { BetterAuthPlugin } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { z } from "zod";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
+import { isMobileRequest } from "@/lib/mobile/v1/request-scope";
 
 export const VERIFY_EMAIL_PATH = "/email-otp/verify-email";
 
@@ -46,7 +47,15 @@ export const verificationPassword = {
                 password: given.data.password,
               })
             : (await ctx.context.password.hash(given.data.password), false);
-          if (matches) return;
+          if (matches) {
+            // Told only to somebody with the password: this limit exists for real accounts alone.
+            if (isMobileRequest()) {
+              const { assertCodeTriesLeft } =
+                await import("@/lib/mobile/v1/limits");
+              await assertCodeTriesLeft(email);
+            }
+            return;
+          }
           await signInThrottle.recordFailure(email, networkPrefix(ctx.headers));
           throw new APIError("UNAUTHORIZED", {
             code: "VERIFICATION_PASSWORD_MISMATCH",

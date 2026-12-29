@@ -147,7 +147,7 @@ describe.each([
       const doorPid = await holder.waiterAtGate();
       const handed = issue({ paymentId: seat.paymentId, amountPaise: UNIT });
       const behind = await holder.waiterBehind(doorPid);
-      expect(behind.query).toMatch(/INSERT INTO "public"."Refund"/);
+      expect(behind.query).toMatch(/FROM "Payment".*FOR UPDATE/);
       await holder.letGo("release");
       await released;
       expect((await handed).status).toBe(200);

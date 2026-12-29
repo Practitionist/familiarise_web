@@ -9,6 +9,13 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock("../../lib/payments/ledger/post", () => ({
   postLedgerTxn: (...a: unknown[]) => mockPostLedgerTxn(...a),
 }));

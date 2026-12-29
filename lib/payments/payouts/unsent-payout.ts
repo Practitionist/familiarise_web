@@ -6,10 +6,10 @@ import type { Tx } from "@/lib/prisma";
 export const OPEN_PAYOUT_STATUSES = ["PENDING", "APPROVED"] as const;
 
 /** An open payout nothing was ever sent for: never claimed, no gateway payout bound. */
-export const NEVER_SENT = { retryCount: 0 } as const;
+const NEVER_SENT = { retryCount: 0 } as const;
 
 /** Nothing was sent for it: open and never claimed, or claimed with its first gateway request not started. The send-start mark writes the same row, so one of the two wins. */
-export const UNSENT = {
+const UNSENT = {
   OR: [
     { status: { in: [...OPEN_PAYOUT_STATUSES] }, ...NEVER_SENT },
     {
@@ -107,4 +107,21 @@ export async function lockPayoutsOf(
     await tx.$queryRaw`SELECT id FROM "OrganizationPayout" WHERE id = ANY(${org}::uuid[]) ORDER BY id FOR NO KEY UPDATE`;
   }
   return { expert, org };
+}
+
+/** Whether the bank has, or may have, any of these payouts. Read them locked ({@link lockPayoutsOf}), so the answer stands. */
+export async function anyMayBeSent(
+  tx: Pick<Tx, "expertPayout" | "organizationPayout">,
+  { expert, org }: { expert: string[]; org: string[] },
+): Promise<boolean> {
+  const id = { id: true } as const;
+  const unsentExpert = await tx.expertPayout.findMany({
+    where: { id: { in: expert }, ...UNSENT_EXPERT_PAYOUT },
+    select: id,
+  });
+  const unsentOrg = await tx.organizationPayout.findMany({
+    where: { id: { in: org }, ...UNSENT_ORG_PAYOUT },
+    select: id,
+  });
+  return unsentExpert.length < expert.length || unsentOrg.length < org.length;
 }

@@ -1,34 +1,14 @@
 import type { BetterAuthOptions } from "better-auth";
 import { getOAuthState, isAPIError } from "better-auth/api";
-import { z } from "zod";
 import prisma from "@/lib/prisma";
+import { mobileGoogleRefusal } from "@/lib/auth/mobile-google-policy";
+import { providerOwnsMailbox } from "@/lib/auth/provider-mailbox";
+import { isMobileRequest } from "@/lib/mobile/v1/request-scope";
 import { assertSsoSessionAllowed } from "@/lib/sso/enforce-session";
 
 type ValidateUserInfo = NonNullable<
   NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]
 >;
-
-const GoogleClaimsSchema = z.object({
-  email: z.string(),
-  hd: z.string().min(1).optional(),
-});
-
-/**
- * Whether the provider itself runs the mailbox it vouches for. Google does for
- * gmail.com (googlemail.com is the same mailbox) and for a Workspace domain (`hd`); a Google account on any other
- * address, and every LinkedIn account, only once confirmed it by mail.
- */
-export function providerOwnsMailbox(
-  providerId: string,
-  profile: Record<string, unknown> | undefined,
-): boolean {
-  if (providerId !== "google") return false;
-  const claims = GoogleClaimsSchema.safeParse(profile);
-  if (!claims.success) return false;
-  return (
-    !!claims.data.hd || /@(gmail|googlemail)\.com$/i.test(claims.data.email)
-  );
-}
 
 /** Connecting a provider from account settings, where a session already proves the account. */
 async function isLinkFromSettings(path: string | undefined): Promise<boolean> {
@@ -45,6 +25,11 @@ export const socialIdentityPolicy: ValidateUserInfo = async (
   ctx,
 ) => {
   if (!source.oauth || source.method !== "oauth") return;
+  const mobile = isMobileRequest();
+  if (mobile) {
+    const refused = await mobileGoogleRefusal({ user, source }, ctx);
+    if (refused) return refused;
+  }
   if (source.action === "sign-in") return;
   if (user.emailVerified !== true) {
     return {
@@ -64,6 +49,13 @@ export const socialIdentityPolicy: ValidateUserInfo = async (
     return {
       error: "SSO_REQUIRED",
       errorDescription: refusal.body?.message,
+    };
+  }
+  if (mobile && source.action === "create-user") {
+    return {
+      error: "NO_ACCOUNT_FOR_GOOGLE",
+      errorDescription:
+        "No account uses this Google sign-in yet. Create your account with your email, or on the web.",
     };
   }
   if (

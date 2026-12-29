@@ -5,9 +5,9 @@ import type { Tx } from "@/lib/prisma";
 import { releaseClawbackRecovery } from "./clawback-recovery";
 import {
   lockPayoutsOf,
-  NEVER_SENT,
   OPEN_PAYOUT_STATUSES,
-  UNSENT,
+  UNSENT_EXPERT_PAYOUT,
+  UNSENT_ORG_PAYOUT,
 } from "./unsent-payout";
 
 /** A payout cancelled, or returned before it completed, withheld nothing. A FAILED one keeps its staged amounts, because the gateway may still confirm it. */
@@ -35,13 +35,7 @@ const ORG_CLAIM_UNDONE = {
   sentFundAccountId: null,
 } satisfies Prisma.OrganizationPayoutUpdateManyMutationInput;
 
-/**
- * Cancels every PENDING or APPROVED payout that batched one of the payment's
- * earnings, so a hold can freeze them. Only a payout this CAS cancelled hands
- * its earnings back to READY. A PROCESSING payout is left untouched, and so is
- * an open one that was claimed before or carries a gateway id: it may have
- * reached the gateway, so it keeps its earnings and is reported.
- */
+/** {@link cancelOpenPayoutsForPayments} for one payment. */
 export async function cancelOpenPayoutsForPayment(
   tx: Tx,
   paymentId: string,
@@ -51,35 +45,24 @@ export async function cancelOpenPayoutsForPayment(
 }
 
 /**
- * The same cancel over many payments in one pass, for a door that gates a whole roster. With `claimedUnsent` it
- * also cancels a claimed payout whose send has not started, and undoes what the claim wrote on it.
+ * Cancels every payout of these payments whose send has not started, claimed or not, and undoes what its claim wrote.
+ * Only a payout this compare-and-set cancelled hands its earnings back to READY; one whose send started keeps them.
+ * An open payout that was claimed before or carries a gateway id may have reached the bank: it is left and reported.
  */
 export async function cancelOpenPayoutsForPayments(
   tx: Tx,
   paymentIds: readonly string[],
   failureReason: string,
-  { claimedUnsent = false }: { claimedUnsent?: boolean } = {},
 ): Promise<{ expert: string[]; org: string[] }> {
   const { expert: expertPayoutIds, org: orgPayoutIds } = await lockPayoutsOf(
     tx,
     paymentIds,
   );
-  const cancellable = claimedUnsent
-    ? UNSENT
-    : { status: { in: [...OPEN_PAYOUT_STATUSES] }, ...NEVER_SENT };
   const expert: string[] = [];
   for (const id of expertPayoutIds) {
     const { count } = await tx.expertPayout.updateMany({
-      where: {
-        id,
-        ...cancellable,
-        providerPayoutId: null,
-      },
-      data: {
-        status: "CANCELLED",
-        failureReason,
-        ...(claimedUnsent ? EXPERT_CLAIM_UNDONE : {}),
-      },
+      where: { id, ...UNSENT_EXPERT_PAYOUT },
+      data: { status: "CANCELLED", failureReason, ...EXPERT_CLAIM_UNDONE },
     });
     if (count === 1) expert.push(id);
   }
@@ -94,16 +77,8 @@ export async function cancelOpenPayoutsForPayments(
   const org: string[] = [];
   for (const id of orgPayoutIds) {
     const { count } = await tx.organizationPayout.updateMany({
-      where: {
-        id,
-        ...cancellable,
-        gatewayPayoutId: null,
-      },
-      data: {
-        status: "CANCELLED",
-        failureReason,
-        ...(claimedUnsent ? ORG_CLAIM_UNDONE : {}),
-      },
+      where: { id, ...UNSENT_ORG_PAYOUT },
+      data: { status: "CANCELLED", failureReason, ...ORG_CLAIM_UNDONE },
     });
     if (count === 1) org.push(id);
   }
