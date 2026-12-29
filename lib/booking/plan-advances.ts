@@ -7,7 +7,7 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { namesKnownObligation } from "@/lib/payments/operations/refund-purpose";
-import { lockPayoutsOf } from "@/lib/payments/payouts/cancel-open-payouts";
+import { lockPayoutsOf } from "@/lib/payments/payouts/unsent-payout";
 import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import {

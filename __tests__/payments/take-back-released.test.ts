@@ -23,7 +23,7 @@ import { dateClassSeatPay } from "../../lib/payments/payouts/class-seat-pay";
 import {
   isUnsentPayout,
   UNSENT_EXPERT_PAYOUT,
-} from "../../lib/payments/payouts/cancel-open-payouts";
+} from "../../lib/payments/payouts/unsent-payout";
 import type { Tx } from "../../lib/prisma";
 
 const DAY = 24 * 3_600_000;

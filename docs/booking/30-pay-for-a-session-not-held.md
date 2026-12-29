@@ -12,7 +12,7 @@ A class pays its expert per session held and a mentorship per week of sessions h
 
 ## Pay the bank does not have is taken back
 
-The share returns to `PENDING` with no date when it is available, frozen by a hold, or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/cancel-open-payouts.ts`). That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
+The share returns to `PENDING` with no date when it is available, frozen by a hold, or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/unsent-payout.ts`). That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
 
 The cancel and the send's start mark (`markExpertSendStarting`, `markOrgSendStarting`) are compare-and-sets on the same payout row, so one of them wins. Example: ₹1,200 is claimed on Friday at 10:00, and its session is ruled not held a second later, before the request to the bank. Nothing is sent, and the next payout leaves it out. Had the request started first, the ₹1,200 would stay in it.
 
@@ -49,9 +49,9 @@ Example: ₹1,200 and ₹800 in one ₹2,000 payout belong to two sessions ruled
 
 ## Where in code
 
-| What                                        | Where                                                                          |
-| ------------------------------------------- | ------------------------------------------------------------------------------ |
-| Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `cancel-open-payouts.ts`         |
-| Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`    |
-| Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                    |
-| Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts` |
+| What                                        | Where                                                                                      |
+| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `unsent-payout.ts`, `cancel-open-payouts.ts` |
+| Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`                |
+| Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                                |
+| Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts`             |

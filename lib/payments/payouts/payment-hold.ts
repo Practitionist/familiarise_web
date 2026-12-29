@@ -7,10 +7,8 @@ import { EarningsHoldReason, EarningStatus } from "@prisma/client";
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
-import {
-  cancelOpenPayoutsForPayments,
-  lockPayoutsOf,
-} from "./cancel-open-payouts";
+import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import { lockPayoutsOf } from "./unsent-payout";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
