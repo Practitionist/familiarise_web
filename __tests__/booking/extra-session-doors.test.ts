@@ -683,7 +683,10 @@ describe("a mentorship's extra sessions", () => {
       mentorship: { ...table, findUniqueOrThrow: table.findUnique },
     };
     Object.assign(w.tx, parts);
-    Object.assign(prisma, parts);
+    // This learner is not an expert.
+    Object.assign(prisma, parts, {
+      expertProfile: { findMany: async () => [] },
+    });
     return { ...w, plan };
   }
   const addTo = (startsAt = TEN, minutes = 60) =>

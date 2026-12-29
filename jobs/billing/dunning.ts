@@ -29,7 +29,7 @@ import { getAppUrl } from "@/lib/url";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
-import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import {
   applyOrgInvoiceCapture,
   invoiceOutstandingPaise,
@@ -202,6 +202,9 @@ async function claimInvoiceGuarded(
   }
 }
 
+const heldForReview = () =>
+  new Error("Dunning held for a captured payment needing operator review");
+
 /** Recover retained captured orders before treating an invoice as unpaid. */
 async function recoverBeforeSuspension(
   inv: {
@@ -214,7 +217,7 @@ async function recoverBeforeSuspension(
   if (!inv.providerPaymentOrderId) return false;
   const remainingMs = deadline - Date.now();
   if (remainingMs <= 0) throw new Error("Dunning gateway read budget elapsed");
-  const holding = await readRazorpayOrderHolding(
+  const holding = await readHoldingParkingForeign(
     inv.providerPaymentOrderId,
     Math.min(5_000, remainingMs),
   );
@@ -222,6 +225,7 @@ async function recoverBeforeSuspension(
   if (holding.kind === "live") {
     throw new Error("Dunning held for an unsettled gateway payment");
   }
+  if (holding.kind === "foreign_parked") throw heldForReview();
   const outcome = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -254,9 +258,7 @@ async function recoverBeforeSuspension(
     ),
   );
   if (outcome.kind === "UNAPPLIED") {
-    throw new Error(
-      "Dunning held for a captured payment needing operator review",
-    );
+    throw heldForReview();
   }
   return true;
 }

@@ -9,10 +9,8 @@
  */
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import {
-  fetchRazorpayOrder,
-  readRazorpayOrderHolding,
-} from "@/lib/payments/core/razorpay";
+import { fetchRazorpayOrder } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
 import { reportSentryError } from "@/lib/observability/report";
 import {
@@ -26,8 +24,8 @@ const STANDALONE_ORDER_TYPES: ReadonlySet<string> = new Set([
 
 /**
  * Ask Razorpay what a standalone sale order holds and route a captured payment
- * to its handler exactly as the webhook would; "failed" means every attempt
- * on it failed. Throws when the gateway cannot answer.
+ * to its handler exactly as the webhook would, one not in INR included, which is
+ * parked; "failed" means every attempt on it failed. Throws when the gateway cannot answer.
  */
 export async function recoverStandaloneOrder(
   orderId: string,
@@ -37,8 +35,9 @@ export async function recoverStandaloneOrder(
     (order) => ({ order }),
     (error: unknown) => ({ error }),
   );
-  const holding = await readRazorpayOrderHolding(orderId);
+  const holding = await readHoldingParkingForeign(orderId);
   if (holding.kind === "empty") return holding.onlyFailed ? "failed" : "empty";
+  if (holding.kind === "foreign_parked") return "captured";
   if (holding.kind !== "captured") return holding.kind;
   const read = await orderRead;
   if ("error" in read) throw read.error;
@@ -52,7 +51,7 @@ export async function recoverStandaloneOrder(
     orderId,
     notes: order.notes,
     amountPaise: holding.amountPaise,
-    // readRazorpayOrderHolding admits only an INR capture.
+    // The holding names only an INR capture; one in another currency is parked above.
     currency: "INR",
     gatewayPaymentId: holding.paymentId,
     method: holding.method,

@@ -441,7 +441,7 @@ const SOURCES: readonly AttentionSource[] = [
   {
     key: "parkedCaptures",
     label: "Paid, but the booking didn’t finish",
-    todo: "Open the payment, then fix its booking or refund it.",
+    todo: "Open the payment. With no booking, refund it. With one, fix the booking or refund it.",
     runbook: "1-a-buyer-paid-but-has-no-booking",
     ...tableQueue({
       where: () => PARKED_CAPTURE_WHERE,

@@ -6,8 +6,9 @@
  * #812 §P0 — basePaise carve bookkeeping. FAILing a CHARGE_MEMBER side-charge
  * must return the carved basePaise to the org's parent accrual (restore);
  * the recovery edges (retry / late capture) must take it back out (recarve).
- * An already-invoiced parent must never have its leg silently diverged from
- * the issued document — those return "invoiced" for the caller to surface.
+ * A recarve whose base an issued invoice bills returns "invoiced" for the caller to
+ * surface; the restore after the parent was invoiced is
+ * `__tests__/db/enterprise/overage-base-next-invoice.db.test.ts`.
  */
 
 import { describe, expect, it, vi, type Mock } from "vitest";
@@ -110,6 +111,12 @@ function mockTx(opts: MockOpts = {}) {
       },
       payment: {
         findUnique: vi.fn().mockResolvedValue(parent),
+        // Nothing of the booking was refunded.
+        findUniqueOrThrow: vi
+          .fn()
+          .mockResolvedValue({ amountPaise: 1_000, refunds: [], disputes: [] }),
+        // No accrual of the base's own.
+        findFirst: vi.fn().mockResolvedValue(null),
         update: paymentUpdate,
         updateMany: paymentUpdateMany,
       },
@@ -119,6 +126,7 @@ function mockTx(opts: MockOpts = {}) {
         updateMany: legUpdateMany,
       },
       organizationInvoice: { updateMany: invoiceUpdateMany },
+      ledgerTransaction: { findFirst: vi.fn().mockResolvedValue(null) },
     } as never,
   };
 }
@@ -176,17 +184,6 @@ describe("restoreOverageBaseCarve", () => {
       preHoldStatus: null,
     });
     expect(last.holds.activeReasons("ce1")).toEqual([]);
-  });
-
-  it("returns invoiced (no leg writes) when the guarded parent update matches no row", async () => {
-    const m = mockTx({
-      parent: { id: "parent1", billableToOrgInvoiceId: "inv1" },
-      parentUpdateManyCount: 0,
-    });
-    await expect(
-      restoreOverageBaseCarve(m.tx, { overageEventId: "ov1" }),
-    ).resolves.toBe("invoiced");
-    expect(m.legUpdate).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -300,11 +297,15 @@ describe("recarveOverageBase", () => {
         count: a.where.source === "WALLET" ? 1 : 0,
       };
     });
-    t.ledgerEntry = {
-      findFirst: vi.fn().mockResolvedValue({ amountPaise: 100 }),
-    };
     t.ledgerTransaction = {
       findUnique: vi.fn().mockResolvedValue({ id: "booking-txn" }),
+      findFirst: vi.fn().mockResolvedValue({
+        entries: [
+          { amountPaise: 200, account: { kind: "WALLET" } },
+          { amountPaise: 100, account: { kind: "ORG_RECEIVABLE" } },
+        ],
+      }),
+      count: vi.fn().mockResolvedValue(0),
     };
     const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });
     t.billingAccount = { update: accountLock };

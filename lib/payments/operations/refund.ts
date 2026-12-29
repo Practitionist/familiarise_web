@@ -85,6 +85,7 @@ import {
 } from "@/lib/payments/core/types";
 import { walletCredit } from "@/lib/api/organizations/wallet";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
+import { lowerBaseAccrualsAfterRefund } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
@@ -482,6 +483,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentStatus: true,
       paymentGateway: true,
       paymentIntent: true,
+      gatewayPaymentId: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -830,6 +832,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   try {
     gateway = await createRefund({
       paymentIntentId: payment.paymentIntent,
+      capturedPaymentId: payment.gatewayPaymentId,
       ...reservedRefundRequest({
         id: reserved.id,
         amountPaise: requested,
@@ -1681,7 +1684,7 @@ async function reverseSettledRefund(
   if (payment.bookingUtilization) {
     // The helper sizes both the engagements and the money-meter from the
     // refund's share of the payment's current sale.
-    await reverseBookingUtilization(tx, {
+    const { fullyReversed } = await reverseBookingUtilization(tx, {
       paymentId: payment.id,
       reason: input.reason,
       refundRatio: {
@@ -1689,6 +1692,8 @@ async function reverseSettledRefund(
         paymentAmountPaise: payment.amountPaise,
       },
     });
+    // A full reversal has already taken every unbilled base off.
+    if (!fullyReversed) await lowerBaseAccrualsAfterRefund(tx, payment.id);
   }
 
   // -----------------------------------------------------------------------
@@ -2231,6 +2236,18 @@ async function bookingCreditRoom(
     select: { quantity: true, unitPricePaise: true, taxPaise: true },
   });
   if (!line || line.taxPaise === null) return left;
+  // A base billed on its own line of this invoice was credited there, not on the booking's.
+  const ownLines = await tx.paymentLeg.findMany({
+    where: {
+      source: "INVOICE_ACCRUAL",
+      sourceRef: { not: null },
+      payment: {
+        parentPaymentId: paymentId,
+        billableToOrgInvoiceId: invoice.id,
+      },
+    },
+    select: { sourceRef: true },
+  });
   const supply = await roomAfterNotes(
     tx,
     {
@@ -2242,7 +2259,12 @@ async function bookingCreditRoom(
       OR: [
         { refund: { paymentId } },
         { dispute: { paymentId } },
-        { overageEvent: { payment: { parentPaymentId: paymentId } } },
+        {
+          overageEvent: {
+            id: { notIn: ownLines.flatMap((l) => l.sourceRef ?? []) },
+            payment: { parentPaymentId: paymentId },
+          },
+        },
       ],
     },
   );

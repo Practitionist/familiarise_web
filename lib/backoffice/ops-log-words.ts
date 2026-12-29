@@ -96,7 +96,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "organization.suspend": "Suspended an organisation",
   "organization.verify": "Approved an organisation",
   "overage.settle-to-org": "Moved an extra session to the organisation’s bill",
-  "payment.recover": "Fixed a payment’s booking",
+  "payment.recover": "Refunded a payment that had no booking",
   "payout.approve": "Approved a payout",
   "payout.batchCreate": "Made the week’s payouts",
   "payout.process": "Sent a payout",

@@ -37,6 +37,7 @@ import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
+import { noBookingRefundReason } from "@/lib/payments/operations/refund-cause";
 import {
   isFreeCreditIntent,
   isInternalFundedIntent,
@@ -49,7 +50,6 @@ import {
   refusedConfirmationNote,
   unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
-import { agreedTrialPricePaise } from "@/lib/booking/sold-terms";
 import { postUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
@@ -466,9 +466,6 @@ async function reconcileOrphanedConfirmationsUnlocked(
 export interface OrphanedPaymentHealResult {
   success: boolean;
   scanned: number;
-  linked: number;
-  /** Bookings the re-check refused: released, their payments marked for refund. */
-  refused: number;
   refunded: number;
   escrowed: number;
   nonGatewaySkipped: number;
@@ -483,8 +480,6 @@ const ORPHAN_ESCROW_MARKER = `${MANUAL_RECOVERY_PREFIX} paid ${ORPHAN_PAYMENT_WI
 
 type OrphanPaymentRow = {
   id: string;
-  /** The list price, before GST. */
-  originalAmountPaise: number;
   paymentIntent: string;
   userId: string;
   createdAt: Date;
@@ -600,8 +595,6 @@ async function reconcileOrphanedPaymentsUnlocked(
   const result: OrphanedPaymentHealResult = {
     success: true,
     scanned: 0,
-    linked: 0,
-    refused: 0,
     refunded: 0,
     escrowed: 0,
     nonGatewaySkipped: 0,
@@ -617,7 +610,6 @@ async function reconcileOrphanedPaymentsUnlocked(
     select: {
       id: true,
       amountPaise: true,
-      originalAmountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,
@@ -649,7 +641,6 @@ async function reconcileOrphanedPaymentsUnlocked(
     select: {
       id: true,
       amountPaise: true,
-      originalAmountPaise: true,
       paymentIntent: true,
       userId: true,
       createdAt: true,
@@ -673,11 +664,9 @@ async function reconcileOrphanedPaymentsUnlocked(
 
   // One event per run, never per row. Heal counts are one-off facts; only the
   // still-failing ids are a standing finding, reported once per new id set.
-  const healed = result.linked + result.refunded + result.escrowed;
+  const healed = result.refunded + result.escrowed;
   const orphanExtra = {
     scanned: result.scanned,
-    linked: result.linked,
-    refused: result.refused,
     refunded: result.refunded,
     escrowed: result.escrowed,
     nonGatewaySkipped: result.nonGatewaySkipped,
@@ -687,7 +676,7 @@ async function reconcileOrphanedPaymentsUnlocked(
   };
   if (healed > 0) {
     reportSentryMessage(
-      `orphaned-payments: healed ${result.linked} linked, ${result.refunded} refunded, ${result.escrowed} escrowed`,
+      `orphaned-payments: ${result.refunded} refunded, ${result.escrowed} escrowed`,
       {
         subsystem: "payments",
         op: "reconcile-orphaned-payments",
@@ -716,8 +705,7 @@ async function reconcileOrphanedPaymentsUnlocked(
 
   result.success = result.stillFailing === 0;
   console.log(
-    `orphan payments: scanned=${result.scanned} linked=${result.linked} ` +
-      `refused=${result.refused} ` +
+    `orphan payments: scanned=${result.scanned} ` +
       `refunded=${result.refunded} escrowed=${result.escrowed} ` +
       `nonGateway=${result.nonGatewaySkipped} topup=${result.topupSkipped} ` +
       `failing=${result.stillFailing}`,
@@ -742,61 +730,6 @@ async function healOneOrphan(
     result.topupSkipped += 1;
     return;
   }
-
-  const candidates = await prisma.appointment.findMany({
-    where: {
-      deletedAt: null,
-      participants: { some: { userId: payment.userId } },
-      occurrences: { some: { isTentative: true, ...liveOccurrenceWhere } },
-      payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
-    },
-    select: {
-      id: true,
-      trial: {
-        select: {
-          agreedPricePaise: true,
-          mentorshipPlan: { select: { trialPricePaise: true } },
-          learnerProfile: { select: { userId: true } },
-        },
-      },
-    },
-    take: 2,
-  });
-  if (candidates.length === 1) {
-    const { id: appointmentId, trial } = candidates[0];
-    // Linking marks a trial paid, so only its learner's payment at its own price
-    // may. Any other stays unlinked until the escrow arm hands it to an operator.
-    if (
-      trial &&
-      (trial.learnerProfile.userId !== payment.userId ||
-        agreedTrialPricePaise(trial) !== payment.originalAmountPaise)
-    ) {
-      return;
-    }
-    let refunding = false;
-    const won = await claimAndNotifyOnce({
-      claim: () =>
-        prisma.payment.updateMany({
-          where: {
-            id: payment.id,
-            paymentStatus: PaymentStatus.SUCCEEDED,
-            appointmentId: null,
-            AND: [unreturnedCaptureWhere],
-          },
-          data: { appointmentId },
-        }),
-      notify: async () => {
-        refunding =
-          (await redriveConfirmation(payment, appointmentId)) === "refunding";
-      },
-    });
-    // A lost claim means another runner linked it; never fall through to a
-    // refund on a row we did not win.
-    if (won && refunding) result.refused += 1;
-    else if (won) result.linked += 1;
-    return;
-  }
-  if (candidates.length > 1) return;
 
   // Synthetic intents carry no gateway money; count and leave for the
   // owning rail instead of calling the gateway.
@@ -823,7 +756,7 @@ async function healOneOrphan(
       try {
         await refundBookingPayment({
           paymentId: payment.id,
-          reason: "orphan auto-refund: SUCCEEDED payment with no appointment",
+          reason: noBookingRefundReason("found by the orphan sweep"),
           initiatedByUserId: null,
           dedupeKey,
         });

@@ -23,8 +23,6 @@ const sweepFiles = [
   "jobs/billing/advance-program-cycles.ts",
   "jobs/contracts/auto-renew-contracts.ts",
   "jobs/billing/generate-subscription-invoices.ts",
-  "jobs/billing/timeout-member-overages.ts",
-  "scripts/cleanup/sweep-abandoned-overage-charges.ts",
   "scripts/appointments/detect-expert-no-shows.ts",
   "scripts/payouts/handle-stuck-payouts.ts",
 ];

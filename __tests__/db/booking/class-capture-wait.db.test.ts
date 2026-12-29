@@ -3,7 +3,7 @@
  * ₹8,000 class closes enrolment when session 1 starts at 10:00; the seat was held 09:50 to 10:05 and the payment
  * started at 09:57. The webhook judges by the signed capture event's own time. The doors that fetch the payment
  * know only its start: a stored signed event decides; with none, verify and verify-signature answer pending, and
- * reconcile and recover wait until 15 minutes after the later of the hold's end and the enrolment close.
+ * reconcile waits until 15 minutes after the later of the hold's end and the enrolment close.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -12,10 +12,8 @@ import {
   chargedOnce,
   pollWithSync,
   reconcileEveryStaleOrder,
-  recoverSeat,
   returnThroughVerifySignature,
   tenOClock,
-  unlinkedCapture,
 } from "./harness-capture-doors";
 import {
   classSeatHold,
@@ -51,10 +49,6 @@ async function heldOnTheClock(minutes: { started?: number; now: number }) {
   });
   return atTheDoors(seat, seatedOn, at(minutes.now));
 }
-
-/** The seat captured at 09:58, recorded by a door that lost the booking link; the clock reads 10:06. */
-const unlinkedAtSix = async () =>
-  unlinkedCapture(await heldOnTheClock({ now: 6 }), at(-2));
 
 /** The seat, the order's status, its booking journals and the money refunded on it. */
 const outcome = async (seat: SeatHold) => ({
@@ -117,17 +111,6 @@ describe("a class capture at 09:58 inside a hold that lapsed at 10:05, after enr
     },
   );
 
-  it("the recover door asks to retry at 10:06, then confirms from the stored signed 09:58 event", async () => {
-    const seat = await unlinkedAtSix();
-
-    expect((await recoverSeat(seat)).body.code).toBe("CAPTURE_IN_PROGRESS");
-    expect((await outcome(seat)).seats).toEqual(["HELD"]);
-
-    await deliverSigned(seat.event(at(-2)), { run: false });
-    expect((await recoverSeat(seat)).status).toBe(200);
-    expect((await outcome(seat)).seats).toEqual(["CONFIRMED"]);
-  });
-
   it("with no signed event, reconcile still holds the seat at 10:19:59 and releases it with one full refund at 10:20; a rerun and the late event change nothing", async () => {
     const seat = await heldOnTheClock({ now: 6 });
 
@@ -143,16 +126,6 @@ describe("a class capture at 09:58 inside a hold that lapsed at 10:05, after enr
     await reconcileEveryStaleOrder();
     await deliverSigned(seat.event(at(-2)));
     expect(await outcome(seat)).toEqual(releasedOnce);
-  });
-
-  it("the recover door releases the seat with a full refund at 10:20 with no signed event", async () => {
-    const seat = await unlinkedAtSix();
-    clockAt(20);
-
-    await recoverSeat(seat);
-
-    expect((await outcome(seat)).seats).toEqual(["CANCELLED"]);
-    expect((await outcome(seat)).refundedPaise).toBe(CLASS_PRICE);
   });
 
   it("three fetch doors racing at 10:06 all wait, and reconcile racing the signed event at 10:07 confirms it once", async () => {

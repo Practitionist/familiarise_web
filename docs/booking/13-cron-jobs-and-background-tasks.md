@@ -99,7 +99,7 @@ A declared platform incident's remedy depends on the product: a 1:1 or paid tria
 | ---------------------------------- | ----------------------------------------------------------------------------------------------------- |
 | `reconcile-payment-status`         | Asks Razorpay about a `PENDING` payment and applies what it says, and re-reads orders closed recently |
 | `reconcile-orphaned-confirmations` | Re-runs confirmation for a paid booking still tentative, and releases and refunds one it then refuses |
-| `reconcile-orphaned-payments`      | Links, refunds or holds aside a captured payment with no booking                                      |
+| `reconcile-orphaned-payments`      | Refunds a captured payment with no booking, or lists an old one                                       |
 | `retry-auto-refunds`               | Drives refunds still owed, without changing bookings                                                  |
 
 ### k. Check calendars

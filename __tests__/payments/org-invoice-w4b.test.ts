@@ -294,11 +294,11 @@ function invoiceWorld(init: {
       }),
     },
     ledgerTransaction: {
-      // The issue journal is booked; a payment's only once it lands.
+      // The invoice was issued; no payment of it landed yet and no capture was parked.
       findUnique: vi.fn(async function (args: {
         where: { idempotencyKey: string };
       }): Promise<{ id: string } | null> {
-        return args.where.idempotencyKey.startsWith("invoicepaid:")
+        return /^(invoicepaid|unapplied):/.test(args.where.idempotencyKey)
           ? null
           : { id: "issued" };
       }),

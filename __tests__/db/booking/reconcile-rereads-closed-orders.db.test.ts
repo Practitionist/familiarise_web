@@ -1,6 +1,7 @@
 /**
  * `reconcile-payment-status` re-reads orders we closed in the last 72 hours, on real Postgres:
  *  - a capture found on an order the expiry sweep closed is refunded once and confirms nothing;
+ *  - an order a late failed attempt closed is re-read on the same terms;
  *  - a later webhook for the same capture refunds nothing more;
  *  - a refund already made at the gateway is recorded, and only the rest is refunded;
  *  - an order gets one more read after its 72 hours, and none after that or past the grace;
@@ -127,7 +128,10 @@ import {
   reconcilePaymentStatus,
 } from "../../../scripts/payments/reconcile-payment-status";
 import { cleanupExpiredApprovalPendingPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
-import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
+import {
+  handlePaymentFailure,
+  handlePaymentSuccess,
+} from "../../../lib/payments/webhooks/handlers";
 import { CronLockHeldError } from "../../../lib/cron/with-cron-lock";
 import { refundPayment } from "../../../lib/payments/operations/refund";
 import { refundDoor } from "./harness-edges";
@@ -273,7 +277,7 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
         refundPayment(input),
       );
     // Rows earlier tests and suites left behind leave every cohort, so each test reads only its own.
-    await prisma.$executeRaw`UPDATE "Payment" SET "description" = 'REQUIRES_MANUAL_RECOVERY: parked by the closed-order suite' WHERE "paymentStatus" IN ('PENDING', 'EXPIRED') AND ("description" IS NULL OR NOT starts_with("description", 'REQUIRES_MANUAL_RECOVERY:'))`;
+    await prisma.$executeRaw`UPDATE "Payment" SET "description" = 'REQUIRES_MANUAL_RECOVERY: parked by the closed-order suite' WHERE "paymentStatus" IN ('PENDING', 'EXPIRED', 'FAILED') AND ("description" IS NULL OR NOT starts_with("description", 'REQUIRES_MANUAL_RECOVERY:'))`;
     await prisma.$executeRaw`UPDATE "Payment" SET "description" = 'REQUIRES_MANUAL_RECOVERY: parked by the closed-order suite' WHERE starts_with("description", 'Auto-refund pending:')`;
   });
 
@@ -357,6 +361,51 @@ describe("reconcile-payment-status re-reads orders we closed", () => {
     mockFetch.mockClear();
     await reconcilePaymentStatus();
     expect(readsOf(orderId)).toBe(0);
+  });
+
+  it("refunds a capture on an order a late failed attempt closed, once, and stops after its 72 hours", async () => {
+    const request = await lapsedApproval();
+    const { id: paymentId, paymentIntent: orderId } = request.payment!;
+    // The first attempt's failure lands after a second attempt's capture, whose webhook was lost.
+    await handlePaymentFailure(orderId, "card declined", gatewayPaymentId());
+    const unpaid = (await lapsedApproval()).payment!;
+    await handlePaymentFailure(unpaid.paymentIntent, "card declined");
+    const statusOf = async (id: string) =>
+      (await prisma.payment.findUniqueOrThrow({ where: { id } })).paymentStatus;
+    expect(await statusOf(paymentId)).toBe("FAILED");
+    await closedAt(paymentId, HOUR);
+    await closedAt(unpaid.id, 71 * HOUR + 50);
+    gatewayOrders.set(orderId, [
+      { ...captured(gatewayPaymentId()), status: "failed" },
+      captured(gatewayPaymentId()),
+    ]);
+    expect(
+      await hasPaymentStatusReconcileWork(prisma, new Date(), () => false),
+    ).toBe(true);
+
+    const run = await reconcilePaymentStatus();
+    await reconcilePaymentStatus();
+
+    expect(run.errors).toEqual([]);
+    expect(run.lateCaptures).toEqual([paymentId]);
+    expect(mockCreateRefund).toHaveBeenCalledTimes(1);
+    expect(refundDoor.refundBookingPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reason: "capture after hold release (payment FAILED)",
+      }),
+    );
+    expect(await refundedPaise(paymentId)).toBe(PRICE_PAISE);
+    expect(await statusOf(paymentId)).toBe("SUCCEEDED");
+    expect(await consultationStatus(request.consultationId!)).toBe("EXPIRED");
+
+    // One read after its 72 hours, then none.
+    await timePasses(unpaid.id, 15);
+    await reconcilePaymentStatus();
+    const reads = readsOf(unpaid.paymentIntent);
+    await timePasses(unpaid.id, 15);
+    await reconcilePaymentStatus();
+    expect(readsOf(unpaid.paymentIntent)).toBe(reads);
+    expect(await statusOf(unpaid.id)).toBe("FAILED");
   });
 
   it("never reads an order past the final-read grace, one already read after its 72 hours, or a pre-mint placeholder", async () => {
