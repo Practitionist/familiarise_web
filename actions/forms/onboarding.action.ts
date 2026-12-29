@@ -8,7 +8,10 @@ import {
 } from "@/utils/onboarding-server";
 import { resolveOnboardingEmailUpdate } from "@/utils/onboarding-shared";
 import { getSession } from "@/lib/auth-server";
-import prisma from "@/lib/prisma";
+import {
+  readIdentitySeed,
+  type IdentitySeed,
+} from "@/lib/onboarding/identity-seed";
 import { applyRateLimit, onboardingSubmitLimiter } from "@/lib/rate-limit";
 
 // #region Main Server Action
@@ -125,54 +128,12 @@ export async function addExpertIdentityAction(
  * dates are ISO strings for the wizard's Zod reviver.
  */
 export async function loadIdentitySeedAction(): Promise<
-  | {
-      success: true;
-      seed: {
-        name: string;
-        email: string;
-        phone?: string;
-        timezone?: string;
-        dateOfBirth?: string;
-        gender?: string | null;
-        city?: string;
-        country?: string;
-        bio?: string;
-        linkedinUrl?: string;
-      };
-    }
-  | { success: false; error: string }
+  { success: true; seed: IdentitySeed } | { success: false; error: string }
 > {
   const session = await getSession();
   if (!session?.user?.id) return { success: false, error: "Unauthorized" };
-  const user = await prisma.user.findUnique({
-    where: { id: session.user.id },
-    select: {
-      name: true,
-      email: true,
-      phone: true,
-      timezone: true,
-      dateOfBirth: true,
-      gender: true,
-      city: true,
-      country: true,
-      bio: true,
-      linkedinUrl: true,
-    },
-  });
-  if (!user) return { success: false, error: "User not found" };
-  return {
-    success: true,
-    seed: {
-      name: user.name,
-      email: user.email,
-      phone: user.phone ?? undefined,
-      timezone: user.timezone ?? undefined,
-      dateOfBirth: user.dateOfBirth?.toISOString().slice(0, 10),
-      gender: user.gender,
-      city: user.city ?? undefined,
-      country: user.country ?? undefined,
-      bio: user.bio ?? undefined,
-      linkedinUrl: user.linkedinUrl ?? undefined,
-    },
-  };
+  const seed = await readIdentitySeed(session.user.id);
+  return seed
+    ? { success: true, seed }
+    : { success: false, error: "User not found" };
 }

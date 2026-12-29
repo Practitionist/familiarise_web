@@ -103,6 +103,41 @@ export function managedAsNamedExpertWhere(expertProfileId: string) {
   } satisfies Prisma.WebinarPlanWhereInput & Prisma.ClassPlanWhereInput;
 }
 
+/** `managedAsNamedExpertWhere` for a plan of any kind and a person known by user id. */
+export function managedByExpertUserWhere(userId: string) {
+  return {
+    expertProfile: { userId },
+    OR: [
+      { organizationId: null },
+      {
+        organization: {
+          orgMemberships: {
+            some: {
+              userId,
+              status: "ACTIVE" as const,
+              persona: "EXPERT" as const,
+            },
+          },
+        },
+      },
+    ],
+  };
+}
+
+/** `mayHostSession` for a collaborator, as a plan filter: not on an organisation's plan while it has suspended them. */
+export function notSuspendedByPlanOrgWhere(userId: string) {
+  return {
+    OR: [
+      { organizationId: null },
+      {
+        organization: {
+          orgMemberships: { none: { userId, status: "SUSPENDED" } },
+        },
+      },
+    ],
+  } satisfies Prisma.WebinarPlanWhereInput & Prisma.ClassPlanWhereInput;
+}
+
 export const NOT_ACTIVE_ORG_EXPERT_REFUSAL = {
   code: "NOT_ACTIVE_ORG_EXPERT",
   error:
@@ -287,21 +322,21 @@ export function assertActorMayManage(
 /**
  * Refuses when `orgMembershipId` is the org's only ACTIVE OWNER. Call it before
  * any move that takes an OWNER out of ACTIVE+OWNER (demote, suspend, remove).
+ * It locks every ACTIVE OWNER row of the org in id order, as an erasure does:
+ * the erasure is Read Committed, so Serializable alone does not see it.
  */
 export async function assertNotLastOwner(
-  tx: Pick<Tx, "orgMembership">,
+  tx: Pick<Tx, "$queryRaw">,
   organizationId: string,
   orgMembershipId: string,
 ): Promise<void> {
-  const others = await tx.orgMembership.count({
-    where: {
-      organizationId,
-      role: "OWNER",
-      status: "ACTIVE",
-      id: { not: orgMembershipId },
-    },
-  });
-  if (others === 0) {
+  const owners = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "OrgMembership"
+    WHERE "organizationId" = ${organizationId}::uuid
+      AND "role" = 'OWNER' AND "status" = 'ACTIVE'
+    ORDER BY "id"
+    FOR NO KEY UPDATE`;
+  if (owners.every(({ id }) => id === orgMembershipId)) {
     throw new MembershipGuardError(
       "LAST_OWNER",
       "This is the organisation's only active Owner. Make another member an Owner first.",
@@ -380,7 +415,7 @@ export function assertNotTombstone(m: Pick<GuardedMembership, "status">): void {
  */
 export async function assertRoleChangeAllowed(
   tx: Parameters<typeof countMemberHistory>[0] &
-    Pick<Tx, "orgMembership" | "expertProfile">,
+    Pick<Tx, "$queryRaw" | "expertProfile">,
   input: RoleChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor, org } = input;
@@ -470,7 +505,7 @@ export interface StatusChangeInput {
  * invitation, and a REMOVED row only comes back through a new invitation.
  */
 export async function assertStatusChangeAllowed(
-  tx: Pick<Tx, "orgMembership">,
+  tx: Pick<Tx, "$queryRaw">,
   input: StatusChangeInput,
 ): Promise<void> {
   const { membership: m, to, actor } = input;
@@ -649,7 +684,7 @@ export interface RemovalInput {
  * the obligation counts so the audit row can record a forced removal.
  */
 export async function assertRemovable(
-  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "orgMembership">,
+  tx: Parameters<typeof countRemovalObligations>[0] & Pick<Tx, "$queryRaw">,
   input: RemovalInput,
 ): Promise<{ obligations: RemovalObligations; forced: boolean }> {
   const { membership: m, actor, force, now } = input;

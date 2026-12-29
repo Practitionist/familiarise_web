@@ -21,6 +21,11 @@ export function authHref(
   return `/auth/${page}${search ? `?${search}` : ""}`;
 }
 
+/** The onboarding wizard, coming back to `callbackUrl`; its guard sends org members and invitees on to the gate. */
+export function onboardingHref(callbackUrl: string): string {
+  return `/form/onboarding?callbackUrl=${encodeURIComponent(callbackUrl)}`;
+}
+
 const pickedTimeSchema = z.object({
   action: z.literal("book"),
   startsAt: z.string().datetime(),

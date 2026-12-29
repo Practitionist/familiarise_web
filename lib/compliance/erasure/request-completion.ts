@@ -159,6 +159,27 @@ export async function openSelfServiceRequestTx(
   });
 }
 
+/**
+ * Leaves the stored files of an account deleted in this transaction to the retry sweep, on a request
+ * of its own: the request and its STORAGE step outlive the row, and the step names the files by its id.
+ */
+export async function stageRemovedAccountFilesTx(
+  tx: Pick<Tx, "erasureRequest">,
+  userId: string,
+  notes: string,
+): Promise<void> {
+  await tx.erasureRequest.create({
+    data: {
+      status: "IN_PROGRESS",
+      notes,
+      vendorErasureRetries: {
+        create: { vendor: "STORAGE", vendorRef: userId },
+      },
+    },
+    select: { id: true },
+  });
+}
+
 const OWED_LABEL: Record<ErasureVendor, string> = {
   STREAM: "your messages and call history",
   NOVU: "your notification profile",

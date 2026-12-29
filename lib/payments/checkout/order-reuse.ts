@@ -622,7 +622,7 @@ export async function releaseSupersededHolds(params: {
           continue;
         }
 
-        // #1778 — the superseded hold frees its times: tell anyone waiting.
+        // The superseded hold frees its times: tell anyone waiting.
         const staged = await stageNoticesForAppointmentHolds(
           tx,
           appointment.id,

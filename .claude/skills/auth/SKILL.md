@@ -40,6 +40,8 @@ The design is in `docs/authentication/README.md`; read the page it names for you
 5. **The shapes are frozen.** Add a field, never change one; schema, example and `docs/api/mobile-v1.md` move together, and the app's repository gets the same example.
 6. **The bearer translation stays on plain paths under `/api/mobile/v1`.** A door answers only a request that middleware marked (`MOBILE_API_HEADER`), because the host may tidy the path later. Widening the translation makes a stolen cookie value usable as a header elsewhere.
 
+7. **Onboarding has one set of rules.** Its doors call `lib/onboarding/` and `utils/onboarding-server.ts`, as the web wizard does; a rule added to a door alone is a bug.
+
 ## Upgrading Better Auth
 
 Keep `better-auth` and every `@better-auth/*` package on one version. Read the advisories for all of them, then check: the SSO callback path, `email-otp/routes.mjs` (our hook needs the unparsed body), `oauth2/link-account.mjs` (`validateUserInfo` before each write) `nextCookies` in `integrations/next-js.mjs` (wrapped by `lib/auth/browser-cookies.ts`) and the endpoint list against `disabledPaths`.

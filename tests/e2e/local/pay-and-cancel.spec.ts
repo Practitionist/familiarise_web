@@ -8,6 +8,7 @@ import {
   refundedAtGateway,
   showStandInSheet,
 } from "../support/gateway";
+import { owedToExpert } from "../support/ledger";
 import {
   BUYING_LEARNER,
   PAID_EXPERT,
@@ -39,19 +40,6 @@ const booking = () =>
   });
 const payment = async () => (await booking())?.appointment?.payments[0];
 
-/** What the books say the platform owes this expert, in paise. */
-async function owedToExpert(expertProfileId: string): Promise<number> {
-  const entries = await db.ledgerEntry.findMany({
-    where: { account: { kind: "EXPERT_PAYABLE", expertProfileId } },
-    select: { direction: true, amountPaise: true },
-  });
-  return entries.reduce(
-    (owed, { direction, amountPaise }) =>
-      owed + (direction === "CREDIT" ? 1 : -1) * Number(amountPaise),
-    0,
-  );
-}
-
 test.afterAll(() => db.$disconnect());
 
 test("a learner pays and closes the page, the gateway's event confirms the booking, and cancelling returns the money once", async ({
@@ -76,10 +64,10 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   await checkout.payButton.click();
 
   // The sheet asks for the plan's price; until it is paid the time is only held.
-  await expect(checkout.gatewaySheet).toHaveText(
+  await expect(checkout.gatewayOrder).toHaveText(
     new RegExp(String.raw`^order_\w+ ${REFUNDABLE_PLAN.pricePaise}$`),
   );
-  const [orderId] = (await checkout.gatewaySheet.innerText()).split(" ");
+  const [orderId] = (await checkout.gatewayOrder.innerText()).split(" ");
   const held = await booking();
   expect(held?.status).toBe("PENDING");
   expect(held?.appointment?.occurrences).toEqual([{ isTentative: true }]);
@@ -104,7 +92,7 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   ]);
 
   // The expert's share is on the books once the money is.
-  await expect.poll(() => owedToExpert(expert.id)).toBeGreaterThan(0);
+  await expect.poll(() => owedToExpert(db, expert.id)).toBeGreaterThan(0);
 
   const later = await context.newPage();
   await later.goto(home);
@@ -128,5 +116,5 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   ]);
 
   // A session that was refunded in full earns the expert nothing.
-  await expect.poll(() => owedToExpert(expert.id)).toBe(0);
+  await expect.poll(() => owedToExpert(db, expert.id)).toBe(0);
 });

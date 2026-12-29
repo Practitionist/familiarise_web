@@ -6,6 +6,8 @@
  * a mismatch, and the tab reloads as the account it really holds.
  */
 
+import { onboardingHref } from "@/lib/navigation/auth-return";
+
 export const EXPECTED_USER_HEADER = "x-expected-user";
 
 let expectedUserId: string | null = null;
@@ -15,7 +17,10 @@ export function setExpectedUser(userId: string | null): void {
   expectedUserId = userId;
 }
 
-/** `fetch` for money and IAM writes: sends the expected user, reloads on 409. */
+/**
+ * `fetch` for money and IAM writes: sends the expected user, reloads on
+ * `IDENTITY_CHANGED`, and on `ONBOARDING_REQUIRED` goes to onboarding and back here.
+ */
 export async function fetchWithIdentity(
   input: RequestInfo | URL,
   init: RequestInit = {},
@@ -23,20 +28,26 @@ export async function fetchWithIdentity(
   const headers = new Headers(init.headers);
   if (expectedUserId) headers.set(EXPECTED_USER_HEADER, expectedUserId);
   const res = await fetch(input, { ...init, headers });
-  if (res.status === 409 && (await isIdentityChanged(res))) {
+  if (res.status === 409 && (await hasCode(res, "IDENTITY_CHANGED"))) {
     window.location.reload();
+  } else if (
+    res.status === 403 &&
+    (await hasCode(res, "ONBOARDING_REQUIRED"))
+  ) {
+    const { pathname, search } = window.location;
+    window.location.assign(onboardingHref(`${pathname}${search}`));
   }
   return res;
 }
 
-async function isIdentityChanged(res: Response): Promise<boolean> {
+async function hasCode(res: Response, code: string): Promise<boolean> {
   try {
     const body: unknown = await res.clone().json();
     return (
       typeof body === "object" &&
       body !== null &&
       "code" in body &&
-      body.code === "IDENTITY_CHANGED"
+      body.code === code
     );
   } catch {
     return false;
