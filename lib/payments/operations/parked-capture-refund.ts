@@ -10,6 +10,7 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { createRazorpayRefund } from "@/lib/payments/core/razorpay";
@@ -144,7 +145,8 @@ function nextRefundStatus(
  * Records one gateway refund of a parked capture in the caller's Serializable transaction. The single commit point
  * is the row's compare-and-set on the state it read; then the refund row, then, for an INR capture whose refund
  * succeeded, the reversal of its parked cash. A report of the console's claimed attempt ends the claim. The row
- * closes once, when its refunds first return all of it.
+ * closes once, when its refunds first return all of it. What a refund returned after a lost dispute had already
+ * taken it is the dispute's money taken twice: the refund counts, and the gateway owes that part back.
  */
 export async function applyParkedCaptureRefund(
   tx: Tx,
@@ -195,15 +197,18 @@ export async function applyParkedCaptureRefund(
   });
   const succeeds = next === RefundStatus.SUCCEEDED;
   const refundedMinor = capture.refundedMinor + (succeeds ? amountMinor : 0);
-  // What the bank took back on a lost dispute is no longer here to refund.
-  const refundableMinor = capture.amountMinor - capture.takenBackMinor;
-  if (refundedMinor > refundableMinor) {
+  const twiceMinor = Math.max(
+    0,
+    refundedMinor + capture.takenBackMinor - capture.amountMinor,
+  );
+  const takenBackMinor = capture.takenBackMinor - twiceMinor;
+  if (takenBackMinor < 0) {
     throw new ParkedCaptureOverRefundError(
       capture.gatewayPaymentId,
       report.gatewayRefundId,
     );
   }
-  const full = refundedMinor === refundableMinor;
+  const full = refundedMinor + takenBackMinor === capture.amountMinor;
   const keepsClaim = claimed && !endsClaim && !full;
   const pending =
     (next ?? prior?.status) === RefundStatus.PENDING ||
@@ -225,6 +230,7 @@ export async function applyParkedCaptureRefund(
     data: {
       status,
       refundedMinor,
+      takenBackMinor,
       closedAt: full ? (closes ? new Date() : capture.closedAt) : null,
       ...(keepsClaim
         ? {}
@@ -262,7 +268,12 @@ export async function applyParkedCaptureRefund(
       },
     });
   }
-  if (succeeds && capture.currency === BOOKING_CAPTURE_CURRENCY) {
+  const reversedMinor = amountMinor - twiceMinor;
+  if (
+    succeeds &&
+    reversedMinor > 0 &&
+    capture.currency === BOOKING_CAPTURE_CURRENCY
+  ) {
     await postLedgerTxn(tx, {
       idempotencyKey: parkedRefundReversalKey(report.gatewayRefundId),
       kind: "REFUND",
@@ -271,15 +282,29 @@ export async function applyParkedCaptureRefund(
         {
           account: { kind: "UNAPPLIED_RECEIPTS" },
           direction: "DEBIT",
-          amountPaise: amountMinor,
+          amountPaise: reversedMinor,
         },
         {
           account: gatewayCashAccount(),
           direction: "CREDIT",
-          amountPaise: amountMinor,
+          amountPaise: reversedMinor,
         },
       ],
     });
+  }
+  if (twiceMinor > 0) {
+    const twice = capturedAmountText(twiceMinor, capture.currency);
+    await raiseTakenMoney(
+      tx,
+      report.gatewayRefundId,
+      twiceMinor,
+      `${twice} of gateway refund ${report.gatewayRefundId} went out after the bank had already taken this held payment back, so the payer has that ${twice} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      {
+        gatewayPaymentId: capture.gatewayPaymentId,
+        refundId: report.gatewayRefundId,
+        takenTwicePaise: twiceMinor,
+      },
+    );
   }
   if (closes) {
     const refundIds = [

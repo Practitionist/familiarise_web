@@ -116,9 +116,14 @@ const mockEntriesOf = vi.hoisted(() => (key: string, value: number) => {
     },
   ];
 });
-const mockRefunds = vi.hoisted(() => [
-  { id: "r1", refundId: "rfnd_1", amountPaise: 9_000 },
-]);
+const mockRefunds = vi.hoisted(
+  (): {
+    id: string;
+    refundId: string;
+    amountPaise: number;
+    metadata?: { gatewayAmountPaise: number };
+  }[] => [{ id: "r1", refundId: "rfnd_1", amountPaise: 9_000 }],
+);
 const mockTopUps = [
   {
     id: "tu1",
@@ -621,6 +626,41 @@ it("books the missing fee, flags the mismatch once, and settles the net to CASH 
     done: true,
   });
   expect(mockPost).not.toHaveBeenCalled();
+});
+
+it("compares a refund with what the gateway paid, though part of it is also booked as taken twice", async () => {
+  const now = new Date("2026-10-20T02:30:00Z");
+  // One row records the whole refund, the other the part it booked beside the whole.
+  mockRefunds.push(
+    { id: "r2", refundId: "rfnd_2", amountPaise: 10_000 },
+    {
+      id: "r3",
+      refundId: "rfnd_3",
+      amountPaise: 6_000,
+      metadata: { gatewayAmountPaise: 10_000 },
+    },
+  );
+  const twice = ["rfnd_2", "rfnd_3"].map((id) => `gateway-receivable:p1:${id}`);
+  for (const key of twice) mockJournals.set(key, 4_000);
+  mockPagesByDay.set("2026-10-19", [
+    ["rfnd_2", "rfnd_3"].map((entity_id) => ({
+      settlement_id: "setl_2",
+      settled_at: settledOn("2026-10-19"),
+      entity_id,
+      type: "refund" as const,
+      payment_id: "pay_1",
+      amount: 10_000,
+      fee: 0,
+      tax: 0,
+      credit: 0,
+      debit: 10_000,
+    })),
+  ]);
+
+  const run = await runReconcileGatewaySettlements(Date.now(), now);
+
+  for (const key of twice) mockJournals.delete(key);
+  expect(run.byStatus).toMatchObject({ MATCHED: 2, AMOUNT_MISMATCH: 0 });
 });
 
 it("a run that loses its lease after storing mismatched lines still warns once: later runs skip the stored lines", async () => {

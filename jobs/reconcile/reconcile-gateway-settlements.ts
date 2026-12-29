@@ -31,6 +31,7 @@ import {
   postGatewayFee,
 } from "@/lib/payments/ledger/gateway-fee";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { gatewayRefundPaise } from "@/lib/payments/dispute-taken-twice";
 import { gatewayReceivableKey } from "@/lib/payments/ledger/gateway-receivable";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -433,7 +434,7 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
   );
   const refunds = await prisma.refund.findMany({
     where: { refundId: { in: refundIds } },
-    select: { id: true, refundId: true, amountPaise: true },
+    select: { id: true, refundId: true, amountPaise: true, metadata: true },
   });
   const disputes = await prisma.dispute.findMany({
     where: { disputeId: { in: disputeIds } },
@@ -546,7 +547,8 @@ async function loadPageLookups(rows: ReconRow[]): Promise<PageLookups> {
     refunds: new Map(
       refunds.map((r) => [
         r.refundId,
-        { id: r.id, amountPaise: r.amountPaise },
+        // What left the gateway, whatever part of it our row booked.
+        { id: r.id, amountPaise: gatewayRefundPaise(r) },
       ]),
     ),
     refundTopUps,
@@ -715,16 +717,9 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
     return unmatched;
   }
   if (row.type === "refund") {
-    // The part the bank had already taken back is booked as owed by the gateway, not as a refund.
-    const twicePaise = lookups.refundedTwice.get(row.entity_id) ?? 0;
     const refund = lookups.refunds.get(row.entity_id);
     if (refund) {
-      return amountCheck(
-        "REFUND",
-        refund.id,
-        row.amount,
-        refund.amountPaise + twicePaise,
-      );
+      return amountCheck("REFUND", refund.id, row.amount, refund.amountPaise);
     }
     const parkedRefund = lookups.parkedRefunds.get(row.entity_id);
     if (parkedRefund) {
@@ -737,6 +732,8 @@ function matchLine(row: ReconRow, lookups: PageLookups): LineMatch {
     }
     // Top-up and org-invoice refunds have no `Refund` row; their journal is the record.
     if (!row.payment_id) return unmatched;
+    // The part the bank had already taken back is booked as owed by the gateway, not as a refund.
+    const twicePaise = lookups.refundedTwice.get(row.entity_id) ?? 0;
     const topUp = lookups.refundTopUps.get(row.payment_id);
     if (topUp) {
       return amountCheck(

@@ -904,8 +904,13 @@ export async function handleRefundCreated(
           }
 
           // --- Enterprise invoice refund ---
+          // The receipt keeps every payment's id; the invoice only its latest one's.
+          const receipt = await tx.organizationInvoiceReceipt.findFirst({
+            where: { reference: providerPaymentId, method: "GATEWAY" },
+            select: { invoiceId: true },
+          });
           const invoice = await tx.organizationInvoice.findUnique({
-            where: { providerPaymentId },
+            where: receipt ? { id: receipt.invoiceId } : { providerPaymentId },
             select: {
               id: true,
               organizationId: true,

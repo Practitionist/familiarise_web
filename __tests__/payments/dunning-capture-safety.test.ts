@@ -8,7 +8,7 @@ const mockOutstanding = vi.hoisted(() => vi.fn());
 const mockNotify = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
 const mockTx = vi.hoisted(() => ({
   // The bank took no payment back.
-  organizationInvoiceReceipt: { count: vi.fn(async () => 0) },
+  dispute: { count: vi.fn(async () => 0) },
   organizationInvoice: {
     updateMany: vi.fn(async function () {
       return { count: 1 };
