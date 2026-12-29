@@ -34,7 +34,7 @@ erDiagram
   }
 ```
 
-`BookingUtilization` is unique per payment and holds what that booking has drawn. One the member paid for has this row too, for reports, but draws nothing. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
+`BookingUtilization` is unique per payment and holds what that booking has drawn. A consultation, webinar or class the member paid for has this row too, for reports, but draws nothing; a mentorship the member paid for has none. `UsageLedgerEntry` gets one signed row for every draw and every give-back, and the database refuses to change or delete one (`usage_ledger_entry_immutable`). The three counters on the seat are caches of that log, checked by `reconcile-ledgers`.
 
 ## Assigning a seat
 

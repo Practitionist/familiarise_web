@@ -70,6 +70,7 @@ import { getMyProgramData } from "../../../lib/data/org-member-program";
 import { handleCheckout } from "../../../lib/payments/checkout";
 import { revalidateInsideLock } from "../../../lib/payments/checkout/revalidate";
 import { cancelPendingCheckout } from "../../../lib/payments/operations/cancel-pending";
+import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import prisma from "../../../lib/prisma";
 import { CheckoutPreviewResponseSchema } from "../../../schemas/organizations";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -847,6 +848,44 @@ describe("a consultation, webinar or class the member pays for, booked under the
     await limitUntouched(member);
   });
 
+  it("closes that row once two half refunds have given the whole price back", async () => {
+    const member = await selfPayerUsedUp("BLOCK");
+    await book(member, await lateClassSeat());
+    const { id: paymentId, amountPaise } =
+      await prisma.payment.findFirstOrThrow({
+        where: { userId: member.userId },
+        select: { id: true, amountPaise: true },
+      });
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { paymentStatus: "SUCCEEDED" },
+    });
+    const refundHalf = () =>
+      prisma.$transaction(async (tx) => {
+        const half = amountPaise / 2;
+        const { id: refundId } = await tx.refund.create({
+          data: {
+            paymentId,
+            amountPaise: half,
+            refundId: `internal_${randomUUID()}`,
+            status: "SUCCEEDED",
+            paymentGateway: "RAZORPAY",
+          },
+          select: { id: true },
+        });
+        await applyRefundCascade(tx, {
+          paymentId,
+          refundId,
+          amountPaise: half,
+          reason: "the learner left",
+        });
+      });
+    await refundHalf();
+    expect(await reported(member)).toEqual({ program: 7, months: 7 });
+    await refundHalf();
+    expect(await reported(member)).toEqual({ program: 0, months: 0 });
+  });
+
   it("uses none of a pool of money, nor is it stopped by the most a session can cost", async () => {
     const body = await consultation();
     const member = await poolMember({
@@ -977,6 +1016,20 @@ describe("the expert sets times the learner's organisation has no room for", () 
       errorCode: "PROGRAM_CAP_EXHAUSTED",
       httpStatus: 402,
       error: `${NOTHING_SAVED} has used up its limit for now. You can set these times ${LATER} ${ends}`,
+    });
+    expect(await sessions()).toBe(0);
+  });
+
+  it("is told to set fewer when a programme that charges the most it may still has room for one", async () => {
+    const { eventId, ends, sessions } = await soldThenUsed(7, {
+      overageBehavior: "CHARGE_ORG",
+      maxOveragePerCyclePaise: 100,
+    });
+    expect(
+      await allocate({ eventType: "mentorship", eventId, mode: "auto" }),
+    ).toMatchObject({
+      errorCode: "PROGRAM_CAP_EXHAUSTED",
+      error: `${NOTHING_SAVED} has too little of its limit left for all of these sessions. Set fewer now, and the rest ${LATER} ${ends}`,
     });
     expect(await sessions()).toBe(0);
   });

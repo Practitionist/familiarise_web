@@ -132,10 +132,14 @@ export async function recordMentorshipAllocationCap(
     });
   } catch (error) {
     if (!isLimitReached(error)) throw error;
-    const fit = sessionsWithinLimit(overageContextOf(assignment, 0), {
-      sessionPricePaise: sessionPrice.unitPaise,
-      sessions: idsToDebit.length,
-    });
+    // What is left of the limit itself, whatever the programme does past it.
+    const fit = sessionsWithinLimit(
+      { ...overageContextOf(assignment, 0), overageBehavior: "BLOCK" },
+      {
+        sessionPricePaise: sessionPrice.unitPaise,
+        sessions: idsToDebit.length,
+      },
+    );
     throw organisationLimitRefusal(assignment.periodEnd, (fit ?? 0) > 0);
   }
 }

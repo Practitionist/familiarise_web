@@ -742,6 +742,8 @@ export async function reverseBookingUtilization(
      * partial refund still releases at least one engagement).
      */
     refundRatio?: { refundAmountPaise: number; paymentAmountPaise: number };
+    /** With this refund the whole price is back, so a booking that metered nothing is closed too. */
+    completesRefund?: boolean;
   },
 ): Promise<{
   reversed: boolean;
@@ -763,8 +765,9 @@ export async function reverseBookingUtilization(
   const sale = await currentSaleLedger(tx, params.paymentId);
   if (sale.consumed === 0) {
     const closes =
+      params.completesRefund === true ||
       engagementsToReturn(util.engagementsConsumed, params) >=
-      util.engagementsConsumed;
+        util.engagementsConsumed;
     if (closes && !util.reversedAt) await closeBookingRow(tx, params);
     return { reversed: false, engagementsReversed: 0, fullyReversed: closes };
   }
