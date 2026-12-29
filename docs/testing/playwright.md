@@ -95,7 +95,7 @@ The stand-in refuses an unknown id, a currency other than INR and a refund above
 
 ## Signing in with a work account
 
-The app believes that the organisation's sign-in service is at `login.e2e.example.invalid`. `identity-provider-to-stand-in.mjs`, loaded before the server starts, sends the server's calls for that host to `identity-provider.ts` and answers its DNS questions: a public address, so the guard against private hosts runs, and the TXT records that a journey published with `publishTxt`. `support/test.ts` does the same for the browser. The stand-in signs in whoever was named on our sign-in page. Like Okta, it says that an email is verified on `/userinfo` only. Real providers are tried by hand, with [the connection guide](../enterprise/20-iam-and-security/06-connect-okta-or-entra.md#test-it).
+The app believes that the organisation's sign-in service is at `login.e2e.example.invalid`. `identity-provider-to-stand-in.mjs`, loaded before the server starts, sends the server's calls for that host to `identity-provider.ts` and answers its DNS questions: a public address, so the guard against private hosts runs, and the TXT records that a journey published with `publishTxt`. `support/test.ts` does the same for the browser. The stand-in knows one person, who is signed in there already. Like Okta, it says that an email is verified on `/userinfo` only. Real providers are tried by hand, with [the connection guide](../enterprise/20-iam-and-security/06-connect-okta-or-entra.md#test-it).
 
 ## Running them
 

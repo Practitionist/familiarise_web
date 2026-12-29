@@ -70,10 +70,13 @@ describe("reportAuthLogToSentry (#1856)", () => {
 
     reportAuthLogToSentry("error", err);
 
-    expect(captureException).toHaveBeenCalledWith(err, expect.anything());
     const [line, logged] = consoleError.mock.calls[0];
     expect(line).toBe('[Better Auth]: unexpected "aud" claim value');
-    expect(logged).not.toHaveProperty("payload");
+    const [reported] = captureException.mock.calls[0];
+    for (const copy of [logged, reported]) {
+      expect(copy).toMatchObject({ message: err.message, stack: err.stack });
+      expect(copy).not.toHaveProperty("payload");
+    }
   });
 
   it("captures the message string when no Error object rides along (the schema-error branch)", () => {

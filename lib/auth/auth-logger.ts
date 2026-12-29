@@ -83,7 +83,7 @@ export function reportAuthLogToSentry(
 
     if (isExpectedAuthFailure(message)) return;
 
-    const err = args.find((a) => a instanceof Error);
+    const err = safeArgs.find((a) => a instanceof Error);
     if (err) {
       Sentry.captureException(err, {
         tags: { subsystem: "auth" },
