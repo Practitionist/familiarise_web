@@ -50,7 +50,10 @@ export async function recordMentorshipAllocationCap(
             orderBy: { createdAt: "asc" },
             take: 1,
           },
-          occurrences: { where: { deletedAt: null }, select: { id: true } },
+          occurrences: {
+            where: { deletedAt: null },
+            select: { id: true, completionStatus: true },
+          },
         },
       },
     },
@@ -60,6 +63,21 @@ export async function recordMentorshipAllocationCap(
   // Paid by the member (card, referral credit or nothing at all): the organisation's limit is not used.
   const orgPayment = mentorship.appointment?.payments[0];
   if (!orgPayment?.organizationId) return null;
+
+  const existingUtil = await tx.bookingUtilization.findUnique({
+    where: { paymentId: orgPayment.id },
+    select: { id: true, appointmentIds: true },
+  });
+  const sessionPrice = mentorshipSessionPrice(mentorship, orgPayment);
+  // Sessions that left the plan are settled on what counted them, whatever seat the learner has today.
+  const idsToDebit = await substituteReplacedSessions(tx, {
+    existingUtil,
+    occurrences: mentorship.appointment?.occurrences ?? [],
+    newOccurrenceIds,
+    paymentId: orgPayment.id,
+    sessionPricePaise: sessionPrice.unitPaise,
+  });
+  if (idsToDebit.length === 0) return null;
 
   const membership = await tx.orgMembership.findUnique({
     where: {
@@ -86,22 +104,6 @@ export async function recordMentorshipAllocationCap(
   });
   if (!assignment) return null;
 
-  const existingUtil = await tx.bookingUtilization.findUnique({
-    where: { paymentId: orgPayment.id },
-    select: { id: true, appointmentIds: true },
-  });
-
-  const idsToDebit = await substituteReplacedSessions(tx, {
-    existingUtil,
-    liveOccurrenceIds: (mentorship.appointment?.occurrences ?? []).map(
-      (o) => o.id,
-    ),
-    newOccurrenceIds,
-    paymentId: orgPayment.id,
-  });
-  if (idsToDebit.length === 0) return null;
-
-  const sessionPrice = mentorshipSessionPrice(mentorship, orgPayment);
   // A CREDIT_POOL draws its credit per session as sessions are booked; a
   // LICENSED_SEAT row carries the plan price once, on the first allocation.
   let priceAtBookingPaise = idsToDebit.length * sessionPrice.unitPaise;
@@ -181,16 +183,17 @@ function organisationLimitRefusal(
 /**
  * Re-allocation deletes counted occurrences and recreates them with fresh ids.
  * Stale tracked ids (no longer live) are substituted 1:1 by incoming ids
- * without a debit, and sessions removed for good give their engagement back
- * through the ledger-derived reversal. Returns the ids still to debit.
+ * without a debit. Sessions removed for good give back the uses no refund has given back yet, and what the
+ * organisation was charged for those past its limit. Returns the ids still to debit.
  */
 async function substituteReplacedSessions(
   tx: Tx,
   params: {
     existingUtil: { id: string; appointmentIds: string[] } | null;
-    liveOccurrenceIds: string[];
+    occurrences: { id: string; completionStatus: string | null }[];
     newOccurrenceIds: string[];
     paymentId: string;
+    sessionPricePaise: number;
   },
 ): Promise<string[]> {
   const tracked = params.existingUtil?.appointmentIds ?? [];
@@ -198,7 +201,7 @@ async function substituteReplacedSessions(
   const incoming = params.newOccurrenceIds.filter(
     (id) => !alreadyTracked.has(id),
   );
-  const liveIds = new Set(params.liveOccurrenceIds);
+  const liveIds = new Set(params.occurrences.map((o) => o.id));
   const staleCount = tracked.filter((id) => !liveIds.has(id)).length;
   if (!params.existingUtil || staleCount === 0) return incoming;
 
@@ -212,12 +215,27 @@ async function substituteReplacedSessions(
     where: { id: params.existingUtil.id },
     data: { appointmentIds: kept },
   });
+  const cancelledIds = new Set(
+    params.occurrences
+      .filter((o) => o.completionStatus === "CANCELLED")
+      .map((o) => o.id),
+  );
   const netRemoved = staleCount - substituted.length;
   if (netRemoved > 0) {
     await reverseBookingUtilization(tx, {
       paymentId: params.paymentId,
       engagementsToReverse: netRemoved,
+      standingSessions: kept.filter((id) => !cancelledIds.has(id)).length,
       reason: "Mentorship sessions removed during re-allocation",
+    });
+    const { creditRemovedSessions } =
+      await import("@/lib/payments/billing/removed-sessions");
+    await creditRemovedSessions(tx, {
+      bookingPaymentId: params.paymentId,
+      bookingUtilizationId: params.existingUtil.id,
+      removed: netRemoved,
+      sessionsLeft: kept.length,
+      sessionPricePaise: params.sessionPricePaise,
     });
   }
   return incoming.slice(staleCount);

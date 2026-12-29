@@ -33,41 +33,25 @@ vi.mock("../../../lib/rate-limit", async () =>
     )
   ).rateLimitOff(),
 );
-vi.mock("../../../lib/payments/index", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).orderGatewayMock(),
-);
-vi.mock("../../../lib/compliance/dpdp", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).consentGrantedMock(),
-);
-const noop = vi.hoisted(
-  () => async () =>
-    (
-      await vi.importActual<typeof import("../../fixtures/noop-module")>(
-        "../../fixtures/noop-module",
-      )
-    ).noopModule(),
-);
-vi.mock("../../../lib/novu", noop);
-vi.mock("../../../lib/novu/org-workflows", noop);
-vi.mock("../../../lib/stream/access-revocation", noop);
-
+import {
+  book,
+  type CheckoutBody,
+  type Member,
+  mentorship,
+  ofOrg,
+  place,
+  poolMember,
+  type PoolTerms,
+  seatMember,
+  type SeatTerms,
+} from "./harness-mentorship-limit";
 import { GET as quoteRoute } from "../../../app/api/organizations/[orgId]/checkout/overage-preview/route";
 import { reverseBookingUtilization } from "../../../lib/api/organizations/program-helpers";
 import { allocate } from "../../../lib/booking/allocation";
-import { recordMentorshipAllocationCap } from "../../../lib/booking/allocation/commit/mentorship-cap";
 import { longDay } from "../../../lib/dashboard/org-commerce/days";
 import { getOrgAnalytics } from "../../../lib/data/org-analytics";
 import { readBookingProgram } from "../../../lib/data/org-booking-facts";
 import { getMyProgramData } from "../../../lib/data/org-member-program";
-import { handleCheckout } from "../../../lib/payments/checkout";
 import { revalidateInsideLock } from "../../../lib/payments/checkout/revalidate";
 import { cancelPendingCheckout } from "../../../lib/payments/operations/cancel-pending";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
@@ -79,63 +63,13 @@ import { seedClassUnderWay } from "../booking/harness-class-series";
 import {
   consultationCheckout,
   publishEveryHour,
-  seedBuyer,
   seedConsultationPlan,
 } from "../booking/harness-host";
-import {
-  seedInvoicedMember,
-  seedLicensedMember,
-  seedWalletMember,
-} from "../booking/harness-overage";
+import { seedInvoicedMember } from "../booking/harness-overage";
 import { seatCheckoutInput, seedWebinar } from "../booking/harness-seats";
 import { sessionUser } from "../booking/harness-session";
 
 runAsRegisteredPlatform();
-
-type CheckoutBody = Parameters<typeof handleCheckout>[0];
-type PoolTerms = Prisma.CreditPoolConfigUncheckedUpdateManyInput;
-type SeatTerms = Prisma.LicensedSeatConfigUncheckedUpdateManyInput;
-
-const ofOrg = (orgId: string) => ({
-  program: { contract: { organizationId: orgId } },
-});
-
-/** A member of a wallet organisation whose credit pool covers every kind of booking on these terms. */
-async function poolMember(
-  terms: PoolTerms,
-  seed: typeof seedInvoicedMember = (id) => seedWalletMember(id, 10_000_000),
-) {
-  const buyer = await seedBuyer();
-  const { orgId } = await seed(buyer.userId);
-  await prisma.creditPoolConfig.updateMany({
-    where: ofOrg(orgId),
-    data: { overageSurchargeBps: 1_000, ...terms },
-  });
-  return coversEverything(buyer, orgId);
-}
-
-/** A member of a licensed organisation whose seat covers `cap` sessions of any kind on these terms. */
-async function seatMember(cap: number, terms: SeatTerms) {
-  const buyer = await seedBuyer();
-  const { orgId } = await seedLicensedMember(buyer.userId, cap);
-  await prisma.licensedSeatConfig.updateMany({
-    where: ofOrg(orgId),
-    data: { overageSurchargeBps: 1_000, ...terms },
-  });
-  return coversEverything(buyer, orgId);
-}
-
-async function coversEverything(
-  buyer: Awaited<ReturnType<typeof seedBuyer>>,
-  orgId: string,
-) {
-  await prisma.program.updateMany({
-    where: { contract: { organizationId: orgId } },
-    data: { coveredPlanTypes: [] },
-  });
-  return { ...buyer, orgId };
-}
-type Member = Awaited<ReturnType<typeof coversEverything>>;
 
 /** The page's quote for `body` billed to the member's organisation. */
 async function quote(
@@ -159,9 +93,6 @@ async function quote(
   expect(res.status).toBe(200);
   return CheckoutPreviewResponseSchema.parse(await res.json());
 }
-
-const book = (member: Member, body: CheckoutBody) =>
-  handleCheckout({ ...body, organizationId: member.orgId }, member.userId);
 
 /** Every over-cap charge recorded for the member's programme, GST included. */
 const charged = async (member: Member) =>
@@ -394,61 +325,6 @@ it("quotes a class by the sessions a late joiner is sold, at their share of the 
   expect(new Set(appointmentIds).size).toBe(7);
   expect(programAssignment.engagementsUsed).toBe(7);
 });
-
-/** A mentorship of `sessions` weekly sessions at `pricePaise`, on a host who publishes every hour. */
-async function mentorship(pricePaise: number, sessions: 4 | 8) {
-  const host = await seedHost();
-  await publishEveryHour(host);
-  const plan = await prisma.mentorshipPlan.create({
-    data: {
-      title: "Quoted mentorship",
-      pricePaise,
-      expertProfileId: host.expertProfileId,
-      sessionsPerWeek: sessions / 4,
-      durationInMonths: 1,
-      sessionDurationInHours: 1,
-      totalSessions: sessions,
-    },
-  });
-  const body = {
-    appointmentType: "MENTORSHIP" as const,
-    planId: plan.id,
-    paymentGateway: "RAZORPAY" as const,
-    clientIdempotencyKey: `q-${randomUUID()}`,
-    consumerStateCode: "29",
-  };
-  return { host, body };
-}
-type Sold = Awaited<ReturnType<typeof mentorship>>;
-
-/** The expert places sessions `from`..`to` of the member's mentorship, metered as the allocator meters them. */
-async function place(member: Member, { host }: Sold, from: number, to = from) {
-  const { id, appointment } = await prisma.mentorship.findFirstOrThrow({
-    where: { requestedById: member.learnerProfileId },
-    select: { id: true, appointment: { select: { id: true } } },
-  });
-  return prisma.$transaction(async (tx) => {
-    const sessions = await tx.appointmentOccurrence.createManyAndReturn({
-      data: Array.from({ length: to - from + 1 }, (_, i) => from + i).map(
-        (ordinal) => ({
-          appointmentId: appointment!.id,
-          ordinal,
-          startsAt: futureAt(6 + ordinal, 10),
-          endsAt: new Date(futureAt(6 + ordinal, 10).getTime() + HOUR_MS),
-          isTentative: false,
-          expertProfileId: host.expertProfileId,
-        }),
-      ),
-      select: { id: true },
-    });
-    return recordMentorshipAllocationCap(
-      tx,
-      id,
-      member.userId,
-      sessions.map((s) => s.id),
-    );
-  });
-}
 
 /** What the member has used of the programme so far. */
 const setUsed = (member: Member, used: Prisma.ProgramAssignmentUpdateInput) =>

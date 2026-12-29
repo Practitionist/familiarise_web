@@ -1,14 +1,28 @@
 /**
- * An extra charge an organisation pays on an invoice line of its own: a child payment with one
- * `OVERAGE_INVOICE_ACCRUAL` leg (`mintChildOverageAccrualPayment`). What a refund or a reversal of its booking
- * returns is a reversal leg beside it and a journal that lowers the receivable, the fee and the GST.
+ * An extra charge an organisation pays, and what goes back of it. On an invoice line of its own it is a child payment
+ * with one `OVERAGE_INVOICE_ACCRUAL` leg (`mintChildOverageAccrualPayment`): what is returned is a reversal leg beside
+ * it. On its booking's own payment it is a surcharge and its GST on top of the price: what is returned comes off that
+ * payment. Both post a journal that lowers what the organisation owes, the fee and the GST.
  */
-import type { Prisma } from "@prisma/client";
+import type { PaymentLegSource, Prisma } from "@prisma/client";
 
+import { walletCredit } from "@/lib/api/organizations/wallet";
 import type { Tx } from "@/lib/prisma";
+import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
-import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
+import { ORG_CHARGE_OFF_BOOKING_KEY_PREFIX } from "@/lib/labels/money-labels";
+import {
+  hasBookingJournal,
+  unreturnedPaise,
+} from "@/lib/payments/billing/overage-base-carve";
+import {
+  postLedgerTxn,
+  type AccountRef,
+  type Posting,
+} from "@/lib/payments/ledger/post";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { prorate } from "@/lib/payments/utils/money";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const overageAccrualKey = (childPaymentId: string) =>
   `overage-accrual:${childPaymentId}`;
@@ -28,6 +42,13 @@ export interface OrgCharge {
   leftPaise: number;
   /** The invoice that was issued with it; null while it is unbilled or on a draft. */
   issuedInvoiceId: string | null;
+  /** Set when it sits on its booking's own payment. */
+  onBooking?: {
+    leg: "WALLET" | "OVERAGE_INVOICE_ACCRUAL";
+    billingAccountId: string | null;
+    /** The part of the booking's own price the charge moved onto its leg. */
+    basePaise: number;
+  };
 }
 
 /** The booking's extra charges with something left, each locked against the rollup and a draft's issue. */
@@ -45,6 +66,8 @@ export async function orgChargesOf(
         legs: { some: { source: "OVERAGE_INVOICE_ACCRUAL" } },
       },
     },
+    // The part taken off a charge for removed sessions has an event of its own on the same payment.
+    distinct: ["paymentId"],
     orderBy: { id: "asc" },
     select: { id: true, paymentId: true },
   });
@@ -87,6 +110,53 @@ export async function orgChargesOf(
   return charges;
 }
 
+/** A charge on its booking's own payment, with what the booking's refunds left of it. Null when nothing is left. */
+export async function chargeOnBooking(
+  tx: Tx,
+  bookingPaymentId: string,
+  event: {
+    id: string;
+    basePaise: number;
+    surchargePaise: number;
+    marginalPaise: number;
+  },
+): Promise<OrgCharge | null> {
+  const chargedPaise = event.marginalPaise - event.basePaise;
+  const unreturned = await unreturnedPaise(tx, bookingPaymentId);
+  const { legs, ...booking } = await tx.payment.findUniqueOrThrow({
+    where: { id: bookingPaymentId },
+    select: {
+      amountPaise: true,
+      organizationId: true,
+      billingAccountId: true,
+      billableToOrgInvoiceId: true,
+      legs: { select: { source: true } },
+    },
+  });
+  const leg = (["WALLET", "OVERAGE_INVOICE_ACCRUAL"] as const).find((source) =>
+    legs.some((l) => l.source === source),
+  );
+  const leftPaise = prorate(chargedPaise, unreturned, booking.amountPaise);
+  if (!leg || leftPaise <= 0) return null;
+  const invoiceId = leg === "WALLET" ? null : booking.billableToOrgInvoiceId;
+  return {
+    overageEventId: event.id,
+    paymentId: bookingPaymentId,
+    organizationId: booking.organizationId,
+    sourceRef: null,
+    chargedPaise,
+    taxPaise: chargedPaise - event.surchargePaise,
+    leftPaise,
+    issuedInvoiceId:
+      invoiceId && !(await lockDraft(tx, invoiceId)) ? invoiceId : null,
+    onBooking: {
+      leg,
+      billingAccountId: booking.billingAccountId,
+      basePaise: event.basePaise,
+    },
+  };
+}
+
 /** A no-op write on a draft, so a concurrent issue conflicts and re-reads its lines; false once it was issued. */
 async function lockDraft(tx: Tx, invoiceId: string): Promise<boolean> {
   const draft = await tx.organizationInvoice.updateMany({
@@ -96,16 +166,38 @@ async function lockDraft(tx: Tx, invoiceId: string): Promise<boolean> {
   return draft.count > 0;
 }
 
+/** What an organisation's note took off an issued invoice. */
+export interface Credited {
+  totalPaise: number;
+  taxPaise: number;
+}
+
 /**
- * Takes a part of a charge off its accrual and the books. `credited` is what the organisation's note took off an
- * issued invoice; without one the part carries the GST the rollup would have billed for it.
+ * Takes a part of a charge off its accrual, or its booking's payment, and the books. `credited` is what the
+ * organisation's note took off an issued invoice; without one the part carries the GST billed or collected with it.
  */
 export async function lowerOrgCharge(
   tx: Tx,
   charge: OrgCharge,
   paise: number,
-  { credited }: { credited?: { totalPaise: number; taxPaise: number } } = {},
+  { credited }: { credited?: Credited } = {},
 ): Promise<void> {
+  const taxOf = (left: number) =>
+    prorate(charge.taxPaise, left, charge.chargedPaise, "round");
+  const takenOff = {
+    totalPaise: paise,
+    taxPaise: taxOf(charge.leftPaise) - taxOf(charge.leftPaise - paise),
+  };
+  if (charge.onBooking) {
+    await lowerChargeOnBooking(
+      tx,
+      charge,
+      charge.onBooking,
+      takenOff,
+      credited,
+    );
+    return;
+  }
   const { paymentId, organizationId, leftPaise } = charge;
   await tx.paymentLeg.upsert({
     where: {
@@ -123,12 +215,24 @@ export async function lowerOrgCharge(
     update: { amountPaise: { decrement: paise } },
   });
   if (!organizationId) return;
-  const taxOf = (left: number) =>
-    prorate(charge.taxPaise, left, charge.chargedPaise, "round");
-  const { totalPaise, taxPaise } = credited ?? {
-    totalPaise: paise,
-    taxPaise: taxOf(leftPaise) - taxOf(leftPaise - paise),
-  };
+  await postLedgerTxn(tx, {
+    idempotencyKey: overageAccrualOffKey(paymentId, leftPaise),
+    kind: "INVOICE_ISSUED",
+    paymentId,
+    description:
+      "Extra charge past the limit no longer owed by the organisation",
+    postings: returnedTo(
+      { kind: "ORG_RECEIVABLE", organizationId },
+      credited ?? takenOff,
+    ),
+  });
+}
+
+/** The fee and the GST a returned part gives up, against the account that gets it back. */
+const returnedTo = (
+  account: AccountRef,
+  { totalPaise, taxPaise }: Credited,
+): Posting[] => {
   const debits: Posting[] = [
     {
       account: { kind: "PLATFORM_FEE" },
@@ -141,21 +245,101 @@ export async function lowerOrgCharge(
       amountPaise: taxPaise,
     },
   ];
-  await postLedgerTxn(tx, {
-    idempotencyKey: overageAccrualOffKey(paymentId, leftPaise),
-    kind: "INVOICE_ISSUED",
-    paymentId,
-    description:
-      "Extra charge past the limit no longer owed by the organisation",
-    postings: [
-      {
-        account: { kind: "ORG_RECEIVABLE", organizationId },
-        direction: "CREDIT",
-        amountPaise: totalPaise,
+  return [
+    { account, direction: "CREDIT", amountPaise: totalPaise },
+    ...debits.filter((d) => d.amountPaise > 0),
+  ];
+};
+
+/** The same on the booking's own payment: its amount, GST and leg fall, and a wallet gets the money back. */
+async function lowerChargeOnBooking(
+  tx: Tx,
+  charge: OrgCharge,
+  { leg, billingAccountId, basePaise }: NonNullable<OrgCharge["onBooking"]>,
+  takenOff: Credited,
+  credited?: Credited,
+): Promise<void> {
+  const { paymentId, organizationId } = charge;
+  const { totalPaise: paise, taxPaise } = takenOff;
+  let account: AccountRef = { kind: "ORG_RECEIVABLE", organizationId };
+  if (leg === "WALLET") {
+    if (!billingAccountId) {
+      throw new Error(`Payment ${paymentId} has a wallet leg and no wallet`);
+    }
+    // The wallet before the booking, the order a refund to the wallet locks them in.
+    const { ownerOrgId, balanceAfter } = await walletCredit(tx, {
+      billingAccountId,
+      amountPaise: paise,
+      reason: "REFUND",
+      paymentId,
+    });
+    account = { kind: "WALLET", organizationId: ownerOrgId };
+    await tx.orgAuditLog.create({
+      data: {
+        organizationId: ownerOrgId,
+        actorOrgMembershipId: null,
+        category: "WALLET",
+        action: AUDIT_ACTIONS.WALLET.WALLET_REFUND,
+        description: `${formatCurrencyAmount(paise, SETTLEMENT_CURRENCY)} returned to the organisation wallet: a session past the limit was removed from its plan`,
+        details: {
+          paymentId,
+          overageEventId: charge.overageEventId,
+          amountPaise: paise,
+          balanceAfterPaise: balanceAfter,
+        },
       },
-      ...debits.filter((d) => d.amountPaise > 0),
-    ],
+    });
+  }
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      amountPaise: { decrement: paise },
+      taxAmountPaise: { decrement: taxPaise },
+    },
   });
+  await tx.paymentLeg.update({
+    where: { paymentId_source: { paymentId, source: leg } },
+    data: { amountPaise: { decrement: paise } },
+  });
+  if (leg === "OVERAGE_INVOICE_ACCRUAL" && !charge.issuedInvoiceId) {
+    await returnBaseToBookingLeg(tx, paymentId, basePaise);
+  }
+  if (!(await hasBookingJournal(tx, paymentId))) return;
+  await postLedgerTxn(tx, {
+    idempotencyKey: `${ORG_CHARGE_OFF_BOOKING_KEY_PREFIX}${charge.overageEventId}`,
+    kind: "BOOKING",
+    paymentId,
+    description: "Session past the limit removed from its plan",
+    postings: returnedTo(account, credited ?? takenOff),
+  });
+}
+
+/** The session's own price goes back to the booking's leg, but for what the overage leg's reversal still needs. */
+async function returnBaseToBookingLeg(
+  tx: Tx,
+  paymentId: string,
+  basePaise: number,
+): Promise<void> {
+  const legs = await tx.paymentLeg.findMany({
+    where: { paymentId },
+    select: { source: true, amountPaise: true },
+  });
+  const on = (source: PaymentLegSource) =>
+    legs.find((l) => l.source === source)?.amountPaise ?? 0;
+  const movedPaise = Math.min(
+    basePaise,
+    on("OVERAGE_INVOICE_ACCRUAL") + on("OVERAGE_INVOICE_ACCRUAL_REVERSAL"),
+  );
+  if (movedPaise <= 0) return;
+  for (const [source, amountPaise] of [
+    ["OVERAGE_INVOICE_ACCRUAL", { decrement: movedPaise }],
+    ["INVOICE_ACCRUAL", { increment: movedPaise }],
+  ] as const) {
+    await tx.paymentLeg.update({
+      where: { paymentId_source: { paymentId, source } },
+      data: { amountPaise },
+    });
+  }
 }
 
 /** Names for a person the charges an issued invoice still bills and no credit note could take off. */

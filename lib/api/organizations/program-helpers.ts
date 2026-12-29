@@ -32,7 +32,10 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
 import type { ProgramAssignment, ProgramType } from "@prisma/client";
 import { billsPerPerson } from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
-import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
+import {
+  SESSIONS_REMOVED,
+  transitionOverage,
+} from "@/lib/payments/billing/overage-transitions";
 import { voidReversedOverageAccruals } from "@/lib/payments/billing/overage-accrual-void";
 import {
   lowerBaseAccrualsAfterRefund,
@@ -636,6 +639,7 @@ interface SaleLedger {
   overCapBatches: number;
   reversed: number;
   reversedPaise: number;
+  since: Date;
 }
 
 /**
@@ -655,23 +659,25 @@ async function currentSaleLedger(
       engagementsConsumed: true,
       priceAtBookingPaise: true,
       wasOverage: true,
+      createdAt: true,
     },
   });
-  const empty = (): SaleLedger => ({
+  const empty = (since: Date): SaleLedger => ({
     consumed: 0,
     pricePaise: 0,
     overCapBatches: 0,
     reversed: 0,
     reversedPaise: 0,
+    since,
   });
-  let sale = empty();
+  let sale = empty(rows[0]?.createdAt ?? new Date());
   for (const row of rows) {
     if (row.engagementsConsumed > 0) {
       const closed =
         sale.consumed > 0 &&
         sale.reversed >= sale.consumed &&
         sale.reversedPaise >= sale.pricePaise;
-      if (closed) sale = empty();
+      if (closed) sale = empty(row.createdAt);
       sale.consumed += row.engagementsConsumed;
       sale.pricePaise += row.priceAtBookingPaise;
       if (row.wasOverage) sale.overCapBatches += 1;
@@ -736,6 +742,8 @@ export async function reverseBookingUtilization(
     reason?: string;
     /** Engagements to reverse; negative or zero is a no-op. */
     engagementsToReverse?: number;
+    /** Sessions that still stand: with `engagementsToReverse`, a use a refund gave back is not given back again. */
+    standingSessions?: number;
     /**
      * The refund's share of the payment. It sizes the money-meter reversal,
      * and the engagement count when `engagementsToReverse` is omitted (a
@@ -790,7 +798,7 @@ export async function reverseBookingUtilization(
 
   const actualReversal = Math.min(
     engagementsToReturn(sale.consumed, params),
-    remainingReversible,
+    Math.max(0, remainingReversible - (params.standingSessions ?? 0)),
   );
   if (actualReversal <= 0 && !paiseOnly) {
     return { reversed: false, engagementsReversed: 0, fullyReversed: false };
@@ -818,8 +826,19 @@ export async function reverseBookingUtilization(
   // #1372 — a CREDIT_POOL program meters in paise; LICENSED_SEAT leaves
   // consumedPaise alone (writing a seat count as money would invent a number).
   const reversesPaise = isCreditPool && priceReversal > 0;
-  // Each over-cap batch of the sale bumped overageCount once.
-  const overageDecrement = willBeFullyReversed ? sale.overCapBatches : 0;
+  // Each over-cap batch of the sale bumped overageCount once, and one whose sessions left the plan is off it already.
+  const overageDecrement =
+    willBeFullyReversed && sale.overCapBatches > 0
+      ? sale.overCapBatches -
+        (await tx.overageEvent.count({
+          where: {
+            bookingUtilizationId: util.id,
+            chargeStatus: "REVERSED",
+            chargeFailureReason: SESSIONS_REMOVED,
+            createdAt: { gte: sale.since },
+          },
+        }))
+      : 0;
 
   // Guarded CAS, same shape as the BLOCK branch of the forward path above:
   // the predicate rides the WHERE, so a counter that cannot absorb the

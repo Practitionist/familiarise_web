@@ -16,7 +16,7 @@ import prisma from "../../../lib/prisma";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { BASE, type CarvedSeat } from "../booking/harness-overage";
 
-const currentOrder = async (seat: CarvedSeat) =>
+const currentOrder = async (seat: Pick<CarvedSeat, "sideId">) =>
   (
     await prisma.payment.findUniqueOrThrow({
       where: { id: seat.sideId },
@@ -29,10 +29,13 @@ export const fail = async (seat: CarvedSeat) =>
   handleOverageMemberFailure(await currentOrder(seat));
 
 /** The member pays the current order, once however often it is told. */
-export const pay = async (seat: CarvedSeat) =>
+export const pay = async (
+  seat: Pick<CarvedSeat, "sideId">,
+  chargedPaise = BASE,
+) =>
   handleOverageMemberSuccess(
     await currentOrder(seat),
-    BASE,
+    chargedPaise,
     `pay_${seat.sideId.replaceAll("-", "").slice(-14)}`,
   );
 
@@ -136,17 +139,21 @@ export const notesOn = async (invoiceId: string) =>
 export const amountsOn = async (invoiceId: string) =>
   (await notesOn(invoiceId)).map((n) => n.totalPaise);
 
-/** The reconciler's findings for this organisation; the seed writes no earnings rows, so their check is left out. */
-export async function findingsOf({ orgId }: Payer) {
+/** The kinds of finding the daily money check has for this organisation. */
+export async function allFindingsOf({ orgId }: Payer) {
   const scope = { scope: `org:${orgId}`, organizationId: orgId };
   let report = await runReconcileLedgers(scope);
   while (report.summary.status === "RUNNING") {
     report = await runReconcileLedgers(scope);
   }
-  return report.findings
-    .map((f) => f.kind)
-    .filter((kind) => kind !== "EARNINGS_LEDGER_DRIFT");
+  return report.findings.map((f) => f.kind);
 }
+
+/** The same for a seeded seat, whose seed writes no earnings rows, so their check is left out. */
+export const findingsOf = async (payer: Payer) =>
+  (await allFindingsOf(payer)).filter(
+    (kind) => kind !== "EARNINGS_LEDGER_DRIFT",
+  );
 
 /** The books of this booking and its member's charge; `org` is what the organisation still bears. */
 export async function booksOf(seat: Booking) {

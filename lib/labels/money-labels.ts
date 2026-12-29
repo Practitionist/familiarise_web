@@ -43,6 +43,7 @@ export const WALLET_REASON_LABEL = {
   TOPUP: "Top-up",
   BOOKING: "Session booked",
   OVERAGE_SURCHARGE: "Extra-session surcharge",
+  OVERAGE_SURCHARGE_RETURNED: "Extra session removed, returned",
   REFUND: "Refund or chargeback",
   TOPUP_REFUND: "Top-up refunded",
   TOPUP_REFUND_SHORTFALL:
@@ -60,6 +61,9 @@ export type WalletEntryReason = keyof typeof WALLET_REASON_LABEL;
 
 /** Key prefix of the part of a top-up refund the wallet could not cover, booked as owed by the org. */
 export const TOPUP_REFUND_SHORTFALL_KEY_PREFIX = "topup-refund-shortfall:";
+
+/** Key prefix of what goes back of an extra charge on its booking's own payment when its session leaves the plan. */
+export const ORG_CHARGE_OFF_BOOKING_KEY_PREFIX = "overage-accrual-off-booking:";
 
 /** The stored facts that name one line on an organisation's WALLET journal. */
 export interface WalletJournalLine {
@@ -81,6 +85,9 @@ export function walletEntryReason(
   const { kind, idempotencyKey } = line.transaction;
   if (kind === "BOOKING" && idempotencyKey.startsWith("overage-accrual:")) {
     return "OVERAGE_SURCHARGE";
+  }
+  if (idempotencyKey.startsWith(ORG_CHARGE_OFF_BOOKING_KEY_PREFIX)) {
+    return "OVERAGE_SURCHARGE_RETURNED";
   }
   if (
     kind === "TOPUP_REFUND" &&
