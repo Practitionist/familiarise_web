@@ -117,6 +117,7 @@ const TEXT_ID_COLUMNS: Record<string, string> = {
   "PayoutAccount.razorpayFundAccId": VENDOR,
   "PayoutAccount.fundAccountValidationId": VENDOR,
   "PayoutAccount.pendingValidationId": VENDOR,
+  "OrganizationPayoutAccount.pendingValidationId": VENDOR,
   "WebhookEvent.eventId": VENDOR,
   "ModerationReport.streamMessageId": VENDOR,
   "SystemJobExecution.jobId": LABEL,

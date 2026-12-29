@@ -3,12 +3,12 @@ title: Chargebacks
 type: explanation
 audience: engineers and finance operators handling gateway disputes
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Chargebacks
 
-A chargeback, called a dispute in this codebase, is a cardholder asking their bank to take money back from a payment. Razorpay relays it, the platform holds the payee's money while it is open, an administrator can contest it with evidence, and the verdict either releases the hold or reverses the sale. A complaint a person files with support is a different thing ([service complaints](03-service-complaints-and-remedies.md)).
+A chargeback, called a dispute in this codebase, is a cardholder asking their bank to take money back from a payment. Razorpay relays it, the platform holds the payee's money while it is open, an administrator can contest it with evidence, and the verdict either releases the hold or reverses the sale. The disputed payment is a booking's, or [an organisation's own money](06-organisation-disputes-and-bank-fees.md): a wallet top-up, an invoice payment, or a capture held for refund. A complaint a person files with support is a different thing ([service complaints](03-service-complaints-and-remedies.md)).
 
 ## 1. The lifecycle
 
@@ -125,7 +125,7 @@ A loss with no `amount_deducted` could be a partial one, and reversing the whole
 
 **Example.** An ₹8,000.00 payment is lost at 10:00 IST with no figure: the earning stays held. At 12:00 IST the gateway reports ₹3,000.00: one ₹3,000.00 reversal and one credit note are written, and the plan or seat ends once.
 
-If no figure has arrived seven days after the decision, the dispute is listed on the Refunds needs-human list with **Record the amount taken**. It posts to `POST /api/admin/disputes/[disputeId]/deduction` (`disputes.manage`, a re-confirmed session, a reason and 10 to 1,000 characters of where the figure was read) and runs the same fill and settlement; a webhook that got there first answers 409 `FIGURE_ALREADY_RECORDED`, and a figure above the disputed amount, or 0 on a loss, is 400 `INVALID_FIGURE`.
+If no figure has arrived seven days after the decision (one day on an organisation's own money, whose new bookings are paused meanwhile), the dispute is listed on the Refunds needs-human list with **Record the amount taken**. It posts to `POST /api/admin/disputes/[disputeId]/deduction` (`disputes.manage`, a re-confirmed session, a reason and 10 to 1,000 characters of where the figure was read) and runs the same fill and settlement; a webhook that got there first answers 409 `FIGURE_ALREADY_RECORDED`, and a figure above the disputed amount, or 0 on a loss, is 400 `INVALID_FIGURE`.
 
 A dispute an earlier runtime had already settled (it has a `chargeback:` journal, or a final status with no decision time) only stores the figure and settles nothing again. If the figure differs from what was booked, one item asks a person to check the refunds before posting a difference.
 
@@ -133,14 +133,14 @@ A dispute an earlier runtime had already settled (it has a `chargeback:` journal
 
 **Decided** 13 December 2026 by the owner. **Enforced by** `splitOnSale` in `lib/payments/dispute-taken-twice.ts` and trigger `payment_refunds_within_amount`, which still records money already moved.
 
-The figure reversed is the smaller of the bank's figure and what succeeded refunds and earlier settled losses have left of the payment. A refund and a loss therefore reverse the same total in either order, and the excess never falls on the sale or the expert. It is listed once for a person to recover from Razorpay with proof of the refund, and it is not booked, because no account holds money a gateway owes back. Until then the gateway balance in the books is too high by that much.
+The figure reversed is the smaller of the bank's figure and what succeeded refunds and earlier settled losses have left of the payment. A refund and a loss therefore reverse the same total in either order, and the excess never falls on the sale or the expert. It is booked as [money the bank took twice](06-organisation-disputes-and-bank-fees.md#money-the-bank-took-twice) and listed once for a person to recover from Razorpay with proof of the refund.
 
 | Considered                      | Why not                                        |
 | ------------------------------- | ---------------------------------------------- |
 | Book the whole bank figure      | It reverses more than was sold                 |
 | Charge the excess to the expert | The expert did nothing; the gateway paid twice |
 
-**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear (the row keeps Razorpay's amount in `metadata.gatewayAmountPaise`) and lists the rest; one found after a loss took everything is booked nowhere, so its delivery is not retried.
+**Example.** A ₹6,000.00 plan has ₹3,000.00 refunded and the bank then takes all ₹6,000.00: ₹3,000.00 reverses the sale and one item lists the other ₹3,000.00. A refund confirmed after such a loss raises its own item (`dispute-figure-mismatch:<paymentId>:<refundId>`): ₹6,000.00 paid, ₹2,000.00 refunded, ₹6,000.00 lost (lists ₹2,000.00), then a pending ₹1,000.00 refund of ours succeeds and lists ₹1,000.00. A pending refund that instead fails raises nothing. A refund found at Razorpay that is only partly over books the part the sale can still bear (the row keeps Razorpay's amount in `metadata.gatewayAmountPaise`) and lists the rest; one found after a loss took everything books no refund, only the money owed back, so its delivery is not retried.
 
 ### What a loss reverses
 
@@ -183,6 +183,8 @@ Charlotte Brown paid ₹1,180.00 (118,000 paise) for Hannah Anderson's consultat
 
 A consumer credit note for ₹590.00 is minted. Had Hannah already been paid, the ₹400.00, less tax given back, would be a receivable netted from her next payout.
 
+A dispute past its first round can also carry a bank fee, booked apart from the loss ([the bank's fee](06-organisation-disputes-and-bank-fees.md#the-banks-fee)), and a verdict retries the top-up holds it was in the way of ([holds](06-organisation-disputes-and-bank-fees.md#holds-a-dispute-was-in-the-way-of)).
+
 ## 6. If a webhook is missed
 
 `reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes still open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours, taken in turn. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll stops starting disputes at half the run's start budget, so the discovery walk still runs.
@@ -196,6 +198,7 @@ The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` ev
 | Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older than the row; a real re-open comes by webhook or poll |
 | Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                       |
 | Same status, row holds no figure the list has | Fills the figure                                                                        |
+| A fee, or its return, the books do not hold   | Books it                                                                                |
 | No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`)     |
 
 A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes through the two handlers only. A hand-over that costs a gateway read and ends deferred waits 6 hours, at most 5 a run and 100 remembered, forgotten after 7 days untried (`…-not-attempted` lists what a run skipped). A hand-over that throws is retried up to 3 times, then reported under `…-discovery-failing` and retried after about 7 days (`…-failing-unremembered` when 100 ids are already held). Two cut runs in a row raise a finding.

@@ -14,6 +14,11 @@ import {
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import {
+  IllegalTransitionError,
+  transitionOrgPayoutAccount,
+} from "@/lib/enterprise/transitions";
 import { getAppUrl } from "@/lib/url";
 import { EarningStatus, type Prisma } from "@prisma/client";
 import { Refusal } from "@/lib/errors/refusal";
@@ -124,6 +129,8 @@ interface ExpertAccountSubmission {
     | "nameCheck"
     | "nameMatchScore"
     | "pendingValidationId"
+    | "pendingValidationAt"
+    | "validationFailedAt"
     | "isDefault"
     | "payoutsAllowedFromAt"
     | "payoutsFrozenAt"
@@ -171,7 +178,7 @@ export async function saveExpertPayoutAccount(
           validation,
           provenControl,
         )
-      : { pendingValidationId: submission.pendingValidationId ?? null };
+      : validationWait(submission.pendingValidationId ?? null);
     const accounts = await tx.payoutAccount.findMany({
       where: { expertProfileId },
       select: { isDefault: true, isVerified: true },
@@ -210,6 +217,15 @@ export async function saveExpertPayoutAccount(
   });
   await sendAccountChangedNotice(emails);
   return id;
+}
+
+/** The fields of an account that waits on `validationId`, or, with null, on none and holds no answer. */
+function validationWait(validationId: string | null) {
+  return {
+    pendingValidationId: validationId,
+    pendingValidationAt: validationId === null ? null : new Date(),
+    validationFailedAt: null,
+  };
 }
 
 /** Writes the bank's answer for the accounts `where` names, scored under the expert's payout lock; never for an erased expert. */
@@ -273,7 +289,7 @@ export function awaitAccountValidation(
         nameCheck: null,
         nameMatchScore: null,
         bankRegisteredName: null,
-        pendingValidationId: validationId,
+        ...validationWait(validationId),
       },
     });
     return count;
@@ -281,33 +297,120 @@ export function awaitAccountValidation(
 }
 
 /**
- * Reads the awaited validation once, just after the wait on it began: an answer whose webhook
- * landed before then found no wait, so it is written here as that webhook would have.
+ * Writes the bank's answer to the organisation account waiting on this very validation, with its audit row.
+ * The one writer of an answer on this rail; 0 when no account waits on it, and never for a suspended one.
  */
-export async function applyAwaitedAnswerIfReady(
-  readValidation: (validationId: string) => Promise<{
-    accountStatus: "valid" | "invalid" | "unknown";
-    registeredName: string | null;
-  }>,
+export async function recordOrgAccountValidation(
+  where: Prisma.OrganizationPayoutAccountWhereInput & {
+    pendingValidationId: string;
+  },
+  valid: boolean,
+  actorOrgMembershipId: string | null = null,
+): Promise<number> {
+  const waiting = { ...where, NOT: { status: "SUSPENDED" as const } };
+  try {
+    return await prisma.$transaction(async (tx) => {
+      const account = await tx.organizationPayoutAccount.findFirst({
+        where: waiting,
+        select: {
+          id: true,
+          organizationId: true,
+          accountNumberLast4: true,
+          razorpayFundAccountId: true,
+        },
+      });
+      if (!account) return 0;
+      await transitionOrgPayoutAccount(tx, {
+        where: { ...waiting, id: account.id },
+        to: valid ? "VERIFIED" : "FAILED_VERIFICATION",
+        data: {
+          ...(valid ? { verifiedAt: new Date() } : {}),
+          pendingValidationId: null,
+          pendingValidationAt: null,
+        },
+        audit: {
+          organizationId: account.organizationId,
+          actorOrgMembershipId,
+          category: "PAYOUT",
+          action: AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
+          description: valid
+            ? "Payout account verified via RazorpayX penny-drop"
+            : "Payout account refused by the bank",
+          details: {
+            fundAccountId: account.razorpayFundAccountId,
+            last4: account.accountNumberLast4,
+          },
+        },
+      });
+      return 1;
+    });
+  } catch (error) {
+    // The wait ended between the read and the write: another answer or a newer save stands.
+    if (error instanceof IllegalTransitionError) return 0;
+    throw error;
+  }
+}
+
+type ReadValidation = (validationId: string) => Promise<{
+  accountStatus: "valid" | "invalid" | "unknown";
+  registeredName: string | null;
+}>;
+
+/** What one read of an awaited validation did: wrote its answer, found none yet, found the wait over, or failed. */
+export type AwaitedRead = "YES" | "NO" | "NOT_YET" | "NOT_WAITING" | "UNREAD";
+
+/**
+ * Reads the awaited validation once, just after the wait on it began or when an administrator asks: an
+ * answer whose webhook was missed is written here as that webhook would have.
+ */
+async function applyAwaitedAnswer(
+  readValidation: ReadValidation,
+  validationId: string,
+  write: (answer: ValidationAnswer) => Promise<number>,
+): Promise<AwaitedRead> {
+  try {
+    const current = await readValidation(validationId);
+    if (current.accountStatus === "unknown") return "NOT_YET";
+    const valid = current.accountStatus === "valid";
+    const written = await write({
+      valid,
+      registeredName: current.registeredName,
+    });
+    if (written === 0) return "NOT_WAITING";
+    return valid ? "YES" : "NO";
+  } catch (error) {
+    // The webhook still answers a validation that is not done.
+    console.error("[payout-account] awaited validation read failed:", error);
+    return "UNREAD";
+  }
+}
+
+export function applyAwaitedAnswerIfReady(
+  readValidation: ReadValidation,
   expertProfileId: string,
   accountId: string,
   validationId: string,
-): Promise<void> {
-  try {
-    const current = await readValidation(validationId);
-    if (current.accountStatus === "unknown") return;
-    await recordAccountValidation(
+): Promise<AwaitedRead> {
+  return applyAwaitedAnswer(readValidation, validationId, (answer) =>
+    recordAccountValidation(
       expertProfileId,
       { id: accountId, pendingValidationId: validationId },
-      {
-        valid: current.accountStatus === "valid",
-        registeredName: current.registeredName,
-      },
-    );
-  } catch (error) {
-    // The webhook still answers a validation that is not done; this read only covers an early one.
-    console.error("[payout-account] awaited validation read failed:", error);
-  }
+      answer,
+    ),
+  );
+}
+
+export function applyAwaitedOrgAnswerIfReady(
+  readValidation: ReadValidation,
+  accountId: string,
+  validationId: string,
+): Promise<AwaitedRead> {
+  return applyAwaitedAnswer(readValidation, validationId, ({ valid }) =>
+    recordOrgAccountValidation(
+      { id: accountId, pendingValidationId: validationId },
+      valid,
+    ),
+  );
 }
 
 /** True when an org adding its first payout account already has money accruing. */

@@ -34,6 +34,10 @@ vi.mock("../../lib/payments/payouts", () => ({
   markOrgPayoutReversed: vi.fn(),
 }));
 vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
+  CLAWBACK_VOID_KEY_PREFIX: "clawback-void:",
+  DISPUTE_FEE_KEY_FAMILY: "dispute-fee",
+  DISPUTE_FEE_SENT_KEY_PREFIX: "dispute-fee-sent:",
+  ORG_CLAWBACK_KEY_PREFIX: "clawback:",
   releaseClawbackRecovery: vi.fn(),
 }));
 vi.mock("../../lib/payments/payouts/razorpay-payouts", () => ({

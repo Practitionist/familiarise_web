@@ -253,6 +253,8 @@ function txStub() {
       }),
     },
     walletTopUp: { findFirst: vi.fn(async () => null) },
+    // An invoice payment from before receipts were kept: its refund books in full.
+    organizationInvoiceReceipt: { findFirst: vi.fn(async () => null) },
     organizationInvoice: {
       findUnique: vi.fn(async () => null),
       update: vi.fn(async function () {

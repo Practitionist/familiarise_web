@@ -9,6 +9,7 @@
  * `updateMany` predicated on the status the loop read, and a miss is skipped.
  */
 
+import "./harness-booking-disputes-only";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/cron/with-cron-lock", async () => ({

@@ -153,6 +153,17 @@ export function disputeSearch(
     return exact({ payment: paymentSearch(search, options).where });
   }
   if (search.startsWith("disp_")) return exact({ disputeId: search });
+  // A captured payment is a booking's, or an organisation's top-up, invoice payment or held capture.
+  if (search.startsWith("pay_")) {
+    return exact({
+      OR: [
+        { payment: paymentSearch(search, options).where },
+        { walletTopUp: { gatewayPaymentId: search } },
+        { invoiceReceipt: { reference: search } },
+        { parkedCapture: { gatewayPaymentId: search } },
+      ],
+    });
+  }
   const amountPaise = searchAmountPaise(search);
   if (amountPaise !== null) return exact({ amountPaise });
   const id = searchId(search);
@@ -161,7 +172,11 @@ export function disputeSearch(
   if (!payment.partial) return exact({ payment: payment.where });
   return {
     where: {
-      OR: [{ disputeId: fragment(search) }, { payment: payment.where }],
+      OR: [
+        { disputeId: fragment(search) },
+        { payment: payment.where },
+        { organization: { name: fragment(search) } },
+      ],
     },
     partial: true,
   };

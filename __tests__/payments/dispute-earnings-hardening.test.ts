@@ -21,6 +21,7 @@
  * every fixture field is compile-checked against what the handler reads.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import { Prisma, type DisputeStatus, type EarningStatus } from "@prisma/client";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";

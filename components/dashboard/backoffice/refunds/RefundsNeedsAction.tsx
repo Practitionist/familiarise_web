@@ -29,6 +29,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+import { FeeSentDialog } from "./FeeSentDialog";
 import {
   answersUnrecordedShare,
   fetchRefundNeeds,
@@ -39,10 +40,19 @@ import {
   type RefundNeed,
 } from "./refund-needs";
 
+/** What became of money the bank took twice. */
+interface ReceivableAnswer {
+  ref: string;
+  outcome: "RECOVERED" | "WRITTEN_OFF";
+}
+
 interface NeedActions {
   basePath: string;
+  /** Absent for a viewer who may not record a transfer. */
+  onFeeSent?: (item: RefundNeed) => void;
   onRefund: (request: RefundDialogRequest) => void;
   onRecordDeduction: (disputeRowId: string) => void;
+  onSettleReceivable: (settle: ReceivableAnswer) => void;
   onReleaseHold: (holdRef: string) => void;
   onNoCreditOwed: (paymentId: string) => void;
   onRefundShare: (item: RefundNeed) => void;
@@ -55,7 +65,7 @@ function NeedRowActions({
   actions,
 }: Readonly<{ item: RefundNeed; actions: NeedActions }>) {
   const refundLabel = refundActionLabel(item);
-  const { disputeRowId, holdRef, paymentId } = item;
+  const { disputeRowId, holdRef, paymentId, receivableRef } = item;
   return (
     <>
       {item.kind === "support-recommendation" && item.caseId && (
@@ -79,6 +89,37 @@ function NeedRowActions({
           onClick={() => actions.onRecordDeduction(disputeRowId)}
         >
           Say how much it took
+        </Button>
+      )}
+      {receivableRef && (
+        <>
+          <Button
+            variant="outline"
+            onClick={() =>
+              actions.onSettleReceivable({
+                ref: receivableRef,
+                outcome: "RECOVERED",
+              })
+            }
+          >
+            It came back
+          </Button>
+          <Button
+            variant="outline"
+            onClick={() =>
+              actions.onSettleReceivable({
+                ref: receivableRef,
+                outcome: "WRITTEN_OFF",
+              })
+            }
+          >
+            Give up on it
+          </Button>
+        </>
+      )}
+      {item.feeCredit && actions.onFeeSent && (
+        <Button variant="outline" onClick={() => actions.onFeeSent?.(item)}>
+          I sent it
         </Button>
       )}
       {item.releasable && holdRef && (
@@ -141,20 +182,28 @@ export function shareRefundLines({ sharePaise, share }: RefundNeed): Line[] {
 /** Who it is about: the payer, else what the row is. */
 function needTitle(item: RefundNeed): string {
   const person = item.target?.person;
-  return person ? formatPerson(person).primary : "Payment not named";
+  if (person) return formatPerson(person).primary;
+  if (item.feeCredit) return item.feeCredit.name;
+  return item.kind?.startsWith("dispute-")
+    ? "An organisation’s payment"
+    : "Payment not named";
 }
 
 /** The refunds the automatic paths left for a person: the set the Refunds badge counts. */
 export function RefundsNeedsAction({
   onRefund,
 }: Readonly<{ onRefund: (request: RefundDialogRequest) => void }>) {
-  const { basePath } = useBackofficeCapability();
+  const { basePath, can } = useBackofficeCapability();
   // The credit payment an operator is answering "no credit owed" for.
   const [closing, setClosing] = useState<string | null>(null);
   // The paid top-up whose hold an operator is releasing.
   const [releasing, setReleasing] = useState<string | null>(null);
   // The dispute whose deducted figure an operator is recording, and what they typed.
   const [recording, setRecording] = useState<string | null>(null);
+  // The money taken twice an operator is closing, and how.
+  const [settling, setSettling] = useState<ReceivableAnswer | null>(null);
+  // The returned bank fee an admin is recording as sent.
+  const [sendingFee, setSendingFee] = useState<RefundNeed | null>(null);
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
   // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
@@ -183,6 +232,8 @@ export function RefundsNeedsAction({
       setTakenEvidence("");
       setRecording(disputeRowId);
     },
+    onSettleReceivable: setSettling,
+    onFeeSent: can("payouts.manage") ? setSendingFee : undefined,
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
     // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
@@ -267,6 +318,48 @@ export function RefundsNeedsAction({
             refresh();
             setReleasing(null);
           }}
+        />
+      )}
+      {settling !== null && (
+        <ConfirmDialog
+          open
+          onOpenChange={(o) => !o && setSettling(null)}
+          title={
+            settling.outcome === "RECOVERED"
+              ? "Did Razorpay return this money?"
+              : "Give up on this money?"
+          }
+          description={
+            settling.outcome === "RECOVERED"
+              ? "Check that the whole amount is back in Razorpay first. This closes it in our books."
+              : "We take the loss for the whole amount, and the expert pays nothing."
+          }
+          confirmLabel={
+            settling.outcome === "RECOVERED" ? "It came back" : "Give up on it"
+          }
+          warning="This can’t be changed after."
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            // A refusal can mean someone answered first, so the list is read again either way.
+            await callOpsDoor("/api/admin/gateway-receivables", {
+              ...settling,
+              reason,
+            }).finally(refresh);
+            toast({
+              title:
+                settling.outcome === "RECOVERED"
+                  ? "Marked as returned"
+                  : "Closed as our loss",
+            });
+            setSettling(null);
+          }}
+        />
+      )}
+      {sendingFee?.feeCredit && (
+        <FeeSentDialog
+          credit={sendingFee.feeCredit}
+          onClose={() => setSendingFee(null)}
+          onSettled={refresh}
         />
       )}
       {recording !== null && (

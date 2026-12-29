@@ -22,7 +22,7 @@ vi.mock("../../../lib/auth-helpers", () => ({
 }));
 
 import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/order/route";
-import { openShortfallReceivablePaise } from "../../../lib/api/organizations/wallet";
+import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import prisma from "../../../lib/prisma";
@@ -164,7 +164,7 @@ it("a wallet that ran short once and can pay the next time owes nothing twice", 
         })
       ).walletBalancePaise,
     ),
-    shortfall: await openShortfallReceivablePaise(prisma, seat.orgId),
+    shortfall: (await readWalletDebt(prisma, seat.orgId)).totalPaise,
   });
 
   await setBalance(20_000);

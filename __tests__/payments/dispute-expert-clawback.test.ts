@@ -31,6 +31,7 @@
  * parity and idempotency at the call site.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
 import type {
   DisputeStatus,
@@ -88,6 +89,10 @@ vi.mock("../../lib/booking/dispute-freeze", async () => ({
 vi.mock("../../lib/payments/core/razorpay", () => ({
   __esModule: true,
   getRazorpayClient: () => ({ payments: { fetch: async () => ({}) } }),
+}));
+// Money the bank took beyond the sale is booked on Postgres in `gateway-receivable.db.test.ts`.
+vi.mock("../../lib/payments/ledger/gateway-receivable", () => ({
+  openGatewayReceivable: vi.fn(),
 }));
 vi.mock("../../lib/novu", () => ({
   notifyRefundProcessed: vi.fn(),
