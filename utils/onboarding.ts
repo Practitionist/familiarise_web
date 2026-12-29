@@ -273,7 +273,7 @@ export const ExpertProfileFormSchema = expertScalarFields.extend({
   // Re-stated to add the required-ness, so the cap inherited from
   // ExpertProfileSchema has to be re-stated with it.
   description: z
-    .string()
+    .string({ error: "Description is required" })
     .min(1, "Description is required")
     .max(
       LONG_FORM_TEXT_MAX,

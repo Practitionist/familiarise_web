@@ -88,7 +88,7 @@ Bodies are JSON. Answers have `Cache-Control: private, no-store`. The strict res
 - **Steps have names, not numbers.** A web draft at "Your hours" opens in the app at `availability`.
 - **One draft for both.** A save names the version it started from. When the web saved meanwhile, the answer is 409 `DRAFT_CONFLICT` and the newer answers stay. Consent is asked at the submit and never kept.
 - **The three submits need an `Idempotency-Key`** of 10 to 255 characters. A repeat with the same key and body does nothing and answers the same. A refusal frees the key.
-- **An expert needs one weekly time or one date** to finish. Documents for the expert check can wait: `verification` is then `DEFERRED`.
+- **An expert needs a field, a description and one weekly time or date** to finish, as in the web wizard. A draft may lack anything. Documents for the expert check can wait: `verification` is then `DEFERRED`.
 
 **Example.** Priya starts as an expert on her laptop, stops at "Your hours" and opens the app. `GET /onboarding` answers `draft.step: "availability"` and lists `weeklySlots`, `termsAccepted` and `privacyAccepted` as missing. She adds Monday 09:30 to 10:30 IST (240 to 300), accepts the terms and submits.
 

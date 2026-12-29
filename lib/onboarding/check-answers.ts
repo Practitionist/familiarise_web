@@ -8,9 +8,13 @@ import {
   resolveWeeklyTimezone,
   weeklyLocalColumnsForSave,
 } from "@/lib/scheduling/weeklyUtcOffset";
+import { ScheduleType } from "@prisma/client";
 import { z } from "zod";
 import { idSchema } from "@/schemas/common/id";
-import type { OnboardingFormDataSchema } from "@/utils/onboarding";
+import {
+  ExpertProfileFormSchema,
+  type OnboardingFormDataSchema,
+} from "@/utils/onboarding";
 
 export type AnswerProblem = { field: string; message: string };
 
@@ -29,8 +33,9 @@ const EXPERT_CHECKS: [string, z.ZodType, string][] = [
 ];
 
 /**
- * What the wizard's form schema lets through because the web page fills it in
- * itself, and `onboardingSubmitBody` cannot turn into a submit.
+ * What the wizard's form schema lets through and a submit must not: what the web
+ * page fills in itself, what `onboardingSubmitBody` cannot read, and what a web
+ * step requires before it lets the person go on.
  */
 export function unusableAnswers(
   answers: Record<string, unknown>,
@@ -44,6 +49,18 @@ export function unusableAnswers(
   if (path === "LEARNER") return problems;
   for (const [field, schema, message] of EXPERT_CHECKS) {
     if (!schema.safeParse(answers[field]).success) {
+      problems.push({ field, message });
+    }
+  }
+  // The step's own schema, because the form's keeps its fields optional while it is filled in.
+  // The web step starts on weekly hours, so that one answer may be left out.
+  const step = ExpertProfileFormSchema.safeParse({
+    ...answers,
+    scheduleType: answers.scheduleType ?? ScheduleType.WEEKLY,
+  });
+  for (const { path: at, message } of step.error?.issues ?? []) {
+    const field = String(at[0]);
+    if (problems.every((problem) => problem.field !== field)) {
       problems.push({ field, message });
     }
   }

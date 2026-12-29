@@ -215,6 +215,9 @@ describe("GET /onboarding", () => {
       { scheduleType: "CUSTOM", customSlots: [{ startsAt: "", endsAt: "" }] },
     ],
     ["domain", { domain: { id: "", name: "" } }],
+    ["domain", { domain: undefined }],
+    ["description", { description: "" }],
+    ["description", { description: undefined }],
     ["timezone", { timezone: "" }],
     [
       "weeklySlots",
