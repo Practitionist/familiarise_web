@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const CONFIG: z.input<typeof ConfigResponse> = {
   minimumVersion: { android: "1.0.0", ios: "1.0.0" },
   signInMethods: { android: ["email", "google"], ios: ["email"] },
-  features: { auth: "available", onboarding: "unavailable" },
+  features: { auth: "available", onboarding: "available" },
 };
 
 export const GET = mobileDoor("config", async () =>

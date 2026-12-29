@@ -544,6 +544,8 @@ describe("each door behind the wrapper declares whether a second run is safe", (
   const DOORS: ReadonlyArray<[file: string, rerunSafe: boolean]> = [
     // A second run finds the session no longer scheduled and refuses.
     ["lib/booking/plan-session-door.ts", true],
+    // The app's onboarding submits: a second run finds onboarding completed and answers as done.
+    ["lib/mobile/v1/idempotency.ts", true],
     // A second run finds the remedy already claimed and refuses.
     ["app/api/incidents/remedies/[remedyId]/rebook/route.ts", true],
     // A second run finds the request the first one opened and finishes from it.

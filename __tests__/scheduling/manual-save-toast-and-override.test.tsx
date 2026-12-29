@@ -116,6 +116,23 @@ describe("the toast after a hand-placed save", () => {
   });
 });
 
+it("says that the learner's organisation is out of room, in the server's words", async () => {
+  const error =
+    "Nothing was saved. The learner's organisation has used up its limit for now. You can set these times once the limit is renewed or raised. The current period ends on 1 January 2027.";
+  await save({
+    success: false,
+    httpStatus: 402,
+    errorCode: "PROGRAM_CAP_EXHAUSTED",
+    error,
+  });
+  expect(mockToast).toHaveBeenCalledTimes(1);
+  expect(mockToast).toHaveBeenCalledWith({
+    variant: "destructive",
+    title: "The organisation's limit is reached",
+    description: error,
+  });
+});
+
 describe("the override in a hand-placed save", () => {
   it("is not sent unless the host asked for it", async () => {
     expect((await save({})).override).toBeUndefined();

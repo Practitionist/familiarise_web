@@ -1,0 +1,20 @@
+{
+  "draft": {
+    "version": 3,
+    "path": "EXPERT",
+    "step": "availability",
+    "answers": {
+      "name": "Lena Rao",
+      "timezone": "Asia/Kolkata",
+      "dateOfBirth": "1998-04-02",
+      "description": "I help product teams ship.",
+      "domain": {
+        "id": "019b5c1f-9b61-7e04-b1c7-84f0d3a26e33",
+        "name": "Technology"
+      },
+      "scheduleType": "WEEKLY",
+      "weeklySlots": []
+    },
+    "discarded": false
+  }
+}

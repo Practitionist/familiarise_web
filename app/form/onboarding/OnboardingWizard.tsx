@@ -21,7 +21,7 @@ import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import {
   OnboardingFormData,
   OnboardingFormDataSchema,
-  transformOnboardingFormToServerData,
+  onboardingSubmitBody,
   transformOrgOnboardingForm,
 } from "@/utils/onboarding";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -70,7 +70,7 @@ import {
   stepKeyForField,
   summarizeIssues,
   type OnboardingStepKey,
-} from "./field-map";
+} from "@/lib/onboarding/field-map";
 import { cn } from "@/utils/tailwind";
 import {
   getPendingReferral,
@@ -1004,16 +1004,7 @@ export function OnboardingWizard({
         return;
       }
 
-      // The discriminated-union output satisfies the flat intersection type
-      // at runtime (one branch is fully populated); TS cannot prove it.
-      const validated = validationResult.data as OnboardingFormData;
-      const requestBody = {
-        ...transformOnboardingFormToServerData(validated),
-        workExperiences: validated.workExperiences,
-        educationHistory: validated.educationHistory,
-        certificationsList: validated.certificationsList,
-        achievements: validated.achievements,
-      };
+      const requestBody = onboardingSubmitBody(validationResult.data);
 
       const result = addIdentity
         ? await addExpertIdentityAction(id, requestBody)
