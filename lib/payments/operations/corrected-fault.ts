@@ -310,7 +310,8 @@ export async function followCorrectedFault(
   paymentIds: readonly string[],
 ): Promise<boolean> {
   let changed = false;
-  for (const paymentId of [...paymentIds].sort()) {
+  const inIdOrder = [...paymentIds].sort((a, b) => (a < b ? -1 : 1));
+  for (const paymentId of inIdOrder) {
     const parts = await readSessionPay(tx, paymentId);
     const kept = await readKeptPay(tx, [paymentId]);
     if (parts.length + kept.length === 0) continue;
