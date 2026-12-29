@@ -187,7 +187,11 @@ export type LateOutageShortfall =
  */
 export async function lateOutageShortfall(
   tx: Tx,
-  occ: RuinedSession & { appointmentId: string },
+  occ: RuinedSession & {
+    appointmentId: string;
+    /** The caller voids it as a platform problem later in this transaction. */
+    lostToPlatformAt?: Date;
+  },
   close: PlanClose,
   plan: { paymentId: string; sessionsTotal: number },
 ): Promise<LateOutageShortfall> {
@@ -309,6 +313,7 @@ export async function lateOutageShortfall(
     goodwillPaise: goodwillRoomPaise(payment),
     key: `outage:${occ.id}`,
     reason: "a session of a closed plan lost to a platform problem",
+    lostToPlatformAt: occ.lostToPlatformAt,
   });
   return amountPaise > 0
     ? {

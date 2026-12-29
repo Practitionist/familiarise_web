@@ -8,7 +8,6 @@ import { expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
-import prisma from "../../../lib/prisma";
 import {
   expertRows,
   realRefundsEachTest,
@@ -16,26 +15,20 @@ import {
   rulesHeld,
 } from "./harness-class-pay";
 import {
+  expertBooks as books,
   noMakeUp,
   paySent,
   PRICE,
   SHARE,
-  standing,
 } from "./harness-pay-by-fault";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
-import {
-  deliverCompletion,
-  deliverFailure,
-  payoutOf,
-} from "./harness-payout-failures";
+import { deliverCompletion, deliverFailure } from "./harness-payout-failures";
 import { payoutDoublesForSuite } from "./harness-payout-mocks";
-import { outstandingClawbackPaise } from "../../../lib/payments/payouts/clawback-recovery";
 
 openPayoutControlsForSuite();
 payoutDoublesForSuite();
 realRefundsEachTest();
 
-type World = Awaited<ReturnType<typeof paySent>>;
 /** Four sessions' pay is at the bank when a platform problem voids session 4. */
 async function keptInFlight(price = PRICE) {
   const w = await paySent(4, false, price);
@@ -43,19 +36,6 @@ async function keptInFlight(price = PRICE) {
   await noMakeUp(w, 4);
   return w;
 }
-const books = async (w: World) => {
-  const of = { paymentId: w.seat.paymentId, payoutId: w.payout.id };
-  return {
-    status: (await payoutOf(w.payout.id)).status,
-    owes: await outstandingClawbackPaise(prisma, {
-      rail: "EXPERT",
-      expertProfileId: w.host.expertProfileId,
-    }),
-    borneByPlatform: await standing("PLATFORM_GOODWILL", of),
-    stillOwedToExpert: -(await standing("EXPERT_PAYABLE", of)) || 0,
-  };
-};
-
 it("failed, then confirmed: the platform bears the share again; handed back: it stops", async () => {
   const w = await keptInFlight();
   await deliverFailure(w.providerPayoutId, { code: "bank_down" });

@@ -1,5 +1,6 @@
 /** An expert's own class whose sessions were held and their pay sent to the bank, and a session of it that is ruled not held and never made up. Import `harness-payout-mock-setup` first. */
 import prisma from "../../../lib/prisma";
+import { outstandingClawbackPaise } from "../../../lib/payments/payouts/clawback-recovery";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { seedHost } from "./harness";
@@ -13,6 +14,7 @@ import {
 import {
   deliverCompletion,
   mintApproved,
+  payoutOf,
   seedVerifiedAccount,
   send,
 } from "./harness-payout-failures";
@@ -82,4 +84,22 @@ export async function standing(
       sum + (e.direction === "DEBIT" ? 1 : -1) * Number(e.amountPaise),
     0,
   );
+}
+
+/** Who holds what of an expert's payout: its status, their debt, the platform's cost of the sale and what is still owed to them. */
+export async function expertBooks(w: {
+  host: { expertProfileId: string };
+  seat: { paymentId: string };
+  payout: { id: string };
+}) {
+  const of = { paymentId: w.seat.paymentId, payoutId: w.payout.id };
+  return {
+    status: (await payoutOf(w.payout.id)).status,
+    owes: await outstandingClawbackPaise(prisma, {
+      rail: "EXPERT",
+      expertProfileId: w.host.expertProfileId,
+    }),
+    borneByPlatform: await standing("PLATFORM_GOODWILL", of),
+    stillOwedToExpert: -(await standing("EXPERT_PAYABLE", of)) || 0,
+  };
 }

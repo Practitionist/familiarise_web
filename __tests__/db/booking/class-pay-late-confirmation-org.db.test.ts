@@ -38,7 +38,8 @@ realRefundsEachTest();
 const ORG_SHARE = (PRICE * 3) / 10;
 const ONE = ORG_SHARE / 4;
 
-async function keptInFlight() {
+/** Four sessions' part of the organisation is at the bank. */
+async function sentPayout() {
   const w = await classWithSeat({ price: PRICE });
   await accrue(w.seat.paymentId);
   for (const n of [1, 2, 3, 4]) await rulesHeld(w.cls, n);
@@ -65,9 +66,14 @@ async function keptInFlight() {
     where: { id: row.id },
     data: { status: "BATCHED", orgPayoutId: payout.id },
   });
+  return { ...w, payout };
+}
+/** A platform problem voids session 4 while that part is at the bank. */
+async function keptInFlight() {
+  const w = await sentPayout();
   await ruled(w.cls, 4, "PLATFORM_OUTAGE");
   await noMakeUp(w, 4);
-  return { ...w, payout };
+  return w;
 }
 type World = Awaited<ReturnType<typeof keptInFlight>>;
 const books = async (w: World) => {
@@ -139,3 +145,32 @@ it("a later refund the platform does not bear comes from the rest, and a returne
     stillOwedToOrg: 2 * ONE,
   });
 });
+
+it.each([
+  ["the platform's: it bears that part", "PLATFORM_OUTAGE", 0, ONE],
+  ["the expert's: the organisation owes that part", "CUT_SHORT", ONE, 0],
+] as const)(
+  "a session lost after the payout failed, then the bank confirms it. The fault is %s, until the bank hands it back",
+  async (_who, outcome, owes, borneByPlatform) => {
+    const w = await sentPayout();
+    await markOrgPayoutFailed(w.payout.id, "bank refused");
+    await ruled(w.cls, 4, outcome);
+    await noMakeUp(w, 4);
+    const back = { owes: 0, borneByPlatform: 0, stillOwedToOrg: 3 * ONE };
+    expect(await books(w)).toEqual(back);
+
+    for (const wasNoOp of [false, true]) {
+      expect(await markOrgPayoutCompleted(w.payout.id)).toMatchObject({
+        wasNoOp,
+      });
+      expect(await books(w)).toEqual({
+        owes,
+        borneByPlatform,
+        stillOwedToOrg: 0,
+      });
+    }
+
+    await markOrgPayoutReversed(w.payout.id, "account closed");
+    expect(await books(w)).toEqual(back);
+  },
+);

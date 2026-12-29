@@ -3,7 +3,7 @@ title: Pay for a session not held
 type: reference
 audience: engineers changing session outcomes, earnings, refunds or payouts
 status: live
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Pay for a session not held
@@ -32,7 +32,7 @@ A seat that waits stays undated, so it is read again on every pass. Each run of 
 
 ## Pay the bank already has goes by fault
 
-**Decided** 28 December 2026 by the owner. A refund whose key names one session reads why it was not held (`platformMissOf`):
+**Decided** 28 December 2026 by the owner. A refund whose key names one session reads why it was not held (`sessionMissOf`):
 
 - **The expert was absent or cut it short**, and every refund that names no session (a cancel, a dispute, support): the share comes back, from unsent shares first and then as a debt taken from later payouts, each of which still sends at least ₹250.
 - **Any other cause:** the share the bank had when the session was voided stays with its payee (`splitReversal`): no reversal row, no tax given back, no debt. One journal, `kept-pay:<refund>:<share>`, moves its cost from `PLATFORM_FEE` to `PLATFORM_GOODWILL`. Later reversals and dates read that journal, so the share gives nothing more (`lessKept`) and is not counted for another session.
@@ -40,6 +40,10 @@ A seat that waits stays undated, so it is read again on every pass. Each run of 
 Example: ₹1,200 for session 1 was paid and a platform problem voids session 1; sessions 2 to 4 are held. The learner gets ₹1,500, and the expert is paid four shares, one at the platform's cost. Had the expert cut session 1 short, they would be paid three.
 
 A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
+
+### The part that earlier goodwill covered
+
+Goodwill staff already gave can use up money the refund owes. `coverWithGoodwill` takes that part from the shares by the same rule, and its key names the session. A second part of one session stays on the share its first part was left on. Example: ₹3,000 for two sessions, ₹2,400 sent to the expert, ₹2,000 of goodwill, then an outage voids one session. The learner gets the last ₹1,000 in cash and goodwill covers ₹500. Of the session's ₹1,200, ₹800 falls on the cash and ₹400 on the ₹500; the expert keeps both, and the platform bears ₹1,200 on top of the ₹1,500 of goodwill nobody owed.
 
 ### When that payout fails
 
@@ -54,6 +58,12 @@ The platform bears the share only while the bank has it, and the payee never owe
 
 The first failure reverses the share, and a reversal is never undone, so a late confirmation pays the platform's part into the payable instead (`bearKeptPayAgain`). Only the rest of the difference is a debt: a share reversed for the expert's own miss, or one another payout has paid.
 
+**The session is lost after the payout failed** (decided 29 December 2026 by the owner). Its share is taken back as unsent, in its own journal `kept-pay-failed:<refund>:<share>` that names the failed payout. If the bank then confirms that payout, the cause decides, as the session is ruled at that moment: the platform bears a session its own problem lost, and one the expert missed is their debt. When the platform lost a session the failed payout had paid for, that payout's shares give first, so the expert ends with what they would have had without the failure.
+
+Example: ₹4,800 for four sessions is marked failed. Session 4 is then lost to an outage and session 3 cut short by the expert, and the bank confirms the ₹4,800. The platform bears ₹1,200 and the expert owes ₹1,200. If the bank hands it back later, both end and the expert is owed ₹2,400.
+
+A share knows only the last payout that released it. When a second payout carried it and failed too, only a confirmation of the second one is borne.
+
 ## The lock order
 
 The booking's tranche lock (`lockPlanTranches`), the `Payment` rows, the unsettled payouts that hold their shares (`lockPayoutsOf`), then the shares of those payments and payouts together (`lockShares`), each in id order.
@@ -64,12 +74,12 @@ Example: ₹1,200 and ₹800 in one ₹2,000 payout belong to two sessions ruled
 
 ## Where in code
 
-| What                                        | Where                                                                                      |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `unsent-payout.ts`, `cancel-open-payouts.ts` |
-| Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`                |
-| Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                                |
-| Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts`             |
+| What                                        | Where                                                                                               |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `unsent-payout.ts`, `cancel-open-payouts.ts`          |
+| Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`                         |
+| Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                                         |
+| Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts`, `share-reversal.ts` |
 
 ## Deprecated & Superseded Approaches
 
