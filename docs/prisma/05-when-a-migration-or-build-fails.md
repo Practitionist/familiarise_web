@@ -156,7 +156,7 @@ A new project has a new ref, and with it a new direct host, pooler user, API add
 
 - `scripts/ci/migrate-gate.ts` (`judgeStatus`, `contractRefusal`, `unmigratedRefusal`, `buildAction`), `scripts/ci/pending-contracts.ts`, `scripts/ci/database-target.ts`.
 - `scripts/ci/check-db-sidecars.ts`, `scripts/db/session-time-zone.ts`, `.github/workflows/db-migrate.yml`, `netlify.toml`.
-- `scripts/dev/cutover-rehearsals/`: repeat `03-gate.sh` (messages and exit codes) and `04-failed-migration.sh` (every recovery in section 2) after a Prisma upgrade. They use a throwaway local server and run only on a `wip/` branch.
+- `scripts/dev/cutover-rehearsals/`: repeat `03-gate.sh` (messages and exit codes) and `04-failed-migration.sh` (every recovery in section 2) after a Prisma upgrade. Repeat `07-money-path.sh` (one booking from capture to refund and one payout) after a change to the money guards, and `08-time-zone.sh` (the same reads in two session zones) after a change to the driver, the pool or a time column. All use a throwaway local server and run only on a `wip/` branch.
 - Tests: `__tests__/db/migration-gates.test.ts`, `__tests__/db/pending-contracts.test.ts`.
 
 ## Deprecated & Superseded Approaches

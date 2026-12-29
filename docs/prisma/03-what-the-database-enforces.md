@@ -37,29 +37,31 @@ The helpers are in `lib/db/pg-errors.ts`. A route that expects a refusal answers
 
 The journal's guards are explained in [the double-entry model](../finance/20-ledger/01-double-entry-model.md#2-what-the-database-refuses) and those on payment legs in [payment legs](../finance/20-ledger/03-payment-legs.md#3-the-sum-identity).
 
-Six constraint triggers run at `COMMIT`. A transaction may therefore write its rows in any order, as long as they agree at the end.
+Seven constraint triggers run at `COMMIT`. A transaction may therefore write its rows in any order, as long as they agree at the end.
 
 | Trigger                                                             | The rule at `COMMIT`                                                                                                                                            |
 | ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `ledger_txn_balanced`                                               | The debits and credits of one ledger transaction are equal                                                                                                      |
 | `payment_legs_sum_to_amount`, `payment_amount_vs_legs`              | A payment's funding legs add up to its amount, whichever side was written                                                                                       |
 | `payment_refunds_within_amount`                                     | A new refund, with the live refunds and lost disputes before it, stays within the payment. Recording a refund that Razorpay has already paid is always possible |
+| `payment_amount_vs_refunds`                                         | A payment's amount is never lowered below its live refunds and lost disputes                                                                                    |
 | `parked_capture_refunded_sum`, `parked_capture_refund_refunded_sum` | The refunded total on a parked capture equals its successful refunds                                                                                            |
 
-The refund trigger locks the payment row, so two refunds that commit together are counted one after the other. A lost, charge-refunded or closed dispute counts its recorded deduction, or its whole amount while no deduction is recorded.
+The refund check writes the payment row without changing a value, so two refunds, or a refund and a lower amount, are counted one after the other. A plain lock would not be enough: a transaction with an older snapshot would not see the other refund. The write makes it fail with `40001`, and it retries. A lost, charge-refunded or closed dispute counts its recorded deduction, or its whole amount while no deduction is recorded.
 
-| Rule                                                             | Guard                                                                   |
-| ---------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| A wallet's balance is never below zero                           | `billing_account_wallet_nonnegative`                                    |
-| The shares of a rate card make exactly 10,000 basis points       | `rate_card_bps_sum_is_whole`                                            |
-| One earning per payment, expert, role and cycle                  | `expert_earnings_occurrence_key`, `organization_earnings_split_key`     |
-| A batched earning names its payout                               | `expert_earnings_batched_has_payout`, `org_earnings_batched_has_payout` |
-| A payout is retried at most twice, and each retry names the last | `expert_payout_attempt_chain`                                           |
-| A payout held by a gate is never approved by the system          | `expert_payout_held_never_auto_approved`                                |
-| A bank account counts as verified only after its name check      | `payout_account_verified_name_passed`                                   |
-| A credit note has exactly one cause                              | `credit_note_trigger_xor`                                               |
-| One welcome discount in use per person                           | `Payment_live_welcome_discount_user_key`                                |
-| A credit pool's budget is a whole number of rupees, at least ₹1  | `credit_pool_config_pricing_sane`                                       |
+| Rule                                                                                                    | Guard                                                                   |
+| ------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| A wallet's balance is never below zero                                                                  | `billing_account_wallet_nonnegative`                                    |
+| The shares of a rate card make exactly 10,000 basis points                                              | `rate_card_bps_sum_is_whole`                                            |
+| One earning per payment, expert, role and cycle                                                         | `expert_earnings_occurrence_key`, `organization_earnings_split_key`     |
+| A batched earning names its payout                                                                      | `expert_earnings_batched_has_payout`, `org_earnings_batched_has_payout` |
+| A payout is retried at most twice, and each retry names the last                                        | `expert_payout_attempt_chain`                                           |
+| A payout held by a gate is never approved by the system                                                 | `expert_payout_held_never_auto_approved`                                |
+| A bank account counts as verified only after its name check                                             | `payout_account_verified_name_passed`                                   |
+| A dispute names exactly one receipt: a payment, a wallet top-up, an invoice payment or a parked capture | `dispute_one_receipt`                                                   |
+| A credit note has exactly one cause                                                                     | `credit_note_trigger_xor`                                               |
+| One welcome discount in use per person                                                                  | `Payment_live_welcome_discount_user_key`                                |
+| A credit pool's budget is a whole number of rupees, at least ₹1                                         | `credit_pool_config_pricing_sane`                                       |
 
 ## 3. Bookings and plans
 
@@ -107,7 +109,7 @@ These tables record what happened. A trigger refuses a change to a recorded fact
 | `SupportCaseEvent` (`support_case_event_append_only`)             | `note` and `actorId`, to empty only                                             | Never                                                                                                              |
 | `ModerationAction` (`moderation_action_append_only`)              | `sideEffects`; `notes`, `takenById`, `reviewId` and `feedbackId`, to empty only | Never                                                                                                              |
 | `SupportCaseChatAccess` (`support_chat_access_append_only`)       | The end, the Stream join and leave times and the notice time, each set once     | Never                                                                                                              |
-| `ParkedCapture` (`parked_capture_identity_fixed`)                 | Its progress, not the capture it names                                          | Once it is fully refunded                                                                                          |
+| `ParkedCapture` (`parked_capture_identity_fixed`)                 | Its progress, not the capture it names                                          | Never in practice: a closed one is still named by its refunds or its dispute, which restrict it                    |
 | `ParkedCaptureRefund` (`parked_capture_refund_fixed`)             | Its status, until it succeeds                                                   | Never                                                                                                              |
 | `ExpertReviewRevision` (`review_revision_immutable`)              | `reviewDescription`, to empty only, which erasure needs                         | With its review                                                                                                    |
 | `BookingStatusHistory` (`booking_status_history_immutable`)       | The links to the booking, the person and the organisation                       | After 3 years                                                                                                      |

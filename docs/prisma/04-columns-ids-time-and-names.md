@@ -35,7 +35,7 @@ A misspelt word in a text column becomes a new value that no reader handles. In 
 - **Declare only the values something writes.** One added later is [one folder](01-migrations-guide.md#4-choose-the-shape).
 - **A column that allows part of an enum** checks that part in Zod: recordings take no `480p` (`lib/stream/video-quality.ts`).
 - **A yes or no is a boolean.** An instant payout is `isInstant`, not a `kind` that is `INSTANT` or empty.
-- **Declare the enum just below the first model that uses it.**
+- **Declare the enum below the first model that uses it,** never above.
 
 | Considered                                | Why not                                        |
 | ----------------------------------------- | ---------------------------------------------- |
@@ -150,7 +150,13 @@ A moment is `timestamptz(3)`. A calendar day is `date`, and there are nine: `Use
 
 A JavaScript `Date` holds milliseconds. The default, six digits, stores microseconds that a page cursor cannot carry, so a page could skip a row. A plain `timestamp` has no zone, and compares wrongly with `now()` unless the session is UTC. A day kept as a moment moves in another zone. Postgres rounds its own `now()` to the millisecond when it stores it.
 
-**To change the type of a time column,** first find the objects that name it. Postgres refuses while the `demand` view reads `createdAt`, `notifiedAt` or `bookedAt` of `AppointmentWaitlist` or `WindowBackupInterest`, or while the trigger `booking_status_history_immutable` lists `BookingStatusHistory.createdAt`. The change drops and recreates them in one transaction, says how to convert (`USING`), and rewrites the table under an exclusive lock. The recipe is in [the record](../decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md).
+**To change the type of a time column,** first find the objects that name it. Postgres refuses while the `demand` view reads `createdAt`, `notifiedAt` or `bookedAt` of `AppointmentWaitlist` or `WindowBackupInterest`, or while the trigger `booking_status_history_immutable` lists `BookingStatusHistory.createdAt`. It is a contract, in this order and in one transaction with a `lock_timeout`:
+
+1. Drop the view and the trigger, if the column is one they name.
+2. Convert with `USING`: `col AT TIME ZONE 'UTC'` from a plain timestamp to `timestamptz(3)`, and `col::date` from a plain timestamp to a day. Without `USING`, a session that is not in UTC moves every value: 5 hours 30 minutes early in `Asia/Kolkata`.
+3. Recreate the trigger and the view exactly as the history last defined them, with the view's `REVOKE` and `security_invoker`.
+
+Constraints, indexes and defaults on the column are rebuilt by Postgres itself. The table is rewritten under an exclusive lock, so nobody reads or writes it meanwhile. Compare a schema with a database, not with another schema: only the first shows a change from `@db.Timestamptz` to `@db.Timestamptz(3)`.
 
 ### 4.1 Every session is in UTC
 

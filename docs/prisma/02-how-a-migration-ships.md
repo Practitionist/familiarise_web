@@ -38,7 +38,7 @@ sequenceDiagram
   N->>N: nothing pending, build
 ```
 
-Before the merge, `.github/workflows/ci.yaml` has checked the folder. Its one required check, `TypeScript, Tests & Build`, passes only when each of these jobs that applies did:
+Before the merge, `.github/workflows/ci.yaml` has checked the folder. Its closing job, `TypeScript, Tests & Build`, passes only when each of these jobs that applies did:
 
 | Job in `ci.yaml`        | What it proves about a migration                                                                                                                                                         |
 | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

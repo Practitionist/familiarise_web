@@ -105,7 +105,7 @@ An index on a table created in the same file needs no `CONCURRENTLY`: nothing us
 
 ### 4.4 Contracts and backfills
 
-Outside a `_contract` folder the history gate refuses, among others, a drop with no replacement in the file, `RENAME`, a type change, `SET NOT NULL`, `TRUNCATE`, an `UPDATE` or `DELETE` without `WHERE`, a grant to `anon`, `authenticated` or `PUBLIC`, a disabled trigger or row-level security, and dynamic SQL in a `DO` block. A reviewed exception goes in `scripts/ci/migration-ddl-exceptions.json` with the exact statement and a reason; the list is empty, and an entry that matches nothing fails the gate.
+Outside a `_contract` folder the history gate refuses, among others, a drop with no replacement in the file, `RENAME`, a type change, `SET NOT NULL`, `TRUNCATE`, an `UPDATE` or `DELETE` without `WHERE`, a grant to `anon`, `authenticated` or `PUBLIC`, a disabled trigger or row-level security, and dynamic SQL in a `DO` block. A reviewed exception goes in `scripts/ci/migration-ddl-exceptions.json` with the folder, the exact statement and a reason of at least 20 characters; the list is empty, and an entry that matches nothing fails the gate.
 
 A contract never ships in the release that moves the code off the old shape. Queued jobs, webhook retries and the previous build still run yesterday's code.
 
