@@ -2,11 +2,19 @@
 // and settles any overage, inside the allocation transaction.
 
 import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
-import { coveringSeatWhere } from "@/lib/payments/billing/programme-period";
+import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
+import { sessionsWithinLimit } from "@/lib/payments/billing/overage";
+import {
+  overageContextOf,
+  programmeUseSelect,
+} from "@/lib/payments/billing/overage-preview";
+import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { longDay } from "@/lib/dashboard/org-commerce/days";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
+  ProgramAssignmentLimitError,
   recordBookingUtilization,
   reverseBookingUtilization,
 } from "@/lib/api/organizations/program-helpers";
@@ -19,8 +27,8 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
  * engagement is the call, and the wrapper is one row for the whole plan.
  *
- * Throws `ProgramAssignmentLimitError` if the cap is BLOCK and would
- * be exceeded — the surrounding transaction rolls back the new slots.
+ * Past the limit it throws the refusal the expert reads (`organisationLimitRefusal`), and the surrounding
+ * transaction rolls back the new slots.
  * Returns the member-due overage notice for the caller to send after commit.
  */
 export async function recordMentorshipAllocationCap(
@@ -73,17 +81,7 @@ export async function recordMentorshipAllocationCap(
       new Date(),
     ),
     orderBy: { periodEnd: "desc" },
-    select: {
-      id: true,
-      program: {
-        select: {
-          type: true,
-          licensedSeatConfig: {
-            select: { priceCapPerEngagementPaise: true },
-          },
-        },
-      },
-    },
+    select: { id: true, periodEnd: true, ...programmeUseSelect },
   });
   if (!assignment) return null;
 
@@ -110,36 +108,58 @@ export async function recordMentorshipAllocationCap(
     priceAtBookingPaise = existingUtil ? 0 : orgPayment.amountPaise;
   }
 
-  // Not captured here — this only runs from createAppointments, itself only
-  // reachable via allocate()'s try, whose catch reports every error
-  // reaching it (a ProgramAssignmentLimitError cap-exceeded included,
-  // correctly classified as one of its modelled outcomes). A capture here
-  // too would be a dupe, so this no longer needs its own try/catch.
-  const utilResult = await recordBookingUtilization(tx, {
-    programAssignmentId: assignment.id,
-    paymentId: orgPayment.id,
-    engagementsConsumed: idsToDebit.length,
-    priceAtBookingPaise,
-    // PR-1e (G3): pass the occurrence ids so re-allocation
-    // (delete+recreate of the same call) can't double-debit. The
-    // helper computes the set diff against
-    // BookingUtilization.appointmentIds and increments only by the
-    // genuinely-new ids.
-    appointmentIds: idsToDebit,
-  });
+  try {
+    const utilResult = await recordBookingUtilization(tx, {
+      programAssignmentId: assignment.id,
+      paymentId: orgPayment.id,
+      engagementsConsumed: idsToDebit.length,
+      priceAtBookingPaise,
+      // The occurrence ids, so a session deleted and created again is counted once.
+      appointmentIds: idsToDebit,
+    });
 
-  if (!utilResult?.wasOverage) return null;
-  return settleMentorshipAllocationOverage({
-    tx,
-    mentorshipId,
-    sessionPrice,
-    orgPayment,
-    assignment,
-    existingUtil,
-    idsToDebit,
-    utilResult,
-    learnerUserId,
-  });
+    if (!utilResult?.wasOverage) return null;
+    return await settleMentorshipAllocationOverage({
+      tx,
+      mentorshipId,
+      sessionPrice,
+      orgPayment,
+      assignment,
+      existingUtil,
+      idsToDebit,
+      utilResult,
+      learnerUserId,
+    });
+  } catch (error) {
+    if (!isLimitReached(error)) throw error;
+    const fit = sessionsWithinLimit(overageContextOf(assignment, 0), {
+      sessionPricePaise: sessionPrice.unitPaise,
+      sessions: idsToDebit.length,
+    });
+    throw organisationLimitRefusal(assignment.periodEnd, (fit ?? 0) > 0);
+  }
+}
+
+/** The programme blocks past its limit, or has charged the most it may this period. */
+const isLimitReached = (error: unknown): boolean =>
+  error instanceof ProgramAssignmentLimitError ||
+  (error instanceof Error &&
+    "code" in error &&
+    error.code === "PROGRAM_CAP_EXHAUSTED");
+
+/** What the expert reads. It names no amount or count, which are the organisation's. */
+function organisationLimitRefusal(
+  periodEnd: Date,
+  someFit: boolean,
+): BookingRuleError {
+  const why = someFit
+    ? "has too little of its limit left for all of these sessions. Set fewer now, and the rest once the limit is renewed or raised."
+    : "has used up its limit for now. You can set these times once the limit is renewed or raised.";
+  return new BookingRuleError(
+    "PROGRAM_CAP_EXHAUSTED",
+    `Nothing was saved. The learner's organisation ${why} The current period ends on ${longDay(periodEnd.toISOString())}.`,
+    402,
+  );
 }
 
 /**

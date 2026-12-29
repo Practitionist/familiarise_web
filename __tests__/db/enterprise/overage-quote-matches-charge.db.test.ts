@@ -2,8 +2,8 @@
  * What the checkout page quotes for a booking past a programme's limit is what the booking then charges, on
  * real Postgres: the quote route and the checkout run over the same plan, member and programme. Checkout meters
  * the price with GST; a mentorship's sessions are metered by the allocator at their share of the list price, and
- * a programme that blocks sells one only while a session fits the period it starts in. Only a booking the
- * organisation pays for counts toward the limit.
+ * a programme that blocks sells one only while a session fits today. Only a booking the organisation pays for
+ * counts toward the limit.
  */
 import { randomUUID } from "node:crypto";
 import type { FundingSource, Prisma } from "@prisma/client";
@@ -60,11 +60,10 @@ vi.mock("../../../lib/novu/org-workflows", noop);
 vi.mock("../../../lib/stream/access-revocation", noop);
 
 import { GET as quoteRoute } from "../../../app/api/organizations/[orgId]/checkout/overage-preview/route";
-import {
-  ProgramAssignmentLimitError,
-  reverseBookingUtilization,
-} from "../../../lib/api/organizations/program-helpers";
+import { reverseBookingUtilization } from "../../../lib/api/organizations/program-helpers";
+import { allocate } from "../../../lib/booking/allocation";
 import { recordMentorshipAllocationCap } from "../../../lib/booking/allocation/commit/mentorship-cap";
+import { longDay } from "../../../lib/dashboard/org-commerce/days";
 import { getOrgAnalytics } from "../../../lib/data/org-analytics";
 import { readBookingProgram } from "../../../lib/data/org-booking-facts";
 import { getMyProgramData } from "../../../lib/data/org-member-program";
@@ -143,8 +142,6 @@ async function quote(
   body: Pick<CheckoutBody, "appointmentType" | "planId"> & {
     eventId?: string;
     discountCode?: string;
-    schedulingPeriodStartsAt?: string;
-    renewsMentorshipId?: string;
   },
 ) {
   sessionUser.current = { id: member.userId, role: "LEARNER" };
@@ -153,12 +150,6 @@ async function quote(
     planId: body.planId,
     ...(body.eventId ? { eventId: body.eventId } : {}),
     ...(body.discountCode ? { discountCode: body.discountCode } : {}),
-    ...(body.schedulingPeriodStartsAt
-      ? { schedulingPeriodStartsAt: body.schedulingPeriodStartsAt }
-      : {}),
-    ...(body.renewsMentorshipId
-      ? { renewsMentorshipId: body.renewsMentorshipId }
-      : {}),
   });
   const res = await quoteRoute(
     new NextRequest(`http://localhost/api/quote?${query}`),
@@ -406,7 +397,7 @@ it("quotes a class by the sessions a late joiner is sold, at their share of the 
 /** A mentorship of `sessions` weekly sessions at `pricePaise`, on a host who publishes every hour. */
 async function mentorship(pricePaise: number, sessions: 4 | 8) {
   const host = await seedHost();
-  await publishEveryHour(host, 120);
+  await publishEveryHour(host);
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Quoted mentorship",
@@ -542,7 +533,7 @@ describe("an organisation-paid mentorship of 8 sessions on a programme that bloc
       fundingRefusal: NO_ROOM,
       willBlock: true,
       marginalPaise: 0,
-      sessionsFit: { fit: 0, total: 8, from: null },
+      sessionsFit: { now: 0, total: 8 },
     });
     await expect(book(member, body)).rejects.toMatchObject({
       ...NO_ROOM,
@@ -572,21 +563,32 @@ describe("an organisation-paid mentorship of 8 sessions on a programme that bloc
         fundingRefusal: null,
         willBlock: false,
         marginalPaise: 0,
-        sessionsFit: { fit: 4, total: 8, from: null },
+        sessionsFit: { now: 4, total: 8 },
       });
       await book(member, sold.body);
       await place(member, sold, 1, 4);
-      await expect(place(member, sold, 5)).rejects.toBeInstanceOf(
-        ProgramAssignmentLimitError,
-      );
+      await expect(place(member, sold, 5)).rejects.toMatchObject({
+        code: "PROGRAM_CAP_EXHAUSTED",
+      });
     },
   );
+
+  it("is refused by today's limit even when it starts after today's period ends", async () => {
+    const { body } = await mentorship(1_200_000, 8);
+    const member = await seatUsed(8, 8);
+    const later = {
+      ...body,
+      schedulingPeriodStartsAt: futureAt(40, 10).toISOString(),
+    };
+    expect((await quote(member, later)).fundingRefusal).toEqual(NO_ROOM);
+    await expect(book(member, later)).rejects.toMatchObject(NO_ROOM);
+  });
 
   it("has nothing to warn about when all 8 fit, or the seat is unlimited", async () => {
     const { body } = await mentorship(1_200_000, 8);
     expect(await quote(await seatUsed(8, 0), body)).toMatchObject({
       fundingRefusal: null,
-      sessionsFit: { fit: 8, total: 8, from: null },
+      sessionsFit: { now: 8, total: 8 },
     });
 
     const unlimited = await seatUsed(8, 8);
@@ -898,226 +900,94 @@ describe("a consultation, webinar or class the member pays for, booked under the
   });
 });
 
-// ₹12,000.00 for eight sessions on a seat that blocks, whose period ends in 30 days.
-describe("a mentorship that starts in a later period of the programme", () => {
-  const DAY_MS = 24 * HOUR_MS;
-  const inDays = (days: number) => new Date(Date.now() + days * DAY_MS);
-  const TODAY_FULL = {
-    code: "PROGRAM_SESSION_CAP_REACHED",
-    message:
-      "None of this mentorship's sessions fits your organisation's limit now. Ask your organisation admin to raise the limit, or pay with your own card.",
-  };
+describe("the expert sets times the learner's organisation has no room for", () => {
+  const NOTHING_SAVED = "Nothing was saved. The learner's organisation";
+  const LATER = "once the limit is renewed or raised.";
 
-  /** A seat with all of `cap` used in today's period, on a contract with these terms. */
-  const usedUpToday = async (
-    cap: number,
-    contract: Prisma.ContractUpdateManyMutationInput = { autoRenew: true },
+  /** A sold mentorship of eight sessions, two a week, then `used` of the member's eight are gone. */
+  const soldThenUsed = async (
+    used: number,
+    terms: SeatTerms = { overageBehavior: "BLOCK" },
   ) => {
-    const member = await seatMember(cap, { overageBehavior: "BLOCK" });
-    await setUsed(member, { engagementsUsed: cap });
-    await prisma.contract.updateMany({
-      where: { organizationId: member.orgId },
-      data: contract,
+    const sold = await mentorship(1_200_000, 8);
+    const member = await seatMember(8, terms);
+    await book(member, sold.body);
+    await setUsed(member, { engagementsUsed: used });
+    const { id: eventId } = await prisma.mentorship.findFirstOrThrow({
+      where: { requestedById: member.learnerProfileId },
+      select: { id: true },
     });
     const { periodEnd } = await prisma.programAssignment.findFirstOrThrow({
       where: ofOrg(member.orgId),
       select: { periodEnd: true },
     });
-    return { member, periodEnd };
+    const ends = `The current period ends on ${longDay(periodEnd.toISOString())}.`;
+    const sessions = () =>
+      prisma.appointmentOccurrence.count({
+        where: { appointment: { mentorshipId: eventId } },
+      });
+    return { member, sold, eventId, ends, sessions };
   };
-  const startingOn = async (start: Date) => {
-    const sold = await mentorship(1_200_000, 8);
-    return {
-      ...sold,
-      body: { ...sold.body, schedulingPeriodStartsAt: start.toISOString() },
-    };
-  };
-
-  it("is sold when that period is fresh, though today's limit is used up, and is still metered when placed", async () => {
-    const { member, periodEnd } = await usedUpToday(8);
-    const sold = await startingOn(inDays(40));
-
-    expect(await quote(member, sold.body)).toMatchObject({
-      fundingRefusal: null,
-      willBlock: false,
-      sessionsFit: { fit: 8, total: 8, from: periodEnd.toISOString() },
-    });
-    await book(member, sold.body);
-    // Placed today, a session still counts in today's period, which is full.
-    await expect(place(member, sold, 1)).rejects.toBeInstanceOf(
-      ProgramAssignmentLimitError,
-    );
-  });
-
-  it("belongs to the next period when it starts at the moment that one begins", async () => {
-    const { member, periodEnd } = await usedUpToday(4);
-    const { body } = await startingOn(periodEnd);
-
-    expect(await quote(member, body)).toMatchObject({
-      fundingRefusal: null,
-      willExceedCap: true,
-      sessionsFit: { fit: 4, total: 8, from: periodEnd.toISOString() },
-    });
-    await book(member, body);
-  });
-
-  it("is refused when it starts in today's period, on either side of the lock", async () => {
-    const { member, periodEnd } = await usedUpToday(8);
-    const { body } = await startingOn(new Date(periodEnd.getTime() - 1));
-
-    expect(await quote(member, body)).toMatchObject({
-      fundingRefusal: TODAY_FULL,
-      sessionsFit: { fit: 0, total: 8, from: null },
-    });
-    await expect(book(member, body)).rejects.toMatchObject(TODAY_FULL);
-  });
-
-  it("names the period it starts in, two periods ahead", async () => {
-    const { member, periodEnd } = await usedUpToday(8);
-    const { sessionsFit } = await quote(
-      member,
-      (await startingOn(inDays(75))).body,
-    );
-    const from = Date.parse(sessionsFit?.from ?? "");
-    expect(from).toBeGreaterThan(periodEnd.getTime() + 27 * DAY_MS);
-    expect(from).toBeLessThan(inDays(75).getTime());
-  });
-
-  it("is judged by the renewed plan's end when it is a renewal", async () => {
-    const { member, periodEnd } = await usedUpToday(8);
-    const { host, body } = await mentorship(1_200_000, 8);
-    const { id: renewsMentorshipId } = await prisma.mentorship.create({
-      data: {
-        mentorshipPlanId: body.planId,
-        requestedById: member.learnerProfileId,
-        status: "APPROVED",
-        schedulingPeriodStartsAt: inDays(5),
-        schedulingPeriodEndsAt: inDays(12),
-        planEndsAt: inDays(33),
-        sessionsTotal: 8,
-      },
-      select: { id: true },
-    });
-    const appointment = await prisma.appointment.create({
-      data: { appointmentType: "MENTORSHIP", mentorshipId: renewsMentorshipId },
-      select: { id: true },
-    });
-    await prisma.appointmentOccurrence.createMany({
-      data: Array.from({ length: 8 }, (_, i) => ({
-        appointmentId: appointment.id,
-        ordinal: i + 1,
-        startsAt: futureAt(6 + i, 14),
-        endsAt: new Date(futureAt(6 + i, 14).getTime() + HOUR_MS),
-        isTentative: false,
-        expertProfileId: host.expertProfileId,
-      })),
-    });
-    const renewal = { ...body, renewsMentorshipId };
-
-    expect(await quote(member, renewal)).toMatchObject({
-      fundingRefusal: null,
-      sessionsFit: { fit: 8, total: 8, from: periodEnd.toISOString() },
-    });
-    await book(member, renewal);
-    // Another learner's plan moves nobody's start.
-    const stranger = (await usedUpToday(8)).member;
-    expect((await quote(stranger, renewal)).fundingRefusal).toEqual(TODAY_FULL);
-  });
-
-  it("is judged by the use of a place already given for that period", async () => {
-    const { member } = await usedUpToday(8);
-    const today = await prisma.programAssignment.findFirstOrThrow({
-      where: ofOrg(member.orgId),
-      select: { programId: true, orgMembershipId: true, periodEnd: true },
-    });
-    const later = await prisma.programAssignment.create({
-      data: {
-        programId: today.programId,
-        orgMembershipId: today.orgMembershipId,
-        periodStart: new Date("2100-01-01T00:00:00+05:30"),
-        periodEnd: new Date("2100-02-01T00:00:00+05:30"),
-        engagementsUsed: 8,
-      },
-      select: { id: true },
-    });
-    const { body } = await startingOn(inDays(40));
-    expect((await quote(member, body)).fundingRefusal).toBeNull();
-
-    await prisma.programAssignment.update({
-      where: { id: later.id },
-      data: { periodStart: today.periodEnd, periodEnd: inDays(60) },
-    });
-    const refused = {
-      code: TODAY_FULL.code,
-      message: expect.stringMatching(
-        /^None of this mentorship's sessions fits your organisation's limit for the period that starts on \d{1,2} [A-Z][a-z]+ \d{4}\. Ask your organisation admin to raise the limit, or pay with your own card\.$/,
+  const byHand = (days: number[]) =>
+    days.flatMap((day) =>
+      [0, HOUR_MS / 2].map((atom) =>
+        new Date(futureAt(day, 10).getTime() + atom).toISOString(),
       ),
-    };
-    expect((await quote(member, body)).fundingRefusal).toEqual(refused);
-    await expect(book(member, body)).rejects.toMatchObject(refused);
-
-    // On another programme, which charges past its limit, that place takes it.
-    const { contractId } = await prisma.program.findUniqueOrThrow({
-      where: { id: today.programId },
-      select: { contractId: true },
-    });
-    const { id: programId } = await prisma.program.create({
-      data: {
-        contractId,
-        type: "LICENSED_SEAT",
-        name: "Charging seat",
-        coveredPlanTypes: [],
-        licensedSeatConfig: {
-          create: {
-            ratePerSeatPaise: 0,
-            cycle: "MONTHLY",
-            coveredEngagementsPerCycle: 8,
-            overageBehavior: "CHARGE_ORG",
-          },
-        },
-      },
-      select: { id: true },
-    });
-    await prisma.programAssignment.update({
-      where: { id: later.id },
-      data: { programId, engagementsUsed: 0 },
-    });
-    expect(await quote(member, body)).toMatchObject({
-      fundingRefusal: null,
-      willBlock: false,
-      sessionsFit: null,
-      programName: "Charging seat",
-    });
-    await book(member, body);
-  });
+    );
 
   it.each([
-    ["does not renew", { autoRenew: false }],
-    [
-      "ends inside the next period",
-      { autoRenew: true, effectiveTo: inDays(45) },
-    ],
-  ])(
-    "is judged by today's limit when no later period will come: a contract that %s",
-    async (_terms, contract) => {
-      const { member } = await usedUpToday(8, contract);
-      const { body } = await startingOn(inDays(40));
-      expect((await quote(member, body)).fundingRefusal).toEqual(TODAY_FULL);
-      await expect(book(member, body)).rejects.toMatchObject(TODAY_FULL);
+    ["by hand", { mode: "manual", slots: byHand([2, 4]) }],
+    ["by auto-schedule", { mode: "auto" }],
+  ] as const)(
+    "is told why, when, and that nothing was saved: %s",
+    async (_how, times) => {
+      const { eventId, ends, sessions } = await soldThenUsed(8);
+      expect(
+        await allocate({ eventType: "mentorship", eventId, ...times }),
+      ).toMatchObject({
+        success: false,
+        errorCode: "PROGRAM_CAP_EXHAUSTED",
+        httpStatus: 402,
+        error: `${NOTHING_SAVED} has used up its limit for now. You can set these times ${LATER} ${ends}`,
+      });
+      expect(await sessions()).toBe(0);
     },
   );
 
-  it("is sold when the contract renews itself as the period ends", async () => {
-    const { member, periodEnd } = await usedUpToday(8);
-    await prisma.contract.updateMany({
-      where: { organizationId: member.orgId },
-      data: {
-        effectiveFrom: new Date(periodEnd.getTime() - 365 * DAY_MS),
-        effectiveTo: periodEnd,
-      },
+  it("is told to set fewer when only some of them fit, without how many", async () => {
+    const { eventId, ends, sessions } = await soldThenUsed(7);
+    expect(
+      await allocate({ eventType: "mentorship", eventId, mode: "auto" }),
+    ).toMatchObject({
+      errorCode: "PROGRAM_CAP_EXHAUSTED",
+      httpStatus: 402,
+      error: `${NOTHING_SAVED} has too little of its limit left for all of these sessions. Set fewer now, and the rest ${LATER} ${ends}`,
     });
-    const { body } = await startingOn(inDays(40));
-    expect((await quote(member, body)).fundingRefusal).toBeNull();
-    await book(member, body);
+    expect(await sessions()).toBe(0);
+  });
+
+  it("is told the same when a programme that charges reaches the most it may charge", async () => {
+    const { eventId, ends, sessions } = await soldThenUsed(8, {
+      overageBehavior: "CHARGE_ORG",
+      maxOveragePerCyclePaise: 100,
+    });
+    expect(
+      await allocate({ eventType: "mentorship", eventId, mode: "auto" }),
+    ).toMatchObject({
+      errorCode: "PROGRAM_CAP_EXHAUSTED",
+      httpStatus: 402,
+      error: `${NOTHING_SAVED} has used up its limit for now. You can set these times ${LATER} ${ends}`,
+    });
+    expect(await sessions()).toBe(0);
+  });
+
+  it("may still move a session that is already counted", async () => {
+    const { member, sold } = await soldThenUsed(7);
+    await place(member, sold, 1);
+    await prisma.appointmentOccurrence.updateMany({
+      where: { expertProfileId: sold.host.expertProfileId },
+      data: { deletedAt: new Date() },
+    });
+    await expect(place(member, sold, 2)).resolves.toBeNull();
   });
 });

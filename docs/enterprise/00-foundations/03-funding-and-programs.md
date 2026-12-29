@@ -106,7 +106,7 @@ A credit pool meters what a consultation, webinar or class is charged, **GST inc
 
 The meter moves in one conditional write inside the booking transaction, so under `BLOCK` two bookings cannot both take the last unit.
 
-**A mentorship is metered late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, checkout refuses it when no session fits the cap of the period it starts in and warns when only some do. It reserves nothing, so scheduling a session past the cap still fails (402, `PROGRAM_CAP_EXHAUSTED`). A refund gives the units back to the seat ([the rule](../../finance/50-b2b/03-rate-cards-and-overage.md#mentorships)).
+**A mentorship is metered late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, checkout refuses it when no session fits the cap today and warns when only some do. It reserves nothing. A session counts on the day its time is set, so setting one past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`), even for a time in the next period. A refund gives the units back to the seat ([the rule](../../finance/50-b2b/03-rate-cards-and-overage.md#mentorships)).
 
 ## What happens at the cap
 

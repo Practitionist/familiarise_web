@@ -21,11 +21,8 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
-import {
-  assertMentorshipFitsLimit,
-  mentorshipStart,
-} from "@/lib/payments/checkout/mentorship-limit";
-import { coveringSeatWhere } from "@/lib/payments/billing/programme-period";
+import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
+import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 
 /**
@@ -233,7 +230,6 @@ export async function revalidateInsideLock(
           await assertMentorshipFitsLimit(tx, {
             programAssignmentId: assignment.id,
             planId: data.planId,
-            startsAt: await mentorshipStart(tx, userId, data),
           });
         }
       }

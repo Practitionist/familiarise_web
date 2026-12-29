@@ -101,7 +101,7 @@ A charging behaviour needs a positive ceiling, checked when the programme is sav
 
 - The surcharge's GST follows whoever pays it: a member is always in India, an organisation by its data region (`dataResidencyRegion`, `orgBuyerCountry`).
 - On `PERSONAL` the card pays the whole price, so there is nothing to warn about ([who counts](#who-paid-decides-what-counts)).
-- A mentorship's charge is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, it can differ. On a programme that blocks, the page says how many of its sessions fit the period it starts in (`sessionsFit`, [below](#mentorships)).
+- A mentorship's charge is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, it can differ. On a programme that blocks, the page says how many of its sessions fit now (`sessionsFit`, [below](#mentorships)).
 
 ### What each rail does
 
@@ -143,7 +143,7 @@ The limit counts a booking only when the organisation's own money paid for it, w
 
 A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
 
-**On a programme that blocks, checkout first asks how many sessions fit the period the mentorship starts or renews in** (`mentorshipLimitRefusal`, before the lock and again under it). With no start date that is today's period. `programmeUseFrom` (`lib/payments/billing/programme-period.ts`) reads the seat covering that day, or, when the cycle job has not opened it yet, counts the period as unused. If the job would close the seat instead, because the contract does not renew, today's limit decides.
+**On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 
 | Sessions that fit | What happens                                                                                                                 |
 | ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
@@ -153,9 +153,9 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **Example.** Eight sessions for ₹12,000.00 are ₹1,500.00 each. A credit pool with ₹7,000.00 left takes four; with ₹1,499.99 left it takes none. A pool whose price cap per session is ₹1,400.00 takes none either.
 
-**Example of a later period.** December is used up and January is not. A mentorship starting on 5 January is sold; one starting on 28 December is refused. If January has room for four, the page says "4 of 8 sessions fit your organisation's limit for the period that starts on 1 January 2027."
+**Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (402, `PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. The expert is told why and when the period ends, never the organisation's figures.
 
-**Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (`PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. A session counts in the period it is **placed** in, so one placed in December for January needs room in December.
+**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more.
 
 **A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is still counted ([what each rail does](#what-each-rail-does)).
 
