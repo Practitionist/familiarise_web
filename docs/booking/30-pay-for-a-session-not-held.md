@@ -24,7 +24,7 @@ A sent share past the standing sessions loses its date too. If its payout then f
 
 ## A learner who left
 
-Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`openVoidsOfReleased`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
+Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`ownSessionsWaiting`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
 
 The organisation's share of that seat is dated seven days from the release job's next run after the learner is gone, and released on that date while the class runs on (`LEFT_CLASS_SEAT` in `lib/payments/payouts/left-class-seat.ts`). Those sessions were held, so the share is earned, and the expert is paid for them on the same basis. It has no date while a session the learner had waits for its verdict or its refund. Example: they keep session 1 (₹1,500) and leave on 4 January; the organisation's ₹300 is released on 11 January, with three sessions still ahead.
 
