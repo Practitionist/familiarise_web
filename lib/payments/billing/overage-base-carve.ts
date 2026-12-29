@@ -1036,7 +1036,10 @@ export interface BookingRefundShare {
 /** The part of `paise` a refund returns, so that the refunds together return all of it once nothing is left. */
 export const refundedPartPaise = (
   paise: number,
-  { beforePaise, afterPaise }: BookingRefundShare,
+  {
+    beforePaise,
+    afterPaise,
+  }: Pick<BookingRefundShare, "beforePaise" | "afterPaise">,
 ): number => paise - prorate(paise, afterPaise, beforePaise);
 
 /** The unpaid member overages of a booking whose base went back to the organisation. */
