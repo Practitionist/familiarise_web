@@ -99,9 +99,9 @@ A charging behaviour needs a positive ceiling, checked when the programme is sav
 
 **Example.** A ₹2,000.00 consultation is ₹2,360.00 with GST. A credit pool with ₹1,360.00 left covers that much, so ₹1,000.00 is over. With a 10 % surcharge of ₹100.00 and its ₹18.00 GST, the page says "You pay ₹1,118" and the charge is ₹1,118.00.
 
-- The surcharge's GST follows whoever pays it: a member is always in India, an organisation is where it is registered.
-- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks.
-- A mentorship's quote assumes every session is placed in this cycle. Sessions placed in a later cycle count toward that cycle's limit.
+- The surcharge's GST follows whoever pays it: a member is always in India, an organisation by its data region (`dataResidencyRegion`, `orgBuyerCountry`).
+- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks, except for a mentorship ([below](#lazy-mentorship-sessions)).
+- A mentorship's quote is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, the charge can differ.
 
 ### What each rail does
 

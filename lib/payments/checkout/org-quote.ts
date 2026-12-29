@@ -110,6 +110,7 @@ export async function quoteOrgBooking(input: {
   const plan = await bookablePlan(organizationId, planType, planId);
   if (!plan) return null;
 
+  // Exact when all sessions are placed at once; placed in parts, each is priced against what is left then.
   if (planType === "MENTORSHIP" && "totalSessions" in plan) {
     const { unitPaise, totalPlanSessions } = mentorshipSessionPrice(
       { sessionsTotal: plan.totalSessions, mentorshipPlan: plan },

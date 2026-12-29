@@ -198,10 +198,10 @@ flowchart TB
 
 If the webhook of that late capture is lost, `reconcile-payment-status` still finds it: it reads each closed order again for 72 hours. What it does then depends on whose order it is:
 
-| Closed order                       | A capture found on it                                                                                                                                            |
-| ---------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A booking's                        | Is recorded and refunded in full                                                                                                                                 |
-| A member's charge past their limit | Goes to the overage rail, as its webhook would: kept, or returned in full ([which](../50-b2b/06-unpaid-member-charges.md#a-late-payment-whose-webhook-was-lost)) |
+| Closed order                       | A capture found on it                                                                                                                                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A booking's                        | Is recorded and refunded in full                                                                                                                                                                                           |
+| A member's charge past their limit | Goes to the overage rail, as its webhook would: kept, or returned in full; one Razorpay already refunded in part waits for a person ([which](../50-b2b/06-unpaid-member-charges.md#a-late-payment-whose-webhook-was-lost)) |
 
 An order can hold more than one capture. The one in INR is used, even when one in another currency came first, and every other currency is parked for a person ([currency](04-razorpay-gateway-and-currency.md)). For example, an order with a USD 9.00 capture and then a ₹800.00 one: the ₹800.00 is applied or refunded, and the USD 9.00 waits in System health, Backlog.
 
