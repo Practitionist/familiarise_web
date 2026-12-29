@@ -60,6 +60,7 @@ function mockTx(opts: {
     payment: { findUnique: vi.fn().mockResolvedValue(opts.payment) },
     creditNote: {
       findUnique: vi.fn().mockResolvedValue(opts.existingCreditNote ?? null),
+      findFirst: vi.fn().mockResolvedValue(opts.existingCreditNote ?? null),
       create: creditNoteCreate,
       // #1582 C-P0-01 — the cumulative cap reads what was already issued.
       aggregate: vi

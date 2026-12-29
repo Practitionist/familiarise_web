@@ -12,7 +12,8 @@ const TOPUP_PREFIX = "topup:";
 const REOPENED_PREFIX = `${TOPUP_REFUND_SHORTFALL_KEY_PREFIX}dispute:`;
 
 /**
- * Key prefixes of the shortfalls a top-up settles, and of the top-ups and late overage recarves that settled them.
+ * Key prefixes of the shortfalls a top-up settles, and of what settled them: top-ups, late overage recarves and
+ * refunds of the booking an unpaid extra charge belongs to.
  * `clawback:` stays off: a payout clawback is recovered from the host's next payout, never a funder's top-up.
  */
 const WALLET_DEBT_KEYS = [
@@ -20,6 +21,7 @@ const WALLET_DEBT_KEYS = [
   TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
   "overage-restore:",
   "overage-recarve:",
+  "overage-refund:",
   TOPUP_PREFIX,
 ];
 
@@ -38,7 +40,7 @@ export interface WalletDebt {
   repaidBy: Map<string, number>;
 }
 
-/** Replays the journals in order: a top-up pays lost disputes first, a recarve the member's charge it takes back. */
+/** Replays the journals in order: a top-up pays lost disputes first, a recarve or a booking's refund the member's charge. */
 export async function readWalletDebt(
   db: Pick<Tx, "ledgerEntry">,
   organizationId: string,

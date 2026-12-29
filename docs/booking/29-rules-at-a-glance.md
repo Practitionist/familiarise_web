@@ -174,7 +174,7 @@ Free sessions a host adds to a sold class or mentorship.
 | O7  | New bookings on its money while a lost bank dispute is unpaid, or its amount is not known | None; members may pay themselves, and booked sessions still happen | Code              | `assertNoDisputePause` (`lib/payments/wallet-dispute.ts`)                                                   | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md)                              |
 | O8  | Who pays the bank's dispute fee when a salaried expert missed the session                 | Their organisation                                                 | Code              | `expertAtFault` (`lib/payments/dispute-fee.ts`)                                                             | [Disputes](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md)                              |
 
-Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000.
+Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
 
 ## 9. Decided, not built yet
 

@@ -1287,7 +1287,8 @@ async function loadRecarveCreditNotes(
   if (recarveEventIds.length === 0) return creditNoteByOverageEventId;
 
   const notes = await db.creditNote.findMany({
-    where: { overageEventId: { in: recarveEventIds } },
+    // A note a booking's refund made has a journal of its own.
+    where: { overageEventId: { in: recarveEventIds }, overageRefundId: null },
     select: { id: true, overageEventId: true, subtotalPaise: true },
   });
   for (const cn of notes) {

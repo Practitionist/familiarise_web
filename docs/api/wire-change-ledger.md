@@ -1196,7 +1196,7 @@ Nothing is renamed. A dispute can now be about a wallet top-up, an invoice payme
 | `POST /api/admin/dispute-fee-credits`                   | both | absent                                              | `{ rail: "EXPERT" or "ORG", payeeId, amountPaise, bankReference, sentOn, confirm?, reason }` in; `{ status, amountPaise, duePaise }` out               |
 | `POST /api/checkout`                                    | res  | not refused                                         | 403 `ORG_NOT_OPERATIONAL_ERROR` also while a lost dispute of the organisation is owed or waits for its amount                                          |
 
-In the database `Dispute.paymentId` is nullable, and `WalletTopUp` and `OrganizationInvoiceReceipt` gain `returnedPaise`, `ParkedCapture` gains `takenBackMinor`, and `DisputeFee` is new.
+In the database `Dispute.paymentId` is nullable, and `WalletTopUp` and `OrganizationInvoiceReceipt` gain `returnedPaise`, `ParkedCapture` gains `takenBackMinor`, and `DisputeFee` is new. `CreditNote` gains `overageRefundId`, and its `overageEventId` repeats, once for each refund.
 
 ## 7. Pending: not on `dev` yet
 

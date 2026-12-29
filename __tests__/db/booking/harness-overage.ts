@@ -243,15 +243,20 @@ async function journalOpeningBalance(
   );
 }
 
-/** The four sessions a ₹3,000 seat metered, and the journal its checkout posts for what the organisation owes of it. */
+/** The `sessions` a ₹3,000 seat metered, and the journal its checkout posts for what the organisation owes of it. */
 async function journalSeat(
   seat: Omit<CarvedSeat, "sideId" | "sideOrder" | "eventId">,
   rail: SeatRail,
   orgPaise: number,
+  sessions = 4,
 ) {
   const { orgMembershipId } = await prisma.programAssignment.update({
     where: { id: seat.programAssignmentId },
-    data: { engagementsUsed: 4, consumedPaise: SEAT, overageCount: 1 },
+    data: {
+      engagementsUsed: sessions,
+      consumedPaise: SEAT,
+      overageCount: 1,
+    },
     select: { orgMembershipId: true },
   });
   await prisma.usageLedgerEntry.create({
@@ -259,7 +264,7 @@ async function journalSeat(
       programAssignmentId: seat.programAssignmentId,
       orgMembershipId,
       paymentId: seat.parentId,
-      engagementsConsumed: 4,
+      engagementsConsumed: sessions,
       priceAtBookingPaise: SEAT,
       wasOverage: true,
     },
@@ -299,9 +304,9 @@ async function journalSeat(
 }
 
 /** {@link seedCarvedSeat} with its sessions metered and journalled, as one checkout does. */
-export async function seedJournalledSeat(rail: SeatRail) {
+export async function seedJournalledSeat(rail: SeatRail, sessions = 4) {
   const seat = await seedCarvedSeat(rail);
-  await journalSeat(seat, rail, CARVED);
+  await journalSeat(seat, rail, CARVED, sessions);
   return seat;
 }
 
