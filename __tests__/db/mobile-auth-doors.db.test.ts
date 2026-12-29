@@ -335,6 +335,35 @@ describe("sign-up and the code", () => {
       statuses.push(answer.status);
     }
     expect(statuses).toEqual([...Array(20).fill(422), 429]);
+
+    // Only somebody with the password learns of the limit; to others the address looks unknown.
+    const guess = (email: string, password: string) =>
+      post(
+        verifyEmail.POST,
+        "/auth/verify-email",
+        { email, code: "123456", password },
+        { ip: "198.20.0.1" },
+      );
+    for (const email of [lena, stranger]) {
+      const answer = await guess(email, "not-the-one-1");
+      expect(answer.headers.get("Retry-After")).toBeNull();
+      expect(await refusal(answer)).toMatchObject({
+        status: 403,
+        code: "INVALID_CREDENTIALS",
+      });
+    }
+    // The refusal comes before the code is judged, so the right one is not spent either.
+    const code = lastCode("verify", lena);
+    for (let i = 0; i < 2; i++) {
+      const answer = await post(
+        verifyEmail.POST,
+        "/auth/verify-email",
+        { email: lena, code, password: PASSWORD },
+        { ip: "198.20.0.2" },
+      );
+      expect((await refusal(answer)).code).toBe("RATE_LIMITED");
+    }
+    expect((await userRow(lena)).emailVerified).toBe(false);
   });
 
   it.each([
