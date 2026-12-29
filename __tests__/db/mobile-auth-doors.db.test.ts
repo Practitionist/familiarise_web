@@ -317,6 +317,26 @@ describe("sign-up and the code", () => {
     expect(codes).toEqual([...Array(5).fill("INVALID_CODE"), "CODE_EXPIRED"]);
   });
 
+  it("stops wrong codes for one address after 20, whatever network they come from", async () => {
+    await register(lena);
+    await runTasks();
+    const statuses = [];
+    for (let i = 0; i < 21; i++) {
+      // A right password mails a fresh code, so the five tries of one code never stop this.
+      if (i % 4 === 0) await logIn(lena, PASSWORD, { ip: `198.18.${i}.1` });
+      await runTasks();
+      const wrong = lastCode("verify", lena) === "000000" ? "111111" : "000000";
+      const answer = await post(
+        verifyEmail.POST,
+        "/auth/verify-email",
+        { email: lena, code: wrong, password: PASSWORD },
+        { ip: `198.19.${i}.1` },
+      );
+      statuses.push(answer.status);
+    }
+    expect(statuses).toEqual([...Array(20).fill(422), 429]);
+  });
+
   it.each([
     ["name", { name: "Visit evil.example" }],
     ["email", { email: "nope" }],
@@ -407,6 +427,17 @@ describe("sign-in", () => {
       status: 429,
       code: "RATE_LIMITED",
     });
+  });
+
+  it("answers a password longer than any stored one as a wrong one", async () => {
+    await customer(lena);
+    const long = "a".repeat(80);
+    for (const email of [lena, stranger]) {
+      expect(await refusal(await logIn(email, long))).toMatchObject({
+        status: 401,
+        code: "INVALID_CREDENTIALS",
+      });
+    }
   });
 
   it("does not count right passwords", async () => {
@@ -629,6 +660,9 @@ describe("changing the password", () => {
   it("answers a wrong password with 422, keeps the session and proves nothing", async () => {
     const token = await customer(lena);
     await ageSessions();
+    expect((await refusal(await change(token, "a".repeat(80)))).status).toBe(
+      422,
+    );
     expect(await refusal(await change(token, "wrong-one-1"))).toMatchObject({
       status: 422,
       code: "INVALID_CREDENTIALS",
@@ -701,6 +735,24 @@ describe("Google", () => {
         code: "INVALID_ID_TOKEN",
       });
     }
+  });
+
+  it("takes no token on the web's own route, where nobody asks for its nonce", async () => {
+    const answer = await auth.handler(
+      new Request("http://localhost:3000/api/auth/sign-in/social", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+        },
+        body: JSON.stringify({
+          provider: "google",
+          idToken: { token: googleToken(claims()) },
+        }),
+      }),
+    );
+    expect(answer.status).toBe(404);
+    expect(await prisma.user.count({ where: { email: gmail } })).toBe(0);
   });
 
   it("answers one thing for an address Google does not run, whatever account has it", async () => {

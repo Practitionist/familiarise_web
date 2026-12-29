@@ -109,6 +109,38 @@ export async function spendPasswordTry(
   if (waitMs > 0) throw tooMany("RATE_LIMITED", Math.ceil(waitMs / 1000));
 }
 
+const WRONG_CODES = 20;
+const WRONG_CODE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const wrongCodeKeys = (email: string) => {
+  const key = `rl:mobile-wrong-code:${digest(email)}`;
+  return { count: key, lock: `${key}:lock` };
+};
+
+/**
+ * Wrong codes for one address from every network. A code is only judged after
+ * the sign-up password, so nobody else can use these up.
+ */
+export async function assertCodeTriesLeft(email: string): Promise<void> {
+  const waitMs = await withRedis(
+    (redis) => redis.pttl(wrongCodeKeys(email).lock),
+    0,
+  );
+  if (waitMs > 0) throw tooMany("RATE_LIMITED", Math.ceil(waitMs / 1000));
+}
+
+export async function recordWrongCode(email: string): Promise<void> {
+  const { count, lock } = wrongCodeKeys(email);
+  await withRedis(async (redis) => {
+    const wrong = Number(
+      await redis.eval(CONSUME_SCRIPT, [count], [String(WRONG_CODE_WINDOW_MS)]),
+    );
+    if (wrong >= WRONG_CODES) {
+      await redis.set(lock, "1", { px: WRONG_CODE_WINDOW_MS });
+    }
+  }, undefined);
+}
+
 /** The right password, or a completed reset: only wrong tries count. */
 export async function clearPasswordTries(
   req: NextRequest,

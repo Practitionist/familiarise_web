@@ -117,6 +117,8 @@ const staffAc = defaultAc.newRole({
   user: ["list", "get"],
 });
 
+const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
+
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL,
@@ -222,6 +224,14 @@ export const auth = betterAuth({
         throw new APIError("BAD_REQUEST", {
           message: "organizationSlug is not supported",
         });
+      }
+      // Only the app sends an ID token, through a door that requires its nonce and takes it once.
+      if (
+        ID_TOKEN_PATHS.has(ctx.path ?? "") &&
+        ctx.body?.idToken &&
+        !isMobileRequest()
+      ) {
+        throw new APIError("NOT_FOUND");
       }
       await assertTwoFactorRequestPolicy(ctx);
       await assertOperatorMayEnableTwoFactor(ctx);
