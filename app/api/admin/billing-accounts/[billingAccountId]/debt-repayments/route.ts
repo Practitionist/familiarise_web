@@ -44,7 +44,6 @@ export const POST = withOpsAction(
         TYPED_CONFIRM_WORDS.approve,
         needsTypedConfirm(amountPaise),
       );
-      await assertMoneyOpsBudget(actor.userId);
       if (receivedOn > istDateKey(new Date())) {
         throw new OpsRefusal(
           "RECEIVED_IN_FUTURE",
@@ -85,5 +84,11 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true, serializable: true, strictBody: true },
+  {
+    stepUp: true,
+    serializable: true,
+    strictBody: true,
+    // Once for the request: a retry of the transaction does not count again.
+    precheck: ({ actor }) => assertMoneyOpsBudget(actor.userId),
+  },
 );

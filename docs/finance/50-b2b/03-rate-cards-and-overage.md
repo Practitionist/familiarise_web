@@ -148,7 +148,7 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 | Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
-- Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed.
+- Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
 - A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](04-invoices-purchase-orders-and-dunning.md#credit-left-on-a-paid-invoice). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
 
