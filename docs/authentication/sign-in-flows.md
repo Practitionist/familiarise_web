@@ -10,16 +10,16 @@ last-reviewed: 2026-12-25
 
 This page answers one question: what happens, step by step, on each way in and each credential change. What a session then is, and how long it lasts, is in [architecture](./architecture.md). Where the browser goes afterwards is in [redirects and navigation](./redirects-and-navigation.md). Organisation single sign-on is in [SSO](./sso.md).
 
-| Who              | Ways in                                                      |
-| ---------------- | ------------------------------------------------------------ |
-| Customer account | Email and password, Google, GitHub, their organisation's SSO |
-| Operator         | Email and password plus an authenticator code, or a passkey  |
+| Who              | Ways in                                                        |
+| ---------------- | -------------------------------------------------------------- |
+| Customer account | Email and password, Google, LinkedIn, their organisation's SSO |
+| Operator         | Email and password plus an authenticator code, or a passkey    |
 
-Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and GitHub first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
+Three rules hold on every page under `/auth/`. A refusal stays on the page, under its field until that field is edited, or in a box until the next try. A reset link that cannot work says why and waits for the person. Sign in offers Google and LinkedIn first, then email, with company sign-in and the staff passkey folded under **Work or staff sign-in**.
 
 ## 1. Sign-up, the code and sign-in
 
-The code is typed into the tab that chose the password, so whoever verifies holds both the inbox and the password. Look for the two answers that do not reveal whether an address has an account.
+Verifying needs the emailed code and the password chosen at sign-up, so whoever verifies holds both. Look for the two answers that do not reveal whether an address has an account.
 
 ```mermaid
 sequenceDiagram
@@ -40,9 +40,8 @@ sequenceDiagram
     A-)M: "someone tried to sign up" notice
     A-->>B: 200, same shape
   end
-  B->>A: POST /email-otp/verify-email
+  B->>A: POST /email-otp/verify-email (code, password)
   A->>D: emailVerified true, new Session
-  A->>D: DPDP ConsentArtifact
   A-)M: welcome
   A-->>B: cookie
   B->>A: later, POST /sign-in/email
@@ -61,7 +60,7 @@ sequenceDiagram
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Sign-up         | Turnstile token, then the breach and 72-byte check, then a safe display name (`NAME_INVALID`). The breach check sends only a 5-character SHA-1 prefix to Have I Been Pwned, waits 2 seconds and **fails open**                                                                     |
 | Duplicate       | A new, an existing and a race-lost sign-up all answer `200 { token: null, user }` with the same keys                                                                                                                                                                               |
-| Code            | 6 digits, 10 minutes, 5 wrong tries. A code goes only to an existing, unverified account. The page starts a 60-second resend cooldown and never sends on load                                                                                                                      |
+| Code            | Needs the sign-up password too, which the page keeps in memory and asks for after a reload. 6 digits, 10 minutes, 5 wrong tries. A code goes only to an existing, unverified account. The page starts a 60-second resend cooldown and never sends on load                          |
 | Sending stopped | While email sending is stopped, sign-up, resend, reset request and the ADMIN second-factor recovery request are refused with `EMAIL_SENDING_STOPPED` before anything is created; an unverified sign-in gets the same answer and no code. The refusal is the same for every address |
 | Wrong password  | The answer is generic. Repeated failures for one address earn a growing wait ([rate limiting](./rate-limiting-and-abuse.md)). There is no permanent password lockout                                                                                                               |
 
@@ -74,7 +73,7 @@ The welcome goes out at the **first proven address**, never before (`lib/auth/ac
 | Account          | Where consent is asked and recorded                                    | Welcome mail |
 | ---------------- | ---------------------------------------------------------------------- | ------------ |
 | Email sign-up    | The onboarding wizard, or the gate for someone an organisation invited | Yes          |
-| Google, GitHub   | The same                                                               | Yes          |
+| Google, LinkedIn | The same                                                               | Yes          |
 | Organisation SSO | The onboarding gate                                                    | Yes          |
 | Operator         | The back office, on first visit                                        | No           |
 
@@ -89,7 +88,7 @@ stateDiagram-v2
   accTitle: An account until it is onboarded or purged
   accDescr: A new email account stays unverified while codes are resent. A correct code or a completed reset verifies it, and onboarding finishes it. With nothing attached, an unverified account is deleted after seven days and an unfinished one after thirty.
   [*] --> Unverified: sign-up
-  [*] --> Verified: Google, GitHub or SSO
+  [*] --> Verified: Google, LinkedIn or SSO
   Unverified --> Unverified: resend or sign-in mails a code
   Unverified --> Verified: correct code
   Unverified --> Verified: completed password reset
@@ -119,22 +118,25 @@ Consent records outlive a verified account, withdrawn and under a pseudonym, and
 
 ### Why a code and not a link
 
-**Enforced by** `emailOTP` with `overrideDefaultEmailVerification`, and the link routes in `disabledPaths`. A link can be opened by a mail scanner or on another device, which proves neither the password nor the tab. In local development the code is printed to the server console.
+**Enforced by** `emailOTP` with `overrideDefaultEmailVerification`, and the link routes in `disabledPaths`. A link can be opened by a mail scanner or on another device, which proves neither the password nor the tab. A code alone would also activate a password that somebody else chose for the address, so the password is asked for with it. In local development the code is printed to the server console.
 
-## 2. Google and GitHub
+## 2. Google and LinkedIn
 
 `POST /sign-in/social` redirects to the provider and the provider returns to `/api/auth/callback/<provider>`. A button renders only when the provider's client id and secret are set.
 
-| Situation                                       | Outcome                                                                         |
-| ----------------------------------------------- | ------------------------------------------------------------------------------- |
-| New address, provider says it is verified       | A verified account with no password                                             |
-| New address, provider says it is unverified     | Refused, `EMAIL_NOT_VERIFIED`                                                   |
-| Existing account, address proven on both sides  | Linked                                                                          |
-| Existing password account that never verified   | Refused, `ACCOUNT_NOT_LINKED`; the message sends the user to password reset     |
-| The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation |
-| The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                       |
+| Situation                                       | Outcome                                                                                   |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| New address, provider says it is verified       | A verified account with no password                                                       |
+| New address, provider says it is unverified     | Refused, `EMAIL_NOT_VERIFIED`                                                             |
+| Existing account, and Google runs the mailbox   | Linked. Google runs `@gmail.com` and Workspace addresses (the `hd` claim)                 |
+| Existing account, any other verified address    | Refused, `LINK_FROM_SETTINGS`: sign in the usual way, then connect it in account settings |
+| Existing password account that never verified   | Refused, `ACCOUNT_NOT_LINKED`; the message sends the user to password reset               |
+| The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation           |
+| The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                                 |
 
-There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email.
+**Enforced by** `socialIdentityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
+
+There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email, and decide in `lib/auth/identity-policy.ts` whether it runs the mailboxes it vouches for. LinkedIn does not, so it never links by email alone.
 
 ### Google sign-in on a deploy preview
 
@@ -204,7 +206,7 @@ Only these endpoints can create an operator session (`lib/auth/operator-session-
 
 ### Why operators use only these two ways in
 
-**Enforced by** `refusesOperatorSession` and `refusesOperatorAccount`. The two-factor plugin challenges only the password sign-in, so a Google, GitHub or SSO callback would create a full session with no second factor. An allowlist of paths was chosen so that a new plugin cannot open a door by being added. Customer accounts have no TOTP, because there is no screen or recovery for it and social and SSO sign-ins would not challenge it.
+**Enforced by** `refusesOperatorSession` and `refusesOperatorAccount`. The two-factor plugin challenges only the password sign-in, so a Google, LinkedIn or SSO callback would create a full session with no second factor. An allowlist of paths was chosen so that a new plugin cannot open a door by being added. Customer accounts have no TOTP, because there is no screen or recovery for it and social and SSO sign-ins would not challenge it.
 
 ## 4. Passkey sign-in (operators)
 

@@ -4,7 +4,7 @@
  * code, or with a user-verified passkey.
  *
  * The twoFactor plugin only challenges the credential sign-in: a Google,
- * GitHub or SSO callback creates a full session with no second factor. So the
+ * LinkedIn or SSO callback creates a full session with no second factor. So the
  * rule is an allowlist checked in `databaseHooks.session.create.before`
  * (lib/auth.ts), and any path not named here, including a future plugin's,
  * is refused for an operator.

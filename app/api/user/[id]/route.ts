@@ -26,6 +26,7 @@ import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
+import { DisplayNameSchema } from "@/schemas/auth";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -199,6 +200,18 @@ export async function PUT(
       );
     }
 
+    const parsedName = name ? DisplayNameSchema.safeParse(name) : null;
+    if (parsedName && !parsedName.success) {
+      return NextResponse.json(
+        {
+          error: parsedName.error.issues[0]?.message ?? "Check your name.",
+          code: "VALIDATION",
+          field: "name",
+        },
+        { status: 400 },
+      );
+    }
+
     // The form sends "" while no zone is chosen: the stored one stays.
     const parsedTimezone = currentTimezone
       ? timeZoneSchema.safeParse(currentTimezone)
@@ -217,7 +230,7 @@ export async function PUT(
     }
 
     const data = {
-      name: emptyToUndefined(name),
+      name: parsedName?.data,
       image: emptyToUndefined(image),
       phone: clearableText(phone) === null ? null : parsedPhone.data,
       address: clearableText(address),

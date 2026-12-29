@@ -152,7 +152,7 @@ Section 4.2 of the privacy policy and the self-serve export (`sharedWithDataProc
 | Better Stack         | Uptime checks and job logs (identifiers only)                                                 | `lib/betterstack.ts`, `lib/observability/betterstack-telemetry.ts` |
 | logo.dev             | Company logos by domain                                                                       | `components/ui/logo-base.tsx`, `next.config.mjs`                   |
 | Have I Been Pwned    | Breached-password check, 5-character SHA-1 prefix only                                        | `lib/auth/password-policy.ts`                                      |
-| Google, GitHub       | Optional sign-in, when their credentials are set                                              | `lib/auth-providers.ts`                                            |
+| Google, LinkedIn     | Optional sign-in, when their credentials are set                                              | `lib/auth-providers.ts`                                            |
 
 ClearTax is not named. Its e-invoicing client (`lib/compliance/irp.ts`, driven by the `irp-uploader` job) is wired behind `CLEARTAX_API_KEY` and `CLEARTAX_GSP_TOKEN`, which stay unset until e-invoicing is required, so nothing is sent today. Name it in the policy before setting those keys.
 

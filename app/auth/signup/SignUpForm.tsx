@@ -61,7 +61,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
-import { stashPendingVerificationEmail } from "../pending-verification";
+import { stashPendingVerification } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
 import { PickedTimeNotice } from "../PickedTimeNotice";
 
@@ -259,7 +259,7 @@ function SignUpContent() {
       // New and existing emails answer identically; the code entry page is
       // the next step either way.
       toast({ title: "Check your email for a 6-digit code" });
-      stashPendingVerificationEmail(email);
+      stashPendingVerification(email, password);
       router.push(
         callbackQuery
           ? `/auth/verify-email?${callbackQuery}`
@@ -463,8 +463,8 @@ function SignUpContent() {
             tone="info"
             title={`${ssoCheck.organizationName} uses its own sign-in`}
           >
-            Use the button below. Password, Google and GitHub sign-in are turned
-            off for this email.
+            Use the button below. Password, Google and LinkedIn sign-in are
+            turned off for this email.
           </AuthNotice>
           <button
             type="button"

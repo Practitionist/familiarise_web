@@ -100,7 +100,7 @@ describe("before onboarding asks for it, no consent is recorded", () => {
     expect(mockConsentCreate).not.toHaveBeenCalled();
   });
 
-  it("on a first sign-in with Google or GitHub", async () => {
+  it("on a first sign-in with Google or LinkedIn", async () => {
     await provisionNewUser(
       { ...user, emailVerified: true },
       "/callback/google",

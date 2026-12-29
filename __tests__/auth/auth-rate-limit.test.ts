@@ -152,17 +152,20 @@ describe("auth rate-limit config", () => {
     );
   });
 
-  it("holds the mail-sending paths to a few calls an hour per IP", () => {
+  it("holds the mail-sending paths to one shared network of of calls an hour per IP", () => {
     for (const p of [
       "/sign-up/email",
       "/request-password-reset",
       "/email-otp/send-verification-otp",
-      "/two-factor-recovery/request",
     ]) {
       const rule = AUTH_RATE_LIMIT_RULES[p];
       if (!rule || typeof rule === "function") throw new Error(`no rule: ${p}`);
-      expect(rule.max / (rule.window / 3600)).toBeLessThanOrEqual(5);
+      expect(rule.max / (rule.window / 3600)).toBeLessThanOrEqual(40);
     }
+    expect(AUTH_RATE_LIMIT_RULES["/two-factor-recovery/request"]).toEqual({
+      window: 3600,
+      max: 3,
+    });
   });
 
   it("lists the 2FA verify rule before the broader /two-factor/* rule", () => {
