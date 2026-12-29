@@ -19,11 +19,11 @@ vi.mock("better-auth/api", async () => ({
   getOAuthState: () => mockState(),
 }));
 
-import { socialIdentityPolicy } from "@/lib/auth/identity-policy";
+import { identityPolicy } from "@/lib/auth/identity-policy";
 import { providerOwnsMailbox } from "@/lib/auth/provider-mailbox";
 
-type Input = Parameters<typeof socialIdentityPolicy>[0];
-type Ctx = Parameters<typeof socialIdentityPolicy>[1];
+type Input = Parameters<typeof identityPolicy>[0];
+type Ctx = Parameters<typeof identityPolicy>[1];
 
 const judge = (
   action: Input["source"]["action"],
@@ -36,7 +36,7 @@ const judge = (
   } = {},
 ) => {
   const email = opts.email ?? "asha@gmail.com";
-  return socialIdentityPolicy(
+  return identityPolicy(
     {
       user: { email, emailVerified: opts.verified ?? true },
       source: {
@@ -72,7 +72,7 @@ describe("providerOwnsMailbox", () => {
   });
 });
 
-describe("socialIdentityPolicy", () => {
+describe("identityPolicy", () => {
   it.each(["/callback/:id", "/sign-in/social"])(
     "refuses an unverified provider email on %s",
     async (path) => {

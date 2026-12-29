@@ -5,6 +5,7 @@ import { mobileGoogleRefusal } from "@/lib/auth/mobile-google-policy";
 import { providerOwnsMailbox } from "@/lib/auth/provider-mailbox";
 import { isMobileRequest } from "@/lib/mobile/v1/request-scope";
 import { assertSsoSessionAllowed } from "@/lib/sso/enforce-session";
+import { keepUserinfoClaim } from "@/lib/sso/userinfo-claim";
 
 type ValidateUserInfo = NonNullable<
   NonNullable<BetterAuthOptions["user"]>["validateUserInfo"]
@@ -18,12 +19,17 @@ async function isLinkFromSettings(path: string | undefined): Promise<boolean> {
 /**
  * `user.validateUserInfo` for the social providers, on the redirect and the
  * ID-token route alike, before a user or a link is written. A sign-in with an
- * already linked provider is not judged again.
+ * already linked provider is not judged again. An organisation's provider is
+ * judged by the account hooks; only its userinfo answer is kept for them here.
  */
-export const socialIdentityPolicy: ValidateUserInfo = async (
+export const identityPolicy: ValidateUserInfo = async (
   { user, source },
   ctx,
 ) => {
+  if (source.method === "sso-oidc") {
+    await keepUserinfoClaim(source.sso?.profile);
+    return;
+  }
   if (!source.oauth || source.method !== "oauth") return;
   const mobile = isMobileRequest();
   if (mobile) {

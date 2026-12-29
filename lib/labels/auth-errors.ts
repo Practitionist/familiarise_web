@@ -271,7 +271,7 @@ export const AUTH_ERROR_COPY = {
   // OAuth and SSO callbacks redirect with lowercase codes; lookup upper-cases them.
   ACCOUNT_NOT_LINKED: entry(
     "Reset your password to connect this account",
-    "An account with this email exists but its address isn't verified, so we can't connect Google or LinkedIn to it. Reset its password to prove the address is yours, then try again.",
+    "An account with this email exists but its address isn't verified, so we can't connect this sign-in to it. Reset its password to prove the address is yours, then try again.",
     "forgot-password",
   ),
   LINK_FROM_SETTINGS: entry(
@@ -533,7 +533,8 @@ export function normalizeAuthErrorCode(
   value: string | null | undefined,
 ): AuthErrorCode | null {
   if (!value) return null;
-  const upper = value.trim().toUpperCase();
+  // The SSO callback puts spaces where the social one puts underscores.
+  const upper = value.trim().replace(/\s+/g, "_").toUpperCase();
   return KNOWN_CODES.has(upper) ? (upper as AuthErrorCode) : null;
 }
 
