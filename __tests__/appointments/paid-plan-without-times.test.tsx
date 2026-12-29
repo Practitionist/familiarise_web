@@ -108,6 +108,32 @@ describe("a paid plan with no times yet", () => {
     );
   });
 
+  it("does not ask for times while a move of all its sessions waits for an answer", () => {
+    const vm = expertRow(
+      mentorshipRow(
+        [{ ...THIS_WEEK_1, tentative: true, status: "RESCHEDULED" }],
+        {
+          status: "PENDING",
+          payments: [payment("SUCCEEDED")],
+          rescheduleRequests: [
+            {
+              id: "rr-1",
+              status: "PENDING_REVIEW",
+              reason: null,
+              expiresAt: new Date("2099-01-01T00:00:00Z"),
+              originStatus: "APPROVED",
+              initiatorRole: "LEARNER",
+              initiatedById: "u-learner",
+              proposedTimes: [],
+            },
+          ],
+        },
+      ),
+    );
+    expect(vm.reschedule).toBeTruthy();
+    expect(vm.meta).toBeNull();
+  });
+
   it("is an ordinary plan once a session is placed", () => {
     const vm = expertRow(
       mentorshipRow([THIS_WEEK_1], { payments: [payment("SUCCEEDED")] }),

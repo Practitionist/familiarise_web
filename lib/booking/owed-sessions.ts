@@ -6,6 +6,7 @@
 
 import type { Tx } from "@/lib/prisma";
 import {
+  holdsPlanWeek,
   planWeekNumber,
   planWeekStartsAt,
   soldSessionMinutes,
@@ -311,13 +312,7 @@ export async function readOwedWeeks(
       now,
     }).remaining;
     const heldStarts = occurrences
-      .filter(
-        (o) =>
-          !o.deletedAt &&
-          !o.isTentative &&
-          o.completionStatus !== "CANCELLED" &&
-          o.completionStatus !== "RESCHEDULED",
-      )
+      .filter(holdsPlanWeek)
       .map((o) => o.startsAt.getTime());
 
     const weeks: OwedWeek[] = [];

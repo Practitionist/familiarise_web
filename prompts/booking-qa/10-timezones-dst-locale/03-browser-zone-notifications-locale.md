@@ -54,7 +54,7 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 
 **Expect:** a deadline the buyer can't misread. Every page prints it in B1's **profile** zone and names the zone, whatever the browser's zone is: "20 Nov, 8:00 PM" and the zone on the pay page, the weekday, year and zone in brackets on the trial page. The first paint already shows it; no UTC placeholder flashes.
 
-**Probe further:** the dashboard shows the same deadline in the same zone. For a webinar or class seat the dashboard gives the end of the hold, 3 minutes after the pay page's time; that is known. Any other difference in the instant is a **BUG** (P1); a different format is **INCONSISTENCY** (P3).
+**Probe further:** for the approval pay link and the trial, the dashboard shows the same deadline in the same zone. A different instant is a **BUG** (P1); a different format is **INCONSISTENCY** (P3).
 
 ## TZ-38 — The Appointments calendar view and the lapsed-pay-link row
 

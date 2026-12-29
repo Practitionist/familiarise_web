@@ -7,7 +7,7 @@ import { getSession } from "@/lib/auth-server";
 import prisma from "@/lib/prisma";
 import {
   assessExpertFeasibility,
-  nextOpenWeekStart,
+  laterOpenWeekStarts,
   planRoom,
   purchaseFeasibilityWeeks,
 } from "@/lib/booking/feasibility";
@@ -177,9 +177,24 @@ export async function GET(
       weeks: purchaseFeasibilityWeeks(plan),
     });
 
-    let nextStart = query.data.renewsMentorshipId
-      ? null
-      : nextOpenWeekStart(report);
+    // Other plans' unplaced sessions are owed from the start asked about, so a later week is offered only once it has room when asked about itself.
+    const firstStartWithRoom = async (starts: number[]) => {
+      for (const startMs of starts) {
+        if (startMs > latestStartMs) return null;
+        const alone = await assessExpertFeasibility(prisma, {
+          ...question,
+          notBeforeMs: startMs,
+          weeks: 1,
+        });
+        if (planRoom(alone, plan.sessionsPerWeek).fits > 0) {
+          return new Date(startMs).toISOString();
+        }
+      }
+      return null;
+    };
+    let laterStarts = query.data.renewsMentorshipId
+      ? []
+      : laterOpenWeekStarts(report);
     // None of the plan's own weeks has room, so look as far ahead as a plan may start.
     const weeksAhead = Math.ceil((latestStartMs - startsAtMs) / (7 * DAY_MS));
     if (
@@ -187,7 +202,7 @@ export async function GET(
       planRoom(report, plan.sessionsPerWeek).fits === 0 &&
       weeksAhead > report.weeks.length
     ) {
-      nextStart = nextOpenWeekStart(
+      laterStarts = laterOpenWeekStarts(
         await assessExpertFeasibility(prisma, {
           ...question,
           weeks: weeksAhead,
@@ -197,10 +212,7 @@ export async function GET(
     return NextResponse.json(
       {
         ...planRoom(report, plan.sessionsPerWeek),
-        nextStartsAt:
-          nextStart && nextStart.getTime() <= latestStartMs
-            ? nextStart.toISOString()
-            : null,
+        nextStartsAt: await firstStartWithRoom(laterStarts),
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,

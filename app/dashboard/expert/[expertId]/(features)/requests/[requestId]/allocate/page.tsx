@@ -28,6 +28,7 @@ import {
   assessExpertFeasibility,
   hostFeasibilityWarnings,
 } from "@/lib/booking/feasibility";
+import { holdsPlanWeek } from "@/lib/booking/entitlement";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
@@ -308,7 +309,7 @@ export default async function AllocateSlotsPage({
             weeksFromMs: request.cycleStartsAt?.getTime(),
             countBookings: true,
             ownSessionStarts: request.slots
-              .filter((slot) => !slot.isTentative && !isDeadOccurrence(slot))
+              .filter(holdsPlanWeek)
               .map((slot) => new Date(slot.startsAt).getTime()),
             planEndsMs: request.entitlement.planEndsAt.getTime(),
           }),

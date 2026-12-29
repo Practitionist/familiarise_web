@@ -175,7 +175,8 @@ it("looks past a short plan for a start, only when none of its own weeks has roo
   });
   (assessExpertFeasibility as Mock)
     .mockResolvedValueOnce(weeks(0, 0))
-    .mockResolvedValueOnce(weeks(0, 0, 0, 2));
+    .mockResolvedValueOnce(weeks(0, 0, 0, 2))
+    .mockResolvedValueOnce(weeks(2));
   const body = await (await read()).json();
   // The count stays the plan's own weeks; only the start comes from the wider read.
   expect(body).toMatchObject({
@@ -189,6 +190,33 @@ it("looks past a short plan for a start, only when none of its own weeks has roo
   (assessExpertFeasibility as Mock).mockResolvedValueOnce(weeks(1, 0));
   expect((await (await read()).json()).nextStartsAt).toBeNull();
   expect(assessExpertFeasibility).toHaveBeenCalledTimes(1);
+  vi.mocked(Date.now).mockRestore();
+});
+
+it("offers a later week only when a plan started there has room in it", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-11-01T00:00:00Z"));
+  const at = (day: number) => Date.now() + day * 86_400_000;
+  const weeks = (...rooms: number[]) => ({
+    weeks: rooms.map((n, i) => ({ ...week(n), weekStartMs: at(i * 7) })),
+  });
+  const assess = assessExpertFeasibility as Mock;
+  // Read from now, other plans' sessions use up weeks 1 and 2; read from week 3, they need that one too.
+  assess
+    .mockResolvedValueOnce(weeks(0, 0, 1, 1))
+    .mockResolvedValueOnce(weeks(0))
+    .mockResolvedValueOnce(weeks(1));
+  expect((await (await read()).json()).nextStartsAt).toBe(
+    new Date(at(21)).toISOString(),
+  );
+  expect(assess.mock.calls.slice(1).map(([, q]) => q)).toEqual([
+    expect.objectContaining({ notBeforeMs: at(14), weeks: 1 }),
+    expect.objectContaining({ notBeforeMs: at(21), weeks: 1 }),
+  ]);
+
+  assess
+    .mockResolvedValueOnce(weeks(0, 0, 0, 1))
+    .mockResolvedValueOnce(weeks(0));
+  expect((await (await read()).json()).nextStartsAt).toBeNull();
   vi.mocked(Date.now).mockRestore();
 });
 

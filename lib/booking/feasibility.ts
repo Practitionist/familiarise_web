@@ -377,12 +377,13 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   };
 }
 
-/** The first later assessed week with room, when the week the plan would start in has none. */
-export function nextOpenWeekStart(
+/** The later assessed weeks with room, when the week the plan would start in has none. */
+export function laterOpenWeekStarts(
   report: Pick<FeasibilityReport, "weeks">,
-): Date | null {
-  const week = report.weeks.findIndex((w) => w.placeable > 0);
-  return week > 0 ? new Date(report.weeks[week].weekStartMs) : null;
+): number[] {
+  const [first, ...later] = report.weeks;
+  if (!first || first.placeable > 0) return [];
+  return later.filter((w) => w.placeable > 0).map((w) => w.weekStartMs);
 }
 
 /** The sessions the assessed weeks owe a buyer, and how many of them have open time. */

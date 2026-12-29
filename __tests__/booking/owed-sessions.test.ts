@@ -178,6 +178,15 @@ describe("readOwedWeeks", () => {
     expect(weeks.map((w) => w.count)).toEqual([2]);
   });
 
+  it("owes a voided session again in its own week", async () => {
+    const weeks = await read([
+      { ...session("2026-12-23"), completionStatus: "VOIDED" },
+      session("2026-12-24"),
+      session("2026-12-25"),
+    ]);
+    expect(weeks.map((w) => w.count)).toEqual([1, 3]);
+  });
+
   it("owes only the second week once the first is placed", async () => {
     const weeks = await read(
       ["2026-12-23", "2026-12-24", "2026-12-25"].map(session),

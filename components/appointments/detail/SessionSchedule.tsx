@@ -160,7 +160,8 @@ interface SessionScheduleProps {
 /**
  * Every session of a booking in one list: held sessions first, then sessions
  * grouped by week when the schedule spans weeks. A past session stays in its
- * own week and is drawn as past; weeks that are over fold behind a disclosure.
+ * own week and is drawn as past; weeks before the next coming session fold
+ * behind a disclosure.
  * Each row is a day tile, the time range, a quiet
  * status and its own actions, so no second list repeats the dates.
  */
@@ -277,7 +278,7 @@ function ScheduleBody({
 
   if (model.sessions.length === 0 && held.length === 0) return null;
 
-  // A week still running keeps its past sessions in view; only the weeks before it fold.
+  // The next coming session's week keeps its past sessions in view; only the weeks before it fold.
   const weekOf = new Map(
     model.weeks.flatMap((w) =>
       w.sessions.map((s) => [s.session.key, w.week] as const),

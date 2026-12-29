@@ -444,14 +444,17 @@ function mapGroup(
     nextAt: getAnchorTime(occurrences, now),
     occurrences,
     group,
-    meta: awaitsFirstTimes({
-      kind: first.appointmentType,
-      status,
-      paid: facts.paid,
-      liveSessions: live.length,
-    })
-      ? "Paid, needs times"
-      : null,
+    // An open move waits for an answer, not for times.
+    meta:
+      !facts.reschedule &&
+      awaitsFirstTimes({
+        kind: first.appointmentType,
+        status,
+        paid: facts.paid,
+        liveSessions: live.length,
+      })
+        ? "Paid, needs times"
+        : null,
     organizationId: first.organizationId ?? null,
     pendingPaymentUrl: null,
     collaborators: [],

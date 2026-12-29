@@ -506,7 +506,7 @@ describe("MobileDayListPicker agrees with the desktop grid", () => {
           atom("2026-11-04T10:30:00Z", { limitReached: true }),
         ],
         {
-          // This week and the next are full, so week 4 opens on 9 Nov.
+          // Weeks 3 and 4 are full, so week 5 opens when week 4 starts, on 9 Nov.
           quota: {
             ...QUOTA,
             weekNumber: 4,
