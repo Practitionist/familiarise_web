@@ -10,13 +10,13 @@ last-reviewed: 2026-12-24
 
 This page answers one question: how an operator is added, signed in, recovered and removed. An **operator** is a `STAFF` or `ADMIN` account. Operators can read customer data and move money, so they have a stricter regime than customer accounts.
 
-| Rule            | Operators                                                           | Customer accounts             |
-| --------------- | ------------------------------------------------------------------- | ----------------------------- |
-| Ways in         | Email, password and authenticator code, or a passkey                | Password, Google, GitHub, SSO |
-| Second factor   | A mandatory authenticator (TOTP) with 10 single-use backup codes    | None                          |
-| Session         | 12 hours from sign-in, ended by 2 idle hours; 1 hour until enrolled | 30 days, sliding              |
-| Linked accounts | Refused                                                             | Allowed with verified email   |
-| Created by      | An admin on the Team page, or the bootstrap script                  | Self sign-up                  |
+| Rule            | Operators                                                           | Customer accounts               |
+| --------------- | ------------------------------------------------------------------- | ------------------------------- |
+| Ways in         | Email, password and authenticator code, or a passkey                | Password, Google, LinkedIn, SSO |
+| Second factor   | A mandatory authenticator (TOTP) with 10 single-use backup codes    | None                            |
+| Session         | 12 hours from sign-in, ended by 2 idle hours; 1 hour until enrolled | 30 days, sliding                |
+| Linked accounts | Refused                                                             | Allowed with verified email     |
+| Created by      | An admin on the Team page, or the bootstrap script                  | Self sign-up                    |
 
 ## 1. Onboarding
 

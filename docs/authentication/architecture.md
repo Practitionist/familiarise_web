@@ -86,17 +86,17 @@ The order in `lib/auth.ts` matters where a plugin depends on what an earlier one
 
 Each is written out so that a changed upstream default cannot move it.
 
-| Setting       | Value                                                                                                                                   |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
-| Passwords     | bcrypt cost 12, 8 characters to 72 bytes; a proven email before any credential session                                                  |
-| Tokens        | Reset identifiers and codes stored as SHA-256; OAuth tokens encrypted                                                                   |
-| Auth mail     | Sent after the response, so timing does not reveal an account; a code or link gets one retry ([email](../email/README.md))              |
-| Social        | Google and GitHub only, each when its id and secret are set; linking on, **no `trustedProviders`**                                      |
-| Cookies       | `__Secure-`, `httpOnly`, `SameSite=Lax` (`Strict` would drop the OAuth and SSO callbacks)                                               |
-| Client IP     | Only the header middleware stamps; IPv6 keyed on the /64, which one host usually owns                                                   |
-| Session       | 30 days, refreshed at most daily, `cookieCache` off                                                                                     |
-| User fields   | `role`, `onboardingCompleted`, `phone`, `timezone`, `address` cannot be set through sign-up or `/update-user`                           |
-| Disabled HTTP | Session list and revoke, OAuth token reads, session updates, `get-totp-uri`, OTP second factor, `/admin/*`, link verification, SSO CRUD |
+| Setting       | Value                                                                                                                                     |
+| ------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| Passwords     | bcrypt cost 12, 8 characters to 72 bytes; a proven email before any credential session                                                    |
+| Tokens        | Reset identifiers and codes stored as SHA-256; OAuth tokens encrypted                                                                     |
+| Auth mail     | Sent after the response, so timing does not reveal an account; a code or link gets one retry ([email](../email/README.md))                |
+| Social        | Google and LinkedIn only, each when its id and secret are set; linking by email only for a mailbox Google runs, **no `trustedProviders`** |
+| Cookies       | `__Secure-`, `httpOnly`, `SameSite=Lax` (`Strict` would drop the OAuth and SSO callbacks)                                                 |
+| Client IP     | Only the header middleware stamps; IPv6 keyed on the /64, which one host usually owns                                                     |
+| Session       | 30 days, refreshed at most daily, `cookieCache` off                                                                                       |
+| User fields   | `role`, `onboardingCompleted`, `phone`, `timezone`, `address` cannot be set through sign-up or `/update-user`                             |
+| Disabled HTTP | Session list and revoke, OAuth token reads, session updates, `get-totp-uri`, OTP second factor, `/admin/*`, link verification, SSO CRUD   |
 
 There is no organisation plugin: [every gate reads OrgMembership](../enterprise/00-foundations/04-roles-and-permissions.md#why-every-gate-reads-orgmembership).
 

@@ -39,6 +39,7 @@ import {
   normalizeAuthErrorCode,
 } from "@/lib/labels/auth-errors";
 import { withReauth } from "@/lib/auth/reauth-client";
+import { replaceUrl } from "@/lib/navigation/history";
 import { ForgotCurrentPassword } from "./ForgotCurrentPassword";
 
 const MIN_PASSWORD_LENGTH = 8;
@@ -723,6 +724,38 @@ export function ConnectedAccountsSection({
     void load();
   }, [load]);
 
+  const showLinkFailure = useCallback(
+    (error: unknown) => {
+      const { title, description } = humanizeAuthError("signin", error);
+      toast({ title, description, variant: "destructive" });
+    },
+    [toast],
+  );
+
+  // A refused connection comes back here with its code in the address.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get("error");
+    if (!code) return;
+    showLinkFailure({ code });
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
+  }, [showLinkFailure]);
+
+  const connect = async (provider: AuthProviderId) => {
+    try {
+      const { error } = await authClient.linkSocial({
+        provider,
+        callbackURL: returnHref,
+        errorCallbackURL: returnHref,
+      });
+      if (error) showLinkFailure(error);
+    } catch {
+      showLinkFailure({ status: 0 });
+    }
+  };
+
   // BetterAuth 1.7 selects the account by its local row id (from
   // listAccounts), not by provider.
   const unlink = async (accountId: string) => {
@@ -818,12 +851,7 @@ export function ConnectedAccountsSection({
                   <Button
                     variant="outline"
                     className="h-10"
-                    onClick={() =>
-                      void authClient.linkSocial({
-                        provider: provider.id as AuthProviderId,
-                        callbackURL: returnHref,
-                      })
-                    }
+                    onClick={() => void connect(provider.id)}
                   >
                     <Check className="mr-1.5 h-4 w-4" />
                     Connect

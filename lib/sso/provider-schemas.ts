@@ -29,13 +29,14 @@ export const providerDomainsSchema = z.array(domainSchema).min(1).max(20);
 /**
  * Provider ids a tenant may not claim, because the id is the global URL slug
  * of the SSO callback: social button ids, BetterAuth's `credential`, the
- * retired `facebook` and the plugin's `sso` namespace. The DB CHECK
+ * retired `facebook` and `github`, and the plugin's `sso` namespace. The DB CHECK
  * `sso_provider_id_not_reserved` refuses the same set.
  */
 export const RESERVED_PROVIDER_IDS: ReadonlySet<string> = new Set([
   "credential",
   "sso",
   "facebook",
+  "github",
   ...AUTH_PROVIDERS.map((provider) => provider.id),
 ]);
 

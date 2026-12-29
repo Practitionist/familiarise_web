@@ -59,6 +59,10 @@ interface Details {
   timezone: string;
 }
 
+const NameRefusalSchema = z.object({
+  field: z.literal("name"),
+  error: z.string(),
+});
 const weeklyRowZonesSchema = z.object({
   data: z.array(z.object({ timezone: z.string().nullable() })),
 });
@@ -421,13 +425,23 @@ export function AccountDetailsSection({
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: form.name.trim(),
+          // An unchanged name is not sent: one saved before today's rule must not block the rest.
+          ...(form.name.trim() === baseline.name.trim()
+            ? {}
+            : { name: form.name.trim() }),
           phone: form.phone,
           address: form.address,
           ...(asksTimezone ? { currentTimezone: form.timezone } : {}),
         }),
       });
-      if (!res.ok) throw new Error("save failed");
+      if (!res.ok) {
+        const refused = NameRefusalSchema.safeParse(
+          await res.json().catch(() => null),
+        );
+        if (!refused.success) throw new Error("save failed");
+        setNameError(refused.data.error);
+        return;
+      }
       const zoneChanged =
         form.timezone !== "" && form.timezone !== baseline.timezone;
       setBaseline(form);

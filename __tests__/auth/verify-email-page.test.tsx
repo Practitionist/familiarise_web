@@ -36,8 +36,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import VerifyEmail from "@/app/auth/verify-email/page";
 import {
+  clearPendingVerification,
   readPendingVerificationEmail,
-  stashPendingVerificationEmail,
+  stashPendingVerification,
 } from "@/app/auth/pending-verification";
 
 let container: HTMLDivElement;
@@ -63,7 +64,7 @@ function resendButton(): HTMLButtonElement {
 async function renderPage(query: string) {
   const params = new URLSearchParams(query);
   const email = params.get("email");
-  if (email) stashPendingVerificationEmail(email);
+  if (email) stashPendingVerification(email, "sign-up-password-1");
   params.delete("email");
   mockQuery = params.toString();
   await act(async () => {
@@ -80,6 +81,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  clearPendingVerification();
   sessionStorage.clear();
   vi.useRealTimers();
 });
@@ -111,10 +113,48 @@ describe("verify email code page", () => {
     });
 
     expect(mockVerifyEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ email: "ada@example.com", otp: "123456" }),
+      expect.objectContaining({
+        email: "ada@example.com",
+        otp: "123456",
+        password: "sign-up-password-1",
+      }),
     );
     expect(mockReplace).toHaveBeenCalledWith("/checkout/1");
     expect(readPendingVerificationEmail()).toBeNull();
+  });
+
+  it("asks for the password after a reload, and never stores it", async () => {
+    stashPendingVerification("ada@example.com", "sign-up-password-1");
+    expect(JSON.stringify({ ...sessionStorage })).not.toContain(
+      "sign-up-password-1",
+    );
+    clearPendingVerification();
+    await renderPage("");
+    expect(container.querySelector("#password")).not.toBeNull();
+  });
+
+  it("shows the password field and a reset link when the password is refused", async () => {
+    mockVerifyEmail.mockResolvedValue({
+      data: null,
+      error: { status: 401, code: "VERIFICATION_PASSWORD_MISMATCH" },
+    });
+    await renderPage("email=ada%40example.com");
+    expect(container.querySelector("#password")).toBeNull();
+    const input = container.querySelector<HTMLInputElement>("#code");
+    if (!input) throw new Error("code input missing");
+    await act(async () => typeInto(input, "123456"));
+    await act(async () => {
+      container
+        .querySelector("form")
+        ?.dispatchEvent(
+          new Event("submit", { bubbles: true, cancelable: true }),
+        );
+    });
+    expect(container.querySelector("#password")).not.toBeNull();
+    expect(input.value).toBe("123456");
+    expect(
+      container.querySelector('a[href="/auth/forgot-password"]'),
+    ).not.toBeNull();
   });
 
   it("sends a not-yet-onboarded user to onboarding with the callback", async () => {

@@ -7,7 +7,13 @@ import { recordSsoRefusal } from "@/lib/sso/refusal-audit";
 // Every other Account.providerId is treated as an SsoProvider.providerId. A new
 // social provider must be added here; until it is, its sign-ins fail closed
 // with SSO_EMAIL_DOMAIN_MISMATCH rather than skipping the domain check.
-const NON_SSO_PROVIDERS = new Set(["credential", "google", "github"]);
+// `github` is retired; accounts linked while it was offered still carry it.
+const NON_SSO_PROVIDERS = new Set([
+  "credential",
+  "google",
+  "linkedin",
+  "github",
+]);
 
 export function isSsoProviderId(providerId: string): boolean {
   return !NON_SSO_PROVIDERS.has(providerId);
