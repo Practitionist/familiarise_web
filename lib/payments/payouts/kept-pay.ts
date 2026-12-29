@@ -6,7 +6,7 @@
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
-import { isUnsentPayout } from "./cancel-open-payouts";
+import { isUnsentPayout } from "./unsent-payout";
 import { allocateCycleClawback, type ClawbackRow } from "./earnings-reversal";
 
 export const KEPT_PAY_KEY_PREFIX = "kept-pay:";
