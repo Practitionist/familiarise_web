@@ -79,8 +79,8 @@ export async function startedRefund(
   });
   return () =>
     prisma.$transaction(async (tx) => {
-      await tx.refund.update({
-        where: { id: refundId },
+      await tx.refund.updateMany({
+        where: { id: refundId, status: "PENDING" },
         data: { status: "SUCCEEDED" },
       });
       await applyRefundCascade(tx, {

@@ -205,6 +205,31 @@ describe("goodwill on the booking is a gift to its payer, so the organisation st
       expect(await warnings(seat)).toBe(0);
     },
   );
+
+  it("one gift that covers money owed in two parts: the first is credited once, and a person is told of the second", async () => {
+    const seat = await billedSeat("INVOICE_ACCRUAL");
+    await refund(seat, GIFT, "GOODWILL");
+    const cover = (key: string) =>
+      prisma.$transaction((tx) =>
+        coverWithGoodwill(tx, {
+          paymentId: seat.parentId,
+          owedPaise: GIFT / 2,
+          sendsPaise: 0,
+          goodwillPaise: GIFT,
+          key,
+          reason: "a session was missed",
+        }),
+      );
+    await cover("first");
+    await cover("first");
+    const credited = await amountsOn(seat.invoiceId);
+    expect(credited).toEqual([Math.ceil(EXTRA_CHARGE / 12)]);
+    expect(await warnings(seat)).toBe(0);
+    await cover("second");
+    expect(await amountsOn(seat.invoiceId)).toEqual(credited);
+    expect(await warnings(seat)).toBe(1);
+    expect(await findingsOf(seat)).toEqual([]);
+  });
 });
 
 describe("the extra ₹11,800.00 is on an issued invoice when the booking is refunded", () => {
