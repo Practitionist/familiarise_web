@@ -64,10 +64,10 @@ test("a learner pays and closes the page, the gateway's event confirms the booki
   await checkout.payButton.click();
 
   // The sheet asks for the plan's price; until it is paid the time is only held.
-  await expect(checkout.gatewaySheet).toHaveText(
+  await expect(checkout.gatewayOrder).toHaveText(
     new RegExp(String.raw`^order_\w+ ${REFUNDABLE_PLAN.pricePaise}$`),
   );
-  const [orderId] = (await checkout.gatewaySheet.innerText()).split(" ");
+  const [orderId] = (await checkout.gatewayOrder.innerText()).split(" ");
   const held = await booking();
   expect(held?.status).toBe("PENDING");
   expect(held?.appointment?.occurrences).toEqual([{ isTentative: true }]);

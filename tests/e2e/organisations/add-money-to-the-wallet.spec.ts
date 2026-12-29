@@ -46,11 +46,11 @@ test("an owner pays into the wallet and closes the page, and the gateway's event
   await expect(billing.balance).toHaveText("₹0");
   await billing.addMoney("5000");
 
-  const { gatewaySheet } = checkoutScreen(page);
-  await expect(gatewaySheet).toHaveText(
+  const { gatewayOrder } = checkoutScreen(page);
+  await expect(gatewayOrder).toHaveText(
     new RegExp(String.raw`^order_\w+ ${AMOUNT_PAISE}$`),
   );
-  const [orderId] = (await gatewaySheet.innerText()).split(" ");
+  const [orderId] = (await gatewayOrder.innerText()).split(" ");
   // Nothing is in the wallet until the money is taken.
   expect(await topUp()).toMatchObject({ status: "PENDING" });
   expect(await owedTo(db, { kind: "WALLET", organizationId: id })).toBe(0);

@@ -1,3 +1,4 @@
+import { appointmentDetailScreen } from "../screens/appointment-detail";
 import { appointmentsScreen } from "../screens/appointments";
 import { checkoutScreen } from "../screens/checkout";
 import { expertProfileScreen } from "../screens/expert-profile";
@@ -64,7 +65,7 @@ test("a member books on the organisation's wallet, the owner sees it spent, and 
   };
   expect(await wallet()).toEqual({ stored: walletPaise, ledger: walletPaise });
 
-  const home = await signInAs(page, WALLET_MEMBER);
+  await signInAs(page, WALLET_MEMBER);
   await page.goto(`/explore/experts/${expert.id}`);
   await expertProfileScreen(page).bookOnLastFreeDay(WALLET_PLAN.title);
   const checkout = checkoutScreen(page);
@@ -98,10 +99,9 @@ test("a member books on the organisation's wallet, the owner sees it spent, and 
   await expect(billing.balance).toHaveText("₹3,820");
   await expect(billing.line("A session was booked")).toContainText("−₹1,180");
 
-  await page.goto(home);
   const mine = appointmentsScreen(page);
-  await mine.open();
-  await mine.askToCancel(WALLET_PLAN.title);
+  await mine.openInOrganisation(organisation.id, WALLET_PLAN.title);
+  await appointmentDetailScreen(page).askToCancel();
   await expect(mine.cancelDialog).toContainText(
     "Your organisation is credited ~₹1,180.00 (100%). Your organisation's balance is restored; nothing was charged to you.",
   );

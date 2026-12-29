@@ -17,8 +17,8 @@ export function checkoutScreen(page: Page) {
       await page.getByRole("combobox", { name: /^Billing state/ }).click();
       await page.getByRole("option", { name: state, exact: true }).click();
     },
-    /** The gateway's own window, once the order exists. */
-    gatewaySheet,
+    /** What the gateway's own window asks for, once the order exists: the order and the amount in paise. */
+    gatewayOrder: gatewaySheet.getByText(/^order_/),
     async payInSheet() {
       await gatewaySheet.getByRole("button", { name: "Pay now" }).click();
     },

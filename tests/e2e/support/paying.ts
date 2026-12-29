@@ -12,7 +12,7 @@ export async function payTheSheet(
   amountPaise: number,
 ): Promise<void> {
   const checkout = checkoutScreen(page);
-  await expect(checkout.gatewaySheet).toHaveText(
+  await expect(checkout.gatewayOrder).toHaveText(
     new RegExp(String.raw`^order_\w+ ${amountPaise}$`),
   );
   await checkout.payInSheet();

@@ -27,6 +27,11 @@ export function appointmentsScreen(page: Page) {
         .first()
         .click();
     },
+    /** An organisation's bookings are listed under it, not on the member's own page. */
+    async openInOrganisation(organisationId: string, title: string) {
+      await page.goto(`/dashboard/organization/${organisationId}/appointments`);
+      await page.getByRole("link", { name: title, exact: true }).click();
+    },
     async showTab(name: "Upcoming" | "Needs you" | "Cancelled") {
       await page.getByRole("tab", { name: new RegExp(`^${name}`) }).click();
     },

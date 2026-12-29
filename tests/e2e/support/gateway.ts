@@ -53,18 +53,17 @@ export async function showStandInSheet(page: Page): Promise<void> {
           const { order_id, amount, handler } = this.options;
           const sheet = document.createElement("dialog");
           sheet.setAttribute("aria-label", "Razorpay");
-          sheet.textContent = order_id + " " + amount;
+          const order = document.createElement("p");
+          order.textContent = order_id + " " + amount;
           sheet.style = "position: fixed; top: 0; z-index: 1000000000";
-          // An input, so the sheet's own text stays the order and the amount.
-          const pay = document.createElement("input");
-          pay.type = "button";
-          pay.value = "Pay now";
+          const pay = document.createElement("button");
+          pay.textContent = "Pay now";
           pay.onclick = async () => {
             const paid = await window.payInStandInSheet(order_id);
             sheet.remove();
             handler(paid);
           };
-          sheet.append(pay);
+          sheet.append(order, pay);
           document.body.append(sheet);
           sheet.show();
         }
