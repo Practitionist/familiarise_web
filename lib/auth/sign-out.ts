@@ -11,6 +11,11 @@ import { disconnectStreamClients } from "@/lib/stream/disconnect";
 const AUTH_CHANNEL = "auth";
 const SIGNED_OUT = "signed-out";
 
+let signingOut = false;
+
+/** This tab chose to sign out: where it goes next is that call's to decide. */
+export const isSigningOut = () => signingOut;
+
 /** The sign-in page, returning to the current page afterwards. */
 export function signInHref(reason?: "session-revoked"): string {
   const params = new URLSearchParams();
@@ -38,6 +43,7 @@ async function tearDownLocalSession(): Promise<void> {
  * `location.replace` so the signed-in page is not left in history.
  */
 export async function signOutEverywhere(redirectTo = "/auth/signin") {
+  signingOut = true;
   await tearDownLocalSession();
   signOut({
     fetchOptions: {

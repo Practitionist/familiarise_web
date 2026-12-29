@@ -48,6 +48,7 @@ Every journey comes from one address, so the fixture clears the rate limits' cou
 | `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                                                                    | A confirmed seat for every session, on a zero-amount payment.                                                 |
 | `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                                                                               | An `ACTIVE` membership and an `ACCEPTED` invitation.                                                          |
 | `sign-in-with-a-work-account.spec.ts`       | An owner proves a domain and adds the organisation's sign-in service, an admin approves it, and a colleague joins through it.      | One onboarded account with that service's link only, and a learner membership.                                |
+| `public-pages-are-accessible.spec.ts`       | Opens the password reset pages and Explore.                                                                                        | Nothing: axe reads the page.                                                                                  |
 | `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                                                                               | The case, its two messages and its assignee.                                                                  |
 | `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                                                                    | The learner is not an operator; a session only after the code.                                                |
 
@@ -137,6 +138,10 @@ A journey says what a person does and reads. It does not say how the page looks.
 - **A redesign that keeps the journey** changes the screen helper only, in the same pull request as the design. The spec stays as it is.
 - **A redesign that changes the journey** (a new step, a removed one, a different outcome) changes the spec first, and the pull request description says that the journey changed and why.
 - A red journey is never fixed by deleting it, skipping it or loosening what it asserts.
+
+## Accessibility
+
+`expectAccessible(page)` (`support/accessibility.ts`) runs [axe](https://github.com/dequelabs/axe-core) on the page as it stands, against WCAG 2.2 A and AA. The sign-in, sign-up, verification, onboarding and gate steps call it inside their journeys, so it also reads an error state and the second onboarding step. It runs here and not in jsdom, which has no colours to measure. Axe finds missing names, poor contrast and broken structure. It does not find a confusing order or an unhelpful message.
 
 ## When a browser test is the wrong tool
 

@@ -26,6 +26,7 @@ import { COSTS, CTA } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/pricing" },
   title: `${PAGE_META.pricing.title} | Familiarise`,
   description: PAGE_META.pricing.description,
 };

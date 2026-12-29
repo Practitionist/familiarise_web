@@ -15,6 +15,7 @@ import { POLICY_BOX, POLICY_WARNING } from "../_policy/styles";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/refund" },
   title: `${PAGE_META.refund.title} | Familiarise`,
   description: PAGE_META.refund.description,
 };

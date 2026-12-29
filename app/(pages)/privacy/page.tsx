@@ -23,6 +23,7 @@ import { POLICY_BOX } from "../_policy/styles";
 import { DataProtectionNotice } from "@/components/compliance/DataProtectionNotice";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: `${PAGE_META.privacy.title} | Familiarise`,
   description: PAGE_META.privacy.description,
 };

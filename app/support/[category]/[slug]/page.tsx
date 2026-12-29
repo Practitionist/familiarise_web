@@ -37,6 +37,7 @@ export async function generateMetadata({
   return {
     title: `${article.title} | Familiarise Help Center`,
     description: article.excerpt,
+    alternates: { canonical: `/support/${category}/${slug}` },
   };
 }
 

@@ -9,6 +9,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { WhoSees } from "./_components/WhoSees";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/security" },
   title: "Security and Privacy | Familiarise for Business",
   description:
     "Who can get into your organisation, what each role can see, and how long recordings are kept.",

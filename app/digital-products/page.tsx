@@ -17,6 +17,7 @@ import { CTA, FAQS, KINDS, SAMPLE_GROUPS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/digital-products" },
   title: "Guides, Templates and Videos by Experts | Familiarise",
   description:
     "Pay once and keep it in your library. Full refund until you first download or play a file.",

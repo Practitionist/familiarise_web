@@ -12,6 +12,7 @@ const mockCaptcha = vi.hoisted(() => ({
   theme: "light" as const,
   containerRef: () => undefined,
   reset: vi.fn(),
+  retry: vi.fn(),
 }));
 vi.mock("@/components/auth/Turnstile", async () => ({
   ...(await vi.importActual<typeof import("@/components/auth/Turnstile")>(

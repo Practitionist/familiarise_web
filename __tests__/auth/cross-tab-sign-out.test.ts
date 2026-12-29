@@ -47,6 +47,7 @@ class FakeChannel {
 }
 
 import {
+  isSigningOut,
   signInHref,
   signOutEverywhere,
   subscribeToSignOut,
@@ -62,6 +63,12 @@ beforeEach(() => {
   channels.length = 0;
   posted.length = 0;
   mockSignOut.mockReset();
+});
+
+it("marks this tab as signing out before anything asynchronous runs", () => {
+  expect(isSigningOut()).toBe(false);
+  void signOutEverywhere("/");
+  expect(isSigningOut()).toBe(true);
 });
 
 describe("cross-tab sign-out", () => {
