@@ -57,7 +57,7 @@ const counted = (actor: OpsActor) =>
   rollingRefundPaise(prisma, actor.userId, new Date());
 
 /** Four sessions paid, the last lost and refunded under `first`. */
-async function lostUnder(first: OccurrenceOutcome, price: number) {
+async function lostUnder(first: typeof OURS | typeof THEIRS, price: number) {
   const w = await paySent(4, true, price);
   await ruled(w.cls, 4, first);
   await noMakeUp(w, 4);
