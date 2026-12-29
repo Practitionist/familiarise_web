@@ -88,7 +88,8 @@ test("a learner buys a class seat, then leaves it: half of the session that is h
   await expect
     .poll(async () => (await seat()).payment?.refunds)
     .toEqual([{ status: "SUCCEEDED", amountPaise: BigInt(175_000) }]);
-  expect((await seat()).status).toBe("CANCELLED");
+  // A refund that ends a seat marks it, whether all or part of the price came back.
+  await expect.poll(async () => (await seat()).status).toBe("REFUNDED");
   expect(await refundedAtGateway(paid?.gatewayPaymentId ?? "")).toEqual([
     175_000,
   ]);

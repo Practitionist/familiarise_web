@@ -96,9 +96,10 @@ test("a webinar buyer can no longer leave hours before it, but gets everything b
   await expect
     .poll(async () => (await payment())?.refunds)
     .toEqual([{ status: "SUCCEEDED", amountPaise: PRICE }]);
-  const ended = await webinar();
-  expect(ended.status).toBe("CANCELLED");
-  expect(ended.appointment?.participants).toEqual([{ status: "CANCELLED" }]);
+  expect((await webinar()).status).toBe("CANCELLED");
+  await expect
+    .poll(async () => (await webinar()).appointment?.participants)
+    .toEqual([{ status: "REFUNDED" }]);
   expect(
     await refundedAtGateway((await payment())?.gatewayPaymentId ?? ""),
   ).toEqual([PAID_WEBINAR.pricePaise]);
