@@ -3,31 +3,12 @@
  * on real Postgres: money already on an issued invoice comes back as credit notes in the refund's own step, and money
  * the wallet could not cover stops being owed. Both follow the refunded part, once, and never pass the ₹600.
  */
-import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
 
-vi.unmock("../../../lib/payments/operations/booking-refund");
-const createOrder = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../../lib/payments/core/razorpay")
-  >("../../../lib/payments/core/razorpay")),
-  createRazorpayOrder: (...a: unknown[]) => createOrder(...a),
-  getRazorpayClient: () => null,
-}));
-const signedIn = vi.hoisted(() => ({ userId: "" }));
-vi.mock("../../../lib/auth-helpers", () => ({
-  requireApiAuth: async () => ({ session: { user: { id: signedIn.userId } } }),
-}));
-
-import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/order/route";
+import "./harness-overage-door";
 import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
-import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
-import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import prisma from "../../../lib/prisma";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import {
   BASE,
@@ -36,7 +17,19 @@ import {
   seedJournalledSeat,
   type CarvedSeat,
 } from "../booking/harness-overage";
-import { booksOf, fail, pay } from "./harness-member-charge";
+import {
+  addressedOrg,
+  amountsOn,
+  bill,
+  booksOf,
+  fail,
+  findingsOf,
+  notesOn,
+  pay,
+  refund,
+  retry,
+  startedRefund,
+} from "./harness-member-charge";
 import {
   creditedTopUp,
   expectWalletAgrees,
@@ -46,85 +39,6 @@ import {
 } from "./harness-receipt-disputes";
 
 runAsRegisteredPlatform();
-beforeEach(() => {
-  createOrder.mockReset().mockImplementation(async () => ({
-    id: `order_dbtier_${randomUUID()}`,
-    amount: BASE,
-    currency: "INR",
-  }));
-});
-
-const refund = (seat: CarvedSeat, amountPaise?: number) =>
-  refundBookingPayment({
-    paymentId: seat.parentId,
-    amountPaise,
-    reason: "the learner left",
-  });
-/** A refund of half the booking that has started and settles only when told. */
-async function startedHalf(seat: CarvedSeat) {
-  const amountPaise = CARVED / 2;
-  const { id: refundId } = await prisma.refund.create({
-    data: {
-      paymentId: seat.parentId,
-      amountPaise,
-      refundId: `internal_${randomUUID()}`,
-      status: "PENDING",
-      paymentGateway: "RAZORPAY",
-    },
-    select: { id: true },
-  });
-  return () =>
-    prisma.$transaction(async (tx) => {
-      await tx.refund.update({
-        where: { id: refundId },
-        data: { status: "SUCCEEDED" },
-      });
-      await applyRefundCascade(tx, {
-        paymentId: seat.parentId,
-        refundId,
-        amountPaise,
-        reason: "the learner left",
-      });
-    });
-}
-const bill = (seat: CarvedSeat) =>
-  rollupOrgInvoiceAccruals({ organizationId: seat.orgId });
-
-async function retry(seat: CarvedSeat) {
-  signedIn.userId = seat.userId;
-  const res = await payOverage(
-    new NextRequest("http://x/api/overage/e/order", { method: "POST" }),
-    { params: Promise.resolve({ overageEventId: seat.eventId }) },
-  );
-  expect(res.status).toBe(200);
-}
-
-/** The reconciler's findings for this organisation; the seed writes no earnings rows, so their check is left out. */
-async function findingsOf({ orgId }: CarvedSeat) {
-  const scope = { scope: `org:${orgId}`, organizationId: orgId };
-  let report = await runReconcileLedgers(scope);
-  while (report.summary.status === "RUNNING") {
-    report = await runReconcileLedgers(scope);
-  }
-  return report.findings
-    .map((f) => f.kind)
-    .filter((kind) => kind !== "EARNINGS_LEDGER_DRIFT");
-}
-
-const addressedOrg = (seat: CarvedSeat, issues: boolean) =>
-  prisma.organizationTaxInfo.create({
-    data: {
-      organizationId: seat.orgId,
-      gstStateCode: "29",
-      // Without a registered address an invoice stays a draft.
-      ...(issues && {
-        registeredAddressLine1: "Doddakannelli, Sarjapur Road",
-        registeredCity: "Bengaluru",
-        registeredPostalCode: "560035",
-        registeredCountryCode: "IN",
-      }),
-    },
-  });
 
 /** ₹2,400 on the first invoice and, after the member's charge failed, ₹600 on the second. */
 async function billedTwice(issues = true, sessions = 4) {
@@ -140,18 +54,6 @@ async function billedTwice(issues = true, sessions = 4) {
     baseInvoice: second.invoiceId!,
   };
 }
-
-/** The notes of one invoice, oldest first. */
-const notesOn = async (invoiceId: string) =>
-  (
-    await prisma.creditNote.findMany({
-      where: { invoiceId },
-      orderBy: { createdAt: "asc" },
-      select: { totalPaise: true, isCommercial: true, reason: true },
-    })
-  ).map((n) => ({ ...n, totalPaise: Number(n.totalPaise) }));
-const amountsOn = async (invoiceId: string) =>
-  (await notesOn(invoiceId)).map((n) => n.totalPaise);
 
 const warnings = (seat: CarvedSeat) =>
   prisma.systemEvent.count({
@@ -227,7 +129,7 @@ describe("the unpaid ₹600 is already on an issued invoice when the booking is 
     const seat = await seedJournalledSeat("INVOICE_ACCRUAL");
     await addressedOrg(seat, true);
     await bill(seat);
-    const settle = await startedHalf(seat);
+    const settle = await startedRefund(seat, CARVED / 2);
     await fail(seat);
     const { invoiceId, totalPaise } = await bill(seat);
     expect(totalPaise).toBe(BASE / 2);
@@ -355,7 +257,7 @@ describe("the wallet could not cover the unpaid ₹600, and the booking is refun
   it("by half, by a refund that started before the charge failed: the other half is all it owes", async () => {
     const seat = await seedJournalledSeat("WALLET");
     await spend(seat, (await walletOf(seat)) / RUPEE);
-    const settle = await startedHalf(seat);
+    const settle = await startedRefund(seat, CARVED / 2);
     await fail(seat);
     expect(await standing(seat)).toEqual({ wallet: 0, owed: BASE / 2 });
     await settle();

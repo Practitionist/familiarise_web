@@ -5,30 +5,11 @@
  * after the organisation was billed for it and the member then paid.
  */
 import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
 
-vi.unmock("../../../lib/payments/operations/booking-refund");
-const createOrder = vi.hoisted(() => vi.fn());
-const createRefund = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../../lib/payments/core/razorpay")
-  >("../../../lib/payments/core/razorpay")),
-  createRazorpayOrder: (...a: unknown[]) => createOrder(...a),
-  createRazorpayRefund: (...a: unknown[]) => createRefund(...a),
-  getRazorpayClient: () => null,
-}));
-const signedIn = vi.hoisted(() => ({ userId: "" }));
-vi.mock("../../../lib/auth-helpers", () => ({
-  requireApiAuth: async () => ({ session: { user: { id: signedIn.userId } } }),
-}));
-
-import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/order/route";
+import "./harness-overage-door";
 import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
-import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
-import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -39,7 +20,6 @@ import {
   refundableBalancePaise,
 } from "../../../lib/payments/refundable-balance";
 import prisma from "../../../lib/prisma";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import {
   BASE,
@@ -49,55 +29,25 @@ import {
   seedLaterCarvedSeat,
   type CarvedSeat,
 } from "../booking/harness-overage";
-import { booksOf, fail, pay } from "./harness-member-charge";
+import {
+  addressedOrg,
+  bill,
+  booksOf,
+  fail,
+  findingsOf,
+  pay,
+  refund,
+  retry,
+} from "./harness-member-charge";
 
 runAsRegisteredPlatform();
-beforeEach(() => {
-  createOrder.mockReset().mockImplementation(async () => ({
-    id: `order_dbtier_${randomUUID()}`,
-    amount: BASE,
-    currency: "INR",
-  }));
-  createRefund
-    .mockReset()
-    .mockImplementation(async (request: { amount: number }) => ({
-      refundId: `rfnd_${randomUUID()}`,
-      amount: request.amount,
-      currency: "INR",
-      status: "SUCCEEDED",
-    }));
-});
 
 /** ₹2,400 journalled as the organisation's, on an account whose invoices can be issued. */
 async function seedSeat(rail: "INVOICE_ACCRUAL" | "WALLET") {
   const seat = await seedJournalledSeat(rail);
-  await prisma.organizationTaxInfo.create({
-    data: {
-      organizationId: seat.orgId,
-      gstStateCode: "29",
-      registeredAddressLine1: "Doddakannelli, Sarjapur Road",
-      registeredCity: "Bengaluru",
-      registeredPostalCode: "560035",
-      registeredCountryCode: "IN",
-    },
-  });
+  await addressedOrg(seat);
   return seat;
 }
-
-async function retry(seat: CarvedSeat) {
-  signedIn.userId = seat.userId;
-  const res = await payOverage(
-    new NextRequest("http://x/api/overage/e/order", { method: "POST" }),
-    { params: Promise.resolve({ overageEventId: seat.eventId }) },
-  );
-  expect(res.status).toBe(200);
-}
-const refundPayment = (paymentId: string, amountPaise?: number) =>
-  refundBookingPayment({ paymentId, amountPaise, reason: "the learner left" });
-const refund = (seat: CarvedSeat, amountPaise?: number) =>
-  refundPayment(seat.parentId, amountPaise);
-const bill = (seat: CarvedSeat) =>
-  rollupOrgInvoiceAccruals({ organizationId: seat.orgId });
 
 /** What the refund doors quote from. */
 async function refundable(seat: CarvedSeat) {
@@ -130,18 +80,6 @@ const wallet = async (seat: CarvedSeat) => ({
   ),
   shortfall: (await readWalletDebt(prisma, seat.orgId)).totalPaise,
 });
-
-/** The reconciler's findings for this organisation; the seed writes no earnings rows, so their check is left out. */
-async function findingsOf({ orgId }: CarvedSeat) {
-  const scope = { scope: `org:${orgId}`, organizationId: orgId };
-  let report = await runReconcileLedgers(scope);
-  while (report.summary.status === "RUNNING") {
-    report = await runReconcileLedgers(scope);
-  }
-  return report.findings
-    .map((f) => f.kind)
-    .filter((kind) => kind !== "EARNINGS_LEDGER_DRIFT");
-}
 
 describe("the booking is refunded before any invoice, then the member's charge fails", () => {
   it.each([
@@ -216,7 +154,7 @@ describe("the booking is refunded before any invoice, then the member's charge f
     "a session scheduled after the refund is owed whole when its charge fails (%s)",
     async (rail) => {
       const seat = await seedLaterCarvedSeat(rail, (parentId) =>
-        refundPayment(parentId, SEAT / 2),
+        refund({ parentId }, SEAT / 2),
       );
       expect(await borne(seat)).toBe(SEAT / 2 - BASE);
       await fail(seat);

@@ -3,30 +3,12 @@
  * the moment, the books say so once, however often the charge fails and is tried
  * again, whether the session was booked at checkout or scheduled later.
  */
-import { randomUUID } from "node:crypto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import { NextRequest } from "next/server";
+import { describe, expect, it } from "vitest";
 
-vi.unmock("../../../lib/payments/operations/booking-refund");
-const createOrder = vi.hoisted(() => vi.fn());
-vi.mock("../../../lib/payments/core/razorpay", async () => ({
-  ...(await vi.importActual<
-    typeof import("../../../lib/payments/core/razorpay")
-  >("../../../lib/payments/core/razorpay")),
-  createRazorpayOrder: (...a: unknown[]) => createOrder(...a),
-  getRazorpayClient: () => null,
-}));
-const signedIn = vi.hoisted(() => ({ userId: "" }));
-vi.mock("../../../lib/auth-helpers", () => ({
-  requireApiAuth: async () => ({ session: { user: { id: signedIn.userId } } }),
-}));
-
-import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/order/route";
+import "./harness-overage-door";
 import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
-import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import prisma from "../../../lib/prisma";
-import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import {
   BASE,
@@ -37,31 +19,17 @@ import {
   seedLaterCarvedSeat,
   type CarvedSeat,
 } from "../booking/harness-overage";
-import { booksOf, fail, pay } from "./harness-member-charge";
+import {
+  booksOf,
+  fail,
+  findingsOf,
+  pay,
+  refund,
+  retry,
+} from "./harness-member-charge";
 
 runAsRegisteredPlatform();
-beforeEach(() => {
-  createOrder.mockReset().mockImplementation(async () => ({
-    id: `order_dbtier_${randomUUID()}`,
-    amount: BASE,
-    currency: "INR",
-  }));
-});
 
-async function retry(seat: CarvedSeat) {
-  signedIn.userId = seat.userId;
-  const res = await payOverage(
-    new NextRequest("http://x/api/overage/e/order", { method: "POST" }),
-    { params: Promise.resolve({ overageEventId: seat.eventId }) },
-  );
-  expect(res.status).toBe(200);
-}
-const refundSeat = (seat: CarvedSeat, amountPaise: number) =>
-  refundBookingPayment({
-    paymentId: seat.parentId,
-    amountPaise,
-    reason: "the learner left",
-  });
 const chargeOf = async (seat: CarvedSeat) =>
   (
     await prisma.overageEvent.findUniqueOrThrow({
@@ -69,19 +37,6 @@ const chargeOf = async (seat: CarvedSeat) =>
       select: { chargeStatus: true },
     })
   ).chargeStatus;
-
-/** The checks that read the wallet and the member's charge, run to their end for this organisation. */
-async function findingsOf({ orgId }: CarvedSeat) {
-  const scope = { scope: `org:${orgId}`, organizationId: orgId };
-  let report = await runReconcileLedgers(scope);
-  while (report.summary.status === "RUNNING") {
-    report = await runReconcileLedgers(scope);
-  }
-  // The seed writes no earnings rows, so only their comparison with the journal is left out.
-  return report.findings
-    .map((f) => f.kind)
-    .filter((kind) => kind !== "EARNINGS_LEDGER_DRIFT");
-}
 
 const HELD = { org: CARVED, discount: BASE, fee: -SEAT };
 const ON_ORG = { org: SEAT, discount: 0, fee: -SEAT };
@@ -121,9 +76,9 @@ describe.each([
     async (rail) => {
       const seat = await seed(rail);
       await fail(seat);
-      await refundSeat(seat, SEAT / 3);
+      await refund(seat, SEAT / 3);
       expect((await booksOf(seat)).org).toBe(SEAT - SEAT / 3);
-      await refundSeat(seat, SEAT - SEAT / 3);
+      await refund(seat, SEAT - SEAT / 3);
       expect(await booksOf(seat)).toEqual({ org: 0, discount: 0, fee: 0 });
     },
   );

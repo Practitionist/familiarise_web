@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { Prisma } from "@prisma/client";
 
+import "./harness-wallet-doors";
 import prisma from "../../../lib/prisma";
 import { gatewayId } from "../booking/harness-webhook";
 import { post, signInAs } from "../harness-operator";
@@ -26,29 +27,6 @@ vi.mock("../../../lib/payments/core/razorpay", async () =>
     )
   ).razorpayClientMock(),
 );
-vi.mock("../../../lib/auth-server", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).authServerMock(),
-);
-vi.mock("next/headers", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).nextHeadersMock(),
-);
-vi.mock("next/headers.js", () => ({ headers: async () => new Headers() }));
-vi.mock("../../../lib/backoffice/money-limit", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).moneyBudgetMock(),
-);
-
 import { POST } from "../../../app/api/admin/billing-accounts/[billingAccountId]/debt-repayments/route";
 import { readOrgDetail } from "../../../lib/backoffice/org-detail";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
