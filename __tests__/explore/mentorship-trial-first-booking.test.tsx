@@ -216,6 +216,7 @@ it("sends an account that has not finished onboarding there, and comes back to t
 
   // The return opens the step with that time chosen, so the button is live at once.
   cleanup();
+  calls.length = 0;
   mockQuery.current = back.search;
   openStep();
   fireEvent.click(screen.getByText("Book trial"));

@@ -123,8 +123,8 @@ async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
     });
     if (invited) return null;
 
-    // Account marketing consent carries the newsletter; without it, a subscription
-    // confirmed through the public form is the person's own and stays.
+    // Marketing consent held by the account carries the newsletter and ends with it;
+    // a subscription confirmed before the account existed is the person's own and stays.
     const tookMarketing = await checkConsent(
       { userId: id, purposeCode: "MARKETING_COMMS" },
       tx,

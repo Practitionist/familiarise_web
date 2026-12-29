@@ -77,7 +77,7 @@ The welcome goes out at the **first proven address**, never before (`lib/auth/ac
 | Organisation SSO | The onboarding gate                                                    | Yes          |
 | Operator         | The back office, on first visit                                        | No           |
 
-An account created now holds no consent until onboarding, so every `checkConsent` answers no, and the account [cannot book or buy](../onboarding/02-identity-and-org-permutations.md#6-what-waits-for-onboarding).
+An account created now holds none of the sign-up purposes until onboarding, so `checkConsent` answers no for each, and the account [cannot book or buy](../onboarding/02-identity-and-org-permutations.md#6-what-waits-for-onboarding).
 
 A "new sign-in method linked" mail goes out only when a provider is added to an account that already had another way in.
 
@@ -108,7 +108,7 @@ The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 acc
 
 It deletes only a `USER` account that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts leave by the same rule.
 
-Consent records outlive a verified account, withdrawn and under a pseudonym, and so does its session access log, without the user link. Stored mail to the address is redacted, and a newsletter subscription the person confirmed through the public form stays theirs. Everything else goes. Uploaded files are staged with the delete as an erasure `STORAGE` step, which the erasure retry sweep repeats until they are confirmed gone.
+Consent records outlive a verified account, withdrawn and under a pseudonym, and so does its session access log, without the user link. Stored mail to the address is redacted, and a newsletter subscription confirmed before the account existed stays; one linked to the account ends with it. Everything else goes. Uploaded files are staged with the delete as an erasure `STORAGE` step, which the erasure retry sweep repeats until they are confirmed gone.
 
 **Example.** Rohan signs up with Google on 1 March and closes the wizard. His account is deleted on 31 March, unless a referral code he used keeps it.
 

@@ -7,6 +7,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 
 const mockFetch = vi.hoisted(() => vi.fn());
 const mockSignOut = vi.hoisted(() => vi.fn());
+const mockComplete = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/auth-client", () => ({
   useSession: () => ({
     data: { user: { id: "u-1", email: "asha@example.com" } },
@@ -22,7 +23,7 @@ vi.mock("@/lib/auth/sign-out", () => ({
   signOutEverywhere: (...args: unknown[]) => mockSignOut(...args),
 }));
 vi.mock("@/actions/onboarding-gate.action", () => ({
-  completeOnboardingGateAction: vi.fn(),
+  completeOnboardingGateAction: mockComplete,
 }));
 
 import { stubResizeObserver } from "../fixtures/availability-editor";
@@ -60,4 +61,6 @@ it("deletes from the gate once the email is typed, then signs out", async () => 
   expect(mockFetch).toHaveBeenCalledWith("/api/user/u-1", {
     method: "DELETE",
   });
+  // The dialog sits inside the gate's form, whose submit would onboard the person.
+  expect(mockComplete).not.toHaveBeenCalled();
 });

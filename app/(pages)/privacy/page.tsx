@@ -187,10 +187,10 @@ export default function PrivacyPolicyPage() {
                 address is never confirmed is deleted{" "}
                 {UNVERIFIED_ACCOUNT_TTL_DAYS} days after it was created, and one
                 that is confirmed but never finished setting up,{" "}
-                {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created. We keep
-                it longer only while something else is linked to it, such as a
-                referral, an organisation, an open invitation, a report or a
-                support case.
+                {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created, in the
+                next daily clean-up that reaches it. We keep it longer while
+                something else is linked to it, such as a referral, an
+                organisation, an open invitation, a report or a support case.
               </td>
             </tr>
             <tr>
@@ -238,8 +238,7 @@ export default function PrivacyPolicyPage() {
                 Income-tax Act, 1961 and the CGST Act, 2017, with your identity
                 replaced by a one-way scrambled code after you delete your
                 account. Tax invoices already issued to you are the exception:
-                they keep your name, email address and billing address for that
-                period.
+                they keep your name, email address and billing address.
               </td>
             </tr>
             <tr>
