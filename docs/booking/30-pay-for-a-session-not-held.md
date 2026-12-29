@@ -12,7 +12,7 @@ A class pays its expert per session held and a mentorship per week of sessions h
 
 ## Pay the bank does not have is taken back
 
-The share loses its date and returns to `PENDING` when it is available or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/unsent-payout.ts`). A share frozen by a hold stays `HELD`; its `preHoldStatus` becomes `PENDING`, so it is not available when the hold ends. That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered.
+The share loses its date and returns to `PENDING` when it is available or in a payout whose send has not started, claimed or not (`UNSENT_EXPERT_PAYOUT`, `UNSENT_ORG_PAYOUT` in `lib/payments/payouts/unsent-payout.ts`). A share frozen by a hold stays `HELD`; its `preHoldStatus` becomes `PENDING`, so it is not available when the hold ends. That payout is cancelled and its other shares are available again. A claimed one also loses its place under the daily caps, its tax stamp and the debt it had recovered. An item a person must answer takes the pay it holds out of a payout the same way (`holdForPersonsAnswer`).
 
 The cancel and the send's start mark (`markExpertSendStarting`, `markOrgSendStarting`) are compare-and-sets on the same payout row, so one of them wins. Example: ₹1,200 is claimed on Friday at 10:00, and its session is ruled not held a second later, before the request to the bank. Nothing is sent, and the next payout leaves it out. Had the request started first, the ₹1,200 would stay in it.
 
@@ -24,7 +24,9 @@ A sent share past the standing sessions loses its date too. If its payout then f
 
 ## A learner who left
 
-Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`ownSessionsWaiting`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
+Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares have no date until the session is refunded, settled or ruled held (`ownSessionsWaiting`). That includes a session voided before they left whose verdict was not confirmed yet; one confirmed by then was in the refund they left with. What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
+
+The learner gets that session's price back once the void is final: a verdict against the expert when it is confirmed, any other at once (`oweReleasedSeats` in `lib/booking/released-seat-outage.ts`). It is sent once, under the session's own key. A ban, a lapsed conduct removal or a lost payment dispute counts a void nobody confirmed as attended and leaves it to that confirmation. Example: of four sessions one was held, one is an unconfirmed absence and two are ahead. A ban refunds ₹3,000; the absence's ₹1,200 waits, then ₹1,500 goes back if it is confirmed, or the expert is paid if it is ruled held. On a class cancelled as a whole, what the expert missed stays with staff (`lib/booking/cancelled-class-miss.ts`).
 
 The organisation's share of that seat is dated seven days from the release job's next run after the learner is gone, and released on that date while the class runs on (`LEFT_CLASS_SEAT` in `lib/payments/payouts/left-class-seat.ts`). Those sessions were held, so the share is earned, and the expert is paid for them on the same basis. It has no date while a session the learner had waits for its verdict or its refund. Example: they keep session 1 (₹1,500) and leave on 4 January; the organisation's ₹300 is released on 11 January, with three sessions still ahead.
 
@@ -63,6 +65,14 @@ The first failure reverses the share, and a reversal is never undone, so a late 
 Example: ₹4,800 for four sessions is marked failed. Session 4 is then lost to an outage and session 3 cut short by the expert, and the bank confirms the ₹4,800. The platform bears ₹1,200 and the expert owes ₹1,200. If the bank hands it back later, both end and the expert is owed ₹2,400.
 
 A share knows only the last payout that released it. When a second payout carried it and failed too, only a confirmation of the second one is borne.
+
+## A second refund waits for the first
+
+**Decided** 28 December 2026 by the owner. One refund at a time owns a payment's owed marker. A session's refund that falls due meanwhile waits: the transaction that would make the ruling final rolls back whole (`heldMarkerRefusal`). The sweep leaves the verdict as it was and tries again on its next pass (`waitsForOtherRefund`). A person is told the outcome was not changed and to try again in a few minutes. If the first refund is stuck, staff are already alerted to it.
+
+Example: the expert cancels a plan and ₹24,000 is being sent. Session 8's absence would be confirmed now, but stays unconfirmed. The next pass after the ₹24,000 is done confirms it, records the strike and sends its ₹1,500.
+
+A plan paid in referral credit cannot be split, so one session's credit is a person's to return. When that session is found not held after the plan ended and its shares were dated, the item holds them until it is answered (`queuePartialCreditReturn`), out of any payout whose send has not started. Example: ₹3,600 is claimed when the fourth session is ruled missed; nothing is sent, and the ₹3,600 waits for the answer.
 
 ## The lock order
 

@@ -15,6 +15,7 @@ import {
   AWAITING_HUMAN,
   EARNINGS_HOLDING_MISS,
   isSettleableVoidVerdict,
+  voidFinalAt,
 } from "@/lib/booking/misses";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import { seatReleasedAt } from "@/lib/booking/seat-history";
@@ -28,6 +29,7 @@ import { heldSessionsOf, type HeldSessions } from "./held-sessions";
 import { LIVE_SEAT, SEAT_WITHOUT_LEARNER } from "./left-class-seat";
 import {
   lockShares,
+  type OpenVoids,
   placeShares,
   sharesOfOpenVoids,
   RELEASED_UNSENT_ORG,
@@ -253,7 +255,7 @@ async function dateEndedSeats(
   const withheld = waiting.flatMap((paymentId) =>
     sharesOfOpenVoids(
       placed.filter((s) => s.paymentId === paymentId),
-      openVoids.get(paymentId) ?? 0,
+      openVoids.get(paymentId) ?? { count: 0 },
     ),
   );
   if (waiting.length > 0) {
@@ -295,8 +297,8 @@ async function dateEndedSeats(
 
 /** What a seat that left still waits for on the sessions it had, by payment. */
 interface OwnSessionsWaiting {
-  /** Sessions ruled not held afterwards that wait for their refund, counted. */
-  openVoids: ReadonlyMap<string, number>;
+  /** Sessions whose void was not final when the seat left, waiting for a confirmation or a refund, counted. */
+  openVoids: ReadonlyMap<string, OpenVoids>;
   /** Seats with a session no verdict has been given on yet. */
   unjudged: ReadonlySet<string>;
 }
@@ -312,11 +314,13 @@ async function ownSessionsWaiting(
     seatId: string;
     sessionsSold: readonly number[];
     refundKeys: readonly string[];
+    /** The refunds still to be sent or settled. */
+    unsettledKeys: readonly string[];
   }[],
   occurrences: readonly ClassSession[],
   cancelled: boolean,
 ): Promise<OwnSessionsWaiting> {
-  const openVoids = new Map<string, number>();
+  const openVoids = new Map<string, OpenVoids>();
   const unjudged = new Set<string>();
   const undecided = occurrences.filter(
     (o) =>
@@ -347,9 +351,29 @@ async function ownSessionsWaiting(
             m.ordinal === o.ordinal && m.endsAt <= at && isVerifiedDelivery(m),
         ),
     );
-    const voided = had.filter((o) => o.voidedAt && o.voidedAt > at);
+    // A void final by the release was refunded with it; one still waiting for its confirmation then was not.
+    const voided = had.filter((o) => {
+      const finalAt = voidFinalAt(o);
+      return o.voidedAt && (!finalAt || finalAt > at);
+    });
     const count = new Set(voided.map((o) => o.ordinal)).size;
-    if (count > 0) openVoids.set(seat.paymentId, count);
+    if (count > 0) {
+      const releaseUnsettled = seat.unsettledKeys.some(
+        (key) => !had.some((o) => refundNamesSession(key, o.id)),
+      );
+      const held = occurrences.filter(
+        (o) =>
+          seat.sessionsSold.includes(o.ordinal) &&
+          o.endsAt <= at &&
+          isVerifiedDelivery(o),
+      );
+      openVoids.set(seat.paymentId, {
+        count,
+        ...(releaseUnsettled
+          ? { kept: new Set(held.map((o) => o.ordinal)).size }
+          : {}),
+      });
+    }
     if (had.some((o) => o.completionStatus === "SCHEDULED")) {
       unjudged.add(seat.paymentId);
     }
@@ -380,6 +404,7 @@ export async function dateClassSeatPay(
         where: { paymentStatus: "SUCCEEDED", deletedAt: null },
         select: {
           id: true,
+          refundOwedKey: true,
           earnings: {
             select: { cycleOrdinal: true },
             orderBy: { id: "asc" },
@@ -390,7 +415,7 @@ export async function dateClassSeatPay(
               dedupeKey: { not: null },
               status: { in: ["PENDING", "SUCCEEDED"] },
             },
-            select: { dedupeKey: true },
+            select: { dedupeKey: true, status: true },
           },
         },
       },
@@ -418,6 +443,12 @@ export async function dateClassSeatPay(
           seatId,
           sessionsSold,
           refundKeys,
+          unsettledKeys: [
+            payment.refundOwedKey,
+            ...payment.refunds.map((r) =>
+              r.status === "PENDING" ? r.dedupeKey : null,
+            ),
+          ].flatMap((key) => key ?? []),
         });
       }
       continue;

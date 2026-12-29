@@ -284,9 +284,9 @@ function occ(
     endsAt: at(60),
     completionStatus: "COMPLETED",
     outcome: "HELD",
+    outcomeConfirmedAt: null,
     voidedAt: null,
     seatsSettledAt: null,
-    deletedAt: null,
     ...over,
     appointment: {
       organizationId: null,

@@ -14,6 +14,13 @@ const stampTranchesOnCancel = vi.hoisted(() =>
 vi.mock("../../lib/booking/mentorship-cycle", () => ({
   stampTranchesOnCancel: (...a: unknown[]) => stampTranchesOnCancel(...a),
 }));
+const releasePaymentHolds = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => {}),
+);
+vi.mock("../../lib/payments/payouts/payment-hold", () => ({
+  lockPaymentsTx: async () => {},
+  releasePaymentHolds: (...a: unknown[]) => releasePaymentHolds(...a),
+}));
 const recordSystemEvent = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => {}),
 );
@@ -61,6 +68,13 @@ it.each(["CANCELLED", "COMPLETED"])(
         correlationId: "partial-credit-closed:pay-1",
       }),
     );
+    // What an item on one of its sessions held is let go with the answer.
+    expect(releasePaymentHolds).toHaveBeenCalledWith(
+      tx,
+      ["pay-1"],
+      ["partial-credit:pay-1"],
+      "admin-1",
+    );
   },
 );
 
@@ -73,6 +87,7 @@ it("a plan still running is refused and nothing is stamped", async () => {
     }),
   ).rejects.toMatchObject({ code: "PLAN_STILL_LIVE" });
   expect(stampTranchesOnCancel).not.toHaveBeenCalled();
+  expect(releasePaymentHolds).not.toHaveBeenCalled();
   expect(recordSystemEvent).not.toHaveBeenCalled();
 });
 

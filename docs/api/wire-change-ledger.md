@@ -1155,6 +1155,18 @@ Nothing is renamed. One route and one key are added.
 | `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
 | `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
 
+### 6.43 Cancelling and missed sessions (`claude/cancel-waits-for-the-verdict`)
+
+Keys and values are added; none is renamed.
+
+| Route or reader                                                                                         | Dir | Change                                                                                                                           |
+| ------------------------------------------------------------------------------------------------------- | --- | -------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/user/experts/[id]/strikes`, `data.recent[].cause`                                             | res | adds `"EXPERT_REPEAT_DROP"`: the expert dropped a plan's third or later session                                                  |
+| `GET /api/appointments/[appointmentId]`, `data.appointment.mentorship.sessionsDroppedByExpert`          | res | may now pass 2                                                                                                                   |
+| `POST /api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop`                                | res | a third drop succeeds with `strike: true`; `SESSION_DROP_CAP_REACHED` is no longer answered                                      |
+| `GET /api/appointments/[appointmentId]/cancel/preview`                                                  | res | adds `sessionsAwaitingResult`: sessions that ended and wait for their result, left out of `estimatedRefundPaise`                 |
+| `POST /api/appointments/[appointmentId]/cancel`, 409 `REFUND_QUOTE_CHANGED` and `REFUND_QUOTE_REQUIRED` | res | adds `sessionsAwaitingResult`, `outageSessions` and `outageRefundPaise`, as the preview has them for the figure in `refundPaise` |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

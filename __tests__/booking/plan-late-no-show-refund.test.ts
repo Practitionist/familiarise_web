@@ -81,5 +81,5 @@ it.each([
     100_000,
   ],
 ])("%s: owes %d paise", (_label, row, owed) => {
-  expect(lateNoShowRefundPaise(row, OCC, 4)).toBe(owed);
+  expect(lateNoShowRefundPaise(row, OCC, 150_000)).toBe(owed);
 });

@@ -138,6 +138,8 @@ vi.mock("../../lib/prisma", () => {
       }),
     },
     recording: { findFirst: async () => recording.current },
+    // The session is of no cancelled plan.
+    appointmentOccurrence: { findUnique: async () => null },
     // The end fields the sweep re-reads after settling: the room as the fixture ended it.
     meeting: {
       findUnique: vi.fn(async function () {
@@ -152,6 +154,9 @@ vi.mock("../../lib/prisma", () => {
     appointmentParticipant: {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
     },
+    // No pay on this booking sits in a payout.
+    expertEarnings: { findMany: async () => [] },
+    organizationEarnings: { findMany: async () => [] },
     user: { findMany: vi.fn().mockResolvedValue([]) },
     emailOutbox: { create: vi.fn().mockResolvedValue({ id: "fe-1" }) },
     emailSuppression: { findMany: vi.fn().mockResolvedValue([]) },

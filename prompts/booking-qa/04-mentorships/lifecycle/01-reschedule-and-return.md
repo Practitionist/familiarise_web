@@ -205,20 +205,22 @@ After every move: R-03 (occurrences and `RescheduleRequest`), R-05, R-06.
 
 **Probe further:** does the cancel dialog make clear it ends **all** remaining sessions? A buyer who wants to skip one session may cancel the plan by mistake. **MISSED-OPPORTUNITY** if the dialog doesn't point to Return to plan.
 
-## SU-71 — The expert wants to cancel one session
+## SU-71 — The expert can't make one session
 
-**Why it matters:** experts get sick; the product must give them a path that doesn't cancel the whole plan.
+**Why it matters:** experts get sick; they need a way that doesn't cancel the whole plan, and they must read about a strike before they take one.
 
-**Steps:**
+**Steps:** (a plan with at least 5 sessions ahead)
 
-1. As H1, open B2's appointment. List the session-level and booking-level actions.
-2. Look for any single-session cancel. Try `POST /api/appointments/[aid]/occurrences/[occ]/cancel` (class door) for a mentorship session.
-3. Read the expert's options inside 24 hours of a session.
+1. As H1, open B2's appointment. On a session more than 24 h away open its menu → **I can't make this session**. Read the dialog, confirm.
+2. Repeat on a second session more than 24 h away.
+3. Open the same dialog on a third session two days away. Read it, close it, open it again and confirm.
+4. On another plan with no drops yet, open it on a session less than 24 h away. Read it and confirm.
 
 **Expect:**
 
-- UI: **Reschedule** (capped at 2 per booking, SU-66) and **Cancel booking** (whole plan). No per-session cancel.
-- API: the class cancel door refuses a mentorship session with a typed 4xx (record it).
-- Inside 24 h: Reschedule refuses (`RESCHEDULE_WINDOW`); the only remaining action is the whole-plan cancel. A missed session is handled after the fact by the session-outcome sweep (no-show, void by staff), not by the expert.
+- Steps 1 and 2: "You can drop 2 sessions of a plan without a strike, with 24 hours' notice."; `200`, `strike: false`; `planEndsAt` 7 days later each time; no new strike row.
+- Step 3: the dialog says "You've already dropped 2 sessions of this plan, so a strike is added to your reliability record whatever the notice." before anything is sent. Confirming answers `200`, `strike: true`; `planEndsAt` moves 7 days again; one new `SystemEvent` on `expert-reliability:<H1 cid>` with `context.strike = EXPERT_REPEAT_DROP`.
+- Step 4: the dialog names the 24 hours, and the strike is `EXPERT_SHORT_NOTICE_DROP`.
+- Every dropped session is `CANCELLED` and counts as remaining for B2, who gets a bell and an email that never mention a strike. No money moves.
 
-**Probe further:** is there any copy telling H1 what to do if they can't make one session ("message your client", "contact support")? Report the gap as **MISSED-OPPORTUNITY** (P1 for the expert journey), with the exact options you found.
+**Probe further:** open the plan in two tabs with one drop used, open the dialog in both, confirm in both. The second must be refused with the strike warning, not silently counted.
