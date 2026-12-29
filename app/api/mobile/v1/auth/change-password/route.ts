@@ -39,7 +39,7 @@ export const POST = mobileDoor("auth.change-password", async (req) => {
   }
   const headers = req.headers;
   const wrongPassword = ({ code }: { code: string | undefined }) =>
-    code === "INVALID_PASSWORD"
+    code === "INVALID_PASSWORD" || code === "PASSWORD_TOO_LONG"
       ? new MobileRefusal({
           code: "INVALID_CREDENTIALS",
           httpStatus: 422,

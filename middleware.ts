@@ -123,8 +123,8 @@ function refuseApi(
   if (!isMobileApiPath(pathname)) return NextResponse.json(body, init);
   return mobileError({
     status: init.status,
-    code: body.code ?? "MAINTENANCE",
-    message: body.error,
+    code: "MAINTENANCE",
+    message: "We're doing maintenance. Try again in a few minutes.",
     retryAfter: init.headers["Retry-After"],
   });
 }

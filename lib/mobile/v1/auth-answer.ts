@@ -74,7 +74,9 @@ function refusalFor(refused: AuthCallRefused): Error {
   if (status === 429) return tooMany("RATE_LIMITED", refused.retryAfter);
   switch (code) {
     // USER_NOT_FOUND: the account was erased while the sign-in ran.
+    // PASSWORD_TOO_LONG: a new password is checked by the door, so this one was given as proof.
     case "INVALID_EMAIL_OR_PASSWORD":
+    case "PASSWORD_TOO_LONG":
     case "USER_NOT_FOUND":
       return wrongCredentials();
     case "VERIFICATION_PASSWORD_MISMATCH":

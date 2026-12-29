@@ -76,7 +76,7 @@ Bodies are JSON. Answers have `Cache-Control: private, no-store`. The strict res
 - **Verifying needs the code and the sign-up password**, as on the web ([sign-in flows](../authentication/sign-in-flows.md)).
 - **The reset is by code.** The web sends a link, and the code's own paths under `/api/auth` stay off. A code is 6 digits, lives 10 minutes and takes 5 tries. An account that only ever used Google gets its first password this way.
 - **Changing the password** counts the right current password as the fresh proof the change needs. Every other sensitive action still asks for proof from the last 15 minutes.
-- **Google** signs in an existing account and never creates one. The app gives Google the lower-case hexadecimal SHA-256 of a random nonce and sends the nonce itself. A token opens one session.
+- **Google** signs in an existing account and never creates one. The app gives Google the lower-case hexadecimal SHA-256 of a random nonce and sends the nonce itself. A token opens one session, and `/api/auth` takes no ID token.
 - **Google is added to an account** by email only when Google runs the mailbox, as on the web.
 - **An organisation that enforces its own sign-in** is answered with 403 `SSO_REQUIRED`.
 
@@ -156,6 +156,7 @@ A door calls Better Auth directly, so the limiter, the captcha and the origin ch
 | 40 / hour for each door    | Sign-up, resend, forgot                                | IP (IPv6: the /64)  |
 | 5 codes / hour             | Verification codes, and apart from them reset codes    | Address             |
 | 10 wrong tries / 15 min    | Sign-in and verify together, and apart from them reset | Address and network |
+| 20 wrong codes / day       | Verify                                                 | Address             |
 | 5 / 15 min                 | Change password, shared with the web's step-up dialog  | Person              |
 | 60 / 15 min                | The devices, shared with the web's list                | Person              |
 
