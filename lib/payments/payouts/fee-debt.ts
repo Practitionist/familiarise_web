@@ -144,6 +144,8 @@ export interface FeeCredit {
   unsentPaise: number;
   /** The figure staff send now: it shrinks when another debt uses the money. */
   duePaise: number;
+  /** Session pay that was due and a correction took again: staff may have sent it before they could record it. */
+  takenAgainPaise: number;
   since: Date | null;
   /** What the unsent money had been taken for. */
   of: { fee: boolean; sessionPay: boolean };
@@ -158,6 +160,7 @@ export async function readFeeCredit(
   /** What is unsent of each. A transfer names neither, so it is counted on the fees first. */
   let feePaise = 0;
   let payPaise = 0;
+  let takenAgainPaise = 0;
   let since: Date | null = null;
   for (const { key, paise, at } of await readDebtMoves(db, payee)) {
     const paidBefore = Math.max(0, -balancePaise);
@@ -165,23 +168,30 @@ export async function readFeeCredit(
     const givenPay = key.startsWith(GIVEN_PAY_KEY);
     const theirs = Math.max(0, -balancePaise) - paidBefore;
     if (givenPay || startsWithAny(key, VOIDED_FEE_KEYS)) {
-      if (givenPay) payPaise += theirs;
-      else feePaise += theirs;
+      if (givenPay) {
+        payPaise += theirs;
+        takenAgainPaise = Math.max(0, takenAgainPaise - theirs);
+      } else feePaise += theirs;
       if (theirs > 0) since = at;
     } else if (startsWithAny(key, TAKEN_AGAIN_KEYS)) {
       const fromPay = Math.min(payPaise, -theirs);
+      const fromFees = Math.min(feePaise, -theirs - fromPay);
       payPaise -= fromPay;
-      feePaise = Math.max(0, feePaise + theirs + fromPay);
+      feePaise -= fromFees;
+      takenAgainPaise += fromPay + fromFees;
     } else if (startsWithAny(key, SENT_FEE_KEYS)) {
       const fromFees = Math.min(feePaise, paise);
+      const fromPay = Math.min(payPaise, paise - fromFees);
       feePaise -= fromFees;
-      payPaise -= paise - fromFees;
+      payPaise -= fromPay;
+      takenAgainPaise -= paise - fromFees - fromPay;
     }
   }
   const unsentPaise = feePaise + payPaise;
   return {
     unsentPaise,
     duePaise: Math.max(0, Math.min(unsentPaise, -balancePaise)),
+    takenAgainPaise,
     since,
     of: { fee: feePaise > 0, sessionPay: payPaise > 0 },
   };
@@ -234,7 +244,8 @@ export async function payeesOfLiftedFees(
 
 /**
  * Staff's own transfer of what {@link readFeeCredit} said was due, once per bank reference and never above what the
- * payee had paid. The money has left, so what another debt used meanwhile is recorded too and that debt stands again.
+ * payee had paid. The money has left, so what another debt or a corrected ruling used meanwhile is recorded too, and
+ * they owe that again.
  */
 export async function recordFeeSentTx(
   tx: Tx,
@@ -257,18 +268,21 @@ export async function recordFeeSentTx(
     where: { idempotencyKey: key },
     select: { id: true },
   });
-  if (!known && before.unsentPaise <= 0) {
+  const recordablePaise = before.unsentPaise + before.takenAgainPaise;
+  if (!known && recordablePaise <= 0) {
     throw new OpsRefusal(
       "NOTHING_TO_SEND",
       "Nothing is left to send. Someone may have recorded it already.",
     );
   }
-  if (!known && amountPaise > before.unsentPaise) {
+  if (!known && amountPaise > recordablePaise) {
     throw new OpsRefusal(
       "EXCEEDS_DUE",
-      `Only ${formatCurrencyAmount(before.unsentPaise, SETTLEMENT_CURRENCY)} of what we owe back is not recorded as sent yet. Refresh the list before you record this.`,
+      `Only ${formatCurrencyAmount(recordablePaise, SETTLEMENT_CURRENCY)} of what we owe back is not recorded as sent yet. Refresh the list before you record this.`,
     );
   }
+  const ofFeesAlone =
+    before.of.fee && !before.of.sessionPay && amountPaise <= before.unsentPaise;
   let journalId: string | null;
   try {
     journalId = await raiseFeeDebt(tx, {
@@ -276,7 +290,7 @@ export async function recordFeeSentTx(
       key,
       amountPaise,
       other: { kind: "CASH" },
-      description: `${before.of.sessionPay ? "Returned money" : "Returned bank fee"} sent by bank transfer ${reference} on ${sent.sentOn}`,
+      description: `${ofFeesAlone ? "Returned bank fee" : "Returned money"} sent by bank transfer ${reference} on ${sent.sentOn}`,
       paymentId: null,
       replayConflictExpected: true,
     });
@@ -301,9 +315,13 @@ export async function recordFeeSentTx(
     journalId,
     event: "SENT",
     amountPaise,
-    message: (before.of.sessionPay
-      ? returnedMoneySentMessage
-      : disputeFeeSentMessage)(amountPaise, payee.rail === "ORG"),
+    message: ofFeesAlone
+      ? disputeFeeSentMessage(amountPaise, payee.rail === "ORG")
+      : returnedMoneySentMessage(
+          amountPaise,
+          payee.rail === "ORG",
+          Math.max(0, amountPaise - before.unsentPaise),
+        ),
   });
   return {
     status: "recorded",

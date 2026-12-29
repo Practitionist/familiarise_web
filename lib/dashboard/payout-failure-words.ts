@@ -191,9 +191,15 @@ export function sessionPayTakenMessage(taken: {
 export function returnedMoneySentMessage(
   sentPaise: number,
   organisation: boolean,
+  /** What of it a later correction made owed again, before the transfer was recorded. */
+  owedAgainPaise = 0,
 ): string {
   const who = organisation ? "your organisation" : "you";
-  return `We sent ${who} ${rupees(sentPaise)} by bank transfer: money ${who} had already paid us that is no longer owed.`;
+  const sent = `We sent ${who} ${rupees(sentPaise)} by bank transfer`;
+  if (owedAgainPaise > 0) {
+    return `${sent}. Our record of the session changed again after we sent it, so ${who} ${organisation ? "owes" : "owe"} us ${rupees(owedAgainPaise)} again. We take it from ${organisation ? "its" : "your"} next payouts.`;
+  }
+  return `${sent}: money ${who} had already paid us that is no longer owed.`;
 }
 
 /** The Earnings page's one line while the expert owes the platform money. */

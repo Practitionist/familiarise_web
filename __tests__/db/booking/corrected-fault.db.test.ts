@@ -291,6 +291,43 @@ describe("the pay had moved on before the correction", () => {
     expect((await expertBooks(w)).owes).toBe(0);
   });
 
+  it("corrected back after staff sent it and before they recorded it: the transfer is still recorded, once, and the expert owes it again", async () => {
+    const { w, owes } = await owing();
+    await moreReady(w);
+    const next = await mintApproved(w.host.expertProfileId);
+    await deliverCompletion(await send(next.id, razorpayX.createPayout));
+    await ruled(w.cls, 4, OURS);
+    expect((await listed(w))[0].feeCredit.amountPaise).toBe(owes);
+    await ruled(w.cls, 4, THEIRS);
+
+    const record = (amountPaise: number, bankReference: string) =>
+      prisma.$transaction((tx) =>
+        recordFeeSentTx(tx, {
+          payee: { rail: "EXPERT", expertProfileId: w.host.expertProfileId },
+          amountPaise,
+          bankReference,
+          sentOn: "2026-12-01",
+        }),
+      );
+    const reference = `UTR${Date.now()}`;
+    await expect(record(owes + 1, reference)).rejects.toMatchObject({
+      code: "EXCEEDS_DUE",
+    });
+    expect((await record(owes, reference)).status).toBe("recorded");
+    expect((await record(owes, reference)).status).toBe("replayed");
+    expect(await expertBooks(w)).toMatchObject({ owes, borneByPlatform: 0 });
+    expect(
+      await noticesWith("Our record of the session changed again"),
+    ).toHaveLength(1);
+    await expect(record(1, `${reference}B`)).rejects.toMatchObject({
+      code: "NOTHING_TO_SEND",
+    });
+
+    await ruled(w.cls, 4, OURS);
+    expect(await listed(w)).toEqual([]);
+    expect((await expertBooks(w)).owes).toBe(0);
+  });
+
   it("a returned bank fee waits beside it: corrected back, the list and the notice name the fee alone", async () => {
     const { w } = await owing();
     await moreReady(w);
