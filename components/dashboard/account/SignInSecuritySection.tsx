@@ -33,6 +33,7 @@ import * as Sentry from "@sentry/nextjs";
 import { authClient, useSession } from "@/lib/auth-client";
 import { AUTH_PROVIDERS, type AuthProviderId } from "@/lib/auth-providers";
 import { PROVIDER_ICONS } from "@/components/auth/auth-icons";
+import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
 import { signInHref, signOutEverywhere } from "@/lib/auth/sign-out";
 import {
   humanizeAuthError,
@@ -703,6 +704,7 @@ export function ConnectedAccountsSection({
   /** Inside a settings row that already names it: no card and no title. */
   bare?: boolean;
 }>) {
+  const configured = useConfiguredSocialProviders();
   const { toast } = useToast();
   const { data: session } = useSession();
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
@@ -780,6 +782,11 @@ export function ConnectedAccountsSection({
   };
 
   const hasPassword = accounts.some((a) => a.provider === "credential");
+  // One no longer configured stays listed while it is linked, so it can be disconnected.
+  const providers = AUTH_PROVIDERS.filter(
+    ({ id }) =>
+      configured.includes(id) || accounts.some((a) => a.provider === id),
+  );
   // The last way in cannot be removed, or the account would be unreachable.
   const canUnlink = accounts.length > 1;
 
@@ -809,7 +816,7 @@ export function ConnectedAccountsSection({
               <StatusBadge label="Connected" tone="success" size="sm" />
             </li>
           )}
-          {AUTH_PROVIDERS.map((provider) => {
+          {providers.map((provider) => {
             const Icon = PROVIDER_ICONS[provider.id];
             const linkedAccount = accounts.find(
               (a) => a.provider === provider.id,
