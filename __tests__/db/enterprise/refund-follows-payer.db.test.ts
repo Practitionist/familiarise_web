@@ -25,7 +25,7 @@ vi.mock("../../../lib/auth-helpers", () => ({
 }));
 
 import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/order/route";
-import { openShortfallReceivablePaise } from "../../../lib/api/organizations/wallet";
+import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
@@ -128,7 +128,7 @@ const wallet = async (seat: CarvedSeat) => ({
       })
     ).walletBalancePaise,
   ),
-  shortfall: await openShortfallReceivablePaise(prisma, seat.orgId),
+  shortfall: (await readWalletDebt(prisma, seat.orgId)).totalPaise,
 });
 
 /** The reconciler's findings for this organisation; the seed writes no earnings rows, so their check is left out. */
