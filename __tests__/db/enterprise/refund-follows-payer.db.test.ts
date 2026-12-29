@@ -38,10 +38,6 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "../../../lib/payments/refundable-balance";
-import {
-  handleOverageMemberFailure,
-  handleOverageMemberSuccess,
-} from "../../../lib/payments/webhooks/overage-handlers";
 import prisma from "../../../lib/prisma";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -53,6 +49,7 @@ import {
   seedLaterCarvedSeat,
   type CarvedSeat,
 } from "../booking/harness-overage";
+import { booksOf, fail, pay } from "./harness-member-charge";
 
 runAsRegisteredPlatform();
 beforeEach(() => {
@@ -87,21 +84,6 @@ async function seedSeat(rail: "INVOICE_ACCRUAL" | "WALLET") {
   return seat;
 }
 
-const currentOrder = async (seat: CarvedSeat) =>
-  (
-    await prisma.payment.findUniqueOrThrow({
-      where: { id: seat.sideId },
-      select: { paymentIntent: true },
-    })
-  ).paymentIntent;
-const fail = async (seat: CarvedSeat) =>
-  handleOverageMemberFailure(await currentOrder(seat));
-const pay = async (seat: CarvedSeat) =>
-  handleOverageMemberSuccess(
-    await currentOrder(seat),
-    BASE,
-    `pay_${seat.sideId.replaceAll("-", "").slice(-14)}`,
-  );
 async function retry(seat: CarvedSeat) {
   signedIn.userId = seat.userId;
   const res = await payOverage(
@@ -126,30 +108,6 @@ async function refundable(seat: CarvedSeat) {
   return refundableBalancePaise(booking.amountPaise, booking);
 }
 
-/** The books of this booking and its member's charge; `org` is what the organisation still bears. */
-async function booksOf(seat: CarvedSeat) {
-  const payments = await prisma.payment.findMany({
-    where: { OR: [{ id: seat.parentId }, { parentPaymentId: seat.parentId }] },
-    select: { id: true },
-  });
-  const entries = await prisma.ledgerEntry.findMany({
-    where: { transaction: { paymentId: { in: payments.map((p) => p.id) } } },
-    select: {
-      direction: true,
-      amountPaise: true,
-      account: { select: { kind: true } },
-    },
-  });
-  const net = { org: 0, discount: 0, fee: 0 };
-  for (const e of entries) {
-    const signed = Number(e.amountPaise) * (e.direction === "DEBIT" ? 1 : -1);
-    if (e.account.kind === "WALLET" || e.account.kind === "ORG_RECEIVABLE")
-      net.org += signed;
-    if (e.account.kind === "DISCOUNT") net.discount += signed;
-    if (e.account.kind === "PLATFORM_FEE") net.fee += signed;
-  }
-  return net;
-}
 const borne = async (seat: CarvedSeat) => (await booksOf(seat)).org;
 
 const notesOf = async (seat: CarvedSeat) =>

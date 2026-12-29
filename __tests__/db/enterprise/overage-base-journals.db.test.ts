@@ -25,10 +25,6 @@ import { POST as payOverage } from "../../../app/api/overage/[overageEventId]/or
 import { openShortfallReceivablePaise } from "../../../lib/api/organizations/wallet";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-import {
-  handleOverageMemberFailure,
-  handleOverageMemberSuccess,
-} from "../../../lib/payments/webhooks/overage-handlers";
 import prisma from "../../../lib/prisma";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -41,6 +37,7 @@ import {
   seedLaterCarvedSeat,
   type CarvedSeat,
 } from "../booking/harness-overage";
+import { booksOf, fail, pay } from "./harness-member-charge";
 
 runAsRegisteredPlatform();
 beforeEach(() => {
@@ -51,21 +48,6 @@ beforeEach(() => {
   }));
 });
 
-const currentOrder = async (seat: CarvedSeat) =>
-  (
-    await prisma.payment.findUniqueOrThrow({
-      where: { id: seat.sideId },
-      select: { paymentIntent: true },
-    })
-  ).paymentIntent;
-const fail = async (seat: CarvedSeat) =>
-  handleOverageMemberFailure(await currentOrder(seat));
-const payNow = async (seat: CarvedSeat) =>
-  handleOverageMemberSuccess(
-    await currentOrder(seat),
-    BASE,
-    `pay_${seat.sideId.replaceAll("-", "").slice(-14)}`,
-  );
 async function retry(seat: CarvedSeat) {
   signedIn.userId = seat.userId;
   const res = await payOverage(
@@ -87,40 +69,6 @@ const chargeOf = async (seat: CarvedSeat) =>
       select: { chargeStatus: true },
     })
   ).chargeStatus;
-
-/** What each account carries for this booking and its member's charge; `org` is the organisation's side of it. */
-async function booksOf(seat: CarvedSeat) {
-  const entries = await prisma.ledgerEntry.findMany({
-    where: {
-      transaction: {
-        paymentId: {
-          in: (
-            await prisma.payment.findMany({
-              where: {
-                OR: [{ id: seat.parentId }, { parentPaymentId: seat.parentId }],
-              },
-              select: { id: true },
-            })
-          ).map((p) => p.id),
-        },
-      },
-    },
-    select: {
-      direction: true,
-      amountPaise: true,
-      account: { select: { kind: true } },
-    },
-  });
-  const net = { org: 0, discount: 0, fee: 0 };
-  for (const e of entries) {
-    const signed = Number(e.amountPaise) * (e.direction === "DEBIT" ? 1 : -1);
-    if (e.account.kind === "WALLET" || e.account.kind === "ORG_RECEIVABLE")
-      net.org += signed;
-    if (e.account.kind === "DISCOUNT") net.discount += signed;
-    if (e.account.kind === "PLATFORM_FEE") net.fee += signed;
-  }
-  return net;
-}
 
 /** The checks that read the wallet and the member's charge, run to their end for this organisation. */
 async function findingsOf({ orgId }: CarvedSeat) {
@@ -155,7 +103,7 @@ describe.each([
         expect(await booksOf(seat)).toEqual(HELD);
       }
       await fail(seat);
-      await payNow(seat);
+      await pay(seat);
       expect(await chargeOf(seat)).toBe("CHARGED");
       // The member's ₹600 repays what the platform put in for it.
       expect(await booksOf(seat)).toEqual({
@@ -228,6 +176,6 @@ it("a wallet that ran short once and can pay the next time owes nothing twice", 
   await setBalance(100_000);
   await fail(seat);
   expect(await wallet()).toEqual({ balance: 40_000, shortfall: 0 });
-  await payNow(seat);
+  await pay(seat);
   expect(await wallet()).toEqual({ balance: 100_000, shortfall: 0 });
 });
