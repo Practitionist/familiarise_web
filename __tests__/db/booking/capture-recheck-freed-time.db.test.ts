@@ -15,6 +15,7 @@ import {
   seedLearner,
   seedHost,
   seedOneToOne,
+  seedPaidMentorship,
 } from "./harness";
 
 async function capture(appointmentId: string, payerUserId: string) {
@@ -102,4 +103,35 @@ describe("capture recheck × freed host time", () => {
 
     expect(result.doubleBookingBlocked).toBe(true);
   });
+});
+
+describe("a capture on a mentorship no session of which is placed", () => {
+  it.each([
+    ["REJECTED", true],
+    ["EXPIRED", true],
+    ["PENDING", false],
+  ] as const)(
+    "whose request is %s: money to give back is %s",
+    async (status, ended) => {
+      const buyer = await seedLearner();
+      const { mentorshipId, appointmentId } = await seedPaidMentorship(
+        await seedHost(),
+        buyer,
+        futureAt(1, 0),
+      );
+      await prisma.mentorship.update({
+        where: { id: mentorshipId },
+        data: { status },
+      });
+
+      const result = await capture(appointmentId, buyer.userId);
+
+      expect(result.capturedAfterTerminal).toBe(ended);
+      const row = await prisma.mentorship.findUniqueOrThrow({
+        where: { id: mentorshipId },
+        select: { status: true },
+      });
+      expect(row.status).toBe(status);
+    },
+  );
 });

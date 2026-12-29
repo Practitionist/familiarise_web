@@ -35,16 +35,11 @@ vi.mock("../../../lib/payments/index", async () =>
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
   ).orderGatewayMock(),
 );
-vi.mock("../../../lib/auth-helpers", async () => {
-  const edges =
-    await vi.importActual<typeof import("./harness-edges")>("./harness-edges");
-  return {
-    ...(await edges.authHelpersMock()),
-    requireBackofficeSurface: (
-      (await edges.opsAdminAuthMock()) as { requireBackofficeSurface: unknown }
-    ).requireBackofficeSurface,
-  };
-});
+vi.mock("../../../lib/auth-helpers", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).authHelpersMock(),
+);
 vi.mock("../../../lib/rate-limit", async () =>
   (
     await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
@@ -61,23 +56,19 @@ vi.mock("../../../lib/cron/with-cron-lock", async () =>
   ).cronLockPassThroughMock(),
 );
 
-import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import * as bookingRefund from "../../../lib/payments/operations/booking-refund";
 import { POST as verifySignature } from "../../../app/api/checkout/verify-signature/route";
 import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
-import { POST as recover } from "../../../app/api/payments/[paymentId]/recover/route";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
 import {
   afterWork,
-  gatewayOrders,
   seatOutcome,
   signedReturnRequest,
   syncPollRequest,
   type SeatHold,
 } from "./harness-webhook";
-import { opsAdmin, sessionUser } from "./harness-edges";
-import { seedUser } from "../seed";
+import { sessionUser } from "./harness-edges";
 import { freezeDateAt } from "../../fixtures/frozen-date";
 
 const MIN = 60_000;
@@ -96,40 +87,6 @@ export const pollWithSync = (seat: SeatHold) =>
 // A later clock makes every order other suites left behind stale too; each run must still reach this one.
 export const reconcileEveryStaleOrder = () =>
   reconcilePaymentStatus({ limit: 1_000 });
-
-/** The hold's capture recorded SUCCEEDED at `capturedAt` by a door that lost the booking link, for the admin recover door. */
-export async function unlinkedCapture<T extends SeatHold>(
-  seat: T,
-  capturedAt: Date = new Date(Date.now() - MIN),
-): Promise<T> {
-  await prisma.payment.update({
-    where: { id: seat.order.id },
-    data: {
-      paymentStatus: "SUCCEEDED",
-      appointmentId: null,
-      gatewayPaymentId: seat.paymentId,
-      capturedAt,
-    },
-  });
-  opsAdmin.id = (await seedUser("ADMIN")).userId;
-  return seat;
-}
-
-/** The admin recover door on the seat's order, with the gateway order's notes as its metadata. */
-export async function recoverSeat(seat: SeatHold) {
-  const res = await recover(
-    new NextRequest(`http://localhost/api/payments/${seat.order.id}/recover`, {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        metadata: gatewayOrders.get(seat.order.paymentIntent)?.notes,
-        reason: "lost link",
-      }),
-    }),
-    { params: Promise.resolve({ paymentId: seat.order.id }) },
-  );
-  return { status: res.status, body: await res.json() };
-}
 
 /** Only Date is faked: the database driver's timers and microtasks stay real. */
 export const fakeDateAt = (now: Date) => freezeDateAt(now.toISOString());

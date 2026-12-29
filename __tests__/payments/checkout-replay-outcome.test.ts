@@ -164,7 +164,7 @@ it.each([
     {
       ...noBooking,
       description:
-        "REQUIRES_MANUAL_RECOVERY: Metadata validation failed. Customer charged but appointment NOT created.",
+        "REQUIRES_MANUAL_RECOVERY: Trial booking has no trial. Customer charged but booking NOT confirmed.",
     },
     "needs_support",
     "CHECKOUT_NEEDS_SUPPORT",
