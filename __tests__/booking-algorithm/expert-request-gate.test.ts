@@ -28,7 +28,7 @@ vi.mock("../../lib/booking/allocation/host-time-locks", () => ({
 }));
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(async function () {
-    return { user: { id: "user_learner" } };
+    return { user: { id: "user_learner", onboardingCompleted: true } };
   }),
 }));
 vi.mock("../../lib/rate-limit", () => ({

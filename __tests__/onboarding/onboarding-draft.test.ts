@@ -11,18 +11,22 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-vi.mock("../../lib/prisma", () => ({
-  __esModule: true,
-  default: {
+vi.mock("../../lib/prisma", () => {
+  const db = {
     onboardingDraft: {
       updateMany: vi.fn(),
       create: vi.fn(),
       findUnique: vi.fn(),
       deleteMany: vi.fn(),
     },
-  },
-}));
+    $transaction: (run: (tx: unknown) => unknown): unknown => run(db),
+  };
+  return { __esModule: true, default: db };
+});
 
+vi.mock("../../lib/compliance/erasure/live-owner", () => ({
+  lockUnerasedUserTx: async () => true,
+}));
 vi.mock("../../lib/auth-server", () => ({
   getSession: vi.fn(),
 }));

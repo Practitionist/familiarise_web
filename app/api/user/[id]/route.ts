@@ -40,6 +40,12 @@ function emptyToUndefined(value: unknown): string | undefined {
   return value;
 }
 
+/** An optional column's new value: blank text clears it, anything absent leaves it. */
+function clearableText(value: unknown): string | null | undefined {
+  if (typeof value !== "string") return undefined;
+  return value.trim() === "" ? null : value;
+}
+
 function parseEnumOrUndefined<T extends Record<string, string>>(
   value: unknown,
   enumObj: T,
@@ -251,15 +257,15 @@ export async function PUT(
     const data = {
       name: parsedName?.data,
       image: newImage,
-      phone: parsedPhone.data,
-      address: emptyToUndefined(address),
+      phone: clearableText(phone) === null ? null : parsedPhone.data,
+      address: clearableText(address),
       timezone: parsedTimezone?.data,
       dateOfBirth: parsedDateOfBirth?.data,
       gender: parseEnumOrUndefined(gender, Gender),
-      city: emptyToUndefined(city),
-      country: emptyToUndefined(country),
-      linkedinUrl: emptyToUndefined(linkedinUrl),
-      bio: emptyToUndefined(bio),
+      city: clearableText(city),
+      country: clearableText(country),
+      linkedinUrl: clearableText(linkedinUrl),
+      bio: clearableText(bio),
     };
     const select = {
       id: true,

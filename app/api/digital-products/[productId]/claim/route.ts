@@ -42,7 +42,7 @@ const alreadyOwned = () =>
 
 export async function POST(_request: Request, { params }: RouteParams) {
   try {
-    const auth = await requireApiAuth();
+    const auth = await requireApiAuth({ onboarded: true });
     if (auth.error) return auth.error;
     const operator = refuseBackofficeBuyer(auth.session.user.role, "product");
     if (operator) return operator;

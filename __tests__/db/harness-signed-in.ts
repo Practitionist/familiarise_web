@@ -15,14 +15,14 @@ export const signedIn = {
   },
 };
 
-/** `lib/auth-server` answering `signedIn`, two-factor enrolled and freshly signed in. */
+/** `lib/auth-server` answering `signedIn`: onboarded, two-factor enrolled and freshly signed in. */
 export function authServerMock(): object {
   return {
     getSession: async () => {
       if (!signedIn.current) return null;
       const { signedInAt = new Date(), ...user } = signedIn.current;
       return {
-        user: { ...user, twoFactorEnabled: true },
+        user: { ...user, onboardingCompleted: true, twoFactorEnabled: true },
         session: { createdAt: signedInAt },
       };
     },
