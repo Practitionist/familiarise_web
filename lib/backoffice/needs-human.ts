@@ -242,8 +242,6 @@ export async function readDisputesAwaitingFigure(now = new Date()) {
           ...decidedBefore(ORG_DISPUTE_FIGURE_WAIT_DAYS),
         },
       ],
-        },
-      ],
     },
     orderBy: [{ decidedAt: "asc" }, { id: "asc" }],
     take: 500,
