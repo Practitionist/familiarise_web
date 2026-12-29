@@ -26,7 +26,7 @@ A sent share past the standing sessions loses its date too. If its payout then f
 
 Their seat keeps paying for the sessions they had. When one of those is ruled not held, that many of the seat's unsent shares lose their dates until the session is refunded, settled or ruled held (`openVoidsOfReleased`). What a late cancellation left the class stays. Example: ₹1,200 for session 1 and ₹600 kept from session 2; voiding session 1 takes back ₹1,200 and leaves ₹600.
 
-The learner gets that session's price back once the void is final: a verdict against the expert when it is confirmed, any other at once (`oweReleasedSeats` in `lib/booking/released-seat-outage.ts`). It is sent once, under the session's own key. A ban or a lapsed conduct removal counts a void nobody confirmed as attended and leaves it to that confirmation. On a class cancelled as a whole, what the expert missed stays with staff (`lib/booking/cancelled-class-miss.ts`).
+The learner gets that session's price back once the void is final: a verdict against the expert when it is confirmed, any other at once (`oweReleasedSeats` in `lib/booking/released-seat-outage.ts`). It is sent once, under the session's own key. A ban, a lapsed conduct removal or a lost payment dispute counts a void nobody confirmed as attended and leaves it to that confirmation. On a class cancelled as a whole, what the expert missed stays with staff (`lib/booking/cancelled-class-miss.ts`).
 
 The organisation's share of that seat is dated once the seat has left, not when the class ends. Those sessions were held, so the share is earned, and the expert is paid for them on the same basis.
 

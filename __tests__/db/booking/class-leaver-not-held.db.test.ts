@@ -6,7 +6,9 @@
 import { describe, expect, it } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
+import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { handleDisputeCreated } from "../../../app/api/webhooks/utils";
 import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { confirmClosedOutcomes } from "../../../lib/booking/session-outcome-sweep";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
@@ -187,6 +189,45 @@ it("a ban over an absence later ruled held refunds nothing for it, and the exper
   expect((await pay(w)).filter(([status]) => status !== "REFUNDED")).toEqual([
     [expect.stringMatching(/^(PENDING|READY)$/), SHARE],
   ]);
+});
+
+describe("a learner whose payment dispute the bank decides, taking ₹1,500, over an absence not yet confirmed", () => {
+  async function bankTakesOneSession() {
+    const w = await classWithSessionOneHeld();
+    await judgedAbsent(w, true);
+    const chargeId = `pay_${randomUUID()}`;
+    await prisma.payment.update({
+      where: { id: w.seat.paymentId },
+      data: { gatewayPaymentId: chargeId },
+    });
+    await handleDisputeCreated(
+      `disp_${randomUUID()}`,
+      chargeId,
+      UNIT,
+      "INR",
+      "service_not_received",
+      "lost",
+      null,
+      true,
+      { amountDeductedPaise: UNIT },
+    );
+    expect(await total(w)).toBe(2 * UNIT);
+    return w;
+  }
+
+  it("gets the ₹1,500 of that session once the absence is confirmed", async () => {
+    const w = await bankTakesOneSession();
+    await windowCloses(w);
+    expect(await total(w)).toBe(3 * UNIT);
+    await windowCloses(w);
+    expect(await total(w)).toBe(3 * UNIT);
+  });
+
+  it("gets nothing more when the session is ruled held", async () => {
+    const w = await bankTakesOneSession();
+    await ruled(w.cls, 1, "HELD");
+    expect(await total(w)).toBe(2 * UNIT);
+  });
 });
 
 it("a learner who stays is not refunded by the ruling: their make-up window comes first", async () => {
