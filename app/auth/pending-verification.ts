@@ -1,7 +1,15 @@
 const KEY = "auth:pending-verification-email";
 
-/** Hands the address to /auth/verify-email without putting it in the URL. */
-export function stashPendingVerificationEmail(email: string): void {
+// Memory only: verifying needs the password again, and a password is never
+// written to storage. A reload loses it and the page asks.
+let pendingPassword: string | null = null;
+
+/** Hands the address and password to /auth/verify-email, outside the URL. */
+export function stashPendingVerification(
+  email: string,
+  password: string,
+): void {
+  pendingPassword = password;
   try {
     sessionStorage.setItem(KEY, email);
   } catch {
@@ -17,7 +25,12 @@ export function readPendingVerificationEmail(): string | null {
   }
 }
 
-export function clearPendingVerificationEmail(): void {
+export function readPendingVerificationPassword(): string {
+  return pendingPassword ?? "";
+}
+
+export function clearPendingVerification(): void {
+  pendingPassword = null;
   try {
     sessionStorage.removeItem(KEY);
   } catch {

@@ -111,7 +111,13 @@ it("an address holds one live email code, whose id fits the uuid column", async 
   const code = sentCodes.at(-1) ?? "";
   const wrong = code === "000000" ? "111111" : "000000";
   const verify = (otp: string) =>
-    auth.api.verifyEmailOTP({ body: { email: OTP_EMAIL, otp } });
+    auth.api.verifyEmailOTP({
+      // The password is our own requirement, absent from the plugin's type.
+      body: Object.assign(
+        { email: OTP_EMAIL, otp },
+        { password: "correct-horse-battery-1" },
+      ),
+    });
   await expect(verify(wrong)).rejects.toMatchObject({
     body: { code: "INVALID_OTP" },
   });
