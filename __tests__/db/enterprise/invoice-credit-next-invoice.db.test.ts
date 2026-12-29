@@ -10,6 +10,7 @@ import { runDunning } from "../../../jobs/billing/dunning";
 import { issueDraftOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import { mintLicenceInvoice } from "../../../lib/payments/billing/licence-invoice";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
+import { readDisputePause } from "../../../lib/payments/wallet-dispute";
 import prisma from "../../../lib/prisma";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -356,6 +357,35 @@ describe("when an invoice that gave or took credit changes", () => {
     expect(await findingsOf(org)).toEqual([]);
   });
 
+  it("a voided one gives credit back to an invoice due again for it: that one is paid, and booking is open again", async () => {
+    const org = await withCredit();
+    const next = await issue(org, BIG);
+    await lose(org.sourcePayment, CREDIT);
+    expect(await readDisputePause(prisma, org.orgId)).not.toBeNull();
+
+    await voidIt(org, next);
+
+    expect(await standing(org.source)).toMatchObject({
+      status: "PAID",
+      toPay: 0,
+    });
+    expect(await readDisputePause(prisma, org.orgId)).toBeNull();
+    expect(await left(org)).toBe(0);
+    expect(await findingsOf(org)).toEqual([]);
+  });
+
+  it("a voided one of two gives back only its own part: the invoice due again still owes the rest", async () => {
+    const org = await withCredit();
+    await issue(org, SMALL);
+    const next = await issue(org, BIG);
+    await lose(org.sourcePayment, CREDIT);
+    await voidIt(org, next);
+    expect(await standing(org.source)).toMatchObject({
+      status: "ISSUED",
+      toPay: SMALL.total,
+    });
+  });
+
   it("a monthly invoice voided to be billed again: the next one takes the credit once more", async () => {
     const seat = await seedOrgChargedSeat("LICENSE", {
       beforeCharge: (s) => addressedOrg(s),
@@ -422,14 +452,20 @@ describe("when an invoice that gave or took credit changes", () => {
     const creditPaise = await left(org);
     expect(creditPaise).toBe(CREDIT - 200_000);
     await issue(org, BIG);
-    await refunded(CREDIT - 200_000);
-    expect(
-      await prisma.systemEvent.count({
-        where: {
-          organizationId: org.orgId,
-          message: { startsWith: "INVOICE_CREDIT_REFUNDED_TWICE" },
-        },
-      }),
-    ).toBe(1);
+    await refunded(100_000);
+    await refunded(CREDIT - 300_000);
+    const warnings = await prisma.systemEvent.findMany({
+      where: {
+        organizationId: org.orgId,
+        message: { startsWith: "INVOICE_CREDIT_REFUNDED_TWICE" },
+      },
+      orderBy: { createdAt: "asc" },
+      select: { context: true },
+    });
+    // Each names what its own refund sent, not the sum so far.
+    expect(warnings.map((w) => w.context)).toMatchObject([
+      { twicePaise: 100_000 },
+      { twicePaise: CREDIT - 300_000 },
+    ]);
   });
 });

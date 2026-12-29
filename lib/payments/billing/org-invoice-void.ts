@@ -17,7 +17,10 @@ import {
 } from "./org-invoice-journal";
 import { readCreditUses } from "./invoice-balance";
 import { releaseInvoiceCredit } from "./invoice-credit";
-import { lockPayableInvoice } from "./org-invoice-settlement";
+import {
+  lockPayableInvoice,
+  type SettledOrgInvoice,
+} from "./org-invoice-settlement";
 import { INVOICE_VOID_MODE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { releaseInvoiceBookings } from "./invoice-bookings-release";
@@ -39,6 +42,12 @@ export interface VoidedOrgInvoice {
   irnCorrectedByCreditNote: boolean;
 }
 
+export interface OrgInvoiceVoid {
+  voided: VoidedOrgInvoice;
+  /** Invoices due again that the freed credit paid; their notices are attempted after commit. */
+  settled: SettledOrgInvoice[];
+}
+
 export async function voidOrgInvoice(
   tx: Tx,
   args: {
@@ -48,7 +57,7 @@ export async function voidOrgInvoice(
     reason: string;
     actorOrgMembershipId: string;
   },
-): Promise<VoidedOrgInvoice> {
+): Promise<OrgInvoiceVoid> {
   const { organizationId, invoiceId, mode } = args;
   const invoice = await tx.organizationInvoice.findFirst({
     where: { id: invoiceId, organizationId },
@@ -134,7 +143,7 @@ export async function voidOrgInvoice(
     },
   });
 
-  await releaseInvoiceCredit(tx, invoiceId);
+  const settled = await releaseInvoiceCredit(tx, invoiceId);
 
   // What the invoice still carries once earlier credit notes are netted.
   const receivablePaise = await remainingOrgInvoiceCreditPaise(tx, invoice);
@@ -172,11 +181,14 @@ export async function voidOrgInvoice(
   }
 
   return {
-    invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
-    creditNoteId: minted.creditNoteId,
-    rebilledPaymentCount,
-    receivableWrittenOffPaise,
-    irnCorrectedByCreditNote: invoice.irn !== null,
+    voided: {
+      invoiceId,
+      invoiceNumber: invoice.invoiceNumber,
+      creditNoteId: minted.creditNoteId,
+      rebilledPaymentCount,
+      receivableWrittenOffPaise,
+      irnCorrectedByCreditNote: invoice.irn !== null,
+    },
+    settled,
   };
 }

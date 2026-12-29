@@ -10,6 +10,7 @@
 import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { attemptSettledInvoiceNotices } from "@/lib/payments/billing/org-invoice-settlement";
 import { voidOrgInvoice } from "@/lib/payments/billing/org-invoice-void";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
@@ -20,7 +21,7 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body, actor }) => {
-      const voided = await voidOrgInvoice(tx, {
+      const { voided, settled } = await voidOrgInvoice(tx, {
         organizationId: params.orgId,
         invoiceId: params.invoiceId,
         mode: body.mode,
@@ -39,6 +40,11 @@ export const POST = withOpsAction(
           irnCorrectedByCreditNote: voided.irnCorrectedByCreditNote,
         },
         response: { voided: withSettlementCurrency(voided) },
+        afterCommit: async () => {
+          await Promise.all(
+            settled.map((invoice) => attemptSettledInvoiceNotices(invoice)),
+          );
+        },
       };
     },
   },

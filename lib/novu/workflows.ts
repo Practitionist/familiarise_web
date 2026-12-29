@@ -842,6 +842,8 @@ export type OrgInvoiceIssuedPayload = OrgNotificationScope & {
   creditPaise?: number;
   toPayPaise?: number;
   toPay?: string;
+  /** That credit paid all of it. */
+  paidByCredit?: boolean;
   dueDate: string;
   dueDateIso?: string;
   dashboardUrl: string;
@@ -850,7 +852,7 @@ export type OrgInvoiceIssuedPayload = OrgNotificationScope & {
 
 export type OrgInvoiceIssuedInput = Omit<
   OrgInvoiceIssuedPayload,
-  "total" | "toPay" | "dueDateIso"
+  "total" | "toPay" | "paidByCredit" | "dueDateIso"
 >;
 
 export type OrgInvoicePaidPayload = OrgNotificationScope & {

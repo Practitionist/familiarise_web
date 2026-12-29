@@ -18,6 +18,7 @@ import {
   readUnusedCredits,
 } from "@/lib/payments/billing/invoice-balance";
 import {
+  lockPayableInvoice,
   settleOrgInvoicePaid,
   type SettledOrgInvoice,
 } from "@/lib/payments/billing/org-invoice-settlement";
@@ -125,7 +126,7 @@ async function settleIfCovered(
       actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_PAID,
-      description: `Invoice ${settled.invoiceNumber} paid with credit from earlier invoices`,
+      description: `Invoice ${settled.invoiceNumber} paid with credit`,
       details: { invoiceId, creditPaise },
     },
   });
@@ -160,15 +161,33 @@ export async function completeInvoiceIssue(
   return { ...used, settled: await settleIfCovered(tx, invoiceId, used) };
 }
 
-/** The credit a voided invoice used is free for the next one. */
+/**
+ * The credit a voided invoice used is free again: for the next one, or for the invoice that lent it when that is due
+ * again. Answers each of those this pays in full; their notices are attempted after commit.
+ */
 export async function releaseInvoiceCredit(
   tx: Tx,
   invoiceId: string,
-): Promise<void> {
+): Promise<SettledOrgInvoice[]> {
+  const { taken } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
   await tx.invoiceCreditUse.updateMany({
     where: { targetInvoiceId: invoiceId, releasedAt: null },
     data: { releasedAt: new Date() },
   });
+  const settled: SettledOrgInvoice[] = [];
+  const inOrder = taken.toSorted((a, b) =>
+    a.invoiceId.localeCompare(b.invoiceId),
+  );
+  for (const { invoiceId: lenderId, amountPaise } of inOrder) {
+    if (!(await lockPayableInvoice(tx, lenderId))) continue;
+    const toPayPaise = await invoiceOutstandingPaise(tx, lenderId);
+    const paid = await settleIfCovered(tx, lenderId, {
+      creditPaise: amountPaise,
+      toPayPaise,
+    });
+    if (paid) settled.push(paid);
+  }
+  return settled;
 }
 
 /**
@@ -178,11 +197,13 @@ export async function releaseInvoiceCredit(
 export async function warnCreditRefundedTwice(
   tx: Tx,
   invoice: { id: string; organizationId: string; invoiceNumber: string },
-  refundId: string,
+  refund: { refundId: string; amountPaise: number },
 ): Promise<void> {
+  const { refundId } = refund;
   const { given } = (await readCreditUses(tx, [invoice.id]))(invoice.id);
   if (given.length === 0) return;
   const twicePaise = Math.min(
+    refund.amountPaise,
     await invoiceOutstandingPaise(tx, invoice.id),
     given.reduce((sum, use) => sum + use.amountPaise, 0),
   );

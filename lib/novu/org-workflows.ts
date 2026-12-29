@@ -299,6 +299,7 @@ export const notifyOrgInvoiceIssued =
       total: formatNotificationMoney(p.totalPaise, p.currency),
       ...(p.creditPaise && {
         toPay: formatNotificationMoney(p.toPayPaise ?? 0, p.currency),
+        paidByCredit: p.toPayPaise === 0,
       }),
       dueDate: formatInvoiceDateWithZone(p.dueDate),
       dueDateIso: p.dueDate,

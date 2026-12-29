@@ -30,12 +30,16 @@ The organisation's invoice page, the PDF and the emails say "Credit from earlier
 
 ## When one of the two invoices changes
 
-| What happens                                                | Result                                                                                                                                                   |
-| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The bank takes back the payment of the invoice that lent it | It is due again, and what it owes counts the credit already used. Credit nothing has used yet covers the loss first; when that is enough, nothing is due |
-| The invoice that lent it is voided                          | Refused (`INVOICE_CREDIT_USED_ELSEWHERE`) once a later invoice used the credit                                                                           |
-| The invoice that took it is voided                          | The credit is free again (`releasedAt`), and the next invoice takes it                                                                                   |
-| The invoice that took it is credited past what it asks      | That much is credit again, for the one after                                                                                                             |
-| The gateway refunds the invoice that lent it                | It can send the same money back twice. Nothing is made due again; `INVOICE_CREDIT_REFUNDED_TWICE` names the amount for a person                          |
+| What happens                                                | Result                                                                                                                                                                                                                                                                                                   |
+| ----------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The bank takes back the payment of the invoice that lent it | It is due again, and what it owes counts the credit already used. Credit nothing has used yet covers the loss first; when that is enough, nothing is due                                                                                                                                                 |
+| The invoice that lent it is voided                          | Refused: `INVOICE_PAID_USE_REFUND` while it is paid, and `INVOICE_CREDIT_USED_ELSEWHERE` when it is due again and a later invoice used the credit                                                                                                                                                        |
+| The invoice that took it is voided                          | Only while something is left to pay on it; one that credit paid in full is `PAID` and is refused. The credit is free again (`releasedAt`), and the next invoice takes it. If the invoice that lent it is due again, the credit goes back to that one first, and it is `PAID` when nothing is left to pay |
+| The invoice that took it is credited past what it asks      | That much is credit again, for the one after                                                                                                                                                                                                                                                             |
+| The gateway refunds the invoice that lent it                | It can send the same money back twice. Nothing is made due again; `INVOICE_CREDIT_REFUNDED_TWICE` names the amount for a person                                                                                                                                                                          |
 
 **Example.** Wipro paid ₹11,800.00, was credited all of it, and its next invoice of ₹50,000.00 used that. Then its bank takes the ₹11,800.00 back. The first invoice asks for ₹11,800.00 again; the second still asks for ₹38,200.00.
+
+## Deprecated & Superseded Approaches
+
+- Leaving the credit unused. A credit note on a paid invoice put the organisation in credit, and nothing sent it back or took it off a later invoice.

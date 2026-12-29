@@ -440,7 +440,7 @@ describe("platform void", () => {
     mockRemaining.mockResolvedValue(118_000);
     mockMint.mockResolvedValue({ creditNoteId: "cn-1" });
 
-    const out = await voidOrgInvoice(tx, {
+    const { voided: out } = await voidOrgInvoice(tx, {
       organizationId: "org-1",
       invoiceId: "inv-1",
       mode: "FORGIVE",
@@ -486,7 +486,7 @@ describe("platform void", () => {
     mockRemaining.mockResolvedValue(118_000);
     mockMint.mockResolvedValue({ creditNoteId: "cn-1" });
 
-    const out = await voidOrgInvoice(tx, {
+    const { voided: out } = await voidOrgInvoice(tx, {
       organizationId: "org-1",
       invoiceId: "inv-1",
       mode: "REBILL",
