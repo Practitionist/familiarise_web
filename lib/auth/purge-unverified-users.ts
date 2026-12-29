@@ -9,11 +9,11 @@ import {
   UNFINISHED_ACCOUNT_TTL_DAYS,
   UNVERIFIED_ACCOUNT_TTL_DAYS,
 } from "@/lib/auth/unfinished-account";
-import { withdrawConsent } from "@/lib/compliance/dpdp";
+import { checkConsent, withdrawConsent } from "@/lib/compliance/dpdp";
+import { scrubMailFootprintTx } from "@/lib/compliance/erasure/mail-footprint";
 import { purgeProfileFiles } from "@/lib/compliance/erasure/profile-files";
 import { derivePseudonym } from "@/lib/compliance/erasure/scrub-user";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import { unsubscribeForWithdrawnConsent } from "@/lib/newsletter/consent-link";
 import { removeSubscriber } from "@/lib/novu/subscriber";
 import { reportSentryMessage } from "@/lib/observability/report";
 
@@ -26,8 +26,9 @@ const daysBefore = (now: Date, days: number) =>
 
 /**
  * A consumer that nothing hangs off: no profile, booking, payment, invoice,
- * referral or referral credit, membership, erasure request, grievance, support
- * ticket, report or product purchase.
+ * referral or referral credit, membership, open waiting place, erasure request,
+ * grievance, support ticket, report or product purchase. A referral code counts
+ * once somebody used it, and an erasure request unless it was taken back.
  */
 const NOTHING_ATTACHED: Prisma.UserWhereInput = {
   role: "USER",
@@ -42,8 +43,13 @@ const NOTHING_ATTACHED: Prisma.UserWhereInput = {
   appointmentParticipations: { none: {} },
   referralCredits: { none: {} },
   referral: { is: null },
+  NOT: { referralCode: { is: { referrals: { some: {} } } } },
   orgMemberships: { none: {} },
-  erasureRequests: { none: {} },
+  eventWaitlists: { none: { status: { in: ["WAITING", "NOTIFIED"] } } },
+  windowBackupInterests: {
+    none: { status: { in: ["WAITING", "NOTIFIED"] } },
+  },
+  erasureRequests: { none: { status: { not: "WITHDRAWN" } } },
   dpdpGrievances: { none: {} },
   supportCasesSubmitted: { none: {} },
   supportCasesRequested: { none: {} },
@@ -103,14 +109,18 @@ async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
     });
     if (invited) return null;
 
-    const { withdrawnCount } = await withdrawConsent({ userId: id, now }, tx);
-    if (withdrawnCount > 0) {
-      await unsubscribeForWithdrawnConsent(tx, {
-        userId: id,
-        email: user.email,
-        now,
-      });
-    }
+    // Account marketing consent carries the newsletter; without it, a subscription
+    // confirmed through the public form is the person's own and stays.
+    const tookMarketing = await checkConsent(
+      { userId: id, purposeCode: "MARKETING_COMMS" },
+      tx,
+    );
+    await scrubMailFootprintTx(tx, {
+      userId: id,
+      email: user.email,
+      keepNewsletter: !tookMarketing,
+    });
+    await withdrawConsent({ userId: id, now }, tx);
     const unlinked = { userId: id, subjectPseudonymousId: null };
     if (await tx.consentArtifact.findFirst({ where: unlinked })) {
       await tx.consentArtifact.updateMany({

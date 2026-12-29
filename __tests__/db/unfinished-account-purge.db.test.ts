@@ -138,3 +138,63 @@ it("keeps consent as withdrawn proof and the access log, both without the person
     await prisma.sessionAccessLog.findUniqueOrThrow({ where: { sessionId } }),
   ).toMatchObject({ userId: null, endReason: "REVOKED" });
 });
+
+it("leaves an account whose referral code somebody used, and still clears the rest", async () => {
+  const owner = await account({ ageDays: 40 });
+  const friend = await account({ ageDays: 1, onboardingCompleted: true });
+  const code = await prisma.referralCode.create({
+    data: { userId: owner.id, code: `P${randomUUID().slice(0, 7)}` },
+  });
+  await prisma.referral.create({
+    data: { referralCodeId: code.id, referredUserId: friend.id },
+  });
+  const other = await account({ ageDays: 31 });
+
+  const run = await purgeUnverifiedUsers();
+
+  expect(run).toMatchObject({ success: true, failed: 0 });
+  expect(await exists(owner.id)).toBe(true);
+  expect(await exists(other.id)).toBe(false);
+});
+
+it("deletes an account whose deletion request was taken back", async () => {
+  const { id } = await account({ ageDays: 31 });
+  await prisma.erasureRequest.create({
+    data: { userId: id, status: "WITHDRAWN" },
+  });
+  await purgeUnverifiedUsers();
+  expect(await exists(id)).toBe(false);
+});
+
+it("redacts queued mail and keeps a newsletter confirmed apart from the account", async () => {
+  const { id, email } = await account({ ageDays: 31 });
+  await prisma.$transaction((tx) =>
+    ensureConsentPurposes(tx, id, SIGNUP_PURPOSES),
+  );
+  const member = await prisma.newsletterMailingListMember.create({
+    data: { email, status: "SUBSCRIBED" },
+  });
+  const mail = await prisma.emailOutbox.create({
+    data: {
+      recipient: email,
+      subject: "Welcome",
+      htmlBody: `<p>${email}</p>`,
+      emailType: "WELCOME",
+      status: "PENDING",
+    },
+  });
+
+  await purgeUnverifiedUsers();
+
+  expect(await exists(id)).toBe(false);
+  const kept = await prisma.emailOutbox.findUniqueOrThrow({
+    where: { id: mail.id },
+  });
+  expect(kept.status).toBe("DEAD_LETTER");
+  expect(JSON.stringify(kept)).not.toContain(email);
+  expect(
+    await prisma.newsletterMailingListMember.findUniqueOrThrow({
+      where: { id: member.id },
+    }),
+  ).toMatchObject({ status: "SUBSCRIBED" });
+});

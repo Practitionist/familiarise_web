@@ -17,6 +17,8 @@ const mockTx = vi.hoisted(() => ({
   consentArtifact: { findFirst: vi.fn(), updateMany: vi.fn() },
 }));
 const mockStamp = vi.hoisted(() => vi.fn());
+const mockScrubMail = vi.hoisted(() => vi.fn());
+const mockMarketing = vi.hoisted(() => vi.fn(() => false));
 
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -41,10 +43,11 @@ vi.mock("../../lib/auth/session-access-log", () => ({
   stampSessionEnds: (...args: unknown[]) => mockStamp(...args),
 }));
 vi.mock("../../lib/compliance/dpdp", () => ({
+  checkConsent: async () => mockMarketing(),
   withdrawConsent: async () => ({ withdrawnCount: 0 }),
 }));
-vi.mock("../../lib/newsletter/consent-link", () => ({
-  unsubscribeForWithdrawnConsent: vi.fn(),
+vi.mock("../../lib/compliance/erasure/mail-footprint", () => ({
+  scrubMailFootprintTx: (...args: unknown[]) => mockScrubMail(...args),
 }));
 vi.mock("../../lib/compliance/erasure/profile-files", () => ({
   purgeProfileFiles: (db: unknown, id: string) => mockPurgeFiles(db, id),
@@ -92,7 +95,9 @@ describe("unverifiedUserPurgeWhere", () => {
       referralCredits: { none: {} },
       referral: { is: null },
       orgMemberships: { none: {} },
-      erasureRequests: { none: {} },
+      eventWaitlists: { none: { status: { in: ["WAITING", "NOTIFIED"] } } },
+      erasureRequests: { none: { status: { not: "WITHDRAWN" } } },
+      NOT: { referralCode: { is: { referrals: { some: {} } } } },
       dpdpGrievances: { none: {} },
       supportCasesSubmitted: { none: {} },
       reportsSubmitted: { none: {} },
@@ -154,6 +159,22 @@ describe("a verified account that never finished onboarding", () => {
     });
     expect(mockPurgeFiles).toHaveBeenCalledWith(expect.anything(), "u1");
   });
+
+  it.each([
+    [false, true],
+    [true, false],
+  ])(
+    "with account marketing consent %s, keeps a newsletter of its own: %s",
+    async (tookMarketing, keepNewsletter) => {
+      mockMarketing.mockReturnValueOnce(tookMarketing);
+      await run();
+      expect(mockScrubMail).toHaveBeenCalledWith(mockTx, {
+        userId: "u1",
+        email: "asha@example.com",
+        keepNewsletter,
+      });
+    },
+  );
 
   it("is spared while an invitation waits for its address", async () => {
     mockTx.invitation.findFirst.mockResolvedValue({ id: "i1" });
