@@ -206,7 +206,6 @@ async function leaveOpenPayouts(
     tx,
     [...new Set(batched.map((r) => r.paymentId))],
     PAYOUT_CANCEL_REASON,
-    { claimedUnsent: true },
   );
 }
 

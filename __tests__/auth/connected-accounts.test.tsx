@@ -10,13 +10,13 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 ).IS_REACT_ACT_ENVIRONMENT = true;
 
 const mockLink = vi.hoisted(() => vi.fn());
+const mockAccounts = vi.hoisted(() =>
+  vi.fn(() => [{ id: "a1", providerId: "credential" }]),
+);
 const mockToast = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/auth-client", () => ({
   authClient: {
-    listAccounts: async () => ({
-      data: [{ id: "a1", providerId: "credential" }],
-      error: null,
-    }),
+    listAccounts: async () => ({ data: mockAccounts(), error: null }),
     linkSocial: (...a: unknown[]) => mockLink(...a),
   },
   useSession: () => ({ data: { user: { email: "asha@example.test" } } }),
@@ -27,6 +27,7 @@ vi.mock("../../hooks/use-toast", () => ({
 
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
+import { SocialProvidersProvider } from "@/components/auth/social-providers-context";
 import { ConnectedAccountsSection } from "@/components/dashboard/account/SignInSecuritySection";
 
 const HREF = "/dashboard/learner/l1/settings/account";
@@ -35,11 +36,21 @@ let root: Root;
 
 async function render() {
   await act(async () => {
-    root.render(<ConnectedAccountsSection returnHref={HREF} bare />);
+    root.render(
+      <SocialProvidersProvider providers={["google"]}>
+        <ConnectedAccountsSection returnHref={HREF} bare />
+      </SocialProvidersProvider>,
+    );
   });
 }
 
 beforeEach(() => {
+  // jsdom has none, and the disconnect dialog picks its layout by it.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   mockLink.mockReset();
   mockToast.mockReset();
   container = document.createElement("div");
@@ -50,6 +61,7 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   container.remove();
+  vi.unstubAllGlobals();
   window.history.replaceState(null, "", "/");
 });
 
@@ -76,4 +88,19 @@ it("returns a failure to this page and shows one the call itself answers", async
     errorCallbackURL: HREF,
   });
   expect(mockToast).toHaveBeenCalledTimes(1);
+});
+
+it("offers only the providers the server has set up", async () => {
+  await render();
+  expect(container.textContent).toContain("Google");
+  expect(container.textContent).not.toContain("LinkedIn");
+});
+
+it("still lists a linked provider that is no longer set up", async () => {
+  mockAccounts.mockReturnValueOnce([
+    { id: "a1", providerId: "credential" },
+    { id: "a2", providerId: "linkedin" },
+  ]);
+  await render();
+  expect(container.textContent).toContain("LinkedIn");
 });

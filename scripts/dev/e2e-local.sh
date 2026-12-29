@@ -79,4 +79,12 @@ unset DATABASE_URL DIRECT_URL SHADOW_DATABASE_URL UPSTASH_REDIS_REST_URL
 "$BIN/prisma" generate
 "$HEAVY" --label e2e-build --mem 6144 -- \
   env NODE_OPTIONS=--max-old-space-size=5120 "$BIN/tsx" tests/e2e/support/build-app.ts
-"$HEAVY" --label e2e-journeys --mem 3072 -- "$BIN/playwright" test "$@"
+
+# The one build is served twice: unregistered for GST, as the platform launches, then registered,
+# which organisation billing needs. A spec named as an argument runs in the suite that has it.
+STATUS=0
+"$HEAVY" --label e2e-journeys --mem 3072 -- \
+  "$BIN/playwright" test --pass-with-no-tests "$@" || STATUS=$?
+"$HEAVY" --label e2e-journeys-registered --mem 3072 -- env E2E_GST_REGISTERED=true \
+  "$BIN/playwright" test --pass-with-no-tests "$@" || STATUS=$?
+exit "$STATUS"

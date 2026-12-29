@@ -49,6 +49,8 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 **A second refund waits for the first.** While one refund is being sent, the next on the same payment waits and is then paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
 
+**A payment dispute, a refund or a staff hold for a complaint stops a payout not yet sent.** This includes a refund staff send by hand. Until our request to the bank starts, the payout is cancelled: only that booking's pay waits, and the rest goes with the next payout. Once the request has started the payout goes out: a staff hold is refused, and what a dispute or a refund takes comes back from later payouts. Example: a ₹3,600 payout holds ₹1,200 of booking A and ₹2,400 of booking B; booking A is disputed before the send, so nothing is sent, ₹1,200 is held and ₹2,400 goes with the next payout. In full: [one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent).
+
 **An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: the sessions were held, so the share is earned, and the expert is paid for them on the same basis. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is released seven days later, while the class runs on. If session 1 still waits for its verdict or its refund, so does the ₹300.
 
 ## 2. One-to-one sessions

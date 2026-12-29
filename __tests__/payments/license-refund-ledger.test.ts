@@ -24,6 +24,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 import {
   mockPostLedgerTxn,
   mockRecordTdsReversal,

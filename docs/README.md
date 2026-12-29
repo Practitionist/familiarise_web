@@ -430,12 +430,9 @@ and CSS scope, forms, and server actions vs routes. See
 
 ### API
 
-Mobile API integration documentation.
+The API the phone app calls, and the ledger of renamed JSON keys.
 
-> The Familiarise mobile app uses a separate Dart Frog backend. These docs describe web API contracts.
-
-- [cancellation-api-mobile.md](./api/cancellation-api-mobile.md) - Cancellation API for mobile
-- [support-tickets-mobile.md](./api/support-tickets-mobile.md) - Support tickets API for mobile
+- [mobile-v1.md](./api/mobile-v1.md) - `/api/mobile/v1`: the doors, the token, the error shape, the limits and how to add a door
 - [wire-change-ledger.md](./api/wire-change-ledger.md) - Every JSON key, query parameter, enum value and mapped database name the rename train changed, old next to new, with the pending renames and the mapped names the mobile backend sees when it reads the database
 
 ---

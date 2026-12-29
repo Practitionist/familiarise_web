@@ -38,7 +38,7 @@ flowchart LR
 
 ## Rules that hold everywhere
 
-1. **A session token never leaves the server in a JSON body.** The session payload and sign-in responses strip it, BetterAuth's token-returning endpoints are off over HTTP, and the device list selects no token.
+1. **A session token never leaves the server in a JSON body**, except from the four doors of [the app's API](../api/mobile-v1.md) that open a session, because an app has no cookie jar. The session payload and sign-in responses strip it, BetterAuth's token-returning endpoints are off over HTTP, and the device list selects no token.
 2. **Every operator power is behind 2FA.** Until enrolment the back office answers 428 or redirects to setup, and the session lasts at most an hour. The one exception is a designated QA operator off production.
 3. **Only a confirmed 401 or 403 signs a user out.** A failed session lookup is a 503 with `Retry-After`.
 4. **Operator actions go through audited app routes**, never the admin plugin's HTTP endpoints.
@@ -58,6 +58,7 @@ There is no captcha on sign-in, no email or SMS second factor, no permanent pass
 | [Rate limiting and abuse](./rate-limiting-and-abuse.md)   | Budgets, Turnstile, the sign-in wait, the mail cap                     |
 | [Errors](./errors.md)                                     | Adding or changing what a customer is told                             |
 | [Failure modes](./failure-modes.md)                       | On call: what breaks when a dependency fails                           |
+| [The app's API](../api/mobile-v1.md)                      | How the phone app signs in: the token, its doors and their limits      |
 
 Onboarding after sign-in is in [onboarding](../onboarding/README.md). Response headers are in [security headers](../enterprise/20-iam-and-security/04-security-headers.md).
 

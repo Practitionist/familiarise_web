@@ -86,6 +86,7 @@ import {
   ORG_SEND_SELECT,
 } from "@/lib/payments/payouts/unsent-payout";
 import type { SessionMiss } from "@/lib/payments/payouts/kept-pay";
+import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { sessionMissOf } from "./platform-miss";
 import { bookTakenAfterFailure, splitShares } from "./share-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
@@ -1155,6 +1156,7 @@ async function reverseFreeCreditSettlement(
     );
   // The funding legs move with the credit itself: earlier stages posted the target at `before`.
   const fundingStage = (total: number) => stage(total, upTo(total, "before"));
+  await stopPayoutsForRefundTx(tx, input.paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {

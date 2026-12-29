@@ -84,11 +84,13 @@ Declared with `makeLimiter` in `lib/rate-limit.ts`, each with its budget and Red
 | `POST /api/auth/two-factor-recovery/request`        | 3 / 24 h per account        | Plugin  |
 | `GET /api/referrals/code/check/[code]`              | 10 / min per IP             | Handler |
 
+The app's doors under `/api/mobile/v1` have budgets of their own, listed in [the app's API](../api/mobile-v1.md#4-limits-and-maintenance).
+
 `/current` is exempt because every open tab calls it on focus. The referral check answers only whether the code is valid, the referrer's first name and the programme terms, so it cannot harvest full names.
 
 ## 4. Breached passwords
 
-`breachedPasswordCheck` (`lib/auth/password-policy.ts`) runs before `/sign-up/email`, `/change-password` and `/reset-password`, so a refused reset does not burn its link. It sends only the first 5 hex characters of the password's SHA-1 to the Have I Been Pwned range API, with `Add-Padding: true`. Any match is refused with `PASSWORD_COMPROMISED`; over 72 bytes is `PASSWORD_TOO_LONG`. After 2 seconds or an error it **fails open** and reports `auth:hibp`. It replaces BetterAuth's own plugin, which fails closed and would turn an outage of that service into a sign-up outage. Operator accounts are created with a random password that is never used, so they are not checked.
+`breachedPasswordCheck` (`lib/auth/password-policy.ts`) runs before `/sign-up/email`, `/change-password`, `/reset-password` and the app's reset by code, so a refused reset does not burn its link. It sends only the first 5 hex characters of the password's SHA-1 to the Have I Been Pwned range API, with `Add-Padding: true`. Any match is refused with `PASSWORD_COMPROMISED`; over 72 bytes is `PASSWORD_TOO_LONG`. After 2 seconds or an error it **fails open** and reports `auth:hibp`. It replaces BetterAuth's own plugin, which fails closed and would turn an outage of that service into a sign-up outage. Operator accounts are created with a random password that is never used, so they are not checked.
 
 ## 5. The other controls
 
