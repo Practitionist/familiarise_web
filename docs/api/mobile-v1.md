@@ -109,7 +109,7 @@ Every answer of a door or of the edge that is not 2xx has one shape:
 }
 ```
 
-`code` never changes, `message` may. `fields` names the fields a refusal is about. `requestId` is in the server's log beside the code. On a call that carries a token, 401 always and only means that the session is over. A method that a path does not have is the one exception to the shape: Next answers 405 without a body.
+`code` never changes, `message` may. `fields` names the fields a refusal is about. `requestId` is in the server's log beside the code. On a call that carries a token, 401 always means that the session is over. The other two 401 codes, `INVALID_CREDENTIALS` and `INVALID_ID_TOKEN`, come only from sign-in and Google, which are called without one. A method that a path does not have is the one exception to the shape: Next answers 405 without a body.
 
 | Status | Code                                             | Meaning                                                                     |
 | ------ | ------------------------------------------------ | --------------------------------------------------------------------------- |
