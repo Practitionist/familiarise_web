@@ -973,6 +973,8 @@ export function PlanCheckoutShell({
               selectedOrganizationId={selectedOrganizationId}
               planType={adapter.appointmentType}
               planId={planId}
+              eventId={adapter.checkoutPlanFields?.eventId}
+              discountCode={appliedDiscount?.code}
               onSelect={(id) => {
                 setSelectedOrganizationId(id);
                 // An organisation payer forces referral credits off.

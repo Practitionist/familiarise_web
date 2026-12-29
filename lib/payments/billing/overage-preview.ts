@@ -7,7 +7,8 @@
  *
  * It resolves the same active ProgramAssignment as checkout and runs the same
  * `computeOverageForBooking` mapper over the assignment's CURRENT (pre-booking)
- * usage — so preview and recorder share one code path and can't drift.
+ * usage, at the price `quoteOrgBooking` reads, so preview and recorder share one
+ * code path.
  */
 import prisma from "@/lib/prisma";
 import type { CoveredPlanType, OverageBehavior } from "@prisma/client";
@@ -16,16 +17,18 @@ import {
   surchargeTaxPaise,
   type OverageContext,
 } from "@/lib/payments/billing/overage";
+import { cycleOverageSoFarPaise } from "@/lib/payments/billing/overage-cycle";
+import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
-import { sumPaise } from "@/lib/payments/utils/money";
 
 export interface OveragePreviewParams {
   organizationId: string;
   orgMembershipId: string;
   coveredPlanType: CoveredPlanType;
+  /** What checkout or the allocator meters for this booking (`quoteOrgBooking`), never the list price. */
   bookingPricePaise: number;
-  /** Engagements this booking consumes (1 for CONSULTATION/WEBINAR). */
-  engagementsConsumed?: number;
+  /** Engagements this booking consumes. */
+  engagementsConsumed: number;
 }
 
 export interface OveragePreviewResult {
@@ -67,7 +70,7 @@ export async function previewOverageForBooking(
   const bookingPricePaise = Math.max(0, Math.floor(params.bookingPricePaise));
   const engagementsConsumed = Math.max(
     1,
-    Math.floor(params.engagementsConsumed ?? 1),
+    Math.floor(params.engagementsConsumed),
   );
 
   const billingAccount = await prisma.billingAccount.findUnique({
@@ -83,6 +86,7 @@ export async function previewOverageForBooking(
     relationLoadStrategy: "join",
     where: {
       orgMembershipId,
+      status: "ACTIVE",
       periodStart: { lte: now },
       periodEnd: { gte: now },
       program: {
@@ -133,17 +137,7 @@ export async function previewOverageForBooking(
 
   if (!assignment) return NOT_APPLICABLE;
 
-  // Cycle overage-so-far — same query as the recorder (a ProgramAssignment is
-  // per-cycle, so every non-reversed event on it is cycle-scoped).
-  const soFarAgg = await prisma.overageEvent.aggregate({
-    where: {
-      programAssignmentId: assignment.id,
-      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
-    },
-    _sum: { basePaise: true, surchargePaise: true },
-  });
-  const cycleOverageSoFarPaise =
-    sumPaise(soFarAgg._sum.basePaise) + sumPaise(soFarAgg._sum.surchargePaise);
+  const cycleSoFarPaise = await cycleOverageSoFarPaise(prisma, assignment.id);
 
   const isCredit = assignment.program.type === "CREDIT_POOL";
   const lsc = assignment.program.licensedSeatConfig;
@@ -160,7 +154,7 @@ export async function previewOverageForBooking(
         overageBehavior: cpc?.overageBehavior ?? "BLOCK",
         overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
         maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
-        cycleOverageSoFarPaise,
+        cycleOverageSoFarPaise: cycleSoFarPaise,
         creditBudgetPaise: cpc?.creditBudgetPaise ?? 0,
         consumedPaise: assignment.consumedPaise,
         priceCapPerEngagementPaise: cpcPriceCap,
@@ -170,11 +164,20 @@ export async function previewOverageForBooking(
         overageBehavior: lsc?.overageBehavior ?? "BLOCK",
         overageSurchargeBps: lsc?.overageSurchargeBps ?? null,
         maxOveragePerCyclePaise: lsc?.maxOveragePerCyclePaise ?? null,
-        cycleOverageSoFarPaise,
+        cycleOverageSoFarPaise: cycleSoFarPaise,
         coveredEngagementsPerCycle: lsc?.coveredEngagementsPerCycle ?? null,
         engagementsUsed: assignment.engagementsUsed,
         priceCapPerEngagementPaise: lsc?.priceCapPerEngagementPaise ?? null,
       };
+
+  // Checkout settles no overage when the member's own card pays; only BLOCK still refuses there.
+  if (
+    (billingAccount?.fundingSource ?? "PERSONAL") === "PERSONAL" &&
+    coveredPlanType !== "MENTORSHIP" &&
+    ctx.overageBehavior !== "BLOCK"
+  ) {
+    return NOT_APPLICABLE;
+  }
 
   const result = computeOverageForBooking(ctx, {
     bookingPricePaise,
@@ -186,14 +189,14 @@ export async function previewOverageForBooking(
     programName: assignment.program.name,
     overageBehavior: ctx.overageBehavior,
     coveredPaise: result.coveredPaise,
-    // Advisory: the surcharge's GST at the org's place of supply.
+    // The surcharge's GST, at the place of supply of whoever is charged.
     marginalPaise:
       result.marginalPaise +
       surchargeTaxPaise(
         result.surchargePaise,
-        billingAccount?.organization
+        result.chargeTo !== "MEMBER" && billingAccount?.organization
           ? orgBuyerCountry(billingAccount.organization)
-          : "IN",
+          : CONSUMER_TAX_COUNTRY,
       ),
     surchargePaise: result.surchargePaise,
     willExceedCap: result.marginalPaise > 0,
