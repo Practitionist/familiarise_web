@@ -82,6 +82,8 @@ flowchart TD
 
 Accepting an invitation never onboards. A person who is not onboarded gets `403 ONBOARDING_REQUIRED` with a `gateHref`, and the invitation page sends them there and back.
 
+Booking and buying [wait for onboarding](./02-identity-and-org-permutations.md#6-what-waits-for-onboarding).
+
 ## 3. The wizard's paths
 
 One numbered list of steps sits beside the step (bars on a phone), and a finished one can be pressed to go back. The first step is the same for everyone and opens with the path choice: name, date of birth (18+) and the path are required, and phone, gender, city, country, address, bio (160 characters) and LinkedIn are not. The email is the session's and cannot be changed.
@@ -315,13 +317,14 @@ The expert Home checklist (`deriveExpertChecklist`) stores nothing and has five 
 ## Where in code
 
 - Claim, consent, gate eligibility: `utils/onboarding-completion.ts`; predicates and refusals: `utils/onboarding-shared.ts`
-- Schemas and transforms: `utils/onboarding.ts`; server pipeline: `utils/onboarding-server.ts`; actions: `actions/forms/onboarding.action.ts`, `lib/onboarding/`, `actions/onboarding-gate.action.ts`, `actions/onboarding-draft.action.ts`
+- Schemas and transforms: `utils/onboarding.ts`; server pipeline: `utils/onboarding-server.ts`; actions: `actions/forms/onboarding.action.ts`, `actions/onboarding-gate.action.ts`, `actions/onboarding-draft.action.ts`; shared with the app: `lib/onboarding/`
 - Screens: `app/form/onboarding/`, `app/onboarding/gate/`, `components/onboarding/`; guards: `lib/auth-guard.ts`; organisation create: `app/api/organizations/route.ts`
 - Draft contract: `utils/onboarding-draft.ts`; expiry: `scripts/cleanup/expire-onboarding-drafts.ts`
 - Files: `lib/profiles/certificate-file.ts`, `lib/profiles/intro-video.ts`, `lib/storage/image-upload.ts`
 
 ## Deprecated & Superseded Approaches
 
+- Consent recorded when the address was verified.
 - Provisional organisation-owner actions that saved the role first and the flag after launch.
 - `STAFF` and `ADMIN` branches in the wizard, and `PATCH /api/form/onboarding/[id]`. Operators are created by `createBackofficeUser()`.
 - Invitation accept setting `onboardingCompleted`; the gate replaced it.

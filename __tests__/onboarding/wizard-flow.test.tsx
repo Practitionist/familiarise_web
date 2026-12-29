@@ -117,6 +117,12 @@ const press = (name: RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
+  // The delete-account dialog reads the screen width, which jsdom does not answer.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   stubResizeObserver();
   window.scrollTo = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();

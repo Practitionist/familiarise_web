@@ -60,6 +60,8 @@ import {
 import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingStepper } from "@/components/onboarding/onboarding-stepper";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
+import { DeleteUnfinishedAccount } from "@/components/onboarding/DeleteUnfinishedAccount";
+import { UNFINISHED_ACCOUNT_TTL_DAYS } from "@/lib/auth/unfinished-account";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
@@ -1218,12 +1220,22 @@ export function OnboardingWizard({
 
   const saving = draftLoaded && !draftConflict && !draftOverBudget;
   const help = (
-    <p className={MUTED}>
-      Need help?{" "}
-      <Link href="/support" className={INLINE_LINK}>
-        Contact support
-      </Link>
-    </p>
+    <div className={cn("space-y-3", MUTED)}>
+      <p>
+        Need help?{" "}
+        <Link href="/support" className={INLINE_LINK}>
+          Contact support
+        </Link>
+      </p>
+      {/* Add mode runs on an account that already finished. */}
+      {!addIdentity && !missingProfile && (
+        <p>
+          An account that isn’t set up and has no other activity is deleted{" "}
+          {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created. Don’t want
+          it? <DeleteUnfinishedAccount />
+        </p>
+      )}
+    </div>
   );
   const startOverButton = (
     <button

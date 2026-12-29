@@ -7,7 +7,11 @@ import {
 } from "@/lib/mobile/v1/door";
 import { spend } from "@/lib/mobile/v1/limits";
 import { stepIndexOf, stepKeyAt } from "@/lib/mobile/v1/onboarding";
-import { MobileRefusal, fieldRefusal } from "@/lib/mobile/v1/refusal";
+import {
+  MobileRefusal,
+  fieldRefusal,
+  unauthenticated,
+} from "@/lib/mobile/v1/refusal";
 import {
   clearOnboardingDraft,
   loadOnboardingDraft,
@@ -80,6 +84,7 @@ export const PUT = mobileDoor("onboarding.draft-save", async (req) => {
   if (saved.success) {
     return mobileJson(DraftSavedResponse, { version: saved.version });
   }
+  if (saved.code === "ERASED") throw unauthenticated();
   if (saved.code === "DRAFT_CONFLICT") {
     throw new MobileRefusal({
       code: "DRAFT_CONFLICT",

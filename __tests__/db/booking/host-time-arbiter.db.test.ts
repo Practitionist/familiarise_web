@@ -77,7 +77,9 @@ const sessionUser = vi.hoisted(() => ({
   current: { id: "" } as Record<string, unknown>,
 }));
 vi.mock("../../../lib/auth-server", () => ({
-  getSession: async () => ({ user: sessionUser.current }),
+  getSession: async () => ({
+    user: { ...sessionUser.current, onboardingCompleted: true },
+  }),
 }));
 vi.mock("../../../lib/rate-limit", async () =>
   (

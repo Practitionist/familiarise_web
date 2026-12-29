@@ -211,7 +211,7 @@ function sealArtifact<
   };
 }
 
-/** The consent rows a sign-up stamps, one per purpose (#1854 reuses them). */
+/** One consent row for each sign-up purpose, for the operator gate. */
 export function buildSignupConsentArtifacts(
   userId: string,
 ): ConsentArtifactDraft[] {

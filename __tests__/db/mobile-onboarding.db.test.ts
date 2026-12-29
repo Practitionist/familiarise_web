@@ -380,6 +380,18 @@ describe("the draft", () => {
     expect(await storedDraft()).toBeNull();
   });
 
+  it("is not kept for an account erased since its session was read", async () => {
+    await prisma.user.update({
+      where: { id: userId },
+      data: { erasedAt: new Date() },
+    });
+    expect(await refusal(await save(0, { goals: "Learn" }))).toMatchObject({
+      status: 401,
+      code: "UNAUTHENTICATED",
+    });
+    expect(await storedDraft()).toBeNull();
+  });
+
   it("is not kept for a finished expert", async () => {
     await finishAs("expertProfile");
     expect(await refusal(await save(0))).toMatchObject({

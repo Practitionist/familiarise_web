@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { lockUnerasedUserTx } from "@/lib/compliance/erasure/live-owner";
 import prisma from "@/lib/prisma";
 import {
   prepareDraftForPersist,
@@ -22,10 +23,14 @@ export function mayKeepDraft(user: OnboardingStateUser): boolean {
   return user.onboardingCompleted !== true || canAddExpertIdentity(user);
 }
 
+/** `ERASED`: the account is gone, so its session counts for nothing. */
+type SaveDraftResult =
+  SaveDraftActionResult | { success: false; code: "ERASED" };
+
 export async function saveOnboardingDraft(
   userId: string,
   input: unknown,
-): Promise<SaveDraftActionResult> {
+): Promise<SaveDraftResult> {
   const prepared = prepareDraftForPersist(input);
   if (prepared === null) {
     return { success: false, error: "Invalid or oversized draft payload" };
@@ -44,10 +49,17 @@ export async function saveOnboardingDraft(
 
   if (prepared.baseVersion === 0) {
     try {
-      await prisma.onboardingDraft.create({
-        data: { userId, ...data, version: 1 },
+      // The lock orders this insert against an erasure, which deletes the drafts it can see.
+      const saved = await prisma.$transaction(async (tx) => {
+        if (!(await lockUnerasedUserTx(tx, userId))) return false;
+        await tx.onboardingDraft.create({
+          data: { userId, ...data, version: 1 },
+        });
+        return true;
       });
-      return { success: true, version: 1 };
+      return saved
+        ? { success: true, version: 1 }
+        : { success: false, code: "ERASED" };
     } catch (error) {
       const raced =
         error instanceof Prisma.PrismaClientKnownRequestError &&

@@ -108,7 +108,10 @@ export async function POST(req: NextRequest) {
   let replayFingerprint: string | undefined;
   let replayShownTotal: number | undefined;
   try {
-    const authResult = await requireApiAuth({ expectUser: true });
+    const authResult = await requireApiAuth({
+      expectUser: true,
+      onboarded: true,
+    });
     if (authResult.error) return authResult.error;
     const session = authResult.session!;
     // The session is read from the user's row on every request, so this is the role as it stands now.

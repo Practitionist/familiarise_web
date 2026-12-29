@@ -9,19 +9,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Section } from "@/components/dashboard/Section";
-import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import {
   FieldError,
   SettingsSaveBar,
   invalidProps,
 } from "@/components/dashboard/SettingsLayout";
 import { useToast } from "@/hooks/use-toast";
-import { useSession } from "@/lib/auth-client";
-import { signOutEverywhere } from "@/lib/auth/sign-out";
-import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import { PRIVACY_COMPLAINT_LIMITS as LIMITS } from "@/schemas/privacy-complaint";
+import { DeleteAccountDialog } from "./DeleteAccountDialog";
 
-const deletionResultSchema = z.object({ message: z.string() });
 const filedSchema = z.object({ referenceNumber: z.string() });
 
 /** The viewer's own support cases list, where a filed complaint is followed. */
@@ -153,10 +149,6 @@ export function DeleteAccountSection({
   /** Inside a settings row that already names it: no card and no title. */
   bare?: boolean;
 }>) {
-  const { data: session } = useSession();
-  const { toast } = useToast();
-  const user = session?.user;
-
   return (
     <Section
       id={bare ? undefined : "delete-account"}
@@ -210,8 +202,10 @@ export function DeleteAccountSection({
             </li>
             <li>
               <strong>Tax and accounting records are kept:</strong> If you have
-              past payments, the law requires us to keep anonymised invoice,
-              ledger and tax-deduction records for several years, up to 8.
+              past payments, the law requires us to keep invoice, ledger and
+              tax-deduction records for several years, up to 8. Tax invoices
+              already issued to you keep your name, email and billing address;
+              the other records are anonymised.
             </li>
             <li>
               <strong>Complaints are kept:</strong> A privacy complaint you made
@@ -220,46 +214,19 @@ export function DeleteAccountSection({
             </li>
           </ul>
         </div>
-        {user?.email && (
-          <ConfirmDialog
-            trigger={
-              <Button
-                variant="outline"
-                className="h-10 text-red-700 hover:text-red-700"
-              >
-                <Trash2 className="mr-1.5 h-4 w-4" />
-                Withdraw consent &amp; delete account
-              </Button>
-            }
-            title="Withdraw consent and delete your account?"
-            description="Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone."
-            requireTyped={user.email}
-            confirmLabel="Delete my account"
-            tone="destructive"
-            onConfirm={async () => {
-              const res = await fetchWithReauth(`/api/user/${user.id}`, {
-                method: "DELETE",
-              });
-              if (!res.ok) {
-                const data = (await res.json().catch(() => ({}))) as {
-                  error?: string;
-                };
-                throw new Error(
-                  data.error || "We couldn't delete your account.",
-                );
-              }
-              const result = deletionResultSchema.safeParse(
-                await res.json().catch(() => null),
-              );
-              toast({
-                title: "Account deleted",
-                description: result.data?.message,
-              });
-              // The account is gone, so home beats a sign-in page with a dead session.
-              await signOutEverywhere("/");
-            }}
-          />
-        )}
+        <DeleteAccountDialog
+          trigger={
+            <Button
+              variant="outline"
+              className="h-10 text-red-700 hover:text-red-700"
+            >
+              <Trash2 className="mr-1.5 h-4 w-4" />
+              Withdraw consent &amp; delete account
+            </Button>
+          }
+          title="Withdraw consent and delete your account?"
+          description="Your personal data and files will be erased, except the records and the class and webinar recordings listed above. All active consents will be withdrawn and your account permanently closed. This cannot be undone."
+        />
       </div>
     </Section>
   );

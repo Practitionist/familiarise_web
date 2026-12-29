@@ -25,8 +25,7 @@ export interface CreatedBackofficeUser {
  * {@link sendOperatorSetupLink}. `emailVerified` is set because an admin
  * typed the address and the setup link proves it on first use.
  *
- * Consent is not stamped here: lib/auth.ts skips the signup consent rows for
- * this path, and the operator gives consent on first sign-in.
+ * No consent is recorded here: the operator gives it on first sign-in.
  */
 export async function createBackofficeUser(input: {
   email: string;

@@ -42,7 +42,8 @@ export async function saveOnboardingDraftAction(
       error: "Too many requests. Please try again later.",
     };
   }
-  return saveOnboardingDraft(user.id, input);
+  const saved = await saveOnboardingDraft(user.id, input);
+  return !saved.success && saved.code === "ERASED" ? unauthorized() : saved;
 }
 
 export async function loadOnboardingDraftAction(): Promise<LoadDraftActionResult> {

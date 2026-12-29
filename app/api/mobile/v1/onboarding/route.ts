@@ -85,8 +85,10 @@ export const GET = mobileDoor("onboarding", async () => {
     ? missing.filter((m) => GATE_FIELDS.has(m.field))
     : missing;
 
+  const unfinished = gate ? "GATE" : "WIZARD";
+
   return mobileJson(OnboardingResponse, {
-    state: complete ? "COMPLETE" : gate ? "GATE" : "WIZARD",
+    state: complete ? "COMPLETE" : unfinished,
     allowedPaths: complete || gate ? [] : ["LEARNER", "EXPERT"],
     canAddExpert,
     steps: (open ? STEP_ORDER[path] : []).map((key) => ({

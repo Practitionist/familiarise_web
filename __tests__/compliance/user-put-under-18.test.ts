@@ -149,6 +149,27 @@ it.each([
   expect(mockUserUpdate.mock.calls[0][0].data.timezone).toBe(stored);
 });
 
+it("clears an optional field sent blank and leaves one that was not sent", async () => {
+  expect(
+    (await put({ phone: "", address: " ", city: "", bio: "" })).status,
+  ).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data).toMatchObject({
+    phone: null,
+    address: null,
+    city: null,
+    bio: null,
+    country: undefined,
+    linkedinUrl: undefined,
+  });
+});
+
+it("keeps the stored phone when the body does not name it", async () => {
+  await put({ address: "12 MG Road" });
+  const { data } = mockUserUpdate.mock.calls[0][0];
+  expect(data.phone).toBeUndefined();
+  expect(data.address).toBe("12 MG Road");
+});
+
 const photo = (path: string, bucket = "profile-images") =>
   publicObjectUrl("https://test.supabase.co", bucket, path);
 
