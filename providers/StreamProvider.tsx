@@ -1,6 +1,11 @@
 "use client";
 
-import { createContext, useCallback, useContext, useSyncExternalStore } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useSyncExternalStore,
+} from "react";
 import dynamic from "next/dynamic";
 import type { ConnectFailure } from "@/lib/stream/connect-failure";
 import {
@@ -59,9 +64,12 @@ export interface StreamProviderProps {
 // The connector holds the SDK + the websocket lifecycle and renders NOTHING.
 // ssr:false keeps the browser-only SDK off the server, and because it no longer
 // wraps `children`, that no longer costs the dashboard its server rendering.
-const StreamConnector = dynamic(() => import("@/providers/StreamProviderImpl"), {
-  ssr: false,
-});
+const StreamConnector = dynamic(
+  () => import("@/providers/StreamProviderImpl"),
+  {
+    ssr: false,
+  },
+);
 
 /**
  * SDK-free shell. Renders `children` DIRECTLY — server-side included — and
@@ -81,7 +89,10 @@ const StreamConnector = dynamic(() => import("@/providers/StreamProviderImpl"), 
  * The SDK's own `<Chat>` / `<StreamVideo>` contexts are mounted by the surfaces
  * that actually consume them (the Messages tabs and /meetings), not here.
  */
-const StreamProvider = ({ children, ...connectorProps }: StreamProviderProps) => {
+const StreamProvider = ({
+  children,
+  ...connectorProps
+}: StreamProviderProps) => {
   const snapshot = useSyncExternalStore(
     subscribeStreamConnection,
     getStreamConnectionSnapshot,
