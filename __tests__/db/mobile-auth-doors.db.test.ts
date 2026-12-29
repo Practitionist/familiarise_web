@@ -418,6 +418,17 @@ describe("sign-in", () => {
     expect(world.mail.map((m) => m.kind)).toEqual(["verify"]);
   });
 
+  it("leaves the tries for the code to somebody who keeps signing in unverified", async () => {
+    await register(lena);
+    for (let i = 0; i < 11; i++) {
+      expect((await refusal(await logIn(lena))).code).toBe(
+        "EMAIL_NOT_VERIFIED",
+      );
+    }
+    await runTasks();
+    expect((await verify(lena, lastCode("verify", lena))).status).toBe(200);
+  });
+
   it("stops guessing from one network after 10 wrong passwords, not the owner elsewhere", async () => {
     await customer(lena);
     for (let i = 0; i < 10; i++) await logIn(lena, "wrong-one-1");
