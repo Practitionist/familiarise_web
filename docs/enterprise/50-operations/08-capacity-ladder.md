@@ -30,13 +30,13 @@ The background jobs draw on the same pooler. The ticker calls up to 12 targets i
 
 ## 2. The ladder
 
-| Sustained concurrent users | What is expected to give                                          | What to do before it                                                                                                                          |
-| -------------------------- | ----------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Before any real money      | The Free plan has no backups                                      | Move to Supabase Pro with Micro compute                                                                                                       |
-| About 150                  | Pooler clients start to run short                                 | Move to Small compute                                                                                                                         |
+| Sustained concurrent users | What is expected to give                                          | What to do before it                                                                                                                                                       |
+| -------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Before any real money      | The Free plan has no backups                                      | Move to Supabase Pro with Micro compute                                                                                                                                    |
+| About 150                  | Pooler clients start to run short                                 | Move to Small compute                                                                                                                                                      |
 | About 300 to 500           | The first user-facing ceiling: pooler clients and round-trip time | Move the code that talks to the database to Mumbai **(planned)**, see [the planned target design](../../jobs/06-background-job-runtime-options.md#7-target-design-planned) |
-| About 10,000               | Netlify's limit on concurrent functions, then the pooler again    | Cache the heavy reads (ISR and edge), raise the Supabase compute tier and ask Netlify for a higher limit                                      |
-| About 100,000              | The stack does not survive as composed, realtime vendors included | Persistent compute, a larger database with read replicas and a read path served from a CDN                                                    |
+| About 10,000               | Netlify's limit on concurrent functions, then the pooler again    | Cache the heavy reads (ISR and edge), raise the Supabase compute tier and ask Netlify for a higher limit                                                                   |
+| About 100,000              | The stack does not survive as composed, realtime vendors included | Persistent compute, a larger database with read replicas and a read path served from a CDN                                                                                 |
 
 The owner's recorded choice for the Mumbai step is to launch on Netlify and then pick between Vercel in Mumbai and a Mumbai virtual machine after two tests.
 
