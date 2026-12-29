@@ -9,7 +9,11 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import type { Tx } from "@/lib/prisma";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { carveAccrualLeg, unreturnedPaise } from "./overage-base-carve";
+import {
+  baseAccrualOf,
+  carveAccrualLeg,
+  unreturnedPaise,
+} from "./overage-base-carve";
 import { transitionOverage } from "./overage-transitions";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,9 +66,9 @@ type ReleaseTx = Pick<
 >;
 
 /**
- * Takes off each booking's accrual the overage bases members paid after the
- * invoice was issued, which only its credit notes recorded. A booking already
- * off the invoice is left alone, and none goes below what it still accrues or
+ * Takes off each accrual, the base's own or its booking's, the overage bases
+ * members paid after the invoice was issued, which only its credit notes
+ * recorded. One already off the invoice is left alone, and none goes below what it still accrues or
  * what its refunds, one still on its way included, have returned.
  */
 async function carveMemberPaidBases(
@@ -76,13 +80,15 @@ async function carveMemberPaidBases(
     select: {
       totalPaise: true,
       overageEvent: {
-        select: { payment: { select: { parentPaymentId: true } } },
+        select: { id: true, payment: { select: { parentPaymentId: true } } },
       },
     },
   });
   for (const note of notes) {
-    const bookingId = note.overageEvent?.payment?.parentPaymentId;
-    if (!bookingId) continue;
+    const parentId = note.overageEvent?.payment?.parentPaymentId;
+    if (!note.overageEvent || !parentId) continue;
+    const own = await baseAccrualOf(tx, note.overageEvent.id, parentId);
+    const bookingId = own?.id ?? parentId;
     const accrued = await tx.paymentLeg.aggregate({
       where: {
         paymentId: bookingId,

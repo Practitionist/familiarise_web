@@ -126,7 +126,7 @@ Three settings shape the charge. The over-cap part is a slice of the real price 
 - **Surcharge.** `overageSurchargeBps` marks the over-cap part up, and GST is added on the surcharge alone, because the rest of the price already carries its tax. The payer decides the rate: an organisation's own country for `CHARGE_ORG`, the consumer country for `CHARGE_MEMBER`. In India it is 18 %.
 - **Ceiling.** When the period's over-cap total, surcharge included and tax excluded, would pass `maxOveragePerCyclePaise`, the booking is refused (402, `PROGRAM_CAP_EXHAUSTED`) whatever the behaviour, and no row is written.
 
-A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. The over-cap amount then returns to the organisation's account. On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
+A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. The over-cap amount then returns to the organisation's account, or to its next invoice when the booking was already billed. On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
 
 ## Changing a programme's terms
 

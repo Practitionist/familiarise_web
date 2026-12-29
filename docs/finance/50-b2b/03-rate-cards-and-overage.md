@@ -117,7 +117,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A wallet carve after the booking journal posted also writes `overage-carve-credit:<eventId>`; a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. That child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
 ### Lazy mentorship sessions
 
@@ -163,13 +163,32 @@ Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an 
 
 A `PENDING` member charge counts toward the ceiling, so two [jobs](../70-operations/01-scheduled-jobs.md) retire it. `sweep-abandoned-overage-charges` fails one whose order was never started, after 7 days and silently. `timeout-member-overages` fails any unpaid one after 14 days, stamps `chargeTimedOutAt` and tells the member. For a charge created on Tuesday 12 January 2027 at 14:00 IST, never started, the sweep fails it on 19 January at 15:00 IST; if the member had started paying, the timeout fails it on 27 January at 05:05 IST.
 
-Both restore the carved base to the parent in the same transaction as the `FAILED` claim:
+Both, and a charge the gateway declines, give the carved base back in the same transaction as the `FAILED` claim:
 
-- an invoice leg gets it back, unless the parent is already invoiced (then it is recorded for manual billing);
+- an invoice leg gets it back, unless the parent is already on an invoice or a draft: then [the next invoice](#the-booking-was-already-invoiced-when-the-charge-failed) carries it;
 - a wallet is debited again, and what it no longer holds becomes `ORG_RECEIVABLE` (`overage-restore:<eventId>`);
 - a `LICENSE` parent has nothing to take it, so the earnings stay held.
 
-The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A retry or a late capture carves it back out (`overage-recarve:<eventId>`), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after the parent was invoiced also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Where the base cannot be restored, an admin settles the overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
+The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A retry or a late capture carves it back out (`overage-recarve:<eventId>`), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after an issued invoice billed the base also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Only a `LICENSE` parent leaves the base with nobody, so an admin settles that overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
+
+### The booking was already invoiced when the charge failed
+
+**Decided** 29 December 2026 by the owner. **Enforced by** `restoreOverageBaseCarve`, `lowerBaseAccrualsAfterRefund` and `invoicedBaseOf` (`lib/payments/billing/overage-base-carve.ts`).
+
+An issued invoice is never changed, and a draft's lines cannot be edited, so the base waits for the organisation's next invoice as a payment of its own: a child of the booking, born `SUCCEEDED`, whose one `INVOICE_ACCRUAL` leg names the overage event in `sourceRef`. It posts `Dr ORG_RECEIVABLE / Cr DISCOUNT` (`overage-base:<childPaymentId>`) unless the session was scheduled after the booking journal, which then still holds that receivable. It carries no GST: the booking's own line already bills the tax of the full price. The rollup bills it once, like any booking. Example: a ₹3,000.00 booking, ₹2,400.00 of it already invoiced, and a member who never pays ₹600.00.
+
+| What happens next                                         | The next invoice | The organisation is credited |
+| --------------------------------------------------------- | ---------------- | ---------------------------- |
+| Nothing                                                   | ₹600.00          | none                         |
+| The member pays before it is billed                       | none             | none                         |
+| The member pays after it is billed                        | ₹600.00          | ₹600.00 on that invoice      |
+| The booking is refunded in full, or reversed, before that | none             | for the refund only          |
+| Half of a booking still running is refunded before that   | ₹300.00          | for the refund only          |
+
+- The member's money is kept in every row where they pay. A retry from the charge page is refused (409) only once an issued invoice bills the base.
+- Taking it off posts the mirror (`overage-base-off:<childPaymentId>:<amount before>`). On a draft, the draft must then be cancelled and generated again.
+- An invoice voided to re-bill, the booking's or the base's, returns both to the next rollup, less what a member paid.
+- A refund after an issued invoice billed the base leaves it billed and records `OVERAGE_BASE_INVOICED` for a credit note by hand.
 
 ### When the booking was refunded while the base was back
 

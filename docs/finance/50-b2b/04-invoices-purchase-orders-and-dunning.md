@@ -57,7 +57,7 @@ A wallet top-up raises no invoice, because the bookings it funds book their own 
 `settle-invoice-accruals` runs on the 1st of each month from 04:00 to 20:00 UTC, in slices of 10 organisations ([scheduled jobs](../70-operations/01-scheduled-jobs.md)). For each, `rollupOrgInvoiceAccruals` (`lib/payments/billing/invoice-rollup.ts`):
 
 - takes the unbilled `SUCCEEDED` payments priced while registered that carry `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` legs, netting any reversal legs a refund appended;
-- writes one line per booking with that booking's own tax, and stamps `Payment.billableToOrgInvoiceId`;
+- writes one line per booking with that booking's own tax, and one for [a member overage base left unpaid](03-rate-cards-and-overage.md#the-booking-was-already-invoiced-when-the-charge-failed) once its booking was invoiced, and stamps `Payment.billableToOrgInvoiceId`;
 - sets the due date to issue plus the organisation's `paymentTermsDays` (60 when unset);
 - draws the oldest covering purchase order.
 
@@ -79,7 +79,7 @@ The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) 
 
 **Receipt dates are India days.** `receivedOn` is a date column that keeps only the UTC day, so a capture writes the IST day of the best gateway time (`captureInstant`), as UTC midnight: the signed webhook time, else a stored event's, else the time the payment was started. An invoice paid at 23:50 IST on 31 March and settled after midnight is received on 31 March, in the financial year the money arrived. Only the last source can be a day early. `paidAt` is when we settled it. A bank date is refused only if it is after today in IST.
 
-**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue is taken off its booking first. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one with receipts `INVOICE_PART_PAID_USE_REFUND`. An e-invoice reference is not cancelled; the credit note corrects it.
+**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue is first taken off the line that billed it. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one with receipts `INVOICE_PART_PAID_USE_REFUND`. An e-invoice reference is not cancelled; the credit note corrects it.
 
 **Issue a held draft.** `POST .../invoices/[invoiceId]/issue` issues a `DRAFT`, naming a purchase order if one is required. The due date keeps the draft's terms, counted from now. It refuses a draft whose bookings changed since (`INVOICE_BOOKINGS_CHANGED`), or whose tax no longer matches the buyer's state or the LUT; cancel it and raise it again.
 

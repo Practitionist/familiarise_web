@@ -6,8 +6,9 @@
  * #812 §P0 — basePaise carve bookkeeping. FAILing a CHARGE_MEMBER side-charge
  * must return the carved basePaise to the org's parent accrual (restore);
  * the recovery edges (retry / late capture) must take it back out (recarve).
- * An already-invoiced parent must never have its leg silently diverged from
- * the issued document — those return "invoiced" for the caller to surface.
+ * A recarve whose base an issued invoice bills returns "invoiced" for the caller to
+ * surface; the restore after the parent was invoiced is
+ * `__tests__/db/enterprise/overage-base-next-invoice.db.test.ts`.
  */
 
 import { describe, expect, it, vi, type Mock } from "vitest";
@@ -108,6 +109,8 @@ function mockTx(opts: MockOpts = {}) {
       },
       payment: {
         findUnique: vi.fn().mockResolvedValue(parent),
+        // No accrual of the base's own.
+        findFirst: vi.fn().mockResolvedValue(null),
         update: paymentUpdate,
         updateMany: paymentUpdateMany,
       },
@@ -174,17 +177,6 @@ describe("restoreOverageBaseCarve", () => {
       preHoldStatus: null,
     });
     expect(last.holds.activeReasons("ce1")).toEqual([]);
-  });
-
-  it("returns invoiced (no leg writes) when the guarded parent update matches no row", async () => {
-    const m = mockTx({
-      parent: { id: "parent1", billableToOrgInvoiceId: "inv1" },
-      parentUpdateManyCount: 0,
-    });
-    await expect(
-      restoreOverageBaseCarve(m.tx, { overageEventId: "ov1" }),
-    ).resolves.toBe("invoiced");
-    expect(m.legUpdate).not.toHaveBeenCalled();
   });
 
   it.each([

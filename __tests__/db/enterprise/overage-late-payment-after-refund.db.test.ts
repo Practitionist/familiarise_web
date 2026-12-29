@@ -48,17 +48,15 @@ import prisma from "../../../lib/prisma";
 import type { Tx } from "../../../lib/prisma";
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
-import { gate, seedLearner, untilLockWaiter } from "../booking/harness";
+import { gate, untilLockWaiter } from "../booking/harness";
 import {
-  seedInvoicedMember,
-  seedWalletMember,
+  BASE,
+  CARVED,
+  SEAT,
+  seedCarvedSeat as seedCarved,
 } from "../booking/harness-overage";
 
 runAsRegisteredPlatform();
-
-const SEAT = 300_000;
-const CARVED = 240_000;
-const BASE = 60_000;
 
 /** How the organisation pays, and where its booking stands when the member's payment arrives. */
 type Rail = "wallet" | "accrual" | "draft" | "issued";
@@ -76,83 +74,9 @@ beforeEach(() => {
     }));
 });
 
-/** A ₹3,000 seat carved to ₹2,400 whose member owes ₹600, before that charge fails. */
-async function seedCarvedSeat(rail: Rail) {
-  const { userId } = await seedLearner();
-  const { orgId, billingAccountId } =
-    rail === "wallet"
-      ? await seedWalletMember(userId, 1_000_000)
-      : await seedInvoicedMember(userId);
-  const { id: programAssignmentId } =
-    await prisma.programAssignment.findFirstOrThrow({
-      where: { program: { contract: { organizationId: orgId } } },
-      select: { id: true },
-    });
-  const parent = await prisma.payment.create({
-    data: {
-      amountPaise: CARVED,
-      originalAmountPaise: SEAT,
-      paymentMethod: "NONE",
-      paymentIntent: `org_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
-      gstRegime: "REGISTERED",
-      userId,
-      organizationId: orgId,
-      billingAccountId,
-      legs: {
-        create: {
-          source: rail === "wallet" ? "WALLET" : "INVOICE_ACCRUAL",
-          amountPaise: CARVED,
-        },
-      },
-    },
-    select: { id: true },
-  });
-  const side = await prisma.payment.create({
-    data: {
-      amountPaise: BASE,
-      originalAmountPaise: BASE,
-      paymentMethod: "CARD",
-      paymentIntent: `order_dbtier_${randomUUID()}`,
-      paymentGateway: "RAZORPAY",
-      paymentStatus: "PENDING",
-      userId,
-      organizationId: orgId,
-      parentPaymentId: parent.id,
-      legs: { create: { source: "CARD", amountPaise: BASE } },
-    },
-    select: { id: true, paymentIntent: true },
-  });
-  const event = await prisma.overageEvent.create({
-    data: {
-      programAssignment: { connect: { id: programAssignmentId } },
-      bookingUtilization: {
-        create: {
-          programAssignmentId,
-          paymentId: parent.id,
-          priceAtBookingPaise: SEAT,
-          wasOverage: true,
-        },
-      },
-      overageBehavior: "CHARGE_MEMBER",
-      basePaise: BASE,
-      marginalPaise: BASE,
-      payment: { connect: { id: side.id } },
-    },
-    select: { id: true },
-  });
-  return {
-    userId,
-    orgId,
-    billingAccountId,
-    parentId: parent.id,
-    sideId: side.id,
-    sideOrder: side.paymentIntent,
-    eventId: event.id,
-  };
-}
-type Seat = Awaited<ReturnType<typeof seedCarvedSeat>>;
+const seedCarvedSeat = (rail: Rail) =>
+  seedCarved(rail === "wallet" ? "WALLET" : "INVOICE_ACCRUAL");
+type Seat = Awaited<ReturnType<typeof seedCarved>>;
 
 /** The monthly run bills the restored seat at ₹3,000; without a registered address it stays a draft. */
 async function invoiceSeat(seat: Seat, status: "DRAFT" | "ISSUED") {

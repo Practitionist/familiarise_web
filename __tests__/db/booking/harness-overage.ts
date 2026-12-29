@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../../lib/prisma";
-import { HOUR_MS } from "./harness";
+import { HOUR_MS, seedLearner } from "./harness";
 import { learnerSeat } from "../seed";
 
 const DAY_MS = 24 * HOUR_MS;
@@ -126,6 +126,86 @@ export async function seedInvoicedMember(userId: string) {
   return { orgId, billingAccountId };
 }
 
+export const SEAT = 300_000;
+export const CARVED = 240_000;
+export const BASE = 60_000;
+
+/** A ₹3,000 seat carved to ₹2,400 whose member owes ₹600, before that charge fails. */
+export async function seedCarvedSeat(rail: "WALLET" | "INVOICE_ACCRUAL") {
+  const { userId } = await seedLearner();
+  const { orgId, billingAccountId } =
+    rail === "WALLET"
+      ? await seedWalletMember(userId, 1_000_000)
+      : await seedInvoicedMember(userId);
+  const { id: programAssignmentId } =
+    await prisma.programAssignment.findFirstOrThrow({
+      where: { program: { contract: { organizationId: orgId } } },
+      select: { id: true },
+    });
+  const parent = await prisma.payment.create({
+    data: {
+      amountPaise: CARVED,
+      originalAmountPaise: SEAT,
+      paymentMethod: "NONE",
+      paymentIntent: `org_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      gstRegime: "REGISTERED",
+      userId,
+      organizationId: orgId,
+      billingAccountId,
+      legs: {
+        create: {
+          source: rail,
+          amountPaise: CARVED,
+        },
+      },
+    },
+    select: { id: true },
+  });
+  const side = await prisma.payment.create({
+    data: {
+      amountPaise: BASE,
+      originalAmountPaise: BASE,
+      paymentMethod: "CARD",
+      paymentIntent: `order_dbtier_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "PENDING",
+      userId,
+      organizationId: orgId,
+      parentPaymentId: parent.id,
+      legs: { create: { source: "CARD", amountPaise: BASE } },
+    },
+    select: { id: true, paymentIntent: true },
+  });
+  const event = await prisma.overageEvent.create({
+    data: {
+      programAssignment: { connect: { id: programAssignmentId } },
+      bookingUtilization: {
+        create: {
+          programAssignmentId,
+          paymentId: parent.id,
+          priceAtBookingPaise: SEAT,
+          wasOverage: true,
+        },
+      },
+      overageBehavior: "CHARGE_MEMBER",
+      basePaise: BASE,
+      marginalPaise: BASE,
+      payment: { connect: { id: side.id } },
+    },
+    select: { id: true },
+  });
+  return {
+    userId,
+    orgId,
+    billingAccountId,
+    parentId: parent.id,
+    sideId: side.id,
+    sideOrder: side.paymentIntent,
+    eventId: event.id,
+  };
+}
 /** A card-paid parent's unpaid ₹236 member overage (₹200 surcharge and its GST), as allocation records one. */
 export async function seedUnpaidMemberOverage(
   parent: { id: string; amountPaise: number },

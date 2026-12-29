@@ -14,10 +14,10 @@
  * as DISCOUNT, so the member's base reverses that discount; the org is credited nothing.
  * Reconcile (OVERAGE_SETTLEMENT_MISMATCH) asserts every CHARGED event has that txn.
  *
- * The one exception is the FAILED→CHARGED late capture whose parent had already
- * rolled onto an org invoice while the base sat restored: `recarveOverageBase`
- * declines to touch an issued document, so the org already owes the base on that
- * invoice. See `neutraliseInvoicedOverageBase` for the correction.
+ * The one exception is the FAILED→CHARGED late capture whose restored base an
+ * issued org invoice already bills: `recarveOverageBase` declines to touch an
+ * issued document, so the org already owes the base on that invoice. See
+ * `neutraliseInvoicedOverageBase` for the correction.
  */
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
@@ -28,6 +28,7 @@ import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import {
+  invoicedBaseOf,
   recarveOverageBase,
   releaseOverageHeldParentEarnings,
   restoredBaseWasRefunded,
@@ -45,6 +46,8 @@ import {
   autoRefundPendingDescription,
   unreturnedCaptureWhere,
 } from "@/lib/payments/webhooks/auto-refund-marker";
+
+type InvoicedBase = NonNullable<Awaited<ReturnType<typeof invoicedBaseOf>>>;
 
 type OverageTxOutcome =
   | { kind: "settled"; sideId: string }
@@ -137,43 +140,18 @@ async function checkFastPathSettledOverage(
   return true;
 }
 
+/** Takes the restored base back; answers the invoice to credit when an issued one already bills it. */
 async function resolveInvoicedBaseAfterRecarve(
   tx: Tx,
   sideId: string,
   organizationId: string | null,
   paymentIntentId: string,
-): Promise<{
-  basePaise: number;
-  invoiceId: string;
-  overageEventId: string;
-  supplyPaymentId: string;
-} | null> {
+): Promise<InvoicedBase | null> {
   const recarve = await recarveOverageBase(tx, { sidePaymentId: sideId });
   if (recarve !== "invoiced") return null;
 
-  const ctx = await tx.overageEvent.findFirst({
-    where: { paymentId: sideId },
-    select: {
-      id: true,
-      basePaise: true,
-      payment: {
-        select: {
-          parentPayment: {
-            select: { id: true, billableToOrgInvoiceId: true },
-          },
-        },
-      },
-    },
-  });
-  const parent = ctx?.payment?.parentPayment;
-  if (ctx && parent?.billableToOrgInvoiceId && ctx.basePaise > 0) {
-    return {
-      basePaise: ctx.basePaise,
-      invoiceId: parent.billableToOrgInvoiceId,
-      overageEventId: ctx.id,
-      supplyPaymentId: parent.id,
-    };
-  }
+  const billed = await invoicedBaseOf(tx, { sidePaymentId: sideId });
+  if (billed) return billed;
   await recordSystemErrorSafe({
     db: tx,
     organizationId,
@@ -360,12 +338,7 @@ async function settleOverageSidePaymentInTx(
   }
 
   const settledAt = new Date();
-  let invoicedBase: {
-    basePaise: number;
-    invoiceId: string;
-    overageEventId: string;
-    supplyPaymentId: string;
-  } | null = null;
+  let invoicedBase: InvoicedBase | null = null;
   let moved = await transitionOverage(
     tx,
     { paymentId: side.id },
@@ -508,14 +481,10 @@ export async function handleOverageMemberSuccess(
 
 async function neutraliseInvoicedOverageBase(
   tx: Tx,
-  args: {
+  args: InvoicedBase & {
     sidePaymentId: string;
     organizationId: string | null;
     paymentIntentId: string;
-    basePaise: number;
-    invoiceId: string;
-    overageEventId: string;
-    supplyPaymentId: string;
   },
 ): Promise<void> {
   const {
@@ -640,19 +609,7 @@ export async function handleOverageMemberFailure(
     if (failed.count === 0) return;
     const moved = await transitionOverage(tx, { paymentId: side.id }, "FAILED");
     if (moved > 0) {
-      const restore = await restoreOverageBaseCarve(tx, {
-        sidePaymentId: side.id,
-      });
-      if (restore === "invoiced") {
-        await recordSystemErrorSafe({
-          db: tx,
-          organizationId: null,
-          category: "OVERAGE",
-          summary: `Failed overage side-payment ${side.id}: basePaise not restorable — parent already invoiced; manual billing adjustment needed`,
-          err: new Error("OVERAGE_BASE_RESTORE_AFTER_INVOICE"),
-          context: { sidePaymentId: side.id, paymentIntentId },
-        });
-      }
+      await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
     }
   });
 }

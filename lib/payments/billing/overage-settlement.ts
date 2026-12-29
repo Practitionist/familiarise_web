@@ -902,8 +902,7 @@ async function recordOrgOverageCharge(
  * Settle a FAILED member overage the org will now pay: its base and surcharge
  * accrue to the org's next rollup through a CHARGE_ORG child accrual, the
  * member's event is closed as REVERSED, and the parent's OVERAGE hold is
- * released. Only for a parent the base could not be restored onto: an
- * already-invoiced INVOICE_ACCRUAL parent or a LICENSE parent.
+ * released. Only for a LICENSE parent, the one that has nothing to take the base.
  */
 export async function settleFailedMemberOverageAsOrg(
   tx: Tx,
@@ -936,7 +935,6 @@ export async function settleFailedMemberOverageAsOrg(
               id: true,
               userId: true,
               paymentGateway: true,
-              billableToOrgInvoiceId: true,
               legs: { select: { source: true } },
               appointment: { select: { appointmentType: true } },
             },
@@ -965,14 +963,10 @@ export async function settleFailedMemberOverageAsOrg(
     );
   }
   const parent = event.bookingUtilization.payment;
-  const sources = new Set(parent.legs.map((l) => l.source));
-  const licensed = sources.has("LICENSE");
-  const invoicedAccrual =
-    sources.has("INVOICE_ACCRUAL") && parent.billableToOrgInvoiceId !== null;
-  if (!licensed && !invoicedAccrual) {
+  if (!parent.legs.some((leg) => leg.source === "LICENSE")) {
     throw new OpsRefusal(
       "OVERAGE_BASE_RESTORABLE",
-      "This overage's base went back to the org's own accrual; there is nothing to settle.",
+      "This overage's base already went back to the organisation; there is nothing to settle.",
     );
   }
 
@@ -997,7 +991,7 @@ export async function settleFailedMemberOverageAsOrg(
     event.surchargePaise,
   );
   const baseTaxPaise =
-    licensed && parent.appointment?.appointmentType !== "MENTORSHIP"
+    parent.appointment?.appointmentType !== "MENTORSHIP"
       ? includedTaxPaise(event.basePaise)
       : 0;
   const accrualPaise = event.basePaise + event.surchargePaise;
