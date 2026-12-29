@@ -363,6 +363,20 @@ it("a fourth Check again in a day is refused with when to try again, and starts 
   );
 });
 
+it("only the press that asks the bank counts towards the day, not the ones that lose to it", async () => {
+  const id = await addExpertAccount();
+  mockLimit.left = 3;
+  mockLimit.asked.length = 0;
+  const started = mockStarted.length;
+
+  const statuses = (
+    await Promise.all([checkAgain(id), checkAgain(id), checkAgain(id)])
+  ).map((res) => res.status);
+
+  expect(statuses).toContain(200);
+  expect(mockLimit.asked).toHaveLength(mockStarted.length - started);
+});
+
 describe("the waits an administrator lists", () => {
   const longAgo = (hours: number) => new Date(Date.now() - hours * HOUR_MS);
   const asAdmin = async () => {

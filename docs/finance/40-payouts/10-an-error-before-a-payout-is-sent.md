@@ -22,7 +22,7 @@ On the expert rail a refusal is an `UnsentPayoutRefusal`; every other error befo
 
 ## Why it cannot be sent twice
 
-- The release is one conditional update. It matches only the claim this run made (`dailyCapAdmittedAt`), with no gateway id and no start mark, so it never undoes another run's claim or a payout whose request may have left.
+- The release is one conditional update. It matches only the claim this run made (`dailyCapAdmittedAt`), with no gateway id and the start mark this run knows of: none before the mark is written, or the time it wrote. So it never undoes another run's claim or a payout whose request may have left.
 - If the start mark committed but its reply was lost, the release matches nothing. The payout stays `PROCESSING`, and the stuck-payout job asks RazorpayX before it sends again.
 - Every send of one payout carries the same idempotency key.
 - If the release cannot be written either, the payout stays claimed for the stuck-payout job. A payout found claimed and never staged for the third time is still [failed](07-failed-and-lost-payouts.md#retry-in-place).

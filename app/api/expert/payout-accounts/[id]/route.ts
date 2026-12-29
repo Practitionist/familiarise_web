@@ -87,8 +87,6 @@ async function handleReverify(account: PayoutAccountRecord) {
   // Another reverify is asking the bank; its answer stands, so this one waits its turn.
   const observed = account.pendingValidationId;
   if (isLiveValidationReservation(observed)) return accountChanged();
-  const limited = await applyRateLimit(payoutAccountCheckLimiter, account.id);
-  if (limited) return checkedTooOften(limited);
   // The wait the account holds is swapped, never cleared: a reservation takes its place by
   // compare-and-set on the state read, so an earlier answer writes nothing while the bank is asked.
   const reservation = newValidationReservation();
@@ -115,19 +113,8 @@ async function handleReverify(account: PayoutAccountRecord) {
   };
   const readValidation = (id: string) =>
     getRazorpayPayoutsService().fetchFundAccountValidation(id);
-
-  let validation: Awaited<
-    ReturnType<
-      ReturnType<typeof getRazorpayPayoutsService>["validateBankAccount"]
-    >
-  >;
-  try {
-    validation = await getRazorpayPayoutsService().validateBankAccount(
-      account.razorpayFundAccId,
-      { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
-    );
-  } catch (err) {
-    // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
+  // With no replacement the earlier wait comes back, and an answer it missed is read once.
+  const restoreEarlierWait = async () => {
     await prisma.payoutAccount.updateMany({
       where: held,
       data: {
@@ -143,6 +130,26 @@ async function handleReverify(account: PayoutAccountRecord) {
         earlier,
       );
     }
+  };
+  // Counted only by the press that holds the reservation, so presses that lose it cost no check.
+  const limited = await applyRateLimit(payoutAccountCheckLimiter, account.id);
+  if (limited) {
+    await restoreEarlierWait();
+    return checkedTooOften(limited);
+  }
+
+  let validation: Awaited<
+    ReturnType<
+      ReturnType<typeof getRazorpayPayoutsService>["validateBankAccount"]
+    >
+  >;
+  try {
+    validation = await getRazorpayPayoutsService().validateBankAccount(
+      account.razorpayFundAccId,
+      { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
+    );
+  } catch (err) {
+    await restoreEarlierWait();
     console.error("[payout-account] reverify failed:", err);
     return NextResponse.json(
       {
