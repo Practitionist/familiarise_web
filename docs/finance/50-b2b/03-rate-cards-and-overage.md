@@ -85,7 +85,23 @@ A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`co
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
 4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
 
-`GET /api/organizations/[orgId]/checkout/overage-preview` shows the result before Pay, and checkout decides. A charging behaviour needs a positive ceiling, checked when the programme is saved.
+A charging behaviour needs a positive ceiling, checked when the programme is saved.
+
+### The quote before Pay
+
+`GET /api/organizations/[orgId]/checkout/overage-preview` tells the member, before Pay, what the booking will cost past the limit, or that it will be refused. Checkout still decides. `quoteOrgBooking` prices the booking with the functions checkout uses, so the two agree:
+
+| Booking                 | Price metered                                                                        | Sessions counted          |
+| ----------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
+| Consultation or webinar | The list price, less the code applied on the page, plus GST                          | 1                         |
+| Class                   | The same, on the price of the sessions a seat is sold now                            | The sessions sold         |
+| Mentorship              | The list price without GST, which is what the allocator meters as it places sessions | Every session of the plan |
+
+**Example.** A ₹2,000.00 consultation is ₹2,360.00 with GST. A credit pool with ₹1,360.00 left covers that much, so ₹1,000.00 is over. With a 10 % surcharge of ₹100.00 and its ₹18.00 GST, the page says "You pay ₹1,118" and the charge is ₹1,118.00.
+
+- The surcharge's GST follows whoever pays it: a member is always in India, an organisation is where it is registered.
+- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks.
+- A mentorship's quote assumes every session is placed in this cycle. Sessions placed in a later cycle count toward that cycle's limit.
 
 ### What each rail does
 
@@ -170,7 +186,7 @@ The base goes back to the organisation, less what the booking's refunds already 
 | Rate card resolution and bump       | `lib/api/organizations/rate-card.ts`, `app/api/organizations/[orgId]/rate-cards/route.ts`                                                      |
 | Split arithmetic, earnings rows     | `lib/payments/payouts/earnings-service.ts`                                                                                                     |
 | Platform fee                        | `lib/payments/pricing/platform-fee.ts`                                                                                                         |
-| Overage calculator and preview      | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`                                                                   |
+| Overage calculator and preview      | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`, `lib/payments/checkout/org-quote.ts`                             |
 | Recording, carve and member payment | `lib/payments/billing/overage-settlement.ts`, `lib/payments/billing/overage-base-carve.ts`, `lib/payments/webhooks/overage-handlers.ts`        |
 | Mentorship metering                 | `lib/booking/allocation/commit/mentorship-cap.ts`                                                                                              |
 | State moves and jobs                | `lib/payments/billing/overage-transitions.ts`, `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |

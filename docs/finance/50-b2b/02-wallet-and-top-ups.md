@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Wallet and top-ups
@@ -35,7 +35,9 @@ stateDiagram-v2
 
 **Start.** `POST /api/organizations/[orgId]/billing-account/wallet/top-ups` needs `billing.manage` on an `ACTIVE` sponsor whose account is `WALLET` (409 otherwise), and at least ₹100.00 (10,000 paise). It writes the `PENDING` row before it asks Razorpay for an order, and a failed order call deletes that row. A call that timed out may still create an order at Razorpay with no row left, so an unknown order in the dashboard is possible. The errors are 503 when no gateway key is set and 502 for a failed order call. An optional `clientIdempotencyKey` (a UUID) replays the same order instead of minting a second; the key is global, so another organisation's key is a 409, and two live requests on one key answer `TOPUP_IN_PROGRESS`. A replay on a paid or abandoned top-up is 409 `TOPUP_NOT_PENDING`.
 
-The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the dialog ends on "Top-up pending" without offering Continue again. An abort the page itself caused closes the dialog and shows nothing.
+The wallet tab (`WalletTab.tsx`) keeps one key while the amount and dialog stay the same, so pressing Continue again for ₹1,500.00 after a lost reply mints no second order; it starts a new key after `TOPUP_NOT_PENDING`. After payment it calls `verify` and polls that one top-up. No read failure is a verdict: a timeout or a 5xx reads as not settled, and the page says "We have your payment" without offering Continue again. An abort the page itself caused shows nothing.
+
+The Add money dialog closes just before Razorpay's window opens, because an open dialog covers that window and takes its first click. A failure before that, such as a blocked script, stays readable in the dialog. The payment goes on without the dialog, and its result comes as a toast. Someone who opens the dialog again meanwhile finds Continue disabled until the first payment has ended, so no second order starts; the dialog then closes.
 
 **Confirm.** `payment.captured` reaches `handleOrgPaymentSuccess` (`app/api/webhooks/utils.ts`); the `verify` route reaches the same handler, and only for a captured INR payment on the order. The handler first compares `notes.amountPaise` (built from the top-up row when one holds the order) with the captured amount, and `confirmTopUp` checks the row again. A difference writes an audit row, answers 200 and credits nothing. It also leaves the row unstamped (see [mismatches](#recovery-jobs-and-mismatched-captures)).
 

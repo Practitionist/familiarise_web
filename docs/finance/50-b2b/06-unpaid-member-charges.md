@@ -38,6 +38,18 @@ Both, and a charge the gateway declines, give the carved base back in the same t
 
 The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A charge can fail, be retried and fail again: from the second time on, each of these keys ends in `:2`, `:3` and so on. A retry or a late capture carves it back out (`overage-recarve:<eventId>` on a wallet, `overage-base-off:<eventId>` on an invoice leg), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after an issued invoice billed the base also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`), and takes the base off the payment that billed it. A retry after the base was billed is refused (409). Only a `LICENSE` parent leaves the base with nobody, so an admin settles that overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
 
+## A late payment whose webhook was lost
+
+A member can pay a charge we have already closed, and Razorpay's webhook for it can be lost. `reconcile-payment-status` reads the closed order again for 72 hours and hands the capture to `handleOverageMemberSuccess`, the function the webhook calls, so the result is the same as if the webhook had come:
+
+| When the ₹600.00 arrives                                           | What happens to it                                                      |
+| ------------------------------------------------------------------ | ----------------------------------------------------------------------- |
+| The base is back on the organisation's booking, and there is room  | Kept, and taken off the booking again                                   |
+| An issued invoice already bills the base                           | Kept, and the organisation gets a ₹600.00 credit note                   |
+| The booking's refunds left no room for it, or the charge is closed | Returned to the member in full, once                                    |
+| Razorpay shows part of it refunded already                         | Left alone and listed in the run's `errors`, for a refund by hand       |
+| It is not in INR                                                   | Parked in System health, Backlog, for a person; the charge stays unpaid |
+
 ## Each payer is billed and refunded for its own part
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `owedBasePaise` and `takeCreditedBaseOff` (`lib/payments/billing/overage-base-carve.ts`).
@@ -108,6 +120,7 @@ The organisation bears the ₹200.00 that was not refunded. The simple rule was 
 | ------------------------------------------- | ----------------------------------------------------------------------------------------------- |
 | Putting a base back and taking it off again | `lib/payments/billing/overage-base-carve.ts`                                                    |
 | The member's payment, on time or late       | `lib/payments/webhooks/overage-handlers.ts`, `app/api/overage/[overageEventId]/order/route.ts`  |
+| A late payment whose webhook was lost       | `scripts/payments/reconcile-payment-status.ts` (`settleClosedSidePayment`)                      |
 | The two jobs                                | `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |
 | Refunds and credit notes                    | `lib/payments/operations/refund.ts`                                                             |
 | Voiding an invoice to bill again            | `lib/payments/billing/invoice-bookings-release.ts`                                              |

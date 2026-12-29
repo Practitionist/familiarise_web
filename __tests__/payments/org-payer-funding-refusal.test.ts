@@ -9,11 +9,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    webinarPlan: {
-      findFirst: vi.fn(async function () {
-        return { pricePaise: 50_000 };
-      }),
-    },
     billingAccount: { findUnique: vi.fn() },
     programAssignment: { findFirst: vi.fn() },
     organization: { findUnique: vi.fn() },
@@ -22,7 +17,13 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireOrgAccess: vi.fn(async function () {
-    return { member: { id: "m_1" } };
+    return { session: { user: { id: "u_1" } }, member: { id: "m_1" } };
+  }),
+}));
+// The price is pinned on Postgres, against what checkout charges.
+vi.mock("@/lib/payments/checkout/org-quote", () => ({
+  quoteOrgBooking: vi.fn(async function () {
+    return { bookingPricePaise: 59_000, engagementsConsumed: 1 };
   }),
 }));
 vi.mock("@/lib/payments/billing/overage-preview", () => ({
