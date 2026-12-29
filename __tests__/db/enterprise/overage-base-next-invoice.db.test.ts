@@ -436,6 +436,46 @@ it("a session scheduled after the booking was journalled is owed once, however o
   expect(await bill(seat)).toMatchObject({ totalPaise: BASE });
 });
 
+// Postgres rolls back whoever's one-second deadlock check runs once both wait on each other.
+it.each([
+  ["the retry", 0],
+  ["the cancel", 1_300],
+])(
+  "the member retries while the organisation cancels the draft: both go through, with %s rolled back first",
+  async (_victim, waitMs) => {
+    const seat = await seedCarvedSeat("INVOICE_ACCRUAL");
+    await registerOrg(seat, "DRAFT");
+    await fail(seat);
+    const { invoiceId, totalPaise } = await bill(seat);
+    expect(totalPaise).toBe(SEAT);
+    const parked = gate();
+    const holder = prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "Organization" WHERE id = ${seat.orgId}::uuid FOR UPDATE`;
+        await parked.park();
+      },
+      { timeout: 20_000 },
+    );
+    await parked.arrived;
+    // The cancel stops at its audit row with the invoice in its hands; the retry then holds the booking and waits for the invoice.
+    const cancelled = cancelDraft(seat, invoiceId!);
+    await untilLockWaiter();
+    const retried = retry(seat);
+    await untilLockWaiter(5_000, 2);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+    parked.open();
+    await holder;
+
+    expect((await cancelled).status).toBe(200);
+    expect((await retried).status).toBe(200);
+    expect((await stateOf(seat)).charge).toBe("PENDING");
+    expect(await bill(seat)).toMatchObject({
+      billedPaymentCount: 1,
+      totalPaise: CARVED,
+    });
+  },
+);
+
 describe("the booking's invoice is voided to bill again", () => {
   it("bills the booking and the base together, once each", async () => {
     const seat = await invoicedSeat();
