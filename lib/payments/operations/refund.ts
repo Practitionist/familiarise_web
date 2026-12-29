@@ -2706,7 +2706,12 @@ export async function mintInvoiceRefundCreditNote(
   ),
 ): Promise<OrgCreditNoteMintResult> {
   // Idempotent on whichever trigger raised it (each is unique).
-  const known = { id: true, totalPaise: true } as const;
+  const known = {
+    id: true,
+    totalPaise: true,
+    subtotalPaise: true,
+    unreversedTaxPaise: true,
+  } as const;
   const existing = params.overageEventId
     ? await tx.creditNote.findFirst({
         where: {
@@ -2722,7 +2727,13 @@ export async function mintInvoiceRefundCreditNote(
         select: known,
       });
   if (existing) {
-    return { creditNoteId: existing.id, totalPaise: existing.totalPaise };
+    const { id, totalPaise, subtotalPaise, unreversedTaxPaise } = existing;
+    return {
+      creditNoteId: id,
+      totalPaise,
+      taxPaise: totalPaise - subtotalPaise,
+      unreversedTaxPaise,
+    };
   }
 
   const invoice = await tx.organizationInvoice.findUnique({
