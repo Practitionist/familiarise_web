@@ -12,29 +12,34 @@ import {
 } from "@prisma/client";
 import prisma from "../../../lib/prisma";
 import { raceBehindLock, seedUser, settledValues } from "../seed";
-import { seedHost } from "../booking/harness";
+import { isTransientTransactionAbort } from "../../../lib/db/serializable-retry";
+import { gate, seedHost } from "../booking/harness";
 import { seedWebinar } from "../booking/harness-seats";
 
 const lockPlanRow = (planId: string) =>
   Prisma.sql`SELECT id FROM "WebinarPlan" WHERE id = ${planId} FOR NO KEY UPDATE`;
 
-async function invite(
+type Terms = { role?: CollaboratorRole; revenueShareBps?: number };
+
+function invitation(
   planId: string,
   expertProfileId: string,
-  terms: { role?: CollaboratorRole; revenueShareBps?: number } = {},
+  { role = "GUEST_SPEAKER", revenueShareBps = 1000 }: Terms = {},
 ) {
-  const role = terms.role ?? "GUEST_SPEAKER";
-  return prisma.collaborator.create({
-    data: {
-      expertProfileId,
-      collaboratorType: "WEBINAR",
-      webinarPlanId: planId,
-      role,
-      tier: role === "CO_HOST" ? "PRESENTER" : "CREW",
-      revenueShareBps: terms.revenueShareBps ?? 1000,
-    },
-  });
+  return {
+    expertProfileId,
+    collaboratorType: "WEBINAR" as const,
+    webinarPlanId: planId,
+    role,
+    tier: role === "CO_HOST" ? ("PRESENTER" as const) : ("CREW" as const),
+    revenueShareBps,
+  };
 }
+
+const invite = (planId: string, expertProfileId: string, terms?: Terms) =>
+  prisma.collaborator.create({
+    data: invitation(planId, expertProfileId, terms),
+  });
 
 const move = (id: string, status: CollaboratorStatus) =>
   prisma.collaborator.update({ where: { id }, data: { status } });
@@ -377,6 +382,44 @@ describe("the team and share caps", () => {
       }),
     ).rejects.toThrow(/9000 basis points/);
   });
+
+  it.each(["RepeatableRead", "Serializable"] as const)(
+    "holds for a %s writer whose snapshot is older than the invitation it waited for",
+    async (isolationLevel) => {
+      const { planId, invitees } = await seedPlanAndExperts(4);
+      for (const expert of invitees.slice(0, 2)) {
+        await invite(planId, expert.expertProfileId);
+      }
+      const seen = gate();
+      const late = prisma.$transaction(
+        async (tx) => {
+          await tx.collaborator.count({ where: { webinarPlanId: planId } });
+          await seen.park();
+          return tx.collaborator.create({
+            data: invitation(planId, invitees[3].expertProfileId),
+          });
+        },
+        { isolationLevel, timeout: 20_000 },
+      );
+      await seen.arrived;
+      await invite(planId, invitees[2].expertProfileId);
+      seen.open();
+
+      const refusal = await late.then(
+        () => null,
+        (error: unknown) => error,
+      );
+      expect(isTransientTransactionAbort(refusal)).toBe(true);
+      expect(
+        await prisma.collaborator.count({
+          where: {
+            webinarPlanId: planId,
+            status: { in: ["PENDING", "ACCEPTED"] },
+          },
+        }),
+      ).toBe(3);
+    },
+  );
 
   it("commits exactly one of two simultaneous invitations that together pass 9000", async () => {
     const { planId, invitees } = await seedPlanAndExperts(2);

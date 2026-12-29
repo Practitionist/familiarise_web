@@ -45,6 +45,10 @@ vi.mock("@/lib/db/serializable-retry", () => ({
 vi.mock("@/lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: (...args: unknown[]) => mockReadHolding(...args),
 }));
+const mockPark = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/payments/webhooks/unapplied-capture", () => ({
+  parkUnappliedCapture: (...args: unknown[]) => mockPark(...args),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: (...args: unknown[]) => mockApplyCapture(...args),
   invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
@@ -63,6 +67,7 @@ vi.mock("@/lib/email", () => ({
 }));
 
 import { runDunning } from "@/jobs/billing/dunning";
+import { ForeignCaptureError } from "@/lib/payments/validation/currency-guards";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 
 const candidate = {
@@ -128,6 +133,27 @@ it("recovers a lost capture through canonical settlement before suspension", asy
   );
   expect(mockTx.organizationInvoice.updateMany).not.toHaveBeenCalled();
   expect(mockNotify).not.toHaveBeenCalled();
+});
+
+it("parks a capture not in INR and holds the suspension for a person", async () => {
+  const captures = [{ paymentId: "pay_usd", amount: 900, currency: "USD" }];
+  mockReadHolding.mockRejectedValue(
+    new ForeignCaptureError("order_1", captures),
+  );
+
+  expect(await runDunning({ limit: 5 })).toMatchObject({
+    suspended: 0,
+    failed: 1,
+  });
+  expect(mockPark).toHaveBeenCalledWith(
+    mockTx,
+    expect.objectContaining({
+      gatewayPaymentId: "pay_usd",
+      currency: "USD",
+      reason: "NOT_INR",
+    }),
+  );
+  expect(mockApplyCapture).not.toHaveBeenCalled();
 });
 
 it("starts the suspension admission budget after reminder work", async () => {
