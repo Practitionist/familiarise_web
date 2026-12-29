@@ -93,6 +93,7 @@ function refusedSetup(id: string, last4: string): PayoutSetup {
     isVerified: false,
     nameCheck: "REFUSED",
     nameReview: null,
+    bankRefused: false,
     isDefault: true,
     createdAt: new Date("2026-12-01T00:00:00Z"),
   };

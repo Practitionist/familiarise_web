@@ -3,7 +3,7 @@
  * sessions, and waits while one of those has no verdict or no refund yet. A seat that waits does not keep the
  * release job from the classes behind it.
  */
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import "./harness-guard-mocks";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
@@ -14,7 +14,8 @@ import {
 } from "../../../lib/payments/payouts/class-seat-pay";
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
-import { sweepOwed } from "./harness-ban";
+import { seedHost } from "./harness";
+import { banLearner, sweepOwed } from "./harness-ban";
 import {
   accrue,
   classWithSeat,
@@ -25,9 +26,13 @@ import {
   realRefundsEachTest,
   ruled,
   rulesHeld,
+  soloClassWithSeat,
 } from "./harness-class-pay";
+import { refundDoor } from "./harness-edges";
 import { sessionHeldDaysAgo } from "./harness-release-doors";
+import { refundedPaise } from "./harness-refunds";
 import { leaveAsShown } from "./harness-seat-leave";
+import { openHostVoid, windowCloses } from "./harness-verdicts";
 
 vi.mock("../../../lib/feature-flags", async () => ({
   ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
@@ -115,7 +120,7 @@ it.each([
   },
 );
 
-it("their own session ruled not held after they left takes the released share back until it is settled", async () => {
+it("their own session ruled not held after they left takes the released share back, and the learner's refund ends it", async () => {
   const w = await leftAfterOne();
   await releaseEarningsFromHold();
   await aWeekLater(w);
@@ -128,9 +133,12 @@ it("their own session ruled not held after they left takes the released share ba
     holdUntilAt: null,
   });
 
-  await ruled(w.cls, 1, "HELD");
-  await releaseEarningsFromHold();
-  expect((await orgRow(w.seat.paymentId)).holdUntilAt).not.toBeNull();
+  // The ruling owes the learner their ₹1,500, so it stands, and the refund takes the share with it.
+  await expect(ruled(w.cls, 1, "HELD")).rejects.toMatchObject({
+    code: "OUTCOME_SETTLED",
+  });
+  await sweepOwed(w.seat.paymentId);
+  expect((await orgRow(w.seat.paymentId)).status).toBe("REFUNDED");
 });
 
 it("their own session with no verdict yet keeps the share without a date", async () => {
@@ -152,6 +160,113 @@ it("their own session with no verdict yet keeps the share without a date", async
   });
   await ruled(w.cls, 1, "HELD");
   expect((await orgRow(w.seat.paymentId)).holdUntilAt).not.toBeNull();
+});
+
+describe("a learner banned over an absence nobody confirmed yet, one ₹1,500 session of theirs held", () => {
+  /** Each standing share: what is left of it, and whether it has a date. */
+  const pay = async (w: ClassWithSeat) => {
+    const experts = await expertRows(w.seat.paymentId);
+    const org = await orgRow(w.seat.paymentId);
+    return {
+      expert: experts
+        .filter((r) => r.status !== "REFUNDED")
+        .map((r) => [
+          Number(r.expertSharePaise) - Number(r.refundedSharePaise),
+          r.holdUntilAt !== null,
+        ]),
+      org: [
+        Number(org.orgSharePaise) - Number(org.refundedAmountPaise),
+        org.holdUntilAt !== null,
+      ],
+    };
+  };
+
+  async function banned(judged: "open" | "confirmed") {
+    const w = await classWithSeat({ price: 600_000 });
+    await accrue(w.seat.paymentId);
+    await rulesHeld(w.cls, 1);
+    const absent = w.cls.occurrenceIds[1];
+    await sessionHeldDaysAgo(absent, 1);
+    await openHostVoid(absent, w.seat.userId);
+    if (judged === "confirmed") await windowCloses(absent);
+    expect((await banLearner(w.seat.userId)).failures).toEqual([]);
+    await sweepOwed(w.seat.paymentId);
+    await releaseEarningsFromHold();
+    return { w, absent };
+  }
+
+  it("neither the expert's ₹900 nor the organisation's share is dated while the result is open, and the confirmation refunds the session once", async () => {
+    const { w, absent } = await banned("open");
+    expect(await refundedPaise(w.seat.paymentId)).toBe(300_000);
+    expect(await pay(w)).toEqual({
+      expert: [
+        [90_000, true],
+        [90_000, false],
+      ],
+      org: [90_000, false],
+    });
+
+    await windowCloses(absent);
+    for (let run = 0; run < 2; run += 1) {
+      await sweepOwed(w.seat.paymentId);
+      await releaseEarningsFromHold();
+    }
+    expect(await refundedPaise(w.seat.paymentId)).toBe(450_000);
+    expect(await pay(w)).toEqual({
+      expert: [[90_000, true]],
+      org: [45_000, true],
+    });
+  });
+
+  it("the absence's share stays undated when the job runs before the ban's refund is sent, on an expert's own class", async () => {
+    const w = await soloClassWithSeat(await seedHost());
+    await rulesHeld(w.cls, 1);
+    const absent = w.cls.occurrenceIds[1];
+    await sessionHeldDaysAgo(absent, 1);
+    await openHostVoid(absent, w.seat.userId);
+    refundDoor.refundBookingPayment.mockRejectedValueOnce(
+      new Error("the gateway is down"),
+    );
+    await banLearner(w.seat.userId);
+    const standing = async () =>
+      (await expertRows(w.seat.paymentId))
+        .filter((r) => r.status !== "REFUNDED")
+        .map((r) => r.holdUntilAt !== null);
+
+    await releaseEarningsFromHold();
+    expect(await standing()).toHaveLength(4);
+    await prisma.payment.update({
+      where: { id: w.seat.paymentId },
+      data: { refundOwedNextAt: null },
+    });
+    await sweepOwed(w.seat.paymentId);
+    await releaseEarningsFromHold();
+
+    expect(await standing()).toEqual([true, false]);
+  });
+
+  it("both shares are dated once it is ruled held", async () => {
+    const { w } = await banned("open");
+    await ruled(w.cls, 2, "HELD");
+    await releaseEarningsFromHold();
+    expect(await refundedPaise(w.seat.paymentId)).toBe(300_000);
+    expect(await pay(w)).toEqual({
+      expert: [
+        [90_000, true],
+        [90_000, true],
+      ],
+      org: [90_000, true],
+    });
+  });
+
+  it("an absence confirmed before the ban is in the ban's refund, so the held session's shares wait for nothing", async () => {
+    const { w } = await banned("confirmed");
+    expect(await refundedPaise(w.seat.paymentId)).toBe(450_000);
+    expect(await pay(w)).toEqual({
+      expert: [[90_000, true]],
+      org: [45_000, true],
+    });
+  });
 });
 
 it("a seat that waits for its refund does not keep the job from a later class", async () => {

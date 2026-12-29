@@ -667,6 +667,7 @@ async function stampRemovalRefundTx(
     payment,
     releasedAt: target.removedAt,
     cause: "conduct-removal-lapse",
+    openVoidsWait: true,
   });
   if (!owed) return null;
   const marker: RefundOwedMarker = {

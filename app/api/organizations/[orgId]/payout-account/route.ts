@@ -21,10 +21,11 @@ import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
 } from "@/lib/payments/payouts/razorpay-payouts";
-import { transitionOrgPayoutAccount } from "@/lib/enterprise/transitions";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import { PAYOUT_ACCOUNT_COOLING_OFF_MS } from "@/lib/payments/payouts/payout-requirements";
 import {
+  applyAwaitedOrgAnswerIfReady,
+  recordOrgAccountValidation,
   prepareAccountChangedNotice,
   sendAccountChangedNotice,
   stageAccountChangedNotice,
@@ -91,9 +92,8 @@ export async function GET(
 }
 
 /**
- * Creates the contact and fund account, runs the penny drop, binds the ids to
- * the bank-detail revision, and verifies via the guarded CAS on "valid". All
- * failures are non-fatal by design.
+ * Creates the contact and fund account, runs the penny drop, binds the ids and the wait on that validation
+ * to the bank-detail revision, and writes its answer when it is already known. All failures are non-fatal by design.
  */
 async function provisionAndVerifyOrgPayoutAccount(ctx: {
   orgId: string;
@@ -104,7 +104,6 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
   billingEmail: string;
   ifscCode: string | null;
   accountNumber: string;
-  last4: string;
 }): Promise<void> {
   const {
     orgId,
@@ -115,7 +114,6 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
     billingEmail,
     ifscCode,
     accountNumber,
-    last4,
   } = ctx;
   if (!isRazorpayPayoutsConfigured() || !ifscCode) return;
 
@@ -138,33 +136,31 @@ async function provisionAndVerifyOrgPayoutAccount(ctx: {
     });
     const validation = await svc.validateBankAccount(fund.id);
 
-    // Bind BOTH writes to the bank-detail revision this request created: a
-    // second PUT landing while our Razorpay calls are in flight must never
-    // receive stale ids or an unearned VERIFIED stamp.
-    await prisma.organizationPayoutAccount.updateMany({
+    // Bound to the bank-detail revision this request created: a second save landing meanwhile keeps its own
+    // ids and its own wait. From here only this validation's answer, now or by webhook, is written.
+    const { count } = await prisma.organizationPayoutAccount.updateMany({
       where: { id: upsertedId, version: upsertedVersion },
       data: {
         razorpayContactId: contact.id,
         razorpayFundAccountId: fund.id,
+        pendingValidationId: validation.id,
+        pendingValidationAt: new Date(),
       },
     });
-    if (validation.accountStatus === "valid") {
-      await prisma.$transaction(async (tx) => {
-        await transitionOrgPayoutAccount(tx, {
-          where: { id: upsertedId, version: upsertedVersion },
-          to: "VERIFIED",
-          data: { verifiedAt: new Date() },
-          audit: {
-            organizationId: orgId,
-            actorOrgMembershipId,
-            category: "PAYOUT",
-            action: AUDIT_ACTIONS.PAYOUT.PAYOUT_ACCOUNT_UPDATED,
-            description: "Payout account verified via RazorpayX penny-drop",
-            details: { fundAccountId: fund.id, last4 },
-          },
-        });
-      });
+    if (count === 0) return;
+    if (validation.accountStatus === "unknown") {
+      await applyAwaitedOrgAnswerIfReady(
+        (id) => svc.fetchFundAccountValidation(id),
+        upsertedId,
+        validation.id,
+      );
+      return;
     }
+    await recordOrgAccountValidation(
+      { id: upsertedId, pendingValidationId: validation.id },
+      validation.accountStatus === "valid",
+      actorOrgMembershipId,
+    );
   } catch (err) {
     // Non-fatal: bank-detail upsert succeeded; verification retries later.
     console.error("[org-payout-account] penny-drop error:", err);
@@ -256,6 +252,8 @@ export async function PUT(
         verifiedAt: null,
         razorpayContactId: null,
         razorpayFundAccountId: null,
+        pendingValidationId: null,
+        pendingValidationAt: null,
         payoutsAllowedFromAt,
       },
     });
@@ -300,7 +298,6 @@ export async function PUT(
     billingEmail: access.org.billingEmail ?? "",
     ifscCode: body.ifscCode ?? null,
     accountNumber: body.accountNumber,
-    last4,
   });
 
   // CR #1234 r2 — respond with the POST-verification row: the transition

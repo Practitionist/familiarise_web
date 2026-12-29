@@ -22,6 +22,11 @@ import {
 } from "@/lib/payments/payouts/razorpay-payouts";
 import { requireFreshSession } from "@/lib/auth/step-up";
 import {
+  applyRateLimit,
+  PAYOUT_ACCOUNT_CHECKS_PER_DAY,
+  payoutAccountCheckLimiter,
+} from "@/lib/rate-limit";
+import {
   expertDefaultSwitchStamp,
   applyAwaitedAnswerIfReady,
   awaitAccountValidation,
@@ -94,7 +99,11 @@ async function handleReverify(account: PayoutAccountRecord) {
       nameDecidedById: null,
       pendingValidationId: observed,
     },
-    data: { pendingValidationId: reservation },
+    data: {
+      pendingValidationId: reservation,
+      // The wait goes on under the reservation, from when it began.
+      pendingValidationAt: account.pendingValidationAt ?? new Date(),
+    },
   });
   if (reserved.count === 0) return accountChanged();
   const held: Prisma.PayoutAccountWhereInput = {
@@ -104,6 +113,30 @@ async function handleReverify(account: PayoutAccountRecord) {
   };
   const readValidation = (id: string) =>
     getRazorpayPayoutsService().fetchFundAccountValidation(id);
+  // With no replacement the earlier wait comes back, and an answer it missed is read once.
+  const restoreEarlierWait = async () => {
+    await prisma.payoutAccount.updateMany({
+      where: held,
+      data: {
+        pendingValidationId: earlier,
+        ...(earlier ? {} : { pendingValidationAt: null }),
+      },
+    });
+    if (earlier) {
+      await applyAwaitedAnswerIfReady(
+        readValidation,
+        account.expertProfileId,
+        account.id,
+        earlier,
+      );
+    }
+  };
+  // Counted only by the press that holds the reservation, so presses that lose it cost no check.
+  const limited = await applyRateLimit(payoutAccountCheckLimiter, account.id);
+  if (limited) {
+    await restoreEarlierWait();
+    return checkedTooOften(limited);
+  }
 
   let validation: Awaited<
     ReturnType<
@@ -116,19 +149,7 @@ async function handleReverify(account: PayoutAccountRecord) {
       { accountType: account.accountType === "UPI" ? "vpa" : "bank_account" },
     );
   } catch (err) {
-    // No replacement exists, so the earlier wait comes back, and an answer it missed is read once.
-    await prisma.payoutAccount.updateMany({
-      where: held,
-      data: { pendingValidationId: earlier },
-    });
-    if (earlier) {
-      await applyAwaitedAnswerIfReady(
-        readValidation,
-        account.expertProfileId,
-        account.id,
-        earlier,
-      );
-    }
+    await restoreEarlierWait();
     console.error("[payout-account] reverify failed:", err);
     return NextResponse.json(
       {
@@ -164,6 +185,25 @@ async function handleReverify(account: PayoutAccountRecord) {
     verification: validation.status,
     account: await safeAccount(account.id),
   });
+}
+
+/** The daily limit on "Check again", in the expert's words: how many, and when the next one opens. */
+function checkedTooOften(limited: NextResponse) {
+  const seconds = Number(limited.headers.get("Retry-After"));
+  const minutes = Math.max(1, Math.ceil(seconds / 60));
+  const hours = Math.ceil(minutes / 60);
+  const wait =
+    minutes < 60
+      ? `${minutes} ${minutes === 1 ? "minute" : "minutes"}`
+      : `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  return NextResponse.json(
+    {
+      error: `You can check an account ${PAYOUT_ACCOUNT_CHECKS_PER_DAY} times a day, and this one has been checked ${PAYOUT_ACCOUNT_CHECKS_PER_DAY} times. Try again in ${wait}.`,
+      code: "PAYOUT_ACCOUNT_CHECK_LIMIT",
+      retryAfterSeconds: seconds,
+    },
+    { status: 429, headers: { "Retry-After": String(seconds) } },
+  );
 }
 
 function accountChanged() {

@@ -97,6 +97,15 @@ export function applyRefundRequote(
             refundPct: requote.refundPct,
             lessEarlierRefunds: requote.lessEarlierRefunds,
             creditRestoresInFull: requote.creditRestoresInFull,
+            ...(requote.sessionsAwaitingResult === undefined
+              ? {}
+              : { sessionsAwaitingResult: requote.sessionsAwaitingResult }),
+            ...(requote.outageSessions === undefined
+              ? {}
+              : {
+                  outageSessions: requote.outageSessions,
+                  outageRefundPaise: requote.outageRefundPaise,
+                }),
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
           }

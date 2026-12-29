@@ -244,8 +244,9 @@ describe("a learner who left", () => {
       SHARE / 2,
     );
 
-    await ruled(w.cls, 1, "HELD");
-    await releaseEarningsFromHold();
-    expect((await expertRows(w.seat.paymentId))[0].holdUntilAt).not.toBeNull();
+    // The learner who left is owed that session, so the ruling stands.
+    await expect(ruled(w.cls, 1, "HELD")).rejects.toMatchObject({
+      code: "OUTCOME_SETTLED",
+    });
   });
 });

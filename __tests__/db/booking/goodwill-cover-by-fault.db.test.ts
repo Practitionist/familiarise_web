@@ -161,6 +161,8 @@ it("the expert was absent: the part goodwill covered is still their debt", async
       appointmentId: p.appointmentId,
       occurrenceId: p.occurrenceId,
       sessionsTotal: 2,
+      closedAt: null,
+      reason: "the expert was absent",
     }),
   );
 

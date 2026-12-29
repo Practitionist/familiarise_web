@@ -44,10 +44,12 @@ export function validationFields(
   answer: ValidationAnswer,
   provenControl: boolean,
 ) {
-  // Any answer ends the wait on a validation.
+  // Any answer ends the wait on a validation; a no is kept so the expert's page can say so.
   if (!answer.valid) {
     return {
       pendingValidationId: null,
+      pendingValidationAt: null,
+      validationFailedAt: new Date(),
       isVerified: false,
       bankRegisteredName: null,
       nameCheck: null,
@@ -62,6 +64,8 @@ export function validationFields(
       : decided.nameCheck;
   return {
     pendingValidationId: null,
+    pendingValidationAt: null,
+    validationFailedAt: null,
     isVerified: nameCheck === "MATCHED",
     bankRegisteredName: answer.registeredName,
     nameCheck,

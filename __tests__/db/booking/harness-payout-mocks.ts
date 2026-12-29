@@ -44,6 +44,31 @@ export async function sendGateMock(): Promise<object> {
   };
 }
 
+/** Runs once, after a send's staging committed and before its start mark. */
+export const sendStart = {
+  before: null as null | (() => Promise<unknown>),
+};
+
+/** `lib/payments/payouts/payout-controls` with both rails' start marks paused by {@link sendStart}. */
+export async function sendStartMock(): Promise<object> {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/payments/payouts/payout-controls")
+  >("../../../lib/payments/payouts/payout-controls");
+  const hooked =
+    <A extends unknown[], R>(mark: (...a: A) => Promise<R>) =>
+    async (...a: A) => {
+      const run = sendStart.before;
+      sendStart.before = null;
+      await run?.();
+      return mark(...a);
+    };
+  return {
+    ...actual,
+    markExpertSendStarting: hooked(actual.markExpertSendStarting),
+    markOrgSendStarting: hooked(actual.markOrgSendStarting),
+  };
+}
+
 export async function redisOpenMock(): Promise<object> {
   return {
     ...(await vi.importActual<typeof import("../../../lib/redis")>(

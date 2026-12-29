@@ -58,7 +58,7 @@ A class host who misses too often loses the ladder. A **miss** is a session the 
 - **3 host misses in any rolling 30 days.** A host cancellation, or a `CUT_SHORT` or `HOST_ABSENT` void. Any 30 days in the class's life, not the last 30.
 - **Total misses reach max(3, ceil(15 % of N)).** That is 3 for 12 sessions and 15 for 100. An outage void counts here but never towards the 30-day window.
 
-The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again.
+The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again; it is withdrawn when a miss it needed turns out to be an outage (`withdrawReliabilityFlag`), and any host miss that brings the count back raises it again, unless an operator cleared it after that miss.
 
 Apart from classes, every strike on an expert's record is counted over 90 days, and 3 mark the expert for operations review. The expert sees their own record in Settings, Booking; no public page shows it. Softer public wording was rejected, because reviews are the public signal.
 
@@ -125,7 +125,7 @@ A ban cancels what the person booked and hosts, and refunds by what was delivere
 | Booked                         | Refund                                                                               |
 | ------------------------------ | ------------------------------------------------------------------------------------ |
 | 1:1 not yet held               | The full amount                                                                      |
-| Every live plan, placed or not | Every undelivered session, nothing for delivered ones                                |
+| Every live plan, placed or not | Every undelivered session; an ended one waits for its verdict                        |
 | Class seat                     | Undelivered sessions. A host's cancelled class refunds each seat from its own ledger |
 | Webinar seat                   | Only if the webinar has not ended                                                    |
 
@@ -163,7 +163,7 @@ A verdict for the platform moves the plan end by the time it was paused, only if
 
 **A class pays for each session held, 7 days after it** (plus 3 days for a new expert). A session that was not held pays nothing until its make-up is held.
 
-At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away, and [released pay back](../finance/40-payouts/02-earnings-lifecycle.md#pending-and-the-hold-window) until the bank has it. Rows count held sessions, so row 3 is the seat's third held session, not session number 3. A seat that left keeps its rows for the sessions it had, and one of those ruled not held later takes its pay back the same way.
+At capture each payee, a paid co-host included, gets one earning row per session the seat was sold, with no date (`resolveClassSeatTranches`). Each session confirmed held dates one more row of every seat that bought it (`dateClassSeatPay`, in the transaction of the verdict, the staff ruling or the incident). A ruling that it was not held takes the date away, and [released pay back](../finance/40-payouts/02-earnings-lifecycle.md#pending-and-the-hold-window) until the bank has it. Rows count held sessions, so row 3 is the seat's third held session, not session number 3. A seat that left keeps its rows for the sessions it had, and one of those ruled not held later takes its pay back the same way. The learner is refunded that session once the verdict is [final](./30-pay-for-a-session-not-held.md#a-learner-who-left).
 
 | Then                                            | The expert's rows                                                                              |
 | ----------------------------------------------- | ---------------------------------------------------------------------------------------------- |
