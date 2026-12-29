@@ -10,6 +10,7 @@
  * getRazorpayDispute boundary like reconcile-disputes-cas.test.ts.
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/cron/with-cron-lock", async () => ({

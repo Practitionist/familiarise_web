@@ -8,11 +8,11 @@ last-reviewed: 2026-12-24
 
 # Released seats and owed refunds
 
-When a seat or a plan ends, the money still due is recorded in the same commit and sent afterwards, so it is never lost or sent twice. This page covers that record, how much a released class or webinar seat is due, and the plan and goodwill rules. How one refund is sent and repaired is in [refunds](01-refunds.md).
+When a seat or a plan ends, the money still due is recorded in the same commit and sent afterwards, so it is never lost or sent twice. How one refund is sent and repaired is in [refunds](01-refunds.md).
 
 ## 1. The owed refund
 
-The debt is a marker on `Payment` (`refundOwedKey`, `refundOwedPaise`, reason, attempts and next-drive time), stamped by the transaction that ends the booking. A null amount means the whole balance, the only shape the credits rail takes. Look for how a marker ends.
+The debt is a marker on `Payment` (`refundOwedKey`, `refundOwedPaise`, reason, attempts and next-drive time), stamped by the transaction that ends the booking. A null amount means the whole balance, the only shape the credits rail takes.
 
 ```mermaid
 stateDiagram-v2
@@ -55,7 +55,7 @@ Any refund an operator sends on a payment settles the owed one as far as it goes
 | After that refund went out               | Refused with `OWED_REFUND_ALREADY_SENT`; submit again only to send more |
 | Part of a credit restoration             | 409 `OWED_RESTORATION_WHOLE`                                            |
 
-Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are already spent, it says the rest must be refunded by hand. If Charlotte Brown's cancel stamped ₹590.00 (59,000 paise) and an operator sends ₹200.00 by hand, the marker drops to ₹390.00 and the next drive sends ₹390.00.
+Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are spent, it says the rest must be refunded by hand. Example: ₹590.00 is owed and an operator sends ₹200.00, so the next drive sends ₹390.00.
 
 A hand refund that later **fails** gives back what it settled, in the transaction that moves it to `FAILED`, whoever writes it: a smaller marker grows back, a cleared one is stamped again under `<key>:restored:<refund id>`. The give-back is capped at the balance, and a re-stamped marker is due 15 minutes later. A late success takes it off again, once; if the marker has moved on by then, `OWED_REFUND_LATE_SUCCESS` tells an operator to check for a double refund. If another door's marker holds the payment then, a system error asks a person to refund by hand.
 
@@ -103,7 +103,7 @@ A void with a negative verdict settles only once that verdict is confirmed. A we
 
 ### Why the rounding remainder goes on the highest session number
 
-**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader.
+**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader. On a closed plan the last session its close kept carries it (`planSessionPaise()`).
 
 Refunding sessions one by one and together must return the same sum, and the last session is the last to be delivered, so while it is undelivered the undelivered sessions are worth exactly `amount − unit × delivered`. A refund already sent or stamped is a stored figure and is never re-priced; a session returned at the plain unit counts as returned, and its paise go with the seat's next one (`sessionOutstandingPaise`).
 

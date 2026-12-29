@@ -70,6 +70,12 @@ const isUnconfirmedVoid = (o: LedgerOccurrence) =>
 const isSeriesMiss = (o: LedgerOccurrence) =>
   isMissed(o) && !isUnconfirmedVoid(o);
 
+/** The session as a release that waits for its verdict counts it: ended and not yet judged, so its price stays with the class until the void is confirmed. */
+export const leftToVerdict = (o: LedgerOccurrence): LedgerOccurrence =>
+  isUnconfirmedVoid(o)
+    ? { ...o, completionStatus: "UNVERIFIED", voidedAt: null, outcome: null }
+    : o;
+
 /** D6 — a miss the host answers for: every host cancel, and CUT_SHORT/HOST_ABSENT voids. */
 const isHostMiss = (o: LedgerOccurrence) =>
   !!o.hostCancelledAt ||

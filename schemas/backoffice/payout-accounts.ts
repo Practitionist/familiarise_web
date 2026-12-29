@@ -60,3 +60,29 @@ export const frozenPayeesSchema = z.object({
   ),
 });
 export type FrozenPayee = z.infer<typeof frozenPayeesSchema>["payees"][number];
+
+/** GET /api/admin/payout-accounts/validation-waits. */
+export const validationWaitsSchema = z.object({
+  total: z.number().int().nonnegative(),
+  waits: z.array(
+    z.object({
+      payee: z.enum(["EXPERT", "ORG"]),
+      payoutAccountId: z.string(),
+      /** The expert's user id, or the organisation's id: the record page's address. */
+      payeeId: z.string(),
+      name: text,
+      isUpi: z.boolean(),
+      bankName: text,
+      last4: text,
+      waitingSince: z.string(),
+    }),
+  ),
+});
+export type ValidationWait = z.infer<
+  typeof validationWaitsSchema
+>["waits"][number];
+
+/** What the POST beside it answers: what the bank said, or that it has not answered yet. */
+export const validationReadSchema = z.object({
+  answer: z.enum(["YES", "NO", "NOT_YET"]),
+});

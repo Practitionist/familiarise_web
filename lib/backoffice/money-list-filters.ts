@@ -199,11 +199,13 @@ export function disputeListWhere(
 ): ListWhere<Prisma.DisputeWhereInput> & { order: DisputeOrder } {
   const found = query.search ? disputeSearch(query.search, options) : null;
   const day = istDayRange(query);
+  const organizationId = query.orgId ? orgIdOf(query.orgId) : null;
   return {
     where: {
       ...(query.state ? disputeStateWhere(query.state) : {}),
-      ...(query.orgId
-        ? { payment: { is: { organizationId: orgIdOf(query.orgId) } } }
+      // Its members' bookings, and the money it paid us itself.
+      ...(organizationId
+        ? { OR: [{ organizationId }, { payment: { is: { organizationId } } }] }
         : {}),
       ...(day ? disputeDayWhere(day) : {}),
       ...(found ? { AND: [found.where] } : {}),

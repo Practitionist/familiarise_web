@@ -23,7 +23,9 @@ const mockWalletCredit = vi.hoisted(() => vi.fn());
 const mockOpenShortfall = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api/organizations/wallet", () => ({
   walletCredit: (...a: unknown[]) => mockWalletCredit(...a),
-  openShortfallReceivablePaise: (...a: unknown[]) => mockOpenShortfall(...a),
+}));
+vi.mock("../../lib/payments/ledger/wallet-debt", () => ({
+  readWalletDebt: async () => ({ totalPaise: await mockOpenShortfall() }),
 }));
 const mockPostLedgerTxn = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/ledger/post", () => ({

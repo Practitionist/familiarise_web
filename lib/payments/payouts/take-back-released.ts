@@ -161,13 +161,20 @@ export async function placeShares(
   return placed;
 }
 
+/** A left seat's sessions that wait for their refund, and how many sessions it keeps for certain when more is still to come off. */
+export interface OpenVoids {
+  count: number;
+  kept?: number;
+}
+
 /**
  * The shares a seat that left does not keep while `count` of the sessions it had wait for their refund. The sent ones
- * count first, and what a late cancellation left the class is kept before a whole share. Pure.
+ * count first, and what a late cancellation left the class is kept before a whole share. While the refund the seat left
+ * with is still to be sent, its rows are here too, so no more than `kept` shares stay. Pure.
  */
 export function sharesOfOpenVoids(
   placed: readonly PlacedShare[],
-  count: number,
+  { count, kept = Infinity }: OpenVoids,
 ): string[] {
   const payees = new Set(placed.map((s) => s.payee));
   return [...payees].flatMap((payee) => {
@@ -179,7 +186,7 @@ export function sharesOfOpenVoids(
           Number(b.partlyRefunded) - Number(a.partlyRefunded) ||
           (a.place ?? 0) - (b.place ?? 0),
       )
-      .slice(Math.max(0, own.length - count))
+      .slice(Math.max(0, Math.min(own.length - count, kept)))
       .map((s) => s.id);
   });
 }

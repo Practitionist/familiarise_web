@@ -181,14 +181,18 @@ async function substituteReplacedSessions(
     (id) => !alreadyTracked.has(id),
   );
   const liveIds = new Set(params.liveOccurrenceIds);
-  const trackedLive = tracked.filter((id) => liveIds.has(id));
-  const staleCount = tracked.length - trackedLive.length;
+  const staleCount = tracked.filter((id) => !liveIds.has(id)).length;
   if (!params.existingUtil || staleCount === 0) return incoming;
 
   const substituted = incoming.slice(0, staleCount);
+  const replacements = [...substituted];
+  // Each stands where the session it replaces stood, so a batch's sessions stay together in the list.
+  const kept = tracked.flatMap((id) =>
+    liveIds.has(id) ? [id] : replacements.splice(0, 1),
+  );
   await tx.bookingUtilization.update({
     where: { id: params.existingUtil.id },
-    data: { appointmentIds: [...trackedLive, ...substituted] },
+    data: { appointmentIds: kept },
   });
   const netRemoved = staleCount - substituted.length;
   if (netRemoved > 0) {

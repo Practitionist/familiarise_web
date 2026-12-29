@@ -1,6 +1,7 @@
 /**
  * The refund an operator's expert-absent ruling owes for one session, on a
- * consultation or on a plan that closed counting the session as held, and the
+ * consultation or on a plan that closed counting the session as held, the one
+ * a cancelled plan owes for a session its verdict found not held, and the
  * one a person sends for a session a cancelled class's expert missed: its key
  * names the session and the payment, so no other door's refund collides with it.
  */
@@ -17,3 +18,6 @@ export const expertAbsentSessionOf = (key: string | null): string | null =>
 
 export const EXPERT_ABSENT_REFUND_REASON =
   "expert absent, decided by an operator";
+
+export const CANCELLED_PLAN_VOID_REASON =
+  "a session of a cancelled plan that its result says was not held";

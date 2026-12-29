@@ -67,7 +67,9 @@ export async function readReviewReportSignals(
 
   const disputeSet = new Set<string>();
   for (const row of disputeRows) {
-    if (row.payment.appointmentId) disputeSet.add(row.payment.appointmentId);
+    if (row.payment?.appointmentId) {
+      disputeSet.add(row.payment.appointmentId);
+    }
   }
 
   const out: Record<string, ReviewReportSignal> = {};

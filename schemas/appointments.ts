@@ -21,6 +21,11 @@ export const RefundQuoteChangedSchema = z.object({
   /** Earlier refunds or disputes on the payment lowered the figure. */
   lessEarlierRefunds: z.boolean().optional(),
   creditRestoresInFull: z.boolean(),
+  /** Plan sessions this figure leaves out until their result, as the preview counts them. */
+  sessionsAwaitingResult: z.number().optional(),
+  /** Plan sessions a platform problem took and their part of `refundPaise`, as the preview names them. */
+  outageSessions: z.number().optional(),
+  outageRefundPaise: z.number().optional(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
 
@@ -154,6 +159,8 @@ const CancelRefundQuoteSchema = z.object({
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** Plan sessions that have ended and wait for their result: no part of the estimate, settled by that result. */
+  sessionsAwaitingResult: z.number().optional(),
 });
 
 /** The cancel preview: a priced quote, or the trial's `paid: false` when nothing was charged. */

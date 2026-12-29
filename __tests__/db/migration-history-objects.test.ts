@@ -61,6 +61,8 @@ describe("historyObjects", () => {
         "ledger_txn_balanced",
         "payment_legs_sum_to_amount",
         "occurrence_no_confirmed_overlap",
+        // Dropped and added again by a later migration, so it is still in place.
+        "mentorship_sessions_dropped_by_expert_range",
       ]),
     );
   });

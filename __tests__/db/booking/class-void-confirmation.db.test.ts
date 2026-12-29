@@ -2,7 +2,8 @@
  * A host-attributed class void counts toward the exit right and the host's
  * reliability flag only once its verdict is confirmed, on real Postgres: the
  * sweep's unconfirmed void raises nothing, ops Confirm raises both once, and an
- * outage void counts toward the exit right as before with no flag.
+ * outage void counts toward the exit right as before with no flag, and one
+ * named over a confirmed host void withdraws the flag that void raised.
  */
 import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
@@ -37,6 +38,11 @@ import {
   overturnSessionOutcome,
 } from "../../../lib/backoffice/session-outcomes";
 import { seriesLedger } from "../../../lib/booking/class-series";
+import {
+  RETRO_SELECT,
+  voidForIncident,
+} from "../../../lib/booking/platform-incidents";
+import { incidentOver } from "./harness-incident";
 import { leaveAsShown } from "./harness-seat-leave";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 import { HOUR_MS, seedLearner, seedHost } from "./harness";
@@ -213,6 +219,166 @@ it("ops relabelling an unconfirmed host void to an outage counts the miss and se
   });
   expect(await flags(cls.classId)).toBe(0);
 });
+
+it.each(["a declared incident", "an operator's ruling"])(
+  "a confirmed host void that %s names an outage withdraws the flag it raised, once",
+  async (by) => {
+    const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    // An operator rules only on a session that has ended.
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(Date.now() - DAY_MS - HOUR_MS),
+        endsAt: new Date(Date.now() - DAY_MS),
+      },
+    });
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, {
+        occurrenceId: third,
+        outcome: "HOST_ABSENT",
+      }),
+    );
+    expect(await flags(cls.classId)).toBe(1);
+
+    if (by === "a declared incident") {
+      const occ = await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id: third },
+        select: RETRO_SELECT,
+      });
+      const { userId } = await seedLearner();
+      const incident = await incidentOver(occ.startsAt, userId);
+      expect(await voidForIncident(occ, incident.id, new Date())).toMatchObject(
+        { outcome: "relabelled" },
+      );
+    } else {
+      await overturnSessionOutcome({
+        occurrenceId: third,
+        outcome: "PLATFORM_OUTAGE",
+        actorUserId: (await seedLearner()).userId,
+      });
+    }
+
+    expect(await seriesLedger(prisma, cls.appointmentId)).toMatchObject({
+      misses: 3,
+      hostMisses: 2,
+      exitRight: true,
+    });
+    const latest = await prisma.systemEvent.findMany({
+      where: { correlationId: `class-reliability:${cls.classId}` },
+      orderBy: { createdAt: "asc" },
+      select: { context: true },
+    });
+    expect(latest).toHaveLength(2);
+    expect(latest[1].context).toMatchObject({ cleared: true });
+  },
+);
+
+it.each([
+  ["its own withdrawal", false, 3],
+  ["an operator's clear", true, 2],
+])(
+  "a sweep that began before %s confirms a third host miss after it",
+  async (_label, byOperator, events) => {
+    const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    const sweepBegan = new Date();
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(Date.now() - DAY_MS - HOUR_MS),
+        endsAt: new Date(Date.now() - DAY_MS),
+      },
+    });
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, {
+        occurrenceId: third,
+        outcome: "HOST_ABSENT",
+      }),
+    );
+    if (byOperator) {
+      await prisma.systemEvent.create({
+        data: {
+          category: "BOOKING",
+          message: "Class reliability flag cleared",
+          context: { cleared: true },
+          correlationId: `class-reliability:${cls.classId}`,
+        },
+      });
+    }
+    await overturnSessionOutcome({
+      occurrenceId: third,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: (await seedLearner()).userId,
+    });
+    expect(await flags(cls.classId)).toBe(2);
+
+    const fourth = cls.occurrenceIds[SHAPE.delivered + 3];
+    await prisma.appointmentOccurrence.update({
+      where: { id: fourth },
+      data: {
+        completionStatus: "VOIDED",
+        voidedAt: sweepBegan,
+        outcome: "CUT_SHORT",
+        outcomeAt: sweepBegan,
+      },
+    });
+    await prisma.$transaction((tx) =>
+      confirmSessionOutcome(tx, {
+        occurrenceId: fourth,
+        outcome: "CUT_SHORT",
+        now: sweepBegan,
+      }),
+    );
+
+    expect(await flags(cls.classId)).toBe(events);
+  },
+);
+
+it.each(["an operator applied it", "three other host misses stand"])(
+  "the flag stays when %s and an outage is named over one confirmed miss",
+  async (why) => {
+    const { cls, third } = await seedThreeVoids("HOST_ABSENT");
+    const at = new Date(Date.now() - DAY_MS);
+    await prisma.appointmentOccurrence.update({
+      where: { id: third },
+      data: {
+        startsAt: new Date(at.getTime() - HOUR_MS),
+        endsAt: at,
+        outcomeConfirmedAt: at,
+      },
+    });
+    if (why === "three other host misses stand") {
+      await prisma.appointmentOccurrence.update({
+        where: { id: cls.occurrenceIds[SHAPE.delivered + 3] },
+        data: {
+          completionStatus: "VOIDED",
+          voidedAt: at,
+          outcome: "CUT_SHORT",
+          outcomeAt: at,
+          outcomeConfirmedAt: at,
+        },
+      });
+    }
+    await prisma.systemEvent.create({
+      data: {
+        category: "BOOKING",
+        message: "Class reliability flag",
+        context:
+          why === "an operator applied it"
+            ? { applied: true }
+            : { misses: 4, N: SHAPE.sessions },
+        correlationId: `class-reliability:${cls.classId}`,
+      },
+    });
+
+    await overturnSessionOutcome({
+      occurrenceId: third,
+      outcome: "PLATFORM_OUTAGE",
+      actorUserId: (await seedLearner()).userId,
+    });
+
+    expect(await flags(cls.classId)).toBe(1);
+  },
+);
 
 describe("the learner's exit while a void's verdict is unconfirmed", () => {
   refundOnRowsEachTest();

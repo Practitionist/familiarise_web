@@ -14,6 +14,7 @@
 
 import {
   AWAITING_HUMAN,
+  CANCELLED_PLAN_AWAITS_VERDICT,
   EARNINGS_HOLDING_MISS,
   UNCONFIRMED_LEARNER_ABSENT,
 } from "@/lib/booking/misses";
@@ -126,7 +127,8 @@ const EVERY_SESSION_DELIVERED = {
 
 /**
  * The release gates that hold every earning of a booking, dated by its sessions or not: no money
- * owed back, and no session parked for a human or carrying an unconfirmed learner-absent verdict.
+ * owed back, no session parked for a human or carrying an unconfirmed learner-absent verdict, and none a cancelled
+ * plan still waits on.
  */
 const RELEASE_GATES_BESIDE_DELIVERY = {
   ...NO_MONEY_OWED_PAYMENT,
@@ -138,6 +140,7 @@ const RELEASE_GATES_BESIDE_DELIVERY = {
           { occurrences: { none: AWAITING_HUMAN } },
           // A learner-absent verdict pays the expert only once it is confirmed.
           { occurrences: { none: UNCONFIRMED_LEARNER_ABSENT } },
+          { occurrences: { none: CANCELLED_PLAN_AWAITS_VERDICT } },
         ],
       },
     },

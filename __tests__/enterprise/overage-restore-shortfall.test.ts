@@ -117,6 +117,8 @@ function world(balances: Record<string, number>) {
         ownerOrgId: "org1",
       }),
     },
+    // No open dispute holds any of the wallet.
+    dispute: { findMany: async () => [] },
     ledgerTransaction: {
       count: async () => 0,
       findFirst: async () => null,

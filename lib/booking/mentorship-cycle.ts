@@ -320,7 +320,9 @@ export async function redateTranchesAfterVoid(
 /**
  * Terminal stamp on cancellation: whatever tranche value the refund leaves
  * behind (a half-delivered cycle, the kept share of a late cancel) must still
- * reach the expert, and no further completion will ever stamp it. The
+ * reach the expert, and no further completion will ever stamp it. The pay of a
+ * session that still waits for its verdict is dated too, and the release gate
+ * holds the plan's pay until that verdict (`CANCELLED_PLAN_AWAITS_VERDICT`). The
  * refund cascade that follows caps each row at share − refunded, so stamping
  * first changes nothing about what it claws back.
  */
