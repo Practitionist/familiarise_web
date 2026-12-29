@@ -22,6 +22,8 @@ import {
   SaveDraftRequest,
 } from "@/schemas/mobile/v1/onboarding";
 
+const SEEN = new Set<string>([...ANSWER_FIELDS, "path"]);
+
 /** The answers kept so far, the same row the web wizard keeps. */
 export const GET = mobileDoor("onboarding.draft", async () => {
   const { user } = await requireMobileUser();
@@ -60,11 +62,20 @@ export const PUT = mobileDoor("onboarding.draft-save", async (req) => {
     req,
     SaveDraftRequest,
   );
+  // What the web keeps and the app never sees (an organisation's answers) stays in the row.
+  const stored = await loadOnboardingDraft(user.id);
+  const unseen = Object.entries(stored?.payload ?? {}).filter(
+    ([field]) => !SEEN.has(field),
+  );
   const saved = await saveOnboardingDraft(user.id, {
     baseVersion,
     path,
     currentStep: stepIndexOf(path, step),
-    payload: { ...answers, ...(path ? { path } : {}) },
+    payload: {
+      ...answers,
+      ...Object.fromEntries(unseen),
+      ...(path ? { path } : {}),
+    },
   });
   if (saved.success) {
     return mobileJson(DraftSavedResponse, { version: saved.version });

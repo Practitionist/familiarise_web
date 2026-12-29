@@ -70,7 +70,11 @@ export const SaveDraftRequest = z.object({
   baseVersion: z.number().int().min(0),
   path: AppPathSchema.nullable(),
   step: Step,
-  answers: Answers,
+  answers: Answers.refine(
+    ({ dateOfBirth }) =>
+      !dateOfBirth || CalendarDate.safeParse(dateOfBirth).success,
+    { path: ["dateOfBirth"], message: "Enter a valid date of birth." },
+  ),
 });
 
 const OwnText = z.string().nullable();

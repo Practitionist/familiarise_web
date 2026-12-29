@@ -66,12 +66,14 @@ export const GET = mobileDoor("onboarding", async () => {
   const chosen =
     canAddExpert || stored?.path === "EXPERT" ? "EXPERT" : stored?.path;
   const path = chosen === "EXPERT" && !gate ? "EXPERT" : "LEARNER";
+  // An organisation is set up on the web, so a draft of one is no choice here.
+  const choosing = !chosen || chosen === "ORGANISATION";
   // An account that is complete and cannot add an expert profile has nothing left to answer.
   const open = !complete || canAddExpert;
   const missing = open
     ? missingAnswers({ ...seed, ...stored?.payload, email: seed.email }, path)
     : [];
-  if (open && !gate && !chosen) {
+  if (open && !gate && choosing) {
     missing.unshift({
       field: "path",
       step: "personal",

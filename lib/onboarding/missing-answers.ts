@@ -1,4 +1,5 @@
 import { STEP_ORDER, stepKeyForField } from "@/lib/onboarding/field-map";
+import { hoursProblem, unusableAnswers } from "@/lib/onboarding/check-answers";
 import { NO_ROW_ID } from "@/schemas/common/id";
 import {
   OnboardingFormDataSchema,
@@ -58,9 +59,9 @@ export function missingAnswers(
   };
 
   const form: Record<string, unknown> = { ...answers, path };
-  if (path === "EXPERT" && isBlank(form.domain)) {
-    report("domain", "Choose your field of expertise.");
-    form.domain = STAND_IN.domain;
+  for (const { field, message } of unusableAnswers(answers, path)) {
+    report(field, message);
+    form[field] = STAND_IN[field];
   }
   let parsed = OnboardingFormDataSchema.safeParse(form);
   if (!parsed.success) {
@@ -72,11 +73,14 @@ export function missingAnswers(
     parsed = OnboardingFormDataSchema.safeParse(form);
   }
   if (parsed.success) {
+    const hours = hoursProblem(parsed.data);
     const checked = validateOnboardingData(onboardingSubmitBody(parsed.data));
     for (const issue of checked.success ? [] : checked.issues) {
       const field = fieldOfIssue(issue.path);
       if (field) report(field, issue.message);
     }
+    // After the schemas, so hours that are simply absent are reported as absent.
+    if (hours) report(hours.field, hours.message);
   }
 
   const order: readonly StepKey[] = STEP_ORDER[path];

@@ -341,6 +341,9 @@ export async function addExpertIdentity(
     ) {
       return {
         success: false,
+        code: current.expertProfile
+          ? "IDENTITY_ALREADY_ADDED"
+          : "EXPERT_NOT_AVAILABLE",
         error:
           "Your account cannot add an expert profile: finish onboarding first, or you already have one.",
       };

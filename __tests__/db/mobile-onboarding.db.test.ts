@@ -26,6 +26,7 @@ import * as expert from "../../app/api/mobile/v1/onboarding/expert/route";
 import * as draft from "../../app/api/mobile/v1/onboarding/draft/route";
 import { newId } from "../../lib/ids/new-id";
 import { MOBILE_API_HEADER } from "../../lib/mobile/v1/path";
+import { saveOnboardingDraft } from "../../lib/onboarding/draft-store";
 import { STEP_ORDER } from "../../lib/onboarding/field-map";
 import prisma from "../../lib/prisma";
 import { ErrorResponse } from "../../schemas/mobile/v1/common";
@@ -207,6 +208,55 @@ describe("GET /onboarding", () => {
     ]);
   });
 
+  it.each([
+    [
+      "customSlots",
+      { scheduleType: "CUSTOM", customSlots: [{ startsAt: "", endsAt: "" }] },
+    ],
+    ["domain", { domain: { id: "", name: "" } }],
+    ["timezone", { timezone: "" }],
+    [
+      "weeklySlots",
+      {
+        weeklySlots: [
+          {
+            startDay: "MONDAY",
+            startTimeUtc: 240,
+            endDay: "MONDAY",
+            endTimeUtc: 300,
+          },
+          {
+            startDay: "MONDAY",
+            startTimeUtc: 270,
+            endDay: "MONDAY",
+            endTimeUtc: 330,
+          },
+        ],
+      },
+    ],
+  ])(
+    "names a %s the submit would refuse, and the submit refuses it",
+    async (field, change) => {
+      const answers = { ...expertAnswers(), ...change };
+      const saved = await draft.PUT(
+        request("PUT", {
+          baseVersion: 0,
+          path: "EXPERT",
+          step: "review",
+          answers,
+        }),
+        {},
+      );
+      expect(saved.status).toBe(200);
+      expect((await read()).missing.map((m) => m.field)).toContain(field);
+      const refused = await refusal(
+        await onboarding.POST(request("POST", answers), {}),
+      );
+      expect(refused.status).toBe(422);
+      expect(refused.fields).toHaveProperty(field);
+    },
+  );
+
   it("asks an invited person only for the gate's answers", async () => {
     await invite();
     const answer = await read();
@@ -294,6 +344,28 @@ describe("the draft", () => {
       code: "DRAFT_CONFLICT",
     });
     expect((await storedDraft())?.version).toBe(2);
+  });
+
+  it("keeps an organisation's answers from the web, and asks the app for a path", async () => {
+    const organisation = { answers: { name: "Acme" } };
+    await saveOnboardingDraft(userId, {
+      baseVersion: 0,
+      path: "ORGANISATION",
+      currentStep: 2,
+      payload: { path: "ORGANISATION", organisation },
+    });
+    expect((await read()).missing[0].field).toBe("path");
+    expect((await save(1, { goals: "Learn" })).status).toBe(200);
+    expect((await storedDraft())?.payload).toMatchObject({
+      goals: "Learn",
+      organisation,
+    });
+  });
+
+  it("takes no date of birth that is not in the calendar", async () => {
+    expect(
+      await refusal(await save(0, { dateOfBirth: "2001-02-29" })),
+    ).toMatchObject({ status: 422, code: "VALIDATION_FAILED" });
   });
 
   it("is cleared, and stays cleared", async () => {

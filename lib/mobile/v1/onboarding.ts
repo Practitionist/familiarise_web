@@ -9,7 +9,6 @@ import { spend } from "@/lib/mobile/v1/limits";
 import { onceByKey } from "@/lib/mobile/v1/idempotency";
 import {
   MobileRefusal,
-  fieldRefusal,
   sessionLookupFailed,
   unauthenticated,
 } from "@/lib/mobile/v1/refusal";
@@ -17,6 +16,7 @@ import {
   consentProvenance,
   type ConsentProvenance,
 } from "@/lib/newsletter/consent-link";
+import { unusableAnswers } from "@/lib/onboarding/check-answers";
 import { clearOnboardingDraft } from "@/lib/onboarding/draft-store";
 import prisma from "@/lib/prisma";
 import { onboardingSubmitLimiter } from "@/lib/rate-limit";
@@ -53,6 +53,7 @@ type Refused = { error?: string; code?: string; field?: string };
 
 const STATUS: Record<string, number> = {
   GATE_NOT_ELIGIBLE: 403,
+  EXPERT_NOT_AVAILABLE: 409,
   PHONE_TAKEN: 409,
   ALREADY_ONBOARDED: 409,
   IDENTITY_ALREADY_ADDED: 409,
@@ -138,12 +139,16 @@ export function submitBody(input: unknown, email: string) {
   ]) {
     answers[field] = sent[field];
   }
-  // The web falls back to the browser's zone; a server has none to offer.
-  if (typeof answers.timezone !== "string" || answers.timezone === "") {
-    throw fieldRefusal("timezone", "Choose your time zone.");
-  }
-  if (path === "EXPERT" && !answers.domain) {
-    throw fieldRefusal("domain", "Choose your field of expertise.");
+  const problems = unusableAnswers(answers, path);
+  if (problems.length > 0) {
+    throw new MobileRefusal({
+      code: "VALIDATION_FAILED",
+      httpStatus: 422,
+      userMessage: "Check the marked fields.",
+      fields: Object.fromEntries(
+        problems.map(({ field, message }) => [field, [message]]),
+      ),
+    });
   }
   return {
     path,
