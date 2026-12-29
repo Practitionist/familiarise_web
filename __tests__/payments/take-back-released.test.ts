@@ -431,6 +431,75 @@ describe("a class seat paid in one share for the whole class", () => {
   });
 });
 
+describe("a date that two sessions three days apart could both give", () => {
+  /** Session 1 ended three days before session 2, and is ruled not held: session 2 pays the first share. */
+  const threeDaysApart = (newExpert: boolean) => {
+    const w = world({
+      kind: "class",
+      sessions: [
+        session(1, "VOIDED", {
+          endsAt: new Date(endOf(3).getTime() + 5 * DAY),
+        }),
+        session(2, "COMPLETED", {
+          endsAt: new Date(endOf(3).getTime() + 8 * DAY),
+        }),
+        session(3, "SCHEDULED", { endsAt: new Date(NOW.getTime() + 5 * DAY) }),
+      ],
+      shares: [{ ordinal: 0, status: "PENDING" }],
+      sessionsSold: [1, 2, 3],
+    });
+    if (newExpert) {
+      w.tx.expertEarnings.aggregate.mockImplementation(async () => ({
+        _sum: { expertSharePaise: 0, refundedSharePaise: 0 },
+      }));
+    }
+    // Seven days after session 1 and three more for a new expert; or seven days after session 2.
+    w.expert[0].holdUntilAt = new Date(NOW.getTime() + 5 * DAY);
+    return w;
+  };
+
+  it("is written again for a new expert, whose share now waits ten days after session 2", async () => {
+    const w = threeDaysApart(true);
+    await w.run();
+    expect(w.experts()).toEqual([["PENDING", 8]]);
+  });
+
+  it("stays for an expert who is not new", async () => {
+    const w = threeDaysApart(false);
+    await w.run();
+    expect(w.experts()).toEqual([["PENDING", 5]]);
+  });
+
+  it("a date with the new-expert days stays after the expert stops being new", async () => {
+    const w = world({
+      kind: "class",
+      sessions: [session(3), session(4, "SCHEDULED")],
+      shares: [{ ordinal: 0, status: "PENDING" }],
+      sessionsSold: [3, 4],
+    });
+    w.expert[0].holdUntilAt = new Date(endOf(3).getTime() + HOLD + 3 * DAY);
+    await w.run();
+    expect(w.experts()).toEqual([["PENDING", 0]]);
+  });
+
+  it("the organisation's share carries no new-expert days, so it follows its own last session", async () => {
+    const w = world({
+      kind: "class",
+      sessions: [
+        session(1, "COMPLETED", { endsAt: endOf(4) }),
+        session(2, "COMPLETED", {
+          endsAt: new Date(endOf(4).getTime() - 3 * DAY),
+        }),
+      ],
+      shares: [{ ordinal: 0, status: "PENDING", from: 4 }],
+      org: { status: "PENDING", from: 4 },
+      sessionsSold: [2],
+    });
+    await w.run();
+    expect(w.orgs()).toEqual([["PENDING", 1]]);
+  });
+});
+
 it("a made-up session gives the share its date again", async () => {
   const makeUpEnd = new Date(NOW.getTime() - DAY);
   const w = world({

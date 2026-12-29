@@ -54,6 +54,7 @@ export async function platformMissOf(
     },
   });
   const payment = await tx.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
     select: {
       refunds: {
@@ -65,6 +66,7 @@ export async function platformMissOf(
       },
       appointmentParticipants: {
         where: { role: "LEARNER" },
+        orderBy: { id: "asc" },
         select: { sessionsSold: true },
       },
       appointment: {
