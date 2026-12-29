@@ -19,10 +19,11 @@ export const DisplayNameSchema = z
   .string()
   .trim()
   .min(1, "Enter your name.")
+  // Before the limit: the form sends the result and the server parses it again.
+  .transform((name) => name.replace(GLUED_TITLE, "$1. "))
   .refine((name) => [...name].length <= DISPLAY_NAME_MAX, {
     message: `Use at most ${DISPLAY_NAME_MAX} characters.`,
   })
-  .transform((name) => name.replace(GLUED_TITLE, "$1. "))
   .refine((name) => !CONTROL_CHARS.test(name.replace(INDIC_JOINERS, "")), {
     message: "Remove the hidden or control characters from your name.",
   })
