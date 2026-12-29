@@ -691,6 +691,13 @@ const chargeback = (paise: number) => [
   `DEBIT PLATFORM_FEE ${paise / 5}`,
 ];
 
+/** Money the bank took twice, booked as owed back by the gateway. */
+const owedBack = (paise: number) => [
+  "gateway-receivable",
+  `CREDIT GATEWAY_CLEARING ${paise}`,
+  `DEBIT GATEWAY_RECEIVABLE ${paise}`,
+];
+
 it.each<
   [string, MoneyBack[], MoneyBack[], Awaited<ReturnType<typeof moneyBack>>]
 >([
@@ -762,6 +769,7 @@ it("the bank taking the whole ₹6,000 after ₹3,000 was refunded reverses only
     expertPayableDebitedPaise: 480_000,
     journals: [
       chargeback(300_000),
+      owedBack(300_000),
       [
         "refund",
         "CREDIT GATEWAY_CLEARING 300000",
@@ -789,7 +797,7 @@ it("two losses of ₹4,000 on the ₹6,000 plan: the second reverses only the �
     owedByExpertPaise: 240_000,
     taxBackPaise: 0,
     expertPayableDebitedPaise: 480_000,
-    journals: [chargeback(200_000), chargeback(400_000)],
+    journals: [chargeback(200_000), chargeback(400_000), owedBack(200_000)],
     takenTwice: [200_000],
   });
 });
@@ -905,7 +913,11 @@ it("refund confirmed, then the whole ₹6,000 taken: ₹3,000 each reverses the 
   await loseDispute(plan, 600_000);
   expect(await moneyBack(plan)).toMatchObject({
     ...SALE_REVERSED_ONCE,
-    journals: [chargeback(300_000), expect.arrayContaining(["refund"])],
+    journals: [
+      chargeback(300_000),
+      owedBack(300_000),
+      expect.arrayContaining(["refund"]),
+    ],
     takenTwice: [300_000],
   });
 });
@@ -923,7 +935,7 @@ it("refund pending at the loss, then confirmed: the loss reverses the whole sale
   ).toEqual({ status: "SUCCEEDED" });
   expect(await moneyBack(plan)).toEqual({
     ...SALE_REVERSED_ONCE,
-    journals: [chargeback(600_000)],
+    journals: [chargeback(600_000), owedBack(300_000)],
     takenTwice: [300_000],
   });
 });

@@ -662,7 +662,8 @@ export type ClawbackNoticeEvent =
   | "OFFSET_RELEASED"
   | "VOIDED"
   | "REPAID"
-  | "WRITTEN_OFF";
+  | "WRITTEN_OFF"
+  | "SENT";
 
 export type PayoutClawbackPayload = {
   eventKind: ClawbackNoticeEvent;

@@ -6,7 +6,7 @@
  * report, before the window closes), and every door run again changes nothing.
  * A miss confirmed after the plan's end reopens it until 7 days after the
  * confirmation, and the plan-end settlement waits for it; a cancelled plan, or
- * one whose money went back, is not reopened, and its notices say so. Both
+ * one whose money went back, is not reopened, and its notices say what happens to the session's money. Both
  * notices are required, so a recipient's switches cannot stop them, and the
  * window-close pass reports their render failures once per run. An
  * operator's later overturn keeps the strike and the days, as the consultation
@@ -358,9 +358,10 @@ const loseDispute = (plan: LivePlan) =>
 
 describe.each([
   [
-    "a plan a ban cancelled after the miss",
+    // The ban left the open verdict to its confirmation, which now owes the session.
+    "a plan a ban cancelled while the miss waited",
     cancelPlan,
-    /refunded when your plan was cancelled|was cancelled, and the learner was refunded/,
+    /we'll refund this session|we'll refund the learner for this session/,
   ],
   [
     "a plan whose payment dispute was lost",

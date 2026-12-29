@@ -219,6 +219,8 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
     collaborator: {
       findMany: vi.fn(async () => options.collaborators ?? []),
     },
+    // A seat with no stored sessions keeps one row per payee.
+    appointmentParticipant: { findFirst: vi.fn(async () => null) },
     ...(options.webinarOwner
       ? {
           webinarPlan: {

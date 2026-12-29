@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { purgeOrgSurfaces } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -190,7 +191,12 @@ export const POST = withOpsAction(
         response: { organization: updated },
         // ACTIVE is half the public gate: VERIFY/REACTIVATE put the org into
         // the directory, SUSPEND/DEACTIVATE take it out.
-        afterCommit: () => purgeOrgSurfaces(updated.slug),
+        afterCommit: async () => {
+          purgeOrgSurfaces(updated.slug);
+          if (nextStatus === "DEACTIVATED") {
+            await endClosedOrganisationTeams({ organizationId: orgId });
+          }
+        },
       };
     },
   },

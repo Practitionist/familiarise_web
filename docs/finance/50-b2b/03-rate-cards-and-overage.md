@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Rate cards and overage
@@ -74,7 +74,7 @@ The earnings rows cache the journal. `ExpertEarnings` and `OrganizationEarnings`
 
 ## Which organisation is the host
 
-A plan an organisation owns (consultation, mentorship, webinar or class) pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there, which is also what `Payment.hostOrganizationId` records. A personal plan pays the expert's oldest host organisation, as does an owned plan whose expert is not a member of its owner. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation credits `ORG_PAYABLE` of the coaching organisation, and his personal plans credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is settled through their oldest host.
+A plan an organisation owns (consultation, mentorship, webinar or class) pays that organisation, if the expert is an `ACTIVE` `EXPERT` member there, which is also what `Payment.hostOrganizationId` records. A personal plan pays the expert's oldest host organisation, as does an owned plan whose expert is not a member of its owner. Example: the seed puts Arjun Anderson on the IIT Madras panel before it creates his own coaching organisation, so a consultation listed under the coaching organisation credits `ORG_PAYABLE` of the coaching organisation, and his personal plans credit `ORG_PAYABLE(iit-madras)`. A collaborator on an event is settled through the plan's organisation when they are its `ACTIVE` expert and the organisation is itself `ACTIVE` and may host (`canHost`); otherwise they are paid themself at the stamped platform fee. The split is decided as the payment is confirmed, so a later suspension does not change it.
 
 ## Overage: when a booking passes the cap
 
@@ -115,9 +115,9 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 | `CHARGE_MEMBER`, `INVOICE`/`WALLET` | 416,000; a wallet gets the other 1,000,000 back                                     | The member's card, 1,177,000                     |
 | `CHARGE_MEMBER`, `LICENSE`          | Unchanged                                                                           | The member's card, 1,177,000                     |
 
-A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A wallet carve after the booking journal posted also writes `overage-carve-credit:<eventId>`; a wallet surcharge after it writes `overage-accrual:<eventId>`.
+A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
 ### Lazy mentorship sessions
 
@@ -153,7 +153,7 @@ stateDiagram-v2
   FAILED --> CHARGED: late capture
   PENDING --> REVERSED: refund
   ACCRUED --> REVERSED: refund
-  FAILED --> REVERSED: refund or settle to org
+  FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
   CHARGED --> REVERSED: full refund
 ```
 
@@ -161,15 +161,7 @@ Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an 
 
 ### A member who never pays
 
-A `PENDING` member charge counts toward the ceiling, so two [jobs](../70-operations/01-scheduled-jobs.md) retire it. `sweep-abandoned-overage-charges` fails one whose order was never started, after 7 days and silently. `timeout-member-overages` fails any unpaid one after 14 days, stamps `chargeTimedOutAt` and tells the member. For a charge created on Tuesday 12 January 2027 at 14:00 IST, never started, the sweep fails it on 19 January at 15:00 IST; if the member had started paying, the timeout fails it on 27 January at 05:05 IST.
-
-Both restore the carved base to the parent in the same transaction as the `FAILED` claim:
-
-- an invoice leg gets it back, unless the parent is already invoiced (then it is recorded for manual billing);
-- a wallet is debited again, and what it no longer holds becomes `ORG_RECEIVABLE` (`overage-restore:<eventId>`);
-- a `LICENSE` parent has nothing to take it, so the earnings stay held.
-
-The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A retry or a late capture carves it back out (`overage-recarve:<eventId>`), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after the parent was invoiced also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Where the base cannot be restored, an admin settles the overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
+The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of a failed charge, a refund, an invoice and a late payment, is on [unpaid member charges](06-unpaid-member-charges.md).
 
 ## Where in code
 

@@ -8,6 +8,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { applyRateLimit, checkoutLimiter } from "@/lib/rate-limit";
 import {
   cancelRazorpayOrder,
@@ -42,6 +43,8 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
   try {
     const auth = await requireApiAuth({ onboarded: true });
     if (auth.error) return auth.error;
+    const operator = refuseBackofficeBuyer(auth.session.user.role, "product");
+    if (operator) return operator;
     const buyerId = auth.session.user.id;
     const limited = await applyRateLimit(checkoutLimiter, buyerId);
     if (limited) return limited;

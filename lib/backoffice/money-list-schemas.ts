@@ -146,6 +146,16 @@ export const refundListPageSchema = z.object({
   }),
 });
 
+/** What a dispute that names no booking's payment is about: an organisation's money, or a payment we hold. */
+export const disputeReceiptSchema = z.object({
+  kind: z.enum(["WALLET_TOP_UP", "INVOICE", "HELD_PAYMENT"]),
+  organization: z.object({ id: z.string(), name: z.string() }).nullable(),
+  invoiceNumber: z.string().nullable(),
+  /** The captured gateway payment (`pay_…`). */
+  gatewayPaymentId: z.string().nullable(),
+});
+export type DisputeReceipt = z.infer<typeof disputeReceiptSchema>;
+
 export const disputeListItemSchema = z.object({
   id: z.string(),
   disputeId: z.string(),
@@ -164,6 +174,7 @@ export const disputeListItemSchema = z.object({
     .object({ id: z.string(), name: z.string().nullable() })
     .nullable(),
   payment: moneyRowPaymentSchema,
+  receipt: disputeReceiptSchema.nullable(),
 });
 export type DisputeListItem = z.infer<typeof disputeListItemSchema>;
 

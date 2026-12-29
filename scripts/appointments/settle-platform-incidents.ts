@@ -33,7 +33,6 @@ import {
   owePlanVoidInCash,
   reportClaimedNoShows,
   RETRO_SELECT,
-  standsLost,
   type IncidentRow,
   type RetroOccurrence,
 } from "@/lib/booking/platform-incidents";
@@ -93,7 +92,6 @@ const REMEDY_SELECT = {
     select: {
       appointmentId: true,
       completionStatus: true,
-      outcome: true,
       appointment: {
         select: {
           mentorshipId: true,
@@ -388,7 +386,7 @@ async function applyOne(
 /** What one due remedy does now, under the booking's lock; non-money kinds commit their effect with the done stamp. */
 async function stepFor(remedy: DueRemedy): Promise<Step> {
   const occ = remedy.occurrence;
-  if (!standsLost(occ)) {
+  if (occ.completionStatus !== "VOIDED") {
     return { kind: "done", note: UNVOIDED_NOTE };
   }
   switch (remedy.kind) {
@@ -519,9 +517,9 @@ async function refundStep(remedy: DueRemedy): Promise<Step> {
   // An ops un-void that landed first wins too.
   const occ = await prisma.appointmentOccurrence.findUnique({
     where: { id: remedy.occurrenceId },
-    select: { completionStatus: true, outcome: true },
+    select: { completionStatus: true },
   });
-  if (!occ || !standsLost(occ)) {
+  if (occ?.completionStatus !== "VOIDED") {
     return { kind: "done", note: UNVOIDED_NOTE };
   }
   if (!remedy.paymentId) return { kind: "done", note: "skipped: no payment" };

@@ -22,11 +22,13 @@ import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { walletCredit, walletDebit } from "@/lib/api/organizations/wallet";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
-import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import { postLedgerTxn, type AccountRef } from "@/lib/payments/ledger/post";
 import { overageAccrualKey } from "@/lib/payments/billing/overage-accrual-void";
 import {
+  hasBookingJournal,
   holdParentEarningsForMemberOverage,
   releaseOverageHeldParentEarnings,
+  unreturnedPaise,
 } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -277,22 +279,27 @@ export async function recordOverageAtCheckout(
   return null;
 }
 
-/** What the carve took off the parent, and the org whose wallet it credited back, if any. */
+/** What the carve took off the parent, and the account its booking had charged for it, if any. */
 interface ParentBaseCarve {
   carvedPaise: number;
-  walletOwnerOrgId: string | null;
+  chargedAccount: AccountRef | null;
 }
 
 async function carveParentBaseForMemberOverage(
   tx: Tx,
   paymentId: string,
+  organizationId: string | null,
   basePaise: number,
   parentInvoiced: boolean,
   isLazyAllocation?: boolean,
 ): Promise<ParentBaseCarve> {
   const carvedOnly = (carvedPaise: number): ParentBaseCarve => ({
     carvedPaise,
-    walletOwnerOrgId: null,
+    chargedAccount: null,
+  });
+  const carvedOffAccrual = (carvedPaise: number): ParentBaseCarve => ({
+    carvedPaise,
+    chargedAccount: { kind: "ORG_RECEIVABLE", organizationId },
   });
   if (basePaise <= 0 || parentInvoiced) {
     // When parent payment was already invoiced in a prior cycle, do not mutate
@@ -305,7 +312,11 @@ async function carveParentBaseForMemberOverage(
     where: { paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" } },
     select: { amountPaise: true },
   });
-  if (parentBase && parentBase.amountPaise >= basePaise) {
+  // A booking under way may be partly refunded: the base comes off only what that left.
+  const carvable = async (legPaise: number) =>
+    Math.min(legPaise, await unreturnedPaise(tx, paymentId));
+  const accrualPaise = parentBase ? await carvable(parentBase.amountPaise) : 0;
+  if (parentBase && accrualPaise >= basePaise) {
     await tx.paymentLeg.update({
       where: {
         paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" },
@@ -316,11 +327,11 @@ async function carveParentBaseForMemberOverage(
       where: { id: paymentId },
       data: { amountPaise: { decrement: basePaise } },
     });
-    return carvedOnly(basePaise);
+    return carvedOffAccrual(basePaise);
   }
 
   if (parentBase && isLazyAllocation) {
-    const lazyCarve = Math.min(parentBase.amountPaise, basePaise);
+    const lazyCarve = Math.min(accrualPaise, basePaise);
     if (lazyCarve > 0) {
       await tx.paymentLeg.update({
         where: {
@@ -333,7 +344,7 @@ async function carveParentBaseForMemberOverage(
         data: { amountPaise: { decrement: lazyCarve } },
       });
     }
-    return carvedOnly(lazyCarve);
+    return carvedOffAccrual(lazyCarve);
   }
 
   if (!parentBase) {
@@ -341,8 +352,9 @@ async function carveParentBaseForMemberOverage(
       where: { paymentId_source: { paymentId, source: "WALLET" } },
       select: { amountPaise: true },
     });
-    if (walletLeg && (walletLeg.amountPaise >= basePaise || isLazyAllocation)) {
-      const carved = Math.min(walletLeg.amountPaise, basePaise);
+    const walletPaise = walletLeg ? await carvable(walletLeg.amountPaise) : 0;
+    if (walletLeg && (walletPaise >= basePaise || isLazyAllocation)) {
+      const carved = Math.min(walletPaise, basePaise);
       if (carved <= 0) return carvedOnly(0);
       const parentRow = await tx.payment.findUnique({
         where: { id: paymentId },
@@ -368,7 +380,10 @@ async function carveParentBaseForMemberOverage(
         reason: "REFUND",
         paymentId,
       });
-      return { carvedPaise: carved, walletOwnerOrgId: ownerOrgId };
+      return {
+        carvedPaise: carved,
+        chargedAccount: { kind: "WALLET", organizationId: ownerOrgId },
+      };
     }
 
     const licenseLeg = await tx.paymentLeg.findUnique({
@@ -415,28 +430,16 @@ async function carveParentBaseForMemberOverage(
   throw carveErr;
 }
 
-/** Whether the parent's `booking:<id>` journal has posted; until then it tallies the live legs itself. */
-async function hasBookingJournal(
-  tx: Tx,
-  parentPaymentId: string,
-): Promise<boolean> {
-  const booking = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: `booking:${parentPaymentId}` },
-    select: { id: true },
-  });
-  return booking !== null;
-}
-
 /**
- * Dr DISCOUNT / Cr WALLET for a base carved back onto the org wallet, the
- * mirror of the restore's line. A parent with no booking journal yet tallies
- * the post-carve WALLET leg itself, so nothing posts here.
+ * Dr DISCOUNT / Cr the account the booking journal charged for a base carved off
+ * it afterwards, the mirror of the restore's line. A parent with no booking
+ * journal yet tallies the post-carve leg itself, so nothing posts here.
  */
-async function journalWalletCarveCredit(
+async function journalCarveCredit(
   tx: Tx,
   args: {
     parentPaymentId: string;
-    ownerOrgId: string;
+    account: AccountRef;
     overageEventId: string;
     carvedPaise: number;
   },
@@ -446,7 +449,7 @@ async function journalWalletCarveCredit(
     idempotencyKey: `overage-carve-credit:${args.overageEventId}`,
     kind: "OVERAGE_MEMBER",
     paymentId: args.parentPaymentId,
-    description: `Member overage ${args.overageEventId}: base carved back onto the org wallet`,
+    description: `Member overage ${args.overageEventId}: base carved off the booking`,
     postings: [
       {
         account: { kind: "DISCOUNT" },
@@ -454,7 +457,7 @@ async function journalWalletCarveCredit(
         amountPaise: args.carvedPaise,
       },
       {
-        account: { kind: "WALLET", organizationId: args.ownerOrgId },
+        account: args.account,
         direction: "CREDIT",
         amountPaise: args.carvedPaise,
       },
@@ -485,10 +488,11 @@ async function recordMemberOverageCharge(
   // Carve the over-cap pass-through (basePaise) out of the org-funded parent
   // FIRST so we know the exact carvedBasePaise to bill the member (preventing
   // double-collection when the parent is already invoiced or partially carved).
-  const { carvedPaise: carvedBasePaise, walletOwnerOrgId } =
+  const { carvedPaise: carvedBasePaise, chargedAccount } =
     await carveParentBaseForMemberOverage(
       tx,
       paymentId,
+      organizationId,
       ctx.basePaise,
       ctx.parentInvoiced,
       input.isLazyAllocation,
@@ -550,10 +554,10 @@ async function recordMemberOverageCharge(
       paymentId: sideCharge.id,
     },
   });
-  if (walletOwnerOrgId) {
-    await journalWalletCarveCredit(tx, {
+  if (chargedAccount && carvedBasePaise > 0) {
+    await journalCarveCredit(tx, {
       parentPaymentId: paymentId,
-      ownerOrgId: walletOwnerOrgId,
+      account: chargedAccount,
       overageEventId: memberOverageEvent.id,
       carvedPaise: carvedBasePaise,
     });
@@ -896,8 +900,7 @@ async function recordOrgOverageCharge(
  * Settle a FAILED member overage the org will now pay: its base and surcharge
  * accrue to the org's next rollup through a CHARGE_ORG child accrual, the
  * member's event is closed as REVERSED, and the parent's OVERAGE hold is
- * released. Only for a parent the base could not be restored onto: an
- * already-invoiced INVOICE_ACCRUAL parent or a LICENSE parent.
+ * released. Only for a LICENSE parent, the one that has nothing to take the base.
  */
 export async function settleFailedMemberOverageAsOrg(
   tx: Tx,
@@ -930,7 +933,6 @@ export async function settleFailedMemberOverageAsOrg(
               id: true,
               userId: true,
               paymentGateway: true,
-              billableToOrgInvoiceId: true,
               legs: { select: { source: true } },
               appointment: { select: { appointmentType: true } },
             },
@@ -959,14 +961,10 @@ export async function settleFailedMemberOverageAsOrg(
     );
   }
   const parent = event.bookingUtilization.payment;
-  const sources = new Set(parent.legs.map((l) => l.source));
-  const licensed = sources.has("LICENSE");
-  const invoicedAccrual =
-    sources.has("INVOICE_ACCRUAL") && parent.billableToOrgInvoiceId !== null;
-  if (!licensed && !invoicedAccrual) {
+  if (!parent.legs.some((leg) => leg.source === "LICENSE")) {
     throw new OpsRefusal(
       "OVERAGE_BASE_RESTORABLE",
-      "This overage's base went back to the org's own accrual; there is nothing to settle.",
+      "This overage's base already went back to the organisation; there is nothing to settle.",
     );
   }
 
@@ -991,7 +989,7 @@ export async function settleFailedMemberOverageAsOrg(
     event.surchargePaise,
   );
   const baseTaxPaise =
-    licensed && parent.appointment?.appointmentType !== "MENTORSHIP"
+    parent.appointment?.appointmentType !== "MENTORSHIP"
       ? includedTaxPaise(event.basePaise)
       : 0;
   const accrualPaise = event.basePaise + event.surchargePaise;

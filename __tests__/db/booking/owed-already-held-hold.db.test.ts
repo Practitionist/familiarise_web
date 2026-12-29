@@ -26,7 +26,13 @@ import {
   type RefundOwedMarker,
 } from "../../../lib/payments/operations/refund-owed";
 import { OWED_ALREADY_HELD_PREFIX } from "../../../lib/payments/operations/top-up-record";
-import { releaseTopUpHold } from "../../../lib/backoffice/top-up-hold";
+import {
+  releaseTopUpHold,
+  settleTopUpsIntoSeatSharesTx,
+} from "../../../lib/backoffice/top-up-hold";
+import { DISPUTE_LOST_KEY_PREFIX } from "../../../lib/booking/class-series";
+import { pruneSystemEvents } from "../../../lib/observability/system-event-retention";
+import { handleDisputeUpdated } from "../../../app/api/webhooks/utils";
 import { readOwedAlreadyHeld } from "../../../lib/backoffice/needs-human";
 import { releaseHeldEarnings } from "../../../lib/payments/payouts/earnings-hold-ops";
 
@@ -445,5 +451,133 @@ describe("a door whose refund another door's owed refund holds", () => {
         where: { correlationId: correlationOf(s) },
       }),
     ).toBe(0);
+  });
+
+  /** The bank's dispute on the payment, open or already decided. */
+  const seedDispute = (
+    paymentId: string,
+    over: { status?: "NEEDS_RESPONSE" | "LOST"; deducted?: number } = {},
+  ) =>
+    prisma.dispute.create({
+      data: {
+        paymentId,
+        disputeId: `disp_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        amountPaise: BigInt(PRICE),
+        reason: "goods_not_received",
+        status: over.status ?? "NEEDS_RESPONSE",
+        ...(over.deducted === undefined
+          ? {}
+          : {
+              deductedAmountPaise: BigInt(over.deducted),
+              decidedAt: new Date(),
+            }),
+      },
+    });
+
+  it("releases the hold of an earning the bank reversed in full, and leaves the earning refunded", async () => {
+    const s = await seedHeldPayment("PENDING");
+    await lose(s);
+    await settleHolding(s);
+    await seedDispute(s.paymentId, { status: "LOST", deducted: PRICE - 1_000 });
+    await prisma.expertEarnings.update({
+      where: { id: s.expertEarningId },
+      data: { status: "REFUNDED", refundedSharePaise: BigInt(70_000) },
+    });
+    await prisma.organizationEarnings.update({
+      where: { id: s.orgEarningId },
+      data: { status: "REFUNDED", refundedAmountPaise: BigInt(10_000) },
+    });
+    expect(await activeHolds(correlationOf(s))).toBe(2);
+
+    await release(correlationOf(s), s.adminUserId);
+
+    expect(await activeHolds(correlationOf(s))).toBe(0);
+    expect(await statusOf(s)).toEqual({ expert: "REFUNDED", org: "REFUNDED" });
+    expect(await listed(s)).toEqual([]);
+  });
+
+  it("keeps what an active hold is released by past the 400-day purge, and lets it go after", async () => {
+    const s = await seedHeldPayment("PENDING");
+    await lose(s);
+    const settledRef = `top-up-settled:${correlationOf(s)}`;
+    const nettedRef = `top-up-netted:${correlationOf(s)}:${randomUUID()}`;
+    const old = new Date(Date.now() - 500 * 86_400_000);
+    for (const correlationId of [settledRef, settledRef, nettedRef]) {
+      await prisma.systemEvent.create({
+        data: {
+          category: "PAYMENT",
+          severity: "INFO",
+          message: "part of the top-up settled",
+          context: {},
+          correlationId,
+        },
+      });
+    }
+    const refs = [correlationOf(s), settledRef, nettedRef];
+    const kept = () =>
+      prisma.systemEvent.count({ where: { correlationId: { in: refs } } });
+    await prisma.systemEvent.updateMany({
+      where: { correlationId: { in: refs } },
+      data: { createdAt: old },
+    });
+    const purge = async () => {
+      for (let run = 0; run < 50; run += 1) {
+        if (!(await pruneSystemEvents({ limit: 500 })).hasMore) return;
+      }
+    };
+    await purge();
+    expect(await kept()).toBe(4);
+
+    await prisma.earningsHold.updateMany({
+      where: { sourceRef: correlationOf(s) },
+      data: { releasedAt: new Date() },
+    });
+    await purge();
+    expect(await kept()).toBe(0);
+  });
+
+  it("a hold whose release an open dispute refused is released by the verdict", async () => {
+    const s = await seedHeldPayment("PENDING");
+    await lose(s);
+    await settleHolding(s);
+    const { disputeId } = await seedDispute(s.paymentId);
+    // The seat's own refund takes the whole top-up in while the bank is deciding.
+    await prisma.$transaction((tx) =>
+      settleTopUpsIntoSeatSharesTx(tx, [
+        {
+          paymentId: s.paymentId,
+          cause: "banned",
+          includes: (held) => held.map((h) => h.unpaidPaise),
+        },
+      ]),
+    );
+    expect(await activeHolds(correlationOf(s))).toBe(2);
+
+    await handleDisputeUpdated(disputeId, "won", null, null, 0);
+
+    expect(await activeHolds(correlationOf(s))).toBe(0);
+    expect(await statusOf(s)).toEqual({ expert: "PENDING", org: "PENDING" });
+  });
+
+  it("the release door completes the paid top-up of a dispute's own share", async () => {
+    const s = await seedHeldPayment("PENDING");
+    const lost = await seedDispute(s.paymentId, {
+      status: "LOST",
+      deducted: 40_000,
+    });
+    const key = `${DISPUTE_LOST_KEY_PREFIX}${lost.id}:pay:${s.paymentId}`;
+    const ref = `${OWED_ALREADY_HELD_PREFIX}${s.paymentId}:${key}`;
+    await prisma.$transaction((tx) =>
+      stampOwedOrHeld(tx, { ...losingMarker(s), key }),
+    );
+    await settleHolding(s);
+    await handRefund(s.paymentId, 25_000, key);
+    expect(await listed(s)).toEqual([
+      expect.objectContaining({ holdRef: ref, releasable: true }),
+    ]);
+    await release(ref, s.adminUserId);
+    expect(await listed(s)).toEqual([]);
+    expect(await statusOf(s)).toEqual({ expert: "PENDING", org: "PENDING" });
   });
 });

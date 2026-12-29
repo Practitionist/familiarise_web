@@ -226,6 +226,7 @@ interface RazorpayDisputeEntity {
   is_charge_refundable?: boolean;
   deduct_at_onset?: boolean;
   amount_deducted?: number | null;
+  fee?: unknown;
 }
 
 /**
@@ -240,6 +241,8 @@ export type RazorpayDisputeResult = DisputeResult & {
   currency?: string;
   /** Paise Razorpay pulled from the balance; null when the entity omits it. */
   amountDeductedPaise: number | null;
+  /** The pre-arbitration or arbitration fee as sent; there only once one is charged. */
+  fee?: unknown;
 };
 
 /**
@@ -288,6 +291,7 @@ export async function getRazorpayDispute(
     paymentId: entity.payment_id ?? null,
     currency: entity.currency,
     amountDeductedPaise: entity.amount_deducted ?? null,
+    fee: entity.fee,
   };
 }
 

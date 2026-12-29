@@ -1144,9 +1144,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire collaborator invites",
       description:
-        "Expire collaborator invitations nobody answered, and remind each invitee once before theirs lapses",
+        "Expire collaborator invitations nobody answered, remind each invitee once before theirs lapses, and end teams left on a closed organisation's plans",
       operatorDescription:
-        "Expires collaborator invitations nobody answered, after one reminder to the invitee",
+        "Expires collaborator invitations nobody answered, after one reminder to the invitee, and ends teams left on a closed organisation's plans",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1157,18 +1157,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       cleanupRoute({
         job: "expire-stale-collaborator-invites",
         run: async (req) => {
-          const { expireStaleCollaboratorInvites } =
+          const { sweepCollaborations } =
             await import("@/lib/collaborators/cleanup");
-          return expireStaleCollaboratorInvites(
-            parseLimitParamOrDefault(req, 50),
-          );
+          return sweepCollaborations(parseLimitParamOrDefault(req, 50));
         },
         summarize: (r) => ({
           expired: r.expired,
           reminded: r.reminded,
+          closedTeams: r.closedTeams,
           scanned: r.scanned,
           failed: r.failed,
           hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
         }),
         failureMessage: "Failed to expire stale collaborator invites",
       }),
@@ -2002,9 +2002,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-orphaned-payments": {
     meta: {
       title: "Fix payments with no booking",
-      description: "Link, refund or escrow succeeded payments with no booking",
+      description: "Refund or escrow succeeded payments with no booking",
       operatorDescription:
-        "Links successful payments that have no booking to one, or refunds or holds them",
+        "Refunds successful payments that have no booking, or lists the old ones for a person",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2028,8 +2028,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           scanned: r.scanned,
-          linked: r.linked,
-          refused: r.refused,
           refunded: r.refunded,
           escrowed: r.escrowed,
           nonGatewaySkipped: r.nonGatewaySkipped,

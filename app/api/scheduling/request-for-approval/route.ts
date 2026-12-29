@@ -72,6 +72,7 @@ import {
 } from "@/lib/trials/slot-check";
 
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { refuseBackofficeBuyer } from "@/lib/auth/backoffice-buyer";
 import { assertNotSelfBooking } from "@/lib/booking/self-booking";
 import {
   assertExpertStandsInTx,
@@ -232,6 +233,8 @@ export async function POST(req: NextRequest) {
     const auth = await requireApiAuth({ onboarded: true });
     if (auth.error) return auth.error;
     const { session } = auth;
+    const operator = refuseBackofficeBuyer(session.user.role, "booking");
+    if (operator) return operator;
 
     // Rate limit: 10 approval requests per hour per user
     const rl = await applyRateLimit(requestApprovalLimiter, session.user.id);

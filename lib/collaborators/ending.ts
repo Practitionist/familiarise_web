@@ -57,7 +57,10 @@ export type EndedCollaboration = {
   notices: CollaboratorNotices;
 };
 
-function refOf(row: Collaborator): PlanRef | null {
+/** The plan a row is on. */
+export function refOf(
+  row: Pick<Collaborator, "webinarPlanId" | "classPlanId">,
+): PlanRef | null {
   if (row.webinarPlanId) {
     return { planType: "webinar", planId: row.webinarPlanId };
   }

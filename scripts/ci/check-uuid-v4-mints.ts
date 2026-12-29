@@ -119,6 +119,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
   "hooks/scheduling/useScheduling.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/api/submission-key.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/booking/plan-session-request.ts": { count: 1, why: IDEMPOTENCY_KEY },
+  "lib/payments/billing/overage-base-carve.ts": {
+    count: 1,
+    why: GATEWAY_PLACEHOLDER,
+  },
   "lib/payments/billing/overage-settlement.ts": {
     count: 2,
     why: `${IDEMPOTENCY_KEY} and ${GATEWAY_PLACEHOLDER}`,

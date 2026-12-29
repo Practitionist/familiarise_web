@@ -14,34 +14,10 @@ import {
 } from "../../../lib/payments/operations/seat-share-row";
 import { holdForPersonsAnswer } from "../../../lib/payments/payouts/payment-hold";
 import { opsAdmin } from "./harness-edges";
-import { untilLockWaiter } from "./harness";
+import { firstCommitsWhileSecondWaits } from "./harness";
 import { classSeat, realWriterEachTest } from "./harness-guard-races";
 
 await realWriterEachTest();
-
-const TX = { timeout: 25_000, maxWait: 10_000 };
-
-/** Runs `first`, starts `second` once it has written, and commits `first` only when `second` waits on it. */
-async function firstCommitsWhileSecondWaits(
-  first: (tx: Tx) => Promise<unknown>,
-  second: (tx: Tx) => Promise<unknown>,
-) {
-  let written!: () => void;
-  const hasWritten = new Promise<void>((resolve) => (written = resolve));
-  let commit!: () => void;
-  const mayCommit = new Promise<void>((resolve) => (commit = resolve));
-  const one = prisma.$transaction(async (tx) => {
-    await first(tx);
-    written();
-    await mayCommit;
-  }, TX);
-  await hasWritten;
-  const two = prisma.$transaction(second, TX);
-  const settled = Promise.allSettled([one, two]);
-  await untilLockWaiter();
-  commit();
-  return settled;
-}
 
 const park = (paymentId: string) => (tx: Tx) =>
   recordSeatShareRowsTx(tx, [

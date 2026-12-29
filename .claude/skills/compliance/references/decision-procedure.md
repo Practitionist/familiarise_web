@@ -73,6 +73,12 @@ question, not just a code change.
 - `POST /api/users/me/erasure-requests` is idempotent: an existing
   `PENDING`/`IN_PROGRESS` request short-circuits, backed by a partial unique
   index. Do not add a second path that can create a duplicate.
+- `POST /api/users/me/erasure-requests/withdraw` ("Keep my account") moves the
+  person's own `PENDING` request to `WITHDRAWN` and stamps `completedAt`; the row
+  stays. From `IN_PROGRESS` on it refuses. Withdraw, process, reject and the
+  self-service deletion each move the request with one conditional write on its
+  status: keep any new door the same, and test open requests with
+  `OPEN_ERASURE_STATUSES`, never by listing the closed ones.
 - The request must be satisfiable by a human later. It carries `reason` and
   flows to the admin queue.
 

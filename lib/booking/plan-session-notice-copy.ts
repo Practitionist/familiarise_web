@@ -4,6 +4,7 @@
  * recipient's zone. A learner's notice never mentions a strike.
  */
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
+import { FREE_DROPS, type DropStrike } from "./session-drop-rules";
 
 const RECORD = "your reliability record, which only you and our team see";
 
@@ -16,9 +17,17 @@ interface PlanSessionNoticeInput {
   sessionWhen: string;
 }
 
+const DROP_REASON: Record<DropStrike, string> = {
+  LATE: "It was dropped less than 24 hours before it started",
+  PAST_FREE: `You had already dropped ${FREE_DROPS} sessions of this plan`,
+};
+
 /** The expert dropped one session back to the plan ("I can't make this session"). */
 export function droppedNoticeCopy(
-  input: PlanSessionNoticeInput & { expertName: string; strike: boolean },
+  input: PlanSessionNoticeInput & {
+    expertName: string;
+    strike: DropStrike | null;
+  },
 ): NoticeCopy {
   if (input.side === "learner") {
     return {
@@ -35,9 +44,7 @@ export function droppedNoticeCopy(
     lines: [
       `Your ${input.sessionWhen} session of ${input.planTitle} went back to the learner's plan, and the plan runs 7 days longer.`,
       ...(input.strike
-        ? [
-            `It was dropped less than 24 hours before it started, so it is added to ${RECORD}.`,
-          ]
+        ? [`${DROP_REASON[input.strike]}, so it is added to ${RECORD}.`]
         : []),
     ],
     actionLabel: ACTION,
@@ -47,12 +54,14 @@ export function droppedNoticeCopy(
 /**
  * What the confirmation did to the plan and the session's money: reopened the
  * plan until a new end; refunded the session now, because the plan closed
- * counting it as held; left it refunded by the cancel or plan end that closed
- * the plan; or left it to plan end, less what already went back.
+ * counting it as held, or left its referral credit to a person; refunds what a cancel's terms had left of it; left it
+ * refunded by the cancel or plan end that closed the plan; or left it to plan end, less what already went back.
  */
 export type MissedPlan =
   | { state: "reopened"; newEndWhen: string }
   | { state: "late-refund" }
+  | { state: "late-review" }
+  | { state: "rest-refund" }
   | { state: "refunded"; at: "cancelled" | "ended" }
   | { state: "returned" };
 
@@ -62,6 +71,18 @@ type Lines = Record<NoticeSide, string>;
 const LATE_REFUND: Lines = {
   learner: "Your plan has ended, so we'll refund this session instead.",
   host: "The plan has ended, so we'll refund the learner for this session.",
+};
+
+const LATE_REVIEW: Lines = {
+  learner:
+    "Your plan has ended, so our team reviews the credit return for this session.",
+  host: "The plan has ended, so our team reviews the learner's credit return for this session.",
+};
+
+const REST_REFUND: Lines = {
+  learner:
+    "Part of this session was refunded when your plan was cancelled. We'll refund the rest.",
+  host: "The learner was refunded part of this session when the plan was cancelled. We'll refund them the rest.",
 };
 
 const REFUNDED: Record<"cancelled" | "ended", Lines> = {
@@ -90,6 +111,10 @@ function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
         : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
     case "late-refund":
       return LATE_REFUND[side];
+    case "late-review":
+      return LATE_REVIEW[side];
+    case "rest-refund":
+      return REST_REFUND[side];
     case "refunded":
       return REFUNDED[plan.at][side];
     case "returned":

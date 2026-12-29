@@ -103,10 +103,6 @@ const NO_LOCK_OF_ITS_OWN: ReadonlyMap<string, string> = new Map([
   ],
   ["lib/payments/webhooks/handlers.ts", "confirms the paid hold"],
   [
-    "lib/payments/webhooks/legacy-appointment-creation.ts",
-    "takes the host lock inside the capture's transaction",
-  ],
-  [
     "lib/booking/reschedule-restore.ts",
     "puts a session back on its own time; the overlap constraint decides",
   ],
