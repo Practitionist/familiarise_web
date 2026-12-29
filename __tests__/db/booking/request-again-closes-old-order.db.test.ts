@@ -353,6 +353,30 @@ describe("Request again closes the old order first", () => {
     expect(await consultationStatus(request.consultationId!)).toBe("EXPIRED");
   });
 
+  it("a dollar capture beside the rupee one is kept for an operator, and the rupees go back", async () => {
+    const { learner, request } = await lapsedApproval();
+    await prisma.payment.update({
+      where: { id: request.payment!.id },
+      data: { isMockPayment: false },
+    });
+    const foreign = `pay_usd_${randomUUID()}`;
+    mockGateway.readRazorpayOrderHolding.mockResolvedValueOnce({
+      kind: "captured",
+      paymentId: `pay_inr_${randomUUID()}`,
+      amountPaise: PRICE_PAISE,
+      foreign: [{ paymentId: foreign, amount: 900, currency: "USD" }],
+    });
+
+    await click(request.appointmentId, learner.userId);
+
+    expect(refundDoor.refundBookingPayment).toHaveBeenCalledTimes(1);
+    expect(
+      await prisma.parkedCapture.count({
+        where: { gatewayPaymentId: foreign, reason: "NOT_INR", status: "OPEN" },
+      }),
+    ).toBe(1);
+  });
+
   it("a re-check the gateway cannot answer keeps the close and reports once", async () => {
     const { learner, request } = await lapsedApproval();
     await prisma.payment.update({

@@ -10,7 +10,7 @@ import {
 import { parkUnappliedCapture } from "@/lib/payments/webhooks/unapplied-capture";
 
 /**
- * What a top-up, invoice or standalone-sale order holds, for a recovery whose webhook was lost: every
+ * What an order holds, for a recovery whose webhook was lost or has not come yet: every
  * capture not in INR is parked as the webhook parks it, and `foreign_parked` says it held no other money.
  */
 export async function readHoldingParkingForeign(
