@@ -39,6 +39,7 @@ vi.mock("../../../lib/observability/standing-finding", () => ({
 import { runReconcileGatewaySettlements } from "../../../jobs/reconcile/reconcile-gateway-settlements";
 import {
   CronLeaseLostError,
+  CronLockHeldError,
   readJobCheckpoint,
   withCronLock,
 } from "../../../lib/cron/with-cron-lock";
@@ -156,4 +157,43 @@ it("a run whose lease has run out saves nothing, so a run taking over never copi
     select: { result: true },
   });
   expect(JSON.stringify(row.result)).not.toContain("too late");
+});
+
+it("a checkpoint saved while another run takes the lease over is not lost: the run after it reads it", async () => {
+  const { id } = await prisma.systemJobExecution.create({
+    data: {
+      jobId: JOB,
+      jobName: JOB,
+      status: "RUNNING",
+      trigger: "CRON",
+      startedAt: new Date(Date.now() - 60 * 60_000),
+      result: { checkpoint: "older" },
+    },
+    select: { id: true },
+  });
+  const take = () =>
+    withCronLock(JOB, { failMode: "closed" }, () => readJobCheckpoint(JOB));
+  let taking: Promise<unknown> = Promise.resolve();
+  await prisma.$transaction(async (tx) => {
+    await tx.systemJobExecution.update({
+      where: { id },
+      data: { result: { checkpoint: "newer" } },
+    });
+    // It has read "older" and waits for this row.
+    taking = take().catch((error: unknown) => error);
+    await expect
+      .poll(
+        async () =>
+          (
+            await prisma.$queryRaw<{ waiting: bigint }[]>`
+              SELECT count(*) AS waiting FROM pg_stat_activity
+              WHERE wait_event_type = 'Lock' AND query LIKE '%SystemJobExecution%'`
+          )[0].waiting,
+        { timeout: 4_000 },
+      )
+      .toBe(1n);
+  });
+
+  expect(await taking).toBeInstanceOf(CronLockHeldError);
+  expect(await take()).toBe("newer");
 });

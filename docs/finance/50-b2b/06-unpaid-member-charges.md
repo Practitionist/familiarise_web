@@ -15,6 +15,21 @@ Who pays when a member never pays, or pays late, for the part of a session past 
 
 A `PENDING` member charge counts toward the ceiling, so two [jobs](../70-operations/01-scheduled-jobs.md) retire it. `sweep-abandoned-overage-charges` fails one whose order was never started, after 7 days and silently. `timeout-member-overages` fails any unpaid one after 14 days, stamps `chargeTimedOutAt` and tells the member. For a charge created on Tuesday 12 January 2027 at 14:00 IST, never started, the sweep fails it on 19 January at 15:00 IST; if the member had started paying, the timeout fails it on 27 January at 05:05 IST.
 
+```mermaid
+flowchart TB
+  F["The member's charge fails"] --> R{"What paid for the booking?"}
+  R -- "Invoice, not billed or refunded yet" --> B["The booking's own line"]
+  R -- "Invoice, already billed or partly refunded" --> C["A line of its own on the next invoice"]
+  R -- "Wallet" --> W["The wallet, and what it lacks is owed"]
+  R -- "Licence" --> L["Nobody: the pay stays held for an administrator"]
+```
+
+| Paid by | Who bears the ₹600.00 now                                     |
+| ------- | ------------------------------------------------------------- |
+| Invoice | The organisation, on this invoice or the next                 |
+| Wallet  | The organisation's wallet; a shortfall is owed until a top-up |
+| Licence | Nobody, until an administrator settles it to the organisation |
+
 Both, and a charge the gateway declines, give the carved base back in the same transaction as the `FAILED` claim, less what the booking's refunds already took of it ([each payer is billed and refunded for its own part](#each-payer-is-billed-and-refunded-for-its-own-part)):
 
 - an invoice leg gets it back, and `Dr ORG_RECEIVABLE / Cr DISCOUNT` (`overage-base:<eventId>`) follows once the booking journal has posted, unless the parent is already on an invoice or a draft, or partly refunded: then [a payment of its own](#the-booking-was-already-invoiced-when-the-charge-failed) carries it;

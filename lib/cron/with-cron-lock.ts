@@ -1,4 +1,5 @@
 import * as Sentry from "@sentry/core";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import {
   CronLeaseLostError,
@@ -264,6 +265,8 @@ export async function withCronLock<T>(
           id: running.id,
           status: "RUNNING",
           startedAt: { lte: cutoff },
+          // A checkpoint saved since the read fails the sweep; the job's next tick reads it.
+          result: { equals: running.result ?? Prisma.DbNull },
         },
         data: {
           status: "FAILED",

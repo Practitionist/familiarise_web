@@ -2,6 +2,7 @@
  * @vitest-environment node
  */
 
+import { Prisma } from "@prisma/client";
 import {
   afterAll,
   beforeEach,
@@ -194,6 +195,7 @@ describe("withCronLock (Postgres lease on SystemJobExecution)", () => {
         id: "exec-old",
         status: "RUNNING",
         startedAt: { lte: expect.any(Date) },
+        result: { equals: Prisma.DbNull },
       },
       data: {
         status: "FAILED",
