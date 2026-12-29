@@ -30,6 +30,7 @@ import {
   recordTakenSessionPay,
   type SessionPayPart,
 } from "@/lib/payments/payouts/session-pay";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import type { Tx } from "@/lib/prisma";
 import { GOODWILL_NAME_PREFIX, sessionsPaidBy } from "./platform-miss";
 import { PAYMENT_SHARES_INCLUDE, takeShares } from "./share-reversal";
@@ -38,9 +39,12 @@ const CANCEL_REASON =
   "Cancelled: a corrected ruling changed what the payee owes";
 
 /** The pay is on its way to the bank, so whose it is cannot change until the bank answers; nothing is written. */
-export class SessionPayInFlightError extends Error {
-  constructor(readonly payoutId: string) {
-    super(`Payout ${payoutId} still carries this session's pay to the bank`);
+export class SessionPayInFlightError extends OpsRefusal {
+  constructor() {
+    super(
+      "SESSION_PAY_ON_ITS_WAY",
+      "The pay for this session is on its way to the bank, so who was at fault can't change yet. Nothing was changed. Try again once the bank has answered.",
+    );
     this.name = "SessionPayInFlightError";
   }
 }
@@ -72,26 +76,30 @@ async function bankHas(
           SELECT "status"::text AS "status" FROM "OrganizationPayout" WHERE id = ${id}::uuid FOR SHARE`;
   if (status === "COMPLETED") return true;
   if (["PENDING", "APPROVED", "PROCESSING"].includes(status)) {
-    throw new SessionPayInFlightError(id);
+    throw new SessionPayInFlightError();
   }
   return false;
 }
 
-/** The parts this ruling moves, one payee's together, and one notice for them. */
+/** Whether a ruling so moves the part: another side bears it now, and the bank has it. */
+const moves = async (tx: Tx, part: SessionPayPart, byPlatform: boolean) =>
+  part.borne !== byPlatform &&
+  (await bankHas(tx, part.payee.rail, part.payoutId));
+
+/** The parts each session's ruling moves, one payee's of one session together, and one notice for them. */
 async function moveParts(
   tx: Tx,
   parts: readonly SessionPayPart[],
   sessions: Sessions,
 ): Promise<boolean> {
-  const byPayee = new Map<string, SessionPayPart[]>();
+  const groups = new Map<string, SessionPayPart[]>();
   for (const part of parts) {
-    const byPlatform = sessions.get(part.name)?.byPlatform;
-    if (byPlatform === undefined || byPlatform === part.borne) continue;
-    if (!(await bankHas(tx, part.payee.rail, part.payoutId))) continue;
-    const key = `${payeeKey(part.payee)}:${byPlatform}`;
-    byPayee.set(key, [...(byPayee.get(key) ?? []), part]);
+    const session = sessions.get(part.name);
+    if (!session || !(await moves(tx, part, session.byPlatform))) continue;
+    const key = `${payeeKey(part.payee)}:${session.occurrenceId}`;
+    groups.set(key, [...(groups.get(key) ?? []), part]);
   }
-  for (const own of byPayee.values()) {
+  for (const own of groups.values()) {
     const [{ payee, borne, name, payoutId }] = own;
     const given = !borne;
     if (given) {
@@ -134,7 +142,7 @@ async function moveParts(
           }),
     });
   }
-  return byPayee.size > 0;
+  return groups.size > 0;
 }
 
 const whenOf = (sessions: Sessions, name: string) =>
@@ -338,7 +346,10 @@ export async function followCorrectedFault(
   return changed;
 }
 
-/** What {@link followCorrectedFault} would move on each payment were this session ruled so; for the staff limits. Read only. */
+/**
+ * What {@link followCorrectedFault} would move on each payment were this session ruled so; for the staff limits. Writes
+ * nothing, and refuses as the ruling would while the bank has not answered.
+ */
 export async function correctedPayPaise(
   tx: Tx,
   paymentIds: readonly string[],
@@ -352,13 +363,14 @@ export async function correctedPayPaise(
     const sessions = await sessionsPaidBy(tx, [
       ...new Set([...parts, ...kept].map((p) => p.name)),
     ]);
-    const paise = [...parts, ...kept.map((k) => ({ ...k, borne: true }))]
-      .filter(
-        (p) =>
-          sessions.get(p.name)?.occurrenceId === ruling.occurrenceId &&
-          p.borne !== ruling.byPlatform,
-      )
-      .reduce((sum, p) => sum + p.paise, 0);
+    const ofSession = ({ name }: { name: string }) =>
+      sessions.get(name)?.occurrenceId === ruling.occurrenceId;
+    const blamed = ruling.byPlatform ? [] : kept.filter(ofSession);
+    if (blamed.length > 0) await refuseInFlight(tx, paymentId, blamed);
+    let paise = blamed.reduce((sum, k) => sum + k.paise, 0);
+    for (const part of parts.filter(ofSession)) {
+      if (await moves(tx, part, ruling.byPlatform)) paise += part.paise;
+    }
     if (paise > 0) moving.set(paymentId, paise);
   }
   return moving;

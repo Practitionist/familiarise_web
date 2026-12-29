@@ -6,9 +6,11 @@ import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import {
   assertBoundedRefund,
   lockStaffRefunds,
+  type RefundCharge,
 } from "@/lib/support/money-policy";
 import {
   AppointmentBusyError,
@@ -80,14 +82,37 @@ async function releasingRefusal(error: unknown): Promise<OpsRefusal | null> {
   return new OpsRefusal(code, message, answer.status, detail, freed);
 }
 
-/** Runs a gateway door's session decision inside the staff refund limits; `release` runs after its audit row is final. */
+const inOneOrder = (charges: readonly RefundCharge[]) =>
+  charges
+    .map((c) => `${c.paymentId}:${c.newPaise}:${c.priorPaise}`)
+    .sort()
+    .join();
+
+/** Refuses a decision that would no longer move exactly what the limit judged, more or less. */
+async function assertPriceUnchanged(
+  tx: Tx,
+  { occurrenceId, decision }: DecidedSession,
+  judged: readonly RefundCharge[],
+): Promise<void> {
+  const { limited } = await sessionLimitCharges(tx, occurrenceId, decision);
+  if (inOneOrder(limited) === inOneOrder(judged)) return;
+  throw new OpsRefusal(
+    "DECISION_PRICE_CHANGED",
+    "What this decision would refund or pay changed since it was checked. Nothing was changed. Open the session again to see it as it is now.",
+  );
+}
+
+/**
+ * Runs a gateway door's session decision inside the staff refund limits; `release` runs after its audit row is final.
+ * `decide` must ask `assertInTx`, given for STAFF alone, under its transaction's locks and before it writes.
+ */
 export async function decideWithinStaffLimit<T>(
   door: { actor: OpsActor; recordIntent: RecordOpsIntent },
   session: DecidedSession,
-  decide: () => Promise<T>,
+  decide: (assertInTx?: (tx: Tx) => Promise<void>) => Promise<T>,
 ): Promise<{ result: T; release?: () => Promise<void> }> {
   if (!isHeld(door.actor, session)) return { result: await decide() };
-  const { release } = await reserveStaffRefund(
+  const { charges, release } = await reserveStaffRefund(
     {
       actor: decidingActor(door.actor, session),
       bookingRef: await bookingRefOf(prisma, session.occurrenceId),
@@ -108,7 +133,10 @@ export async function decideWithinStaffLimit<T>(
     throw inDecisionWords(error);
   });
   try {
-    return { result: await decide(), release };
+    const result = await decide((tx) =>
+      assertPriceUnchanged(tx, session, charges),
+    );
+    return { result, release };
   } catch (error) {
     const refusal = await releasingRefusal(error);
     if (!refusal) throw error;
@@ -171,8 +199,11 @@ export async function previewSessionDecision(
       return { refundPaise: refundTotalPaise(refunds), refusal };
     });
   } catch (error) {
-    // A seat with no record of what it bought: the door refuses the same way.
-    if (error instanceof BookingRuleError) {
+    // A seat with no record of what it bought, or pay still on its way to the bank: the door refuses the same way.
+    if (
+      error instanceof BookingRuleError ||
+      error instanceof SessionPayInFlightError
+    ) {
       return { refundPaise: 0, refusal: error.message };
     }
     throw error;

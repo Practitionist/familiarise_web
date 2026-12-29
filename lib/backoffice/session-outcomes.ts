@@ -66,7 +66,6 @@ import {
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { oweReleasedSeats } from "@/lib/booking/released-seat-outage";
 import { followSessionRuling } from "@/lib/booking/corrected-ruling";
-import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import { takenOffByName } from "@/lib/booking/plan-refund";
 import {
   lockPlanTranches,
@@ -245,6 +244,8 @@ type OverturnArgs = {
     from: OccurrenceOutcome | null;
     notices: PreparedOutcomeNotices | null;
   };
+  /** Asked once the booking is locked and before anything is written; its refusal changes nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>;
 };
 
 /** Ops changing a negative verdict to anything else: both sides were told of it, so both hear the result. */
@@ -824,23 +825,6 @@ async function oweRestOfShareTx(
   return marker;
 }
 
-/** The pay the refund already took or left follows the corrected ruling, in the ruling's own transaction. */
-async function followRuling(
-  tx: Tx,
-  appointmentId: string,
-  now: Date,
-): Promise<void> {
-  try {
-    await followSessionRuling(tx, appointmentId, now);
-  } catch (error) {
-    if (!(error instanceof SessionPayInFlightError)) throw error;
-    throw new OpsRefusal(
-      "SESSION_PAY_ON_ITS_WAY",
-      "The pay for this session is on its way to the bank, so who was at fault can't change yet. Nothing was changed. Try again once the bank has answered.",
-    );
-  }
-}
-
 /** Overturn one past session's outcome; the status follows the outcome. */
 export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   const now = args.now ?? new Date();
@@ -863,6 +847,7 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
   ) {
     await lockBookingPayments(tx, occ.appointmentId);
   }
+  await args.assertInTx?.(tx);
   let strike: SessionStrike | null = null;
   let refund: SessionNoShowRefund | null = null;
   if (args.outcome === "HOST_ABSENT" && occ.appointment.consultation) {
@@ -987,7 +972,8 @@ export async function setSessionOutcome(tx: Tx, args: OverturnArgs) {
     }
   }
   if (occ.completionStatus === "VOIDED" && to === "VOIDED") {
-    await followRuling(tx, occ.appointmentId, now);
+    // The pay the refund already took or left follows the corrected ruling.
+    await followSessionRuling(tx, occ.appointmentId, now);
   }
   const reviewed = await stageReviewedNotices(tx, occ, args);
   return {
@@ -1041,6 +1027,7 @@ export async function overturnSessionOutcome(args: {
   occurrenceId: string;
   outcome: OccurrenceOutcome;
   actorUserId: string;
+  assertInTx?: OverturnArgs["assertInTx"];
 }) {
   const occ = await prisma.appointmentOccurrence.findUnique({
     where: { id: args.occurrenceId },

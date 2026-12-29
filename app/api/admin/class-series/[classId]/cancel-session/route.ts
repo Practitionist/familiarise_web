@@ -30,7 +30,8 @@ export const POST = withOpsAction(
       const { result, release } = await decideWithinStaffLimit(
         { actor, recordIntent },
         { occurrenceId, decision: "CANCEL_SESSION" },
-        () => cancelClassSession(hosted, occurrenceId, actor.userId),
+        (assertInTx) =>
+          cancelClassSession(hosted, occurrenceId, actor.userId, assertInTx),
       );
       return {
         target: { kind: "AppointmentOccurrence", id: body.occurrenceId },
