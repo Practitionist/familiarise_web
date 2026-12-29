@@ -20,8 +20,14 @@ const IdTokenClaimsSchema = z
   .passthrough();
 
 export type IdTokenClaims = z.infer<typeof IdTokenClaimsSchema>;
+export type EmailVerifiedClaim = IdTokenClaims["email_verified"];
 
-function isTrue(value: IdTokenClaims["email_verified"]): boolean {
+/** The claim as an IdP states it, or undefined when it is absent or unreadable. */
+export function parseEmailVerified(value: unknown): EmailVerifiedClaim {
+  return flag.safeParse(value).data;
+}
+
+function isTrue(value: EmailVerifiedClaim): boolean {
   return value === true || value === "true" || value === 1 || value === "1";
 }
 
@@ -65,13 +71,16 @@ export function decodeIdTokenClaims(
 }
 
 /**
- * Refuses identities whose email the IdP does not vouch for: `email_verified`
- * must be true; Google (a multi-tenant issuer) must assert `hd` as a covered
- * domain; Entra uses `xms_edov`, which must be true when present.
+ * Refuses identities whose email the IdP does not vouch for. `email_verified`
+ * must be stated in the ID token or on userinfo (Okta states it only there),
+ * and be true wherever it is stated. Google (a multi-tenant issuer) must also
+ * assert `hd` as a covered domain. Entra is judged on its ID token alone:
+ * `xms_edov`, which must be true when present.
  */
 export function assertIdpClaims(
   claims: IdTokenClaims,
   coveredDomains: readonly string[],
+  userinfoEmailVerified?: EmailVerifiedClaim,
 ): void {
   const host = issuerHost(claims.iss);
 
@@ -89,7 +98,10 @@ export function assertIdpClaims(
     return;
   }
 
-  if (!isTrue(claims.email_verified)) {
+  const stated = [claims.email_verified, userinfoEmailVerified].filter(
+    (value) => value !== undefined,
+  );
+  if (stated.length === 0 || !stated.every(isTrue)) {
     refuse(
       "SSO_EMAIL_NOT_VERIFIED",
       "Your identity provider did not confirm this email address.",

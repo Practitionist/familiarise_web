@@ -63,6 +63,19 @@ describe("reportAuthLogToSentry (#1856)", () => {
     expect(captureMessage).not.toHaveBeenCalled();
   });
 
+  it("reports an error logged with no message, without the claims it carries", () => {
+    const err = Object.assign(new Error('unexpected "aud" claim value'), {
+      payload: { email: "asha@acme.test" },
+    });
+
+    reportAuthLogToSentry("error", err);
+
+    expect(captureException).toHaveBeenCalledWith(err, expect.anything());
+    const [line, logged] = consoleError.mock.calls[0];
+    expect(line).toBe('[Better Auth]: unexpected "aud" claim value');
+    expect(logged).not.toHaveProperty("payload");
+  });
+
   it("captures the message string when no Error object rides along (the schema-error branch)", () => {
     reportAuthLogToSentry("error", "column deviceLabel does not exist");
 

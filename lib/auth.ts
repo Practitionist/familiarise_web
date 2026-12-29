@@ -35,7 +35,7 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { browserCookies } from "@/lib/auth/browser-cookies";
 import { corePolicy } from "@/lib/auth/core-policy";
-import { socialIdentityPolicy } from "@/lib/auth/identity-policy";
+import { identityPolicy } from "@/lib/auth/identity-policy";
 import { verificationPassword } from "@/lib/auth/verification-password";
 import {
   codeRefusedLater,
@@ -337,7 +337,7 @@ export const auth = betterAuth({
       // users set an unverified email could take over any account. Without
       // it, BetterAuth only auto-links when the provider asserts
       // email_verified AND the local user's email is verified
-      // (requireLocalEmailVerified, default true), and socialIdentityPolicy
+      // (requireLocalEmailVerified, default true), and identityPolicy
       // narrows that to a provider that runs the mailbox itself.
     },
     // OAuth tokens are encrypted with the Better Auth secret; nothing in the
@@ -397,7 +397,7 @@ export const auth = betterAuth({
   },
 
   user: {
-    validateUserInfo: socialIdentityPolicy,
+    validateUserInfo: identityPolicy,
     additionalFields: {
       role: {
         type: "string",

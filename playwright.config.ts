@@ -4,6 +4,7 @@ import { defineConfig, devices } from "@playwright/test";
 import {
   APP_PORT,
   APP_URL,
+  IDP_PORT,
   isGstRegistered,
   localAppEnv,
   RAZORPAY_PORT,
@@ -59,11 +60,19 @@ export default defineConfig({
       reuseExistingServer: false,
     },
     {
+      command: "node_modules/.bin/tsx tests/e2e/support/identity-provider.ts",
+      port: IDP_PORT,
+      env,
+      reuseExistingServer: false,
+    },
+    {
       command: `node_modules/.bin/next start -H localhost -p ${APP_PORT}`,
       url: `${APP_URL}/api/health/live`,
       env: {
         ...env,
-        NODE_OPTIONS: "--import ./tests/e2e/support/razorpay-to-stand-in.mjs",
+        NODE_OPTIONS: ["razorpay", "identity-provider"]
+          .map((name) => `--import ./tests/e2e/support/${name}-to-stand-in.mjs`)
+          .join(" "),
       },
       reuseExistingServer: false,
       stdout: "pipe",

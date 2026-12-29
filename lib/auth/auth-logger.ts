@@ -41,15 +41,10 @@ function sanitizeAuthLogArg(arg: unknown, depth = 0): unknown {
   if (depth > 4) return arg;
   if (typeof arg === "string") return scrubStringValue(arg);
   if (arg instanceof Error) {
-    const scrubbedMessage = scrubStringValue(arg.message);
-    const scrubbedStack =
-      typeof arg.stack === "string" ? scrubStringValue(arg.stack) : arg.stack;
-    if (scrubbedMessage === arg.message && scrubbedStack === arg.stack) {
-      return arg;
-    }
-    const copy = new Error(scrubbedMessage);
-    copy.name = arg.name;
-    copy.stack = scrubbedStack;
+    // Only these fields: a refused ID token's error also carries the person's claims.
+    const copy = new Error(scrubStringValue(arg.message));
+    if (copy.name !== arg.name) copy.name = arg.name;
+    copy.stack = arg.stack && scrubStringValue(arg.stack);
     return copy;
   }
   if (Array.isArray(arg)) {
@@ -74,9 +69,12 @@ function sanitizeAuthLogArg(arg: unknown, depth = 0): unknown {
 
 export function reportAuthLogToSentry(
   level: AuthLogLevel,
-  message: string,
-  ...args: unknown[]
+  logged: unknown,
+  ...rest: unknown[]
 ): void {
+  // Better Auth types it as a string, yet logs a bare error where an ID token is refused.
+  const message = logged instanceof Error ? logged.message : String(logged);
+  const args = logged instanceof Error ? [logged, ...rest] : rest;
   const safeMessage = scrubStringValue(message);
   const safeArgs = args.map((a) => sanitizeAuthLogArg(a));
 
