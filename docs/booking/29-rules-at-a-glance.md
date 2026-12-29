@@ -166,8 +166,12 @@ Free sessions a host adds to a sold class or mentorship.
 | O4  | Its staff set, move or make up an expert's sessions  | Only inside the expert's hours                    | Code              | `canOverride` (`lib/scheduling/allocate-route.ts`)                                                          | [Moving](./07-rescheduling-flow.md)                                                                               |
 | O5  | After an expert leaves, who sets times still owed    | Only the expert                                   | Code              | `EXPERT_LEFT_ORGANISATION` (`app/api/organizations/[orgId]/appointments/[appointmentId]/allocate/route.ts`) | [Organisations](./17-org-funded-checkout.md)                                                                      |
 | O6  | A booking the organisation and a member both pay for | Each is billed and refunded only for its own part | Code              | `owedBasePaise`, `takeCreditedBaseOff` (`lib/payments/billing/overage-base-carve.ts`)                       | [Extra charges](../finance/50-b2b/06-unpaid-member-charges.md#each-payer-is-billed-and-refunded-for-its-own-part) |
+| O9  | A mentorship it pays for, on a limit that blocks     | Sold while one session fits now; the rest wait    | Organisation      | `mentorshipLimitRefusal` (`lib/payments/checkout/mentorship-limit.ts`)                                      | [Organisations](./17-org-funded-checkout.md)                                                                      |
+| O10 | A mentorship the member pays for                     | Never counts toward the organisation's limit      | Code              | `recordMentorshipAllocationCap` (`lib/booking/allocation/commit/mentorship-cap.ts`)                         | [Organisations](./17-org-funded-checkout.md)                                                                      |
 
 Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If it was billed ₹3,000 and the member then pays the ₹600, it is credited ₹600, and a full refund gives it ₹2,400, not ₹3,000.
+
+Example for O9 and O10: 8 sessions for ₹12,000 are ₹1,500 each. With ₹7,000 left the member is told that 4 fit now; with ₹1,000 left the organisation cannot pay for it. If the member pays the ₹12,000 by card, the limit stays as it was.
 
 ## 9. Decided, not built yet
 

@@ -11,9 +11,10 @@
  * code path.
  */
 import prisma from "@/lib/prisma";
-import type { CoveredPlanType, OverageBehavior } from "@prisma/client";
+import type { CoveredPlanType, OverageBehavior, Prisma } from "@prisma/client";
 import {
   computeOverageForBooking,
+  sessionsWithinLimit,
   surchargeTaxPaise,
   type OverageContext,
 } from "@/lib/payments/billing/overage";
@@ -47,6 +48,8 @@ export interface OveragePreviewResult {
   /** true → the booking is refused at the cap (BLOCK behavior or circuit breaker). */
   willBlock: boolean;
   chargeTo: "MEMBER" | "ORG" | null;
+  /** How many of a mentorship's sessions a programme that blocks takes now; null for anything else. */
+  sessionsFit: { now: number; total: number } | null;
   reason: string;
 }
 
@@ -60,8 +63,75 @@ const NOT_APPLICABLE: OveragePreviewResult = {
   willExceedCap: false,
   willBlock: false,
   chargeTo: null,
+  sessionsFit: null,
   reason: "no org-covered allocation",
 };
+
+/** A member's use this cycle and the limit it counts against. */
+export const programmeUseSelect = {
+  engagementsUsed: true,
+  consumedPaise: true,
+  program: {
+    select: {
+      name: true,
+      type: true,
+      licensedSeatConfig: {
+        select: {
+          overageBehavior: true,
+          overageSurchargeBps: true,
+          maxOveragePerCyclePaise: true,
+          coveredEngagementsPerCycle: true,
+          priceCapPerEngagementPaise: true,
+        },
+      },
+      creditPoolConfig: {
+        select: {
+          overageBehavior: true,
+          overageSurchargeBps: true,
+          maxOveragePerCyclePaise: true,
+          creditBudgetPaise: true,
+          priceCapPerEngagementPaise: true,
+        },
+      },
+    },
+  },
+} satisfies Prisma.ProgramAssignmentSelect;
+
+type ProgrammeUse = Prisma.Result<
+  typeof prisma.programAssignment,
+  { select: typeof programmeUseSelect },
+  "findFirstOrThrow"
+>;
+
+/** The pre-booking context of one assignment as it stands now. */
+export function overageContextOf(
+  { engagementsUsed, consumedPaise, program }: ProgrammeUse,
+  cycleOverageSoFarPaise: number,
+): OverageContext {
+  const seat = program.licensedSeatConfig;
+  const pool = program.creditPoolConfig;
+  const config = program.type === "CREDIT_POOL" ? pool : seat;
+  const shared = {
+    overageBehavior: config?.overageBehavior ?? "BLOCK",
+    overageSurchargeBps: config?.overageSurchargeBps ?? null,
+    maxOveragePerCyclePaise: config?.maxOveragePerCyclePaise ?? null,
+    priceCapPerEngagementPaise: config?.priceCapPerEngagementPaise ?? null,
+    cycleOverageSoFarPaise,
+  };
+  return program.type === "CREDIT_POOL"
+    ? {
+        ...shared,
+        programType: "CREDIT_POOL",
+        creditBudgetPaise: pool?.creditBudgetPaise ?? 0,
+        consumedPaise,
+      }
+    : {
+        ...shared,
+        programType: "LICENSED_SEAT",
+        coveredEngagementsPerCycle: seat?.coveredEngagementsPerCycle ?? null,
+        engagementsUsed,
+      };
+}
 
 export async function previewOverageForBooking(
   params: OveragePreviewParams,
@@ -80,6 +150,11 @@ export async function previewOverageForBooking(
       organization: { select: { dataResidencyRegion: true } },
     },
   });
+
+  const memberPays =
+    (billingAccount?.fundingSource ?? "PERSONAL") === "PERSONAL";
+  // The allocator meters a mentorship only when the organisation pays for it.
+  if (memberPays && coveredPlanType === "MENTORSHIP") return NOT_APPLICABLE;
 
   const now = new Date();
   const assignment = await prisma.programAssignment.findFirst({
@@ -104,79 +179,39 @@ export async function previewOverageForBooking(
       },
     },
     orderBy: { periodEnd: "desc" },
-    select: {
-      id: true,
-      engagementsUsed: true,
-      consumedPaise: true,
-      program: {
-        select: {
-          name: true,
-          type: true,
-          licensedSeatConfig: {
-            select: {
-              overageBehavior: true,
-              overageSurchargeBps: true,
-              maxOveragePerCyclePaise: true,
-              coveredEngagementsPerCycle: true,
-              priceCapPerEngagementPaise: true,
-            },
-          },
-          creditPoolConfig: {
-            select: {
-              overageBehavior: true,
-              overageSurchargeBps: true,
-              maxOveragePerCyclePaise: true,
-              creditBudgetPaise: true,
-              priceCapPerEngagementPaise: true,
-            },
-          },
-        },
-      },
-    },
+    select: { id: true, ...programmeUseSelect },
   });
 
   if (!assignment) return NOT_APPLICABLE;
 
   const cycleSoFarPaise = await cycleOverageSoFarPaise(prisma, assignment.id);
 
-  const isCredit = assignment.program.type === "CREDIT_POOL";
-  const lsc = assignment.program.licensedSeatConfig;
-  const cpc = assignment.program.creditPoolConfig;
-  const cpcPriceCap =
-    cpc?.priceCapPerEngagementPaise !== null &&
-    cpc?.priceCapPerEngagementPaise !== undefined
-      ? Number(cpc.priceCapPerEngagementPaise)
-      : null;
-
-  const ctx: OverageContext = isCredit
-    ? {
-        programType: "CREDIT_POOL",
-        overageBehavior: cpc?.overageBehavior ?? "BLOCK",
-        overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
-        maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
-        cycleOverageSoFarPaise: cycleSoFarPaise,
-        creditBudgetPaise: cpc?.creditBudgetPaise ?? 0,
-        consumedPaise: assignment.consumedPaise,
-        priceCapPerEngagementPaise: cpcPriceCap,
-      }
-    : {
-        programType: "LICENSED_SEAT",
-        overageBehavior: lsc?.overageBehavior ?? "BLOCK",
-        overageSurchargeBps: lsc?.overageSurchargeBps ?? null,
-        maxOveragePerCyclePaise: lsc?.maxOveragePerCyclePaise ?? null,
-        cycleOverageSoFarPaise: cycleSoFarPaise,
-        coveredEngagementsPerCycle: lsc?.coveredEngagementsPerCycle ?? null,
-        engagementsUsed: assignment.engagementsUsed,
-        priceCapPerEngagementPaise: lsc?.priceCapPerEngagementPaise ?? null,
-      };
+  const ctx = overageContextOf(assignment, cycleSoFarPaise);
 
   // Checkout settles no overage when the member's own card pays; only BLOCK still refuses there.
-  if (
-    (billingAccount?.fundingSource ?? "PERSONAL") === "PERSONAL" &&
-    coveredPlanType !== "MENTORSHIP" &&
-    ctx.overageBehavior !== "BLOCK"
-  ) {
-    return NOT_APPLICABLE;
+  if (memberPays && ctx.overageBehavior !== "BLOCK") return NOT_APPLICABLE;
+
+  // A blocking programme takes a mentorship while one session fits; the rest wait as they are placed.
+  const sessionPricePaise = Math.round(bookingPricePaise / engagementsConsumed);
+  const sessionsNow =
+    coveredPlanType === "MENTORSHIP"
+      ? sessionsWithinLimit(ctx, {
+          sessionPricePaise,
+          sessions: engagementsConsumed,
+        })
+      : null;
+  if (sessionsNow !== null) {
+    return {
+      ...NOT_APPLICABLE,
+      applicable: true,
+      programName: assignment.program.name,
+      overageBehavior: ctx.overageBehavior,
+      coveredPaise: sessionsNow * sessionPricePaise,
+      willExceedCap: sessionsNow < engagementsConsumed,
+      willBlock: sessionsNow === 0,
+      sessionsFit: { now: sessionsNow, total: engagementsConsumed },
+      reason: "sessions within the limit now",
+    };
   }
 
   const result = computeOverageForBooking(ctx, {
@@ -202,6 +237,7 @@ export async function previewOverageForBooking(
     willExceedCap: result.marginalPaise > 0,
     willBlock: result.decision === "BLOCK",
     chargeTo: result.chargeTo,
+    sessionsFit: null,
     reason: result.reason,
   };
 }

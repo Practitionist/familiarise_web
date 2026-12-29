@@ -38,6 +38,7 @@ vi.mock("@/lib/payments/billing/overage-preview", () => ({
       willExceedCap: false,
       willBlock: false,
       chargeTo: null,
+      sessionsFit: null,
       reason: "no org-covered allocation",
     };
   }),

@@ -1,10 +1,11 @@
 /**
  * What the checkout page quotes for a booking past a programme's limit is what the booking then charges, on
  * real Postgres: the quote route and the checkout run over the same plan, member and programme. Checkout meters
- * the price with GST; a mentorship's sessions are metered by the allocator at their share of the list price.
+ * the price with GST; a mentorship's sessions are metered by the allocator at their share of the list price,
+ * only when the organisation pays, and a programme that blocks sells one only while a session fits.
  */
 import { randomUUID } from "node:crypto";
-import type { Prisma } from "@prisma/client";
+import type { FundingSource, Prisma } from "@prisma/client";
 import { describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
@@ -58,8 +59,13 @@ vi.mock("../../../lib/novu/org-workflows", noop);
 vi.mock("../../../lib/stream/access-revocation", noop);
 
 import { GET as quoteRoute } from "../../../app/api/organizations/[orgId]/checkout/overage-preview/route";
+import {
+  ProgramAssignmentLimitError,
+  reverseBookingUtilization,
+} from "../../../lib/api/organizations/program-helpers";
 import { recordMentorshipAllocationCap } from "../../../lib/booking/allocation/commit/mentorship-cap";
 import { handleCheckout } from "../../../lib/payments/checkout";
+import { revalidateInsideLock } from "../../../lib/payments/checkout/revalidate";
 import prisma from "../../../lib/prisma";
 import { CheckoutPreviewResponseSchema } from "../../../schemas/organizations";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -369,18 +375,19 @@ it("quotes a class by the sessions a late joiner is sold, at their share of the 
   expect(await charged(member)).toEqual([263_848]);
 });
 
-it("quotes a mentorship by all its sessions at their share of the list price, as allocation charges them", async () => {
+/** A mentorship of `sessions` weekly sessions at `pricePaise`, on a host who publishes every hour. */
+async function mentorship(pricePaise: number, sessions: 4 | 8) {
   const host = await seedHost();
   await publishEveryHour(host);
   const plan = await prisma.mentorshipPlan.create({
     data: {
       title: "Quoted mentorship",
-      pricePaise: 400_000,
+      pricePaise,
       expertProfileId: host.expertProfileId,
-      sessionsPerWeek: 1,
+      sessionsPerWeek: sessions / 4,
       durationInMonths: 1,
       sessionDurationInHours: 1,
-      totalSessions: 4,
+      totalSessions: sessions,
     },
   });
   const body = {
@@ -390,36 +397,337 @@ it("quotes a mentorship by all its sessions at their share of the list price, as
     clientIdempotencyKey: `q-${randomUUID()}`,
     consumerStateCode: "29",
   };
-  const member = await seatMember(1, { overageBehavior: "CHARGE_MEMBER" });
+  return { host, body };
+}
+type Sold = Awaited<ReturnType<typeof mentorship>>;
 
-  const { marginalPaise } = await quote(member, body);
-  await book(member, body);
-  const { id: mentorshipId, appointment } =
-    await prisma.mentorship.findFirstOrThrow({
-      where: { requestedById: member.learnerProfileId },
-      select: { id: true, appointment: { select: { id: true } } },
-    });
-  const sessions = await prisma.appointmentOccurrence.createManyAndReturn({
-    data: [1, 2, 3, 4].map((ordinal) => ({
-      appointmentId: appointment!.id,
-      ordinal,
-      startsAt: futureAt(6 + ordinal, 10),
-      endsAt: new Date(futureAt(6 + ordinal, 10).getTime() + HOUR_MS),
-      isTentative: false,
-      expertProfileId: host.expertProfileId,
-    })),
-    select: { id: true },
+/** The expert places sessions `from`..`to` of the member's mentorship, metered as the allocator meters them. */
+async function place(member: Member, { host }: Sold, from: number, to = from) {
+  const { id, appointment } = await prisma.mentorship.findFirstOrThrow({
+    where: { requestedById: member.learnerProfileId },
+    select: { id: true, appointment: { select: { id: true } } },
   });
-  await prisma.$transaction((tx) =>
-    recordMentorshipAllocationCap(
+  return prisma.$transaction(async (tx) => {
+    const sessions = await tx.appointmentOccurrence.createManyAndReturn({
+      data: Array.from({ length: to - from + 1 }, (_, i) => from + i).map(
+        (ordinal) => ({
+          appointmentId: appointment!.id,
+          ordinal,
+          startsAt: futureAt(6 + ordinal, 10),
+          endsAt: new Date(futureAt(6 + ordinal, 10).getTime() + HOUR_MS),
+          isTentative: false,
+          expertProfileId: host.expertProfileId,
+        }),
+      ),
+      select: { id: true },
+    });
+    return recordMentorshipAllocationCap(
       tx,
-      mentorshipId,
+      id,
       member.userId,
       sessions.map((s) => s.id),
-    ),
-  );
+    );
+  });
+}
+
+/** What the member has used of the programme so far. */
+const setUsed = (member: Member, used: Prisma.ProgramAssignmentUpdateInput) =>
+  prisma.programAssignment.updateMany({
+    where: ofOrg(member.orgId),
+    data: used,
+  });
+
+it("quotes a mentorship by all its sessions at their share of the list price, as allocation charges them", async () => {
+  const sold = await mentorship(400_000, 4);
+  const member = await seatMember(1, { overageBehavior: "CHARGE_MEMBER" });
+
+  const { marginalPaise } = await quote(member, sold.body);
+  await book(member, sold.body);
+  await place(member, sold, 1, 4);
 
   // Three of four sessions over: ₹3,000.00 plus ₹300.00 and its ₹54.00 GST.
   expect(marginalPaise).toBe(335_400);
   expect(await charged(member)).toEqual([335_400]);
+});
+
+// ₹12,000.00 for eight sessions: ₹1,500.00 a session before GST.
+describe("an organisation-paid mentorship of 8 sessions on a programme that blocks", () => {
+  const BLOCK = { overageBehavior: "BLOCK" as const };
+  const NO_ROOM = {
+    code: "PROGRAM_SESSION_CAP_REACHED",
+    message:
+      "None of this mentorship's sessions fits your organisation's limit now. Ask your organisation admin to raise the limit, or pay with your own card.",
+  };
+  const seatUsed = async (cap: number, used: number) => {
+    const member = await seatMember(cap, BLOCK);
+    await setUsed(member, { engagementsUsed: used });
+    return member;
+  };
+  const poolLeft = async (
+    left: number,
+    terms: PoolTerms = {},
+    seed?: typeof seedInvoicedMember,
+  ) => {
+    const member = await poolMember(
+      { ...BLOCK, creditBudgetPaise: 5_000_000, ...terms },
+      seed,
+    );
+    await setUsed(member, { consumedPaise: 5_000_000 - left });
+    return member;
+  };
+
+  /** An organisation billed by invoice may book only with a verified domain. */
+  const invoicedPoolLeft = async (left: number) => {
+    const member = await poolLeft(left, {}, seedInvoicedMember);
+    await prisma.orgDomainClaim.create({
+      data: {
+        organizationId: member.orgId,
+        domain: `${randomUUID()}.example.invalid`,
+        verificationToken: randomUUID(),
+        verifiedAt: new Date(),
+      },
+    });
+    return member;
+  };
+
+  it.each([
+    ["a seat with all 8 sessions used", () => seatUsed(8, 8)],
+    ["an invoiced pool with nothing left", () => invoicedPoolLeft(0)],
+    ["a pool with ₹1,499.99 left", () => poolLeft(149_999)],
+    [
+      "a pool whose price limit a session is ₹1,400.00",
+      () => poolLeft(5_000_000, { priceCapPerEngagementPaise: 140_000 }),
+    ],
+  ])("refuses before anything is written: %s", async (_limit, seed) => {
+    const { body } = await mentorship(1_200_000, 8);
+    const member = await seed();
+    const wallet = async () =>
+      (
+        await prisma.billingAccount.findFirstOrThrow({
+          where: { ownerOrgId: member.orgId },
+          select: { walletBalancePaise: true },
+        })
+      ).walletBalancePaise;
+    const before = await wallet();
+
+    expect(await quote(member, body)).toMatchObject({
+      fundingRefusal: NO_ROOM,
+      willBlock: true,
+      marginalPaise: 0,
+      sessionsFit: { now: 0, total: 8 },
+    });
+    await expect(book(member, body)).rejects.toMatchObject({
+      ...NO_ROOM,
+      httpStatus: 402,
+    });
+    expect(await wallet()).toBe(before);
+    const mine = { where: { userId: member.userId } };
+    expect(await prisma.payment.count(mine)).toBe(0);
+    expect(
+      await prisma.mentorship.count({
+        where: { requestedById: member.learnerProfileId },
+      }),
+    ).toBe(0);
+  });
+
+  it.each([
+    ["a seat with 4 of 12 sessions left", () => seatUsed(12, 8)],
+    ["a pool with ₹7,000.00 left", () => poolLeft(700_000)],
+    ["an invoiced pool with ₹6,000.00 left", () => invoicedPoolLeft(600_000)],
+  ])(
+    "sells it with the number that fits, and the rest wait: %s",
+    async (_limit, seed) => {
+      const sold = await mentorship(1_200_000, 8);
+      const member = await seed();
+
+      expect(await quote(member, sold.body)).toMatchObject({
+        fundingRefusal: null,
+        willBlock: false,
+        marginalPaise: 0,
+        sessionsFit: { now: 4, total: 8 },
+      });
+      await book(member, sold.body);
+      await place(member, sold, 1, 4);
+      await expect(place(member, sold, 5)).rejects.toBeInstanceOf(
+        ProgramAssignmentLimitError,
+      );
+    },
+  );
+
+  it("has nothing to warn about when all 8 fit, or the seat is unlimited", async () => {
+    const { body } = await mentorship(1_200_000, 8);
+    expect(await quote(await seatUsed(8, 0), body)).toMatchObject({
+      fundingRefusal: null,
+      sessionsFit: { now: 8, total: 8 },
+    });
+
+    const unlimited = await seatUsed(8, 8);
+    await prisma.licensedSeatConfig.updateMany({
+      where: ofOrg(unlimited.orgId),
+      data: { coveredEngagementsPerCycle: null },
+    });
+    expect(await quote(unlimited, body)).toMatchObject({
+      fundingRefusal: null,
+      willBlock: false,
+      sessionsFit: null,
+    });
+    await book(unlimited, body);
+  });
+
+  it("refuses under the lock when the last session went after the first check", async () => {
+    const { body } = await mentorship(1_200_000, 8);
+    const member = await seatUsed(8, 7);
+    const assignment = await prisma.programAssignment.findFirstOrThrow({
+      where: ofOrg(member.orgId),
+      select: { id: true, programId: true, orgMembershipId: true },
+    });
+    const account = await prisma.billingAccount.findFirstOrThrow({
+      where: { ownerOrgId: member.orgId },
+      select: { id: true },
+    });
+    const locked = () =>
+      revalidateInsideLock(body, member.userId, assignment.programId, {
+        organizationId: member.orgId,
+        callerMembershipId: assignment.orgMembershipId,
+        programAssignmentId: assignment.id,
+        appointmentType: "MENTORSHIP",
+        billingAccountId: account.id,
+      });
+
+    await expect(locked()).resolves.toMatchObject({ fundingSource: "LICENSE" });
+    await setUsed(member, { engagementsUsed: 8 });
+    await expect(locked()).rejects.toMatchObject(NO_ROOM);
+  });
+
+  it("keeps the rule a consultation had", async () => {
+    const body = await consultation();
+    const member = await seatUsed(1, 1);
+    expect(await quote(member, body)).toMatchObject({
+      fundingRefusal: null,
+      willBlock: true,
+      sessionsFit: null,
+    });
+  });
+});
+
+// ₹12,000.00 for four sessions, on a seat that is used up and adds 15%: ₹3,000.00 a session.
+describe("a mentorship the member pays for, booked under the organisation", () => {
+  const usedUp = async (
+    overageBehavior: "BLOCK" | "CHARGE_MEMBER" | "CHARGE_ORG",
+  ) => {
+    const member = await seatMember(3, {
+      overageBehavior,
+      overageSurchargeBps: 1_500,
+    });
+    await setUsed(member, { engagementsUsed: 3 });
+    await setFunding(member, "PERSONAL");
+    return member;
+  };
+  const setFunding = (member: Member, fundingSource: FundingSource) =>
+    prisma.billingAccount.updateMany({
+      where: { ownerOrgId: member.orgId },
+      data: { fundingSource },
+    });
+  const legsOf = async (member: Member) =>
+    (
+      await prisma.paymentLeg.findMany({
+        where: { payment: { userId: member.userId } },
+        select: { source: true },
+      })
+    ).map((leg) => leg.source);
+  /** Nothing metered, nothing charged, and only the booking's own payment. */
+  const untouched = async (member: Member) => {
+    expect(
+      await prisma.programAssignment.findFirstOrThrow({
+        where: ofOrg(member.orgId),
+        select: { engagementsUsed: true, consumedPaise: true },
+      }),
+    ).toMatchObject({ engagementsUsed: 3, consumedPaise: 0 });
+    expect(await charged(member)).toEqual([]);
+    expect(
+      await prisma.bookingUtilization.count({
+        where: { programAssignment: ofOrg(member.orgId) },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.payment.count({ where: { userId: member.userId } }),
+    ).toBe(1);
+  };
+
+  it.each(["BLOCK", "CHARGE_MEMBER", "CHARGE_ORG"] as const)(
+    "never counts, blocks or charges for it when their card pays (%s)",
+    async (overageBehavior) => {
+      const sold = await mentorship(1_200_000, 4);
+      const member = await usedUp(overageBehavior);
+
+      expect(await quote(member, sold.body)).toMatchObject({
+        applicable: false,
+        willBlock: false,
+        marginalPaise: 0,
+        sessionsFit: null,
+        fundingRefusal: null,
+      });
+      await book(member, sold.body);
+      expect(await legsOf(member)).toEqual(["CARD"]);
+      // Who paid is what the booking's legs say, not how the organisation pays today.
+      await setFunding(member, "LICENSE");
+      expect(await place(member, sold, 1, 2)).toBeNull();
+      await untouched(member);
+    },
+  );
+
+  it("never counts one paid partly with the member's referral credit", async () => {
+    const sold = await mentorship(1_200_000, 4);
+    const member = await usedUp("CHARGE_ORG");
+    await prisma.referralCredit.create({
+      data: {
+        userId: member.userId,
+        amountPaise: 2_000_000,
+        usedAmountPaise: 0,
+        remainingAmountPaise: 2_000_000,
+        source: "REFEREE_BONUS",
+        state: "VESTED",
+        vestedAt: new Date(),
+        expiresAt: futureAt(90, 0),
+        idempotencyKey: `q-credit:${randomUUID()}`,
+      },
+    });
+
+    await book(member, { ...sold.body, useReferralCredits: true });
+    expect((await legsOf(member)).sort()).toEqual(["CARD", "REFERRAL_CREDIT"]);
+    expect(await place(member, sold, 1, 4)).toBeNull();
+    await untouched(member);
+  });
+
+  it("never counts one that costs nothing", async () => {
+    const sold = await mentorship(0, 4);
+    const member = await usedUp("BLOCK");
+
+    await book(member, sold.body);
+    expect(await legsOf(member)).toEqual([]);
+    expect(await place(member, sold, 1, 4)).toBeNull();
+    await untouched(member);
+  });
+
+  it("gives back no use it never took when its sessions are re-planned or refunded", async () => {
+    const sold = await mentorship(1_200_000, 4);
+    const member = await usedUp("CHARGE_ORG");
+    await book(member, sold.body);
+    await place(member, sold, 1, 3);
+
+    await prisma.appointmentOccurrence.updateMany({
+      where: { expertProfileId: sold.host.expertProfileId },
+      data: { deletedAt: new Date() },
+    });
+    await place(member, sold, 4);
+    const payment = await prisma.payment.findFirstOrThrow({
+      where: { userId: member.userId, parentPaymentId: null },
+      select: { id: true },
+    });
+    const reversal = await prisma.$transaction((tx) =>
+      reverseBookingUtilization(tx, { paymentId: payment.id }),
+    );
+    expect(reversal.reversed).toBe(false);
+    await untouched(member);
+  });
 });

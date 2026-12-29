@@ -21,6 +21,7 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 
 /**
@@ -229,6 +230,15 @@ export async function revalidateInsideLock(
           throw new Error(
             "Your program assignment changed while this booking was in progress. Please refresh and try again.",
           );
+        }
+        if (
+          data.appointmentType === "MENTORSHIP" &&
+          freshOrgFunding.fundingSource !== "PERSONAL"
+        ) {
+          await assertMentorshipFitsLimit(tx, {
+            programAssignmentId: assignment.id,
+            planId: data.planId,
+          });
         }
       }
       if (ENABLE_DUNNING_SUSPEND) {

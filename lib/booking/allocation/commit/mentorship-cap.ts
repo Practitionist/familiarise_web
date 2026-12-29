@@ -1,6 +1,7 @@
-// Debits an org-sponsored mentorship's programme cap per new occurrence,
+// Debits an organisation-paid mentorship's programme cap per new occurrence,
 // and settles any overage, inside the allocation transaction.
 
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
@@ -13,7 +14,7 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
 /**
  * For MENTORSHIP: debit `engagementsConsumed` per occurrence created in
  * this allocation batch against the learner's active org program
- * assignment. No-op when the booking isn't org-sponsored. #1554 —
+ * assignment. No-op unless the organisation's own money paid for it.
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
  * engagement is the call, and the wrapper is one row for the whole plan.
  *
@@ -27,14 +28,18 @@ export async function recordMentorshipAllocationCap(
   learnerUserId: string,
   newOccurrenceIds: string[],
 ): Promise<PendingOverageNotification | null> {
-  // Find the original signup Payment via the purchase wrapper (#1554).
   const mentorship = await tx.mentorship.findUnique({
     where: { id: mentorshipId },
     include: {
       mentorshipPlan: { select: { totalSessions: true, pricePaise: true } },
       appointment: {
         include: {
-          payments: true,
+          // Who paid is read from the legs; retries chain off the first payment, so the earliest one is metered.
+          payments: {
+            where: { organizationId: { not: null }, ...orgFundedLegsWhere() },
+            orderBy: { createdAt: "asc" },
+            take: 1,
+          },
           occurrences: { where: { deletedAt: null }, select: { id: true } },
         },
       },
@@ -42,20 +47,9 @@ export async function recordMentorshipAllocationCap(
   });
   if (!mentorship) return null;
 
-  // Schema declares Appointment.payment as Payment[] (one Appointment
-  // can carry multiple Payments historically — refunds/retries chain
-  // off the original). Pick the EARLIEST org-tagged one: an unordered
-  // .find() over a retry chain debits whichever row the DB happened to
-  // return first, landing utilization on the wrong ProgramAssignment cycle
-  // (#1169 PR 1).
-  const orgPayment = (mentorship.appointment?.payments ?? [])
-    .filter((p) => !!p.organizationId)
-    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())[0];
-
-  if (!orgPayment || !orgPayment.organizationId) {
-    // PERSONAL-funded mentorship — no org cap to debit.
-    return null;
-  }
+  // Paid by the member (card, referral credit or nothing at all): the organisation's limit is not used.
+  const orgPayment = mentorship.appointment?.payments[0];
+  if (!orgPayment?.organizationId) return null;
 
   const membership = await tx.orgMembership.findUnique({
     where: {

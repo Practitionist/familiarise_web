@@ -20,9 +20,10 @@ import { isId, NO_ROW_ID } from "@/schemas/common/id";
  *
  * The price is derived on the server exactly as checkout derives it for this
  * payer (GST, the applied code, a class's sessions left), so the quote is what
- * `recordOverageAtCheckout` charges. `fundingRefusal` is the coverage or GST
- * refusal checkout would answer for this payer, so the picker can disable the
- * organisation before Pay.
+ * `recordOverageAtCheckout` charges. `fundingRefusal` is the refusal checkout
+ * would answer for this payer on coverage, GST or a mentorship with no session
+ * that fits, so the picker can disable the organisation before Pay.
+ * `sessionsFit` is how many of a mentorship's sessions a blocking programme takes now.
  */
 export async function GET(
   req: NextRequest,
@@ -68,6 +69,7 @@ export async function GET(
     orgId,
     orgMembershipId,
     parsed.data.planType,
+    parsed.data.planId,
   );
 
   return NextResponse.json({

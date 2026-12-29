@@ -68,6 +68,12 @@ function checkoutPreviewQuery(
   };
 }
 
+/** "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." */
+function sessionsFitSentence({ now, total }: { now: number; total: number }) {
+  const rest = total - now === 1 ? "The other one waits" : "The rest wait";
+  return `${now} of ${total} sessions ${now === 1 ? "fits" : "fit"} your organisation's limit now. ${rest} until the limit is renewed or raised.`;
+}
+
 /** #777 §C — pre-checkout overage warning for the selected sponsoring org. */
 function OverageWarning({
   organizationId,
@@ -81,6 +87,17 @@ function OverageWarning({
   const { data } = useQuery(checkoutPreviewQuery(organizationId, order));
 
   if (!data?.applicable) return null;
+
+  if (data.sessionsFit && data.willExceedCap && !data.willBlock) {
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <span className="text-amber-900">
+          {sessionsFitSentence(data.sessionsFit)}
+        </span>
+      </div>
+    );
+  }
 
   if (data.willBlock) {
     return (
@@ -188,8 +205,9 @@ function ConsentPreflightNotice({
  *   - INVOICE  → "Added to the org's monthly invoice"
  *   - LICENSE  → "Free — covered by the org's enterprise license"
  *
- * An org that checkout would refuse for this plan (no covering programme, or
- * org billing unavailable) is shown disabled with checkout's own sentence.
+ * An org that checkout would refuse for this plan (no covering programme, no
+ * session of a mentorship within its limit, or org billing unavailable) is
+ * shown disabled with checkout's own sentence.
  *
  * The membership shape comes straight from lib/auth.ts customSession;
  * there are no `as` casts here — the Session type already carries the

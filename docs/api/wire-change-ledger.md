@@ -1155,6 +1155,17 @@ Nothing is renamed. One route and one key are added.
 | `POST /api/appointments/[appointmentId]/add-sessions` | both | absent     | `{ starts }` in; `{ added: [{ occurrenceId, ordinal, startsAt }], attendeesWithClash }` out |
 | `GET /api/appointments/[appointmentId]/move-sessions` | res  | no `added` | `added: [{ occurrenceId, ordinal, startsAt, giveBackUntil, share }]`, beside `sessions`     |
 
+### 6.46 A mentorship and the organisation's limit (`claude/mentorship-limits`)
+
+Nothing is renamed. One key is added, and a refusal comes earlier.
+
+| Route                                                     | Dir | Old                                                        | New                                                                                                            |
+| --------------------------------------------------------- | --- | ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `GET /api/organizations/[orgId]/checkout/overage-preview` | res | absent                                                     | `sessionsFit: { now, total }` for a mentorship on a programme that blocks, else null. Warn while `now < total` |
+| the same route                                            | res | `fundingRefusal` was about coverage or GST only            | also `PROGRAM_SESSION_CAP_REACHED` when no session of the mentorship fits; its `marginalPaise` is then 0       |
+| the same route                                            | res | a mentorship on the member's own card quoted a charge      | `applicable: false`                                                                                            |
+| `POST /api/checkout`                                      | res | sold a mentorship with no session left on the organisation | 402 `PROGRAM_SESSION_CAP_REACHED` with `error`, before any order                                               |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
