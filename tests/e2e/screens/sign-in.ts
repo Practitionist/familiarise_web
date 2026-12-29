@@ -15,6 +15,15 @@ export function signInScreen(page: Page) {
       await password.fill(secret);
       await page.getByRole("button", { name: "Sign in", exact: true }).click();
     },
+    /** With the organisation's own sign-in, offered once a covered address is typed. */
+    async signInWithWork(email: string, organisation: string) {
+      const field = page.getByLabel("Email", { exact: true });
+      await field.fill(email);
+      await field.blur();
+      await page
+        .getByRole("button", { name: `Sign in with ${organisation}` })
+        .click();
+    },
     /** The second step of a staff sign-in: the authenticator's code. */
     async enterCode(code: string) {
       await page.getByLabel("Authenticator code").fill(code);

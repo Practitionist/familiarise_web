@@ -100,12 +100,12 @@ A charging behaviour needs a positive ceiling, checked when the programme is sav
 **Example.** A ₹2,000.00 consultation is ₹2,360.00 with GST. A credit pool with ₹1,360.00 left covers that much, so ₹1,000.00 is over. With a 10 % surcharge of ₹100.00 and its ₹18.00 GST, the page says "You pay ₹1,118" and the charge is ₹1,118.00.
 
 - The surcharge's GST follows whoever pays it: a member is always in India, an organisation by its data region (`dataResidencyRegion`, `orgBuyerCountry`).
-- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks, except for a mentorship ([below](#lazy-mentorship-sessions)).
-- A mentorship's quote is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, the charge can differ.
+- On `PERSONAL` the card pays the whole price, so there is nothing to warn about ([who counts](#who-paid-decides-what-counts)).
+- A mentorship's charge is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, it can differ. On a programme that blocks, the page says how many of its sessions fit now (`sessionsFit`, [below](#mentorships)).
 
 ### What each rail does
 
-`recordOverageAtCheckout` (`lib/payments/billing/overage-settlement.ts`) runs inside the booking transaction and writes an `OverageEvent`. `marginalPaise` is the total charged, GST included (`overage_marginal_is_base_plus_surcharge`). Checkout runs it only for `WALLET`, `INVOICE` and `LICENSE`. On `PERSONAL` the meter and `BLOCK` still apply to a seat holder, but a charging behaviour just lets the booking through, because the card paid the full price. Look for where the money for the over-cap part comes from.
+`recordOverageAtCheckout` (`lib/payments/billing/overage-settlement.ts`) runs inside the booking transaction and writes an `OverageEvent`. `marginalPaise` is the total charged, GST included (`overage_marginal_is_base_plus_surcharge`). Checkout runs it only for `WALLET`, `INVOICE` and `LICENSE`. Look for where the money for the over-cap part comes from.
 
 ```mermaid
 flowchart TD
@@ -116,7 +116,7 @@ flowchart TD
   B -->|CHARGE_ORG| C{"Parent"}
   C -->|invoice| D["Overage leg on<br/>the next invoice"]
   C -->|wallet| E["Debit surcharge<br/>and GST now"]
-  C -->|"licence, card, invoiced"| F["Child accrual,<br/>billed by rollup"]
+  C -->|"licence, invoiced"| F["Child accrual,<br/>billed by rollup"]
   B -->|CHARGE_MEMBER| G["Carve base from parent<br/>if it can be"]
   G --> H["Member pays side charge,<br/>earnings held"]
 ```
@@ -133,7 +133,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
 ### When a booking with an extra charge is refunded
 
@@ -152,15 +152,29 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 - A paid invoice stays paid, so the note leaves the organisation in credit; nothing is sent or netted by itself.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
 
-### Lazy mentorship sessions
+### Who paid decides what counts
 
-An organisation-tagged mentorship is metered as the expert schedules sessions (`recordMentorshipAllocationCap`, `lib/booking/allocation/commit/mentorship-cap.ts`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. `BLOCK` refuses the scheduling with `PROGRAM_CAP_EXHAUSTED`. The function does not look at the funding source, so **a mentorship paid by card (`PERSONAL`), booked under an organisation by a seat holder, is metered and can still create a charge** after the learner paid in full:
+The limit counts a booking only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). A ₹3,000.00 consultation on the member's own card uses none of the limit, is never refused or charged extra by it, and gives nothing back when it is cancelled. Checkout still writes its `BookingUtilization` row (`recordMemberPaidBooking`), without a ledger row, so the organisation's report keeps counting the session and a contract's own rate card still applies. A booking the organisation pays and the member tops up (`CHARGE_MEMBER`) counts in full.
 
-- The base is zero on a card parent. `CHARGE_ORG` writes a child accrual for the surcharge and GST, and writes a 0-paise child and a `PENDING` event when there is no surcharge. `CHARGE_MEMBER` charges the member the surcharge and GST and holds the earnings, or does nothing with no surcharge.
-- Example: a ₹12,000.00 plan of four sessions on an exhausted seat with 15 % surcharge: each session is ₹3,000.00, so the charge is ₹450.00 plus ₹81.00 GST, ₹531.00 (53,100 paise).
-- The rollup bills only charges created while the platform was GST-registered.
+### Mentorships
 
-Under `CHARGE_ORG`, a `WALLET` mentorship takes the surcharge from the wallet at scheduling time, so a short wallet can stop the scheduling.
+A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
+
+**On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
+
+| Sessions that fit | What happens                                                                                                                 |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold, wallet debit or bell. The page shows it before Pay         |
+| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." |
+| All, or no limit  | Sold with no warning                                                                                                         |
+
+**Example.** Eight sessions for ₹12,000.00 are ₹1,500.00 each. A credit pool with ₹7,000.00 left takes four; with ₹1,499.99 left it takes none. A pool whose price cap per session is ₹1,400.00 takes none either.
+
+**Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (402, `PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. The expert is told why and when the period ends, never the organisation's figures.
+
+**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more.
+
+**A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is not counted either ([who paid decides](#who-paid-decides-what-counts)).
 
 ### Known faults
 
@@ -205,7 +219,7 @@ The base goes back to the organisation, less what the booking's refunds already 
 | Platform fee                        | `lib/payments/pricing/platform-fee.ts`                                                                                                         |
 | Overage calculator and preview      | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`, `lib/payments/checkout/org-quote.ts`                             |
 | Recording, carve and member payment | `lib/payments/billing/overage-settlement.ts`, `lib/payments/billing/overage-base-carve.ts`, `lib/payments/webhooks/overage-handlers.ts`        |
-| Mentorship metering                 | `lib/booking/allocation/commit/mentorship-cap.ts`                                                                                              |
+| Mentorship metering and its gate    | `lib/booking/allocation/commit/mentorship-cap.ts`, `lib/payments/checkout/mentorship-limit.ts`                                                 |
 | State moves and jobs                | `lib/payments/billing/overage-transitions.ts`, `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |
 
 Numbers for each rail are in [worked examples](05-worked-examples.md), and the billing of accruals in [invoices](04-invoices-purchase-orders-and-dunning.md).
@@ -215,6 +229,8 @@ Numbers for each rail are in [worked examples](05-worked-examples.md), and the b
 - A flat 20 % platform fee as the rule. It is only the fallback when no schedule is approved.
 - Float revenue-share columns (`sharePercentage`, `revenueSharePercentage`). Splits are integer basis points, and `ExpertEarnings.shareBps` carries a collaborator's share.
 - A single payment with an organisation leg plus a learner card leg for member overage. The member pays a separate child payment.
+- Metering a mentorship that its member paid for by card, which blocked it or added ₹531.00 to a plan already paid in full.
+- Selling a mentorship on an exhausted programme that blocks, and refusing the expert later.
 - Refusing `CHARGE_MEMBER` on a wallet. It is allowed, with the fault above.
 - A `BLOCKED` overage status. No such value exists: a refused booking is rolled back.
 - Mutable rate cards that settlement reads live.

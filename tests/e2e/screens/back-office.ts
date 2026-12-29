@@ -21,6 +21,19 @@ export function backOfficeScreen(page: Page) {
       exact: true,
       level: 1,
     }),
+    /** An organisation's sign-in service, on that organisation's page. */
+    ssoProvider: (domain: string) =>
+      page.getByRole("row").filter({ hasText: domain }),
+    async approveSsoProvider(domain: string, reason: string) {
+      await page
+        .getByRole("row")
+        .filter({ hasText: domain })
+        .getByRole("button", { name: "Approve" })
+        .click();
+      const dialog = page.getByRole("dialog", { name: /^Approve / });
+      await dialog.getByLabel("Reason").fill(reason);
+      await dialog.getByRole("button", { name: "Approve" }).click();
+    },
     /** The directory's table row for one account. */
     userRow: (email: string) =>
       page.getByRole("row").filter({ hasText: email }),

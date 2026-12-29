@@ -12,6 +12,7 @@ import { buildSignupConsentArtifacts } from "../../../lib/compliance/dpdp";
 
 import { AUTH_SECRET } from "./local-env";
 import {
+  ADMIN,
   APPROVED_PLAN,
   ASKING_LEARNER,
   BUYING_LEARNER,
@@ -51,6 +52,8 @@ import {
   REQUEST_BUYER,
   REQUEST_EXPERT,
   REQUESTING_LEARNER,
+  SSO_ORGANISATION,
+  SSO_OWNER,
   TRIAL_EXPERT,
   TRIAL_LEARNER,
   TRIAL_PLAN,
@@ -102,18 +105,22 @@ async function person(
   return user;
 }
 
-/** A staff account with its authenticator enrolled, stored the way Better Auth stores it. */
-async function seedStaff(
+/** An operator's account with its authenticator enrolled, stored the way Better Auth stores it. */
+async function seedOperator(
   db: PrismaClient,
   who: typeof STAFF,
+  role: "ADMIN" | "STAFF",
   passwordHash: string,
 ) {
   const user = await person(db, who, passwordHash);
   await db.user.update({
     where: { id: user.id },
-    data: { role: "STAFF", twoFactorEnabled: true },
+    data: { role, twoFactorEnabled: true },
   });
-  await db.staffProfile.create({ data: { userId: user.id } });
+  const profile = { data: { userId: user.id } };
+  await (role === "ADMIN"
+    ? db.adminProfile.create(profile)
+    : db.staffProfile.create(profile));
   const encrypt = (data: string) =>
     symmetricEncrypt({ key: AUTH_SECRET, data });
   await db.twoFactor.create({
@@ -278,7 +285,8 @@ export async function seed(db: PrismaClient): Promise<void> {
     throw new Error("E2E_PASSWORD is unset: use scripts/dev/e2e-local.sh.");
   }
   const passwordHash = await bcrypt.hash(PASSWORD, 10);
-  await seedStaff(db, STAFF, passwordHash);
+  await seedOperator(db, STAFF, "STAFF", passwordHash);
+  await seedOperator(db, ADMIN, "ADMIN", passwordHash);
 
   const learner = async (who: Person) => {
     const user = await person(db, who, passwordHash);
@@ -305,17 +313,22 @@ export async function seed(db: PrismaClient): Promise<void> {
   }
   await person(db, UNONBOARDED_LEARNER, passwordHash, { onboarded: false });
 
-  // A sponsor-only organisation, which needs no feature flag.
-  const owner = await learner(ORG_OWNER);
-  await db.organization.create({
-    data: {
-      ...ORGANISATION,
-      status: "ACTIVE",
-      canSponsor: true,
-      canHost: false,
-      orgMemberships: { create: { userId: owner.id, role: "OWNER" } },
-    },
-  });
+  // Sponsor-only organisations, which need no feature flag.
+  for (const [organisation, who] of [
+    [ORGANISATION, ORG_OWNER],
+    [SSO_ORGANISATION, SSO_OWNER],
+  ] as const) {
+    const owner = await learner(who);
+    await db.organization.create({
+      data: {
+        ...organisation,
+        status: "ACTIVE",
+        canSponsor: true,
+        canHost: false,
+        orgMemberships: { create: { userId: owner.id, role: "OWNER" } },
+      },
+    });
+  }
 
   const domain = await db.expertiseDomain.create({ data: { name: "Career" } });
   await verifiedExpert(db, EXPERT, passwordHash, domain.id, [

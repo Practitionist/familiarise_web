@@ -104,10 +104,16 @@ function PlacePanel({
             },
             ...(config && total !== null
               ? [
-                  {
-                    label: "When it runs out",
-                    value: runsOut(config.overageBehavior, orgName),
-                  },
+                  program.contract.billingAccount.fundingSource === "PERSONAL"
+                    ? {
+                        label: "Who pays",
+                        value:
+                          "You pay for your own bookings, so none are counted here",
+                      }
+                    : {
+                        label: "When it runs out",
+                        value: runsOut(config.overageBehavior, orgName),
+                      },
                 ]
               : []),
           ]}
