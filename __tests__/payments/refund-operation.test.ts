@@ -517,6 +517,13 @@ function projectSelect(row: Row, select: Record<string, unknown>): Row {
 // Mock the prisma module — same client returned for both top-level + tx.
 // ---------------------------------------------------------------------------
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock(
   "../../lib/payments/ledger/refund-reversal-basis",
   async () =>

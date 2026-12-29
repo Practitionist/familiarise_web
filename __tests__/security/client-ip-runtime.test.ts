@@ -23,6 +23,7 @@ vi.mock("../../lib/rate-limit", () => ({
   streamJoinLimiter: undefined,
   sessionMgmtLimiter: undefined,
   inviteAcceptIpLimiter: undefined,
+  mobileApiIpLimiter: undefined,
   ssoDomainCheckLimiter: undefined,
   applyRateLimit: async () => null,
   isBypassableIp: () => false,

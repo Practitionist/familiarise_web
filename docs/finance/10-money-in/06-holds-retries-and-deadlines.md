@@ -3,7 +3,7 @@ title: Holds, retries and deadlines
 type: explanation
 audience: engineers changing checkout locks, retries or unpaid-order cleanup
 status: live
-last-reviewed: 2026-12-28
+last-reviewed: 2026-12-29
 ---
 
 # Holds, retries and deadlines
@@ -195,6 +195,15 @@ flowchart TB
 | Failed attempt after the window  | `handlePaymentFailure`; inside the window a failure changes nothing                                  |
 
 `abandoned-payments` first asks Razorpay. An order with an authorised or captured payment stays `PENDING` for reconciliation, and one that cannot be read is retried next run; approval lapses [differ](05-approval-payments.md#3-time-and-expiry). A row with no `expiresAt` lapses 35 minutes after creation, and `cleanup-tentative-occurrences` releases stale tentative times after 24 hours. Every exit is a compare-and-set from `PENDING`, so a capture that committed first wins. A capture that arrives later finds the dead row and is [refunded](02-capture-confirmation-and-webhooks.md#4-what-handlepaymentsuccess-does).
+
+If the webhook of that late capture is lost, `reconcile-payment-status` still finds it: it reads each closed order again for 72 hours. What it does then depends on whose order it is:
+
+| Closed order                       | A capture found on it                                                                                                                                                                                                      |
+| ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A booking's                        | Is recorded and refunded in full                                                                                                                                                                                           |
+| A member's charge past their limit | Goes to the overage rail, as its webhook would: kept, or returned in full; one Razorpay already refunded in part waits for a person ([which](../50-b2b/06-unpaid-member-charges.md#a-late-payment-whose-webhook-was-lost)) |
+
+An order can hold more than one capture. The one in INR is used, even when one in another currency came first, and every other currency is parked for a person ([currency](04-razorpay-gateway-and-currency.md)). For example, an order with a USD 9.00 capture and then a ₹800.00 one: the ₹800.00 is applied or refunded, and the USD 9.00 waits in System health, Backlog.
 
 ### Why every unpaid exit gives back what checkout consumed
 

@@ -53,6 +53,7 @@ import {
   databaseNow,
   lastBrakeCheck,
   lockExpertRowForShare,
+  lockPaymentsForMint,
   readPayoutControlsForMint,
   SEND_START_REASONS,
   SendRefusedBeforeRequest,
@@ -576,7 +577,7 @@ async function payoutEarningsSelection(
   expertProfileId: string,
   perPayoutCapPaise: number | null,
 ): Promise<{
-  chosen: Array<{ id: string; netPaise: number }>;
+  chosen: Array<{ id: string; paymentId: string; netPaise: number }>;
   amountPaise: number;
   overPayoutCap: boolean;
   /** READY earnings the cap per payout leaves for a later payout. */
@@ -584,11 +585,17 @@ async function payoutEarningsSelection(
 } | null> {
   const readyEarnings = await db.expertEarnings.findMany({
     where: { expertProfileId, ...BATCHABLE_EARNINGS },
-    select: { id: true, expertSharePaise: true, refundedSharePaise: true },
+    select: {
+      id: true,
+      paymentId: true,
+      expertSharePaise: true,
+      refundedSharePaise: true,
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
   });
   const earnings = readyEarnings.map((e) => ({
     id: e.id,
+    paymentId: e.paymentId,
     netPaise: Math.max(e.expertSharePaise - e.refundedSharePaise, 0),
   }));
   const picked = earningsWithinPayoutCap(earnings, perPayoutCapPaise);
@@ -713,6 +720,10 @@ async function mintExpertPayout(draft: ExpertPayoutDraft): Promise<{
           controls.perPayoutCapPaise,
         );
         if (!picked) return null;
+        await lockPaymentsForMint(
+          tx,
+          picked.chosen.map((e) => e.paymentId),
+        );
         const amount = picked.amountPaise;
 
         const mintedAt = new Date();
@@ -848,6 +859,13 @@ async function recoverDebtOnPayout(
 const RETRY_LOOKBACK_MS = 7 * 24 * 60 * 60_000;
 const RETRY_CANDIDATES_PER_RUN = 50;
 
+/** The pay one failed payout released that its retry takes. */
+interface RetryableEarnings {
+  earningIds: string[];
+  paymentIds: string[];
+  amountPaise: number;
+}
+
 /**
  * The earnings each failed payout released that its retry can still take, by that payout's id, and only where they
  * reach the smallest payout. The run's pick and the mint's transaction both read it, so neither can be looser.
@@ -855,7 +873,7 @@ const RETRY_CANDIDATES_PER_RUN = 50;
 async function retryableEarnings(
   db: PrismaLike,
   where: Prisma.ExpertEarningsWhereInput,
-): Promise<Map<string, { earningIds: string[]; amountPaise: number }>> {
+): Promise<Map<string, RetryableEarnings>> {
   const rows = await db.expertEarnings.findMany({
     where: {
       releasedFromPayoutId: { not: null },
@@ -864,22 +882,22 @@ async function retryableEarnings(
     },
     select: {
       id: true,
+      paymentId: true,
       releasedFromPayoutId: true,
       expertSharePaise: true,
       refundedSharePaise: true,
     },
   });
-  const byPayout = new Map<
-    string,
-    { earningIds: string[]; amountPaise: number }
-  >();
+  const byPayout = new Map<string, RetryableEarnings>();
   for (const row of rows) {
     if (!row.releasedFromPayoutId) continue;
     const released = byPayout.get(row.releasedFromPayoutId) ?? {
       earningIds: [],
+      paymentIds: [],
       amountPaise: 0,
     };
     released.earningIds.push(row.id);
+    released.paymentIds.push(row.paymentId);
     released.amountPaise += Math.max(
       row.expertSharePaise - row.refundedSharePaise,
       0,
@@ -1057,7 +1075,8 @@ async function mintTransientRetryTx(
     })
   ).get(failed.id);
   if (!released) return "skipped";
-  const { earningIds, amountPaise } = released;
+  const { earningIds, paymentIds, amountPaise } = released;
+  await lockPaymentsForMint(tx, paymentIds);
 
   // Approval carries over: the successor holds only earnings its predecessor was approved with, net of refunds since.
   const successor = await tx.expertPayout.create({

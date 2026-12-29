@@ -24,7 +24,7 @@ The staff and admin consoles were audited before launch. Four things were wrong 
    - The cancelled count reads `Consultation` rows with status `CANCELLED`, while the sessions total counts every `Appointment`, so the two are different populations. The read stays as Analytics had it, and the card is labelled "Cancelled consultation requests".
    - Dropped: average session value and top domains, which were not on the owner's list of totals to keep.
    - Deleted: the Analytics page, its client component, its loading file, its nav entry and `GET /api/admin/analytics`.
-   - Kept on purpose: `GET /api/admin/analytics/cancellations`, because the mobile API document ([Cancellation API for mobile](../api/cancellation-api-mobile.md)) names it. It moves onto the matrix as `analytics.read` and is otherwise unchanged.
+   - Kept on purpose: `GET /api/admin/analytics/cancellations`, because a mobile API document of that time named it. It moves onto the matrix as `analytics.read` and is otherwise unchanged.
    - The totals are served by `GET /api/staff/metrics` (`getPlatformTotals`, gated on `analytics.read`), next to the support-queue figures.
    - Metrics shows in both trees (`/dashboard/admin/metrics` and `/dashboard/staff/metrics`).
    - Options not chosen: keeping Analytics as its own page. Two pages with the same permission key and overlapping numbers would drift.

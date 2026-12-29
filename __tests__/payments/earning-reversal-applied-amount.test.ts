@@ -68,6 +68,13 @@ const tx: Record<string, Record<string, Mock>> = await vi.hoisted(async () => {
   };
 });
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock(
   "../../lib/payments/ledger/refund-reversal-basis",
   async () =>

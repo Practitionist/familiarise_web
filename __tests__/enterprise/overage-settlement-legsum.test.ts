@@ -106,6 +106,7 @@ function makeTx(opts: {
           creditPoolConfig: null,
         }),
       },
+      programAssignment: { findUnique: vi.fn().mockResolvedValue(null) },
       overageEvent: {
         aggregate: vi
           .fn()
