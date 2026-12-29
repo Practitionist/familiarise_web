@@ -6,10 +6,11 @@ import { useState, type ReactNode } from "react";
 import { useToast } from "@/hooks/use-toast";
 import {
   DROP_BLOCK_COPY,
-  DROP_CAP,
   dropBlock,
   dropConfirmCopy,
-  dropRecordsStrike,
+  dropConfirmWith,
+  dropStrike,
+  FREE_DROPS,
 } from "@/lib/booking/session-drop-rules";
 import {
   dropRequest,
@@ -28,7 +29,7 @@ import type { SessionRowAction } from "./SessionSchedule";
 /**
  * The plan expert's "I can't make this session" on each upcoming session row.
  * A blocked drop stays in the menu with the reason under it; the confirm says
- * what happens, and inside 24 hours that a strike is recorded.
+ * what happens, and names the strike the drop carries.
  */
 export function useMentorshipDropActions({
   appointmentId,
@@ -52,17 +53,31 @@ export function useMentorshipDropActions({
 } {
   const { toast } = useToast();
   const [pending, setPending] = useState<PendingConfirm | null>(null);
-  // Sessions the server said a drop now strikes, though this browser's clock says otherwise.
-  const [strikeNamed, setStrikeNamed] = useState<ReadonlySet<string>>(
-    () => new Set(),
+  // The server's warning for a session whose drop carries a strike this browser did not know of.
+  const [strikeNamed, setStrikeNamed] = useState<ReadonlyMap<string, string>>(
+    () => new Map(),
   );
-  const confirmDrop = (occurrenceId: string, strike: boolean) =>
+  const confirmDrop = (
+    occurrenceId: string,
+    body: string,
+    acceptsStrike: boolean,
+  ) =>
     setPending({
       title: "Drop this session?",
-      body: dropConfirmCopy(strike),
+      body,
       confirmLabel: "Drop session",
-      onConfirm: () => drop.mutate({ occurrenceId, acceptsStrike: strike }),
+      onConfirm: () => drop.mutate({ occurrenceId, acceptsStrike }),
     });
+  const askToDrop = (session: PlanSessionRow) => {
+    const named = strikeNamed.get(session.id);
+    if (named) return confirmDrop(session.id, dropConfirmWith(named), true);
+    const strike = dropStrike({
+      startsAt: session.startsAt,
+      now: new Date(),
+      sessionsDropped,
+    });
+    confirmDrop(session.id, dropConfirmCopy(strike), strike !== null);
+  };
   const drop = useMutation({
     mutationFn: (args: { occurrenceId: string; acceptsStrike: boolean }) =>
       postPlanSession(
@@ -77,13 +92,15 @@ export function useMentorshipDropActions({
       onChanged();
     },
     onError: (error: Error, args) => {
-      // The confirm named no strike but the server's clock says it is due: ask again, never retry on our own.
+      // The confirm named no strike but the server says it is due: ask again, never retry on our own.
       if (
         error instanceof PlanSessionRequestError &&
         error.code === "SESSION_DROP_STRIKE_UNCONFIRMED"
       ) {
-        setStrikeNamed((known) => new Set(known).add(args.occurrenceId));
-        confirmDrop(args.occurrenceId, true);
+        setStrikeNamed((known) =>
+          new Map(known).set(args.occurrenceId, error.message),
+        );
+        confirmDrop(args.occurrenceId, dropConfirmWith(error.message), true);
         return;
       }
       toast({
@@ -109,7 +126,6 @@ export function useMentorshipDropActions({
     const block = dropBlock({
       startsAt: s.startsAt,
       now,
-      sessionsDropped,
       rescheduleOpen,
     });
     return [
@@ -118,11 +134,7 @@ export function useMentorshipDropActions({
         label: "I can't make this session",
         disabled: !!block || drop.isPending,
         blockedBecause: block ? DROP_BLOCK_COPY[block] : undefined,
-        onSelect: () =>
-          confirmDrop(
-            s.id,
-            strikeNamed.has(s.id) || dropRecordsStrike(s.startsAt, new Date()),
-          ),
+        onSelect: () => askToDrop(s),
       },
     ];
   };
@@ -133,7 +145,8 @@ export function useMentorshipDropActions({
     footnote: (
       <p className="text-xs text-muted-foreground">
         Can&apos;t make a session? Drop it from its menu and it goes back to the
-        learner&apos;s plan ({sessionsDropped} of {DROP_CAP} drops used).
+        learner&apos;s plan. After {FREE_DROPS} drops of a plan, each one adds a
+        strike ({sessionsDropped} so far).
       </p>
     ),
   };

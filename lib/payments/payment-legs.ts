@@ -35,7 +35,8 @@ import type { PaymentLegSource } from "@prisma/client";
  *   INVOICE_ACCRUAL          → ProgramAssignment.id that the accrual is being
  *                              rolled into. At month-end the invoice generator
  *                              groups legs by (organizationId, assignmentId) to
- *                              produce line items.
+ *                              produce line items. On the child payment of an
+ *                              unpaid member overage base: the OverageEvent.id.
  *   OVERAGE_INVOICE_ACCRUAL  → ProgramAssignment.id (with "overage:" prefix in
  *                              sourceRef). Carries the marginal charge that
  *                              exceeds a LICENSED_SEAT cap under CHARGE_ORG.

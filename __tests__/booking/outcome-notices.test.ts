@@ -124,6 +124,7 @@ function cardPayment(
     amountPaise: amount,
     currency: "INR" as const,
     refundOwedKey: null,
+    paymentIntent: "order_1",
     refunds: [] as {
       amountPaise: number;
       status: "SUCCEEDED" | "FAILED" | "PENDING";

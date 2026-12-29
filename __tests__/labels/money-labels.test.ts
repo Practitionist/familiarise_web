@@ -17,6 +17,7 @@ describe("money label maps", () => {
       "REFUND",
       "TOPUP_REFUND",
       "TOPUP_REFUND_SHORTFALL",
+      "TOPUP_TAKEN_BACK",
       "INVOICE_REFUND",
       "OVERAGE_MEMBER_BILLED",
       "OVERAGE_MEMBER_UNPAID",

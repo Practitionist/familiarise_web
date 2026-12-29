@@ -1,7 +1,7 @@
 /**
  * #1766 — which earnings tranche a refund claws back from.
  *
- * A mentorship's earnings are one row per cycle (`cycleOrdinal`), so a
+ * A mentorship's earnings are one row per cycle and a class seat's one per session (`cycleOrdinal`), so a
  * partial refund is no longer a flat proportion of every row: the money comes
  * back out of the sessions that were NOT delivered, which are the newest
  * tranches. The order is (a) undelivered tranches (`holdUntilAt` NULL), newest
@@ -58,6 +58,35 @@ export function allocateCycleClawback(
     left -= absorbPaise;
   }
   return out;
+}
+
+/**
+ * {@link allocateCycleClawback} for each payee on their own rows, so two people sharing a class each bear
+ * exactly their own share of a refund. `targetOf` answers what one payee's rows still have to bear;
+ * only rows `takes` accepts bear any of it.
+ */
+export function allocateClawbackByPayee<
+  T extends ClawbackRow & { expertProfileId: string },
+>(
+  rows: readonly T[],
+  targetOf: (payeeRows: readonly T[]) => number,
+  takes: (row: T) => boolean = () => true,
+): Map<string, number> {
+  const byPayee = new Map<string, T[]>();
+  for (const row of rows) {
+    if (typeof row.cycleOrdinal !== "number") continue;
+    byPayee.set(row.expertProfileId, [
+      ...(byPayee.get(row.expertProfileId) ?? []),
+      row,
+    ]);
+  }
+  return new Map(
+    [...byPayee.values()].flatMap((payeeRows) =>
+      allocateCycleClawback(payeeRows.filter(takes), targetOf(payeeRows)).map(
+        (a) => [a.id, a.absorbPaise] as const,
+      ),
+    ),
+  );
 }
 
 /** The gross a payout withholds on for an earning: its sale gross less the part its refunded share carries. */

@@ -76,9 +76,12 @@ async function freeHour(): Promise<Date> {
 }
 
 /** The plan with both placed sessions held and two never placed; the first session is the incident's. */
-export async function seedHalfHeldPlan(planEndsAt: Date) {
+export async function seedHalfHeldPlan(planEndsAt: Date, pricePaise = 600_000) {
   const hit = await freeHour();
-  const plan = await seedLivePlan([hit, new Date(hit.getTime() + 7 * DAY_MS)]);
+  const plan = await seedLivePlan(
+    [hit, new Date(hit.getTime() + 7 * DAY_MS)],
+    pricePaise,
+  );
   seeded.push(plan.mentorshipId);
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },

@@ -6,6 +6,7 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
 import { assertFundingSourceHeld } from "@/lib/enterprise/funding-switch";
+import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import { assertPlanExpertStandsInTx } from "@/lib/booking/expert-standing";
 import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/cancellation-policy-store";
@@ -105,6 +106,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             billingAccountId,
             fundingSource,
           });
+          if (organizationId) await assertNoDisputePause(tx, organizationId);
         }
         // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
         // tx. The pre-lock check ran on the global client before this tx, so

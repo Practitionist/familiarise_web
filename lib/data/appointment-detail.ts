@@ -678,6 +678,7 @@ function participantUserIds(detail: TAppointmentDetail) {
     appointment.mentorship?.mentorshipPlan?.expertProfile?.userId,
     appointment.webinar?.webinarPlan?.expertProfile?.userId,
     appointment.class?.classPlan?.expertProfile?.userId,
+    // A trial is requested only of its plan's own expert, and neither row's expert ever changes.
     appointment.trial?.mentorshipPlan?.expertProfile?.userId,
     ...(appointment.webinar?.webinarPlan?.collaborators ?? []).map(
       (c) => c.expertProfile?.userId,

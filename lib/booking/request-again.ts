@@ -24,10 +24,8 @@ import {
   keptCaptureWhere,
   REFUND_STATUSES_RETURNING_MONEY,
 } from "@/lib/payments/webhooks/auto-refund-marker";
-import {
-  readRazorpayOrderHolding,
-  type RazorpayOrderCancelResult,
-} from "@/lib/payments/core/razorpay";
+import type { RazorpayOrderCancelResult } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { softCancelTrialAppointmentInTx } from "@/lib/trials/cancellation";
@@ -427,7 +425,7 @@ async function recheckClosedOrders(
     )
       continue;
     try {
-      const holding = await readRazorpayOrderHolding(order.paymentIntent);
+      const holding = await readHoldingParkingForeign(order.paymentIntent);
       if (holding.kind !== "captured") continue;
       // Dynamic: the capture handlers reach back into booking.
       const { handlePaymentSuccess } =

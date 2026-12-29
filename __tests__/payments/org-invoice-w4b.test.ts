@@ -238,6 +238,9 @@ function invoiceWorld(init: {
     webhookEvent: { findMany: vi.fn(async () => []) },
     organizationInvoiceReceipt: {
       count: vi.fn(async () => state.receipts.length),
+      findMany: vi.fn(async () =>
+        state.receipts.map((r) => ({ ...r, returnedPaise: 0 })),
+      ),
       findUnique: vi.fn(
         async ({
           where,
@@ -291,13 +294,11 @@ function invoiceWorld(init: {
       }),
     },
     ledgerTransaction: {
-      // The invoice was issued, and no capture was parked.
-      findUnique: vi.fn(async function ({
-        where,
-      }: {
+      // The invoice was issued; no payment of it landed yet and no capture was parked.
+      findUnique: vi.fn(async function (args: {
         where: { idempotencyKey: string };
       }): Promise<{ id: string } | null> {
-        return where.idempotencyKey.startsWith("unapplied:")
+        return /^(invoicepaid|unapplied):/.test(args.where.idempotencyKey)
           ? null
           : { id: "issued" };
       }),

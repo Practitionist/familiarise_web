@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-29
 ---
 
 # Rate cards and overage
@@ -85,7 +85,23 @@ A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`co
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
 4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
 
-`GET /api/organizations/[orgId]/checkout/overage-preview` shows the result before Pay, and checkout decides. A charging behaviour needs a positive ceiling, checked when the programme is saved.
+A charging behaviour needs a positive ceiling, checked when the programme is saved.
+
+### The quote before Pay
+
+`GET /api/organizations/[orgId]/checkout/overage-preview` tells the member, before Pay, what the booking will cost past the limit, or that it will be refused. Checkout still decides. `quoteOrgBooking` prices the booking with the functions checkout uses, so the two agree:
+
+| Booking                 | Price metered                                                                        | Sessions counted          |
+| ----------------------- | ------------------------------------------------------------------------------------ | ------------------------- |
+| Consultation or webinar | The list price, less the code applied on the page, plus GST                          | 1                         |
+| Class                   | The same, on the price of the sessions a seat is sold now                            | The sessions sold         |
+| Mentorship              | The list price without GST, which is what the allocator meters as it places sessions | Every session of the plan |
+
+**Example.** A ₹2,000.00 consultation is ₹2,360.00 with GST. A credit pool with ₹1,360.00 left covers that much, so ₹1,000.00 is over. With a 10 % surcharge of ₹100.00 and its ₹18.00 GST, the page says "You pay ₹1,118" and the charge is ₹1,118.00.
+
+- The surcharge's GST follows whoever pays it: a member is always in India, an organisation by its data region (`dataResidencyRegion`, `orgBuyerCountry`).
+- On `PERSONAL` the card pays the whole price, so the page warns only about a programme that blocks, except for a mentorship ([below](#lazy-mentorship-sessions)).
+- A mentorship's quote is an estimate: every session placed at once, in this cycle. Placed in parts, or in a later cycle, the charge can differ.
 
 ### What each rail does
 
@@ -115,9 +131,9 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 | `CHARGE_MEMBER`, `INVOICE`/`WALLET` | 416,000; a wallet gets the other 1,000,000 back                                     | The member's card, 1,177,000                     |
 | `CHARGE_MEMBER`, `LICENSE`          | Unchanged                                                                           | The member's card, 1,177,000                     |
 
-A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A wallet carve after the booking journal posted also writes `overage-carve-credit:<eventId>`; a wallet surcharge after it writes `overage-accrual:<eventId>`.
+A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a wallet surcharge after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A child accrual is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
+A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake.
 
 ### Lazy mentorship sessions
 
@@ -153,7 +169,7 @@ stateDiagram-v2
   FAILED --> CHARGED: late capture
   PENDING --> REVERSED: refund
   ACCRUED --> REVERSED: refund
-  FAILED --> REVERSED: refund or settle to org
+  FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
   CHARGED --> REVERSED: full refund
 ```
 
@@ -161,15 +177,7 @@ Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an 
 
 ### A member who never pays
 
-A `PENDING` member charge counts toward the ceiling, so two [jobs](../70-operations/01-scheduled-jobs.md) retire it. `sweep-abandoned-overage-charges` fails one whose order was never started, after 7 days and silently. `timeout-member-overages` fails any unpaid one after 14 days, stamps `chargeTimedOutAt` and tells the member. For a charge created on Tuesday 12 January 2027 at 14:00 IST, never started, the sweep fails it on 19 January at 15:00 IST; if the member had started paying, the timeout fails it on 27 January at 05:05 IST.
-
-Both restore the carved base to the parent in the same transaction as the `FAILED` claim:
-
-- an invoice leg gets it back, unless the parent is already invoiced (then it is recorded for manual billing);
-- a wallet is debited again, and what it no longer holds becomes `ORG_RECEIVABLE` (`overage-restore:<eventId>`);
-- a `LICENSE` parent has nothing to take it, so the earnings stay held.
-
-The two jobs cannot both take a row, because a failed event is no longer `PENDING`. A retry or a late capture carves it back out (`overage-recarve:<eventId>`), also from a booking on a draft invoice, which must then be cancelled and generated again. The wallet-covered part returns to the wallet; a receivable is cancelled, or credited to the wallet where a top-up already paid it; a `LICENSE` parent has nothing to take back. A late capture after the parent was invoiced also posts `Dr DISCOUNT / Cr ORG_RECEIVABLE` for the base (`overage-recarve-invoice:<childPaymentId>`). A retry after the base was billed is refused (409). Where the base cannot be restored, an admin settles the overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, `invoices.manage`, one admin with step-up). It accrues base, surcharge and GST to the next invoice, closes the member's event `REVERSED` and releases the hold. See [the runbook](../70-operations/05-money-runbooks.md#6-a-member-overage-is-stuck-pending).
+The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of a failed charge, a refund, an invoice and a late payment, is on [unpaid member charges](06-unpaid-member-charges.md).
 
 ## Where in code
 
@@ -178,7 +186,7 @@ The two jobs cannot both take a row, because a failed event is no longer `PENDIN
 | Rate card resolution and bump       | `lib/api/organizations/rate-card.ts`, `app/api/organizations/[orgId]/rate-cards/route.ts`                                                      |
 | Split arithmetic, earnings rows     | `lib/payments/payouts/earnings-service.ts`                                                                                                     |
 | Platform fee                        | `lib/payments/pricing/platform-fee.ts`                                                                                                         |
-| Overage calculator and preview      | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`                                                                   |
+| Overage calculator and preview      | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-preview.ts`, `lib/payments/checkout/org-quote.ts`                             |
 | Recording, carve and member payment | `lib/payments/billing/overage-settlement.ts`, `lib/payments/billing/overage-base-carve.ts`, `lib/payments/webhooks/overage-handlers.ts`        |
 | Mentorship metering                 | `lib/booking/allocation/commit/mentorship-cap.ts`                                                                                              |
 | State moves and jobs                | `lib/payments/billing/overage-transitions.ts`, `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |

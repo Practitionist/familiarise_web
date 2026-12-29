@@ -81,7 +81,7 @@ sequenceDiagram
 - Once nothing older is unread, the last two days are read again for late rows.
 - A date that cannot be read does not end the run. The first one is passed over, kept in `failedDays` and retried first on a later run. A second failing date, or a full list, stops the walk there; the later steps still run.
 - A row that fails validation is counted and not stored. A line is stored once per `[provider, entityId, type]`.
-- A row that is **not in INR** books no fee and is not stored. Its settlement is held on every later run until an operator posts the `settlement:<setl_id>` journal by hand.
+- A row that is **not in INR** books no fee and is not stored. Its settlement is held on every later run until an operator posts the `settlement:<setl_id>` journal by hand. The hold is saved before any INR row of the same page is stored, so a run that fails or is killed afterwards, one started by hand for an old date included, still leaves it held.
 
 ### When a settlement is booked
 
@@ -107,7 +107,7 @@ A bound is never silent: `stoppedShort` in the result names it, and every bound 
 
 ## Settlement lines
 
-Each report row is a `GatewaySettlementLine`, matched to a payment, top-up, invoice, refund, dispute, parked capture or parked refund. A refund of a top-up or an invoice has no `Refund` row, so it is matched to its journal.
+Each report row is a `GatewaySettlementLine`, matched to a payment, top-up, invoice, refund, dispute, parked capture or parked refund. A refund of a top-up or an invoice has no `Refund` row, so it is matched to its journal. A dispute's line is explained by any figure the books hold for it: the disputed amount, what the bank took, a fee, or money booked as owed back by the gateway; a refund's line counts the part booked as `GATEWAY_RECEIVABLE` too.
 
 ```mermaid
 stateDiagram-v2

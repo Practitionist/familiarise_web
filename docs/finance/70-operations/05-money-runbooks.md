@@ -292,7 +292,7 @@ WHERE "overageBehavior" = 'CHARGE_MEMBER' AND "chargeStatus" = 'PENDING'
 ORDER BY "createdAt" LIMIT 50;
 ```
 
-**Fix.** `sweep-abandoned-overage-charges` fails a charge the member never started, after 7 days, silently. `timeout-member-overages` fails one still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Run the matching job only for rows older than its window; younger rows are money the member really owes. If the base could not return to the organisation's accrual, an administrator settles the failed overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, step-up, reason). Never set `chargeStatus` to `CHARGED` by hand.
+**Fix.** `sweep-abandoned-overage-charges` fails a charge the member never started, after 7 days, silently. `timeout-member-overages` fails one still unpaid after 14 days, stamps `chargeTimedOutAt` and tells the member. Run the matching job only for rows older than its window; younger rows are money the member really owes. The base returns to the organisation by itself. Only on a licence-funded booking does an administrator settle the failed overage to the organisation (`POST /api/admin/organizations/[orgId]/overages/[overageEventId]/settle-to-org`, step-up, reason). Never set `chargeStatus` to `CHARGED` by hand.
 
 **Verify.** The ceiling frees and `OVERAGE_COUNT_DRIFT` does not fire.
 
@@ -340,7 +340,7 @@ When the call platform or the app fails for everyone, an administrator declares 
    | Webinar      | The whole seat, at once                                                                                                                                                                                                                                                |
    | Class        | Only the void. The 14-day make-up window or a one-session refund applies                                                                                                                                                                                               |
 
-   A session voided before its plan ended, or before the expert or platform cancelled it, gets nothing extra, because that close already refunded it. After a learner's cancel, a session void for another reason, or ended with no verdict, gets what the cancel left of its share (₹1,500, 150,000 paise, on a no-refund plan of four ₹1,500 sessions; nothing where the terms already returned it). A session support took off the plan is not paid again when the case names that session, so name it. Money already refunded by hand counts, so nothing is paid twice.
+   A session voided before its plan ended, or before the expert or platform cancelled it, gets nothing extra, because that close already refunded it. One with no verdict gets its whole share. After a learner's cancel, a session void for another reason gets what the cancel left of its share (₹1,500, 150,000 paise, on a no-refund plan of four ₹1,500 sessions; nothing where the terms already returned it). A session support took off the plan is not paid again when the case names that session, so name it. Money already refunded by hand counts, so nothing is paid twice.
 
 3. **Settle now** on the incident's row if you cannot wait (reason and the typed REFUND).
 4. **Read the tab.** "Remedies in progress" within about an hour, "Settled" after the last refund. Refunds carry the key `incident:<incident>:<occurrence>:<user>`, learners get one digest email and operations one report.

@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -278,6 +279,19 @@ export async function resolveOrgFunding(
       );
     }
 
+    // SECURITY: Verify the caller is an active OrgMembership of this org, before anything about what it owes.
+    const callerMembership = await prisma.orgMembership.findUnique({
+      where: { userId_organizationId: { userId, organizationId: org.id } },
+      select: { persona: true, status: true, id: true },
+    });
+    if (!callerMembership || callerMembership.status !== "ACTIVE") {
+      // qa-1753 — the pre-tx twin of the in-tx check carries the same code.
+      throw Object.assign(
+        new Error("You are not an active member of this organization."),
+        { httpStatus: 403, code: "ORG_MEMBERSHIP_REQUIRED" },
+      );
+    }
+
     // #812 — dunning-suspend gate (config-gated, default off). The dunning cron's
     // Stage 3 stamps OrganizationInvoice.dunningSuspendedAt once an invoice is
     // unpaid past the grace window; while any such invoice is still OVERDUE, new
@@ -309,17 +323,8 @@ export async function resolveOrgFunding(
       }
     }
 
-    // SECURITY: Verify the caller is an active OrgMembership of this org.
-    const callerMembership = await prisma.orgMembership.findUnique({
-      where: { userId_organizationId: { userId, organizationId: org.id } },
-      select: { persona: true, status: true, id: true },
-    });
-    if (!callerMembership || callerMembership.status !== "ACTIVE") {
-      // qa-1753 — the pre-tx twin of the in-tx check carries the same code.
-      throw Object.assign(
-        new Error("You are not an active member of this organization."),
-        { httpStatus: 403, code: "ORG_MEMBERSHIP_REQUIRED" },
-      );
+    if ((org.billingAccount?.fundingSource ?? "PERSONAL") !== "PERSONAL") {
+      await assertNoDisputePause(prisma, org.id);
     }
 
     // #701 — DPDP consent gate. The member is having a session booked + paid on

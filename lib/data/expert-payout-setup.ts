@@ -19,12 +19,13 @@ import {
   type PayoutRequirements,
 } from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
+import { isValidationReservation } from "@/lib/payments/payouts/validation-reservation";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { EarningStatus, type Prisma } from "@prisma/client";
 
 /**
  * What is read of the expert's own payout account to build their view. The bank's registered
- * name, the score and the ₹1 proof are read only so `expertAccountView` can word the account's
+ * name, the score, the ₹1 proof and the awaited validation are read only so `expertAccountView` can word the account's
  * state; they never reach the expert. Never the RazorpayX contact or fund account ids either.
  */
 export const PAYOUT_ACCOUNT_READ = {
@@ -43,6 +44,8 @@ export const PAYOUT_ACCOUNT_READ = {
   bankRegisteredName: true,
   nameMatchScore: true,
   fundAccountValidationId: true,
+  pendingValidationId: true,
+  validationFailedAt: true,
   // Whether the expert's own cheque or statement is on the account's case yet, as the
   // administrator's decision requires: a staff upload does not count.
   expertProfile: { select: { userId: true } },
@@ -67,13 +70,21 @@ export function expertAccountView(
     bankRegisteredName: _bankName,
     nameMatchScore: _score,
     fundAccountValidationId,
+    pendingValidationId,
+    validationFailedAt,
     accountHolderName,
     nameEvidenceCase,
     expertProfile,
     ...shown
   } = row;
+  // A check the bank has taken since then is still to be answered; a reservation is not one.
+  const beingChecked =
+    pendingValidationId !== null &&
+    !isValidationReservation(pendingValidationId);
   return {
     ...shown,
+    /** The bank's last answer was that it cannot pay into this account. */
+    bankRefused: validationFailedAt !== null && !beingChecked,
     accountHolderName: fundAccountValidationId ? null : accountHolderName,
     nameReview: nameReviewNote({
       ...row,

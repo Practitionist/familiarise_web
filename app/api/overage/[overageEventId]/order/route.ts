@@ -1,5 +1,6 @@
 import * as Sentry from "@sentry/nextjs";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import {
@@ -11,7 +12,10 @@ import { GATEWAY_ORDER_MAX_MS } from "@/lib/payments/constants";
 import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { PaymentStatus } from "@prisma/client";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
-import { recarveOverageBase } from "@/lib/payments/billing/overage-base-carve";
+import {
+  recarveOverageBase,
+  restoredBaseWasRefunded,
+} from "@/lib/payments/billing/overage-base-carve";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
 import {
   SETTLEMENT_CURRENCY,
@@ -96,45 +100,52 @@ export async function POST(
     return NextResponse.json({ error: "Nothing to pay" }, { status: 400 });
   }
 
-  // Retry edge BEFORE minting the order: a FAILED charge had its basePaise
-  // restored to the org's parent accrual (#812 §P0), so resuming must carve it
-  // back out atomically with the FAILED→PENDING flip — otherwise the member's
-  // payment double-collects with the org's invoice. If the parent was already
-  // rolled onto an invoice while FAILED, the retry is refused (the org has
-  // been billed for the base; collecting it from the member too is wrong).
-  // No-op when already PENDING (still carved). If the mint below fails after
-  // this commits, the event sits PENDING/recarved until the abandoned-sweep
-  // re-FAILs it and restores — self-healing.
-  const retryBlocked = await prisma
-    .$transaction(async (tx) => {
-      const moved = await transitionOverage(tx, { id: event.id }, "PENDING");
-      if (moved === 0) return false;
-      const recarve = await recarveOverageBase(tx, {
-        overageEventId: event.id,
-      });
-      if (recarve === "invoiced") {
-        throw Object.assign(new Error("OVERAGE_RETRY_AFTER_INVOICE"), {
-          httpStatus: 409,
+  // Retry edge BEFORE minting the order: a FAILED charge's base went back to what
+  // the organisation is billed, so resuming carves it out again atomically with the
+  // FAILED→PENDING flip. Once an issued invoice bills it, or the booking's refunds
+  // used it up, the retry is refused. If the mint below fails after this commits,
+  // the abandoned sweep fails the charge again and restores the base.
+  // The bookings of a draft being cancelled are locked in the other order, so a deadlock is retried.
+  const retryBlocked = await withSerializableRetry(() =>
+    prisma.$transaction(
+      async (tx) => {
+        const moved = await transitionOverage(tx, { id: event.id }, "PENDING");
+        if (moved === 0) return null;
+        if (await restoredBaseWasRefunded(tx, { overageEventId: event.id })) {
+          throw Object.assign(new Error("OVERAGE_RETRY_AFTER_REFUND"), {
+            refusal:
+              "You don’t need to pay this. Most of this booking was already refunded.",
+          });
+        }
+        const recarve = await recarveOverageBase(tx, {
+          overageEventId: event.id,
         });
-      }
-      return false;
-    })
-    .catch((err) => {
-      if (err instanceof Error && "httpStatus" in err) return true;
-      Sentry.captureException(
-        err instanceof Error ? err : new Error(String(err)),
-        { tags: { subsystem: "overage" } },
-      );
-      throw err;
-    });
-  if (retryBlocked) {
-    return NextResponse.json(
-      {
-        error:
-          "This charge can no longer be paid — your organization has already been billed for it. Contact support if you believe this is wrong.",
+        if (recarve === "invoiced") {
+          throw Object.assign(new Error("OVERAGE_RETRY_AFTER_INVOICE"), {
+            refusal:
+              "This charge can no longer be paid — your organization has already been billed for it. Contact support if you believe this is wrong.",
+          });
+        }
+        return null;
       },
-      { status: 409 },
+      { isolationLevel: "Serializable" },
+    ),
+  ).catch((err) => {
+    if (
+      err instanceof Error &&
+      "refusal" in err &&
+      typeof err.refusal === "string"
+    ) {
+      return err.refusal;
+    }
+    Sentry.captureException(
+      err instanceof Error ? err : new Error(String(err)),
+      { tags: { subsystem: "overage" } },
     );
+    throw err;
+  });
+  if (retryBlocked) {
+    return NextResponse.json({ error: retryBlocked }, { status: 409 });
   }
 
   // Reuse an order already minted for this charge instead of creating a second

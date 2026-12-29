@@ -34,6 +34,20 @@ vi.mock("../../lib/email", () => ({
   sendUnplacedWeekNudgeEmail: (...args: unknown[]) => mockSendEmail(...args),
   unplacedWeekNudgeEntityRef: (id: string, day: string) => `${id}:${day}`,
 }));
+const mockTellLearner = vi.hoisted(() =>
+  vi.fn(async (_args: { key: string; learnerUserId: string }) => true),
+);
+vi.mock("../../lib/booking/plan-learner-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/booking/plan-learner-notice")
+  >("../../lib/booking/plan-learner-notice")),
+  tellPlanLearner: (args: { key: string; learnerUserId: string }) =>
+    mockTellLearner(args),
+}));
+const mockFinding = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("../../lib/observability/standing-finding", () => ({
+  reportStandingFinding: (...a: unknown[]) => mockFinding(...(a as [])),
+}));
 vi.mock("../../lib/novu/outbox", () => ({
   deriveTransactionId: (...args: unknown[]) => JSON.stringify(args),
 }));
@@ -341,5 +355,63 @@ describe("the organisation that paid for the plan", () => {
     const run = await runAt(LAST);
     expect(run.nudged).toBe(1);
     expect(run.errors).toHaveLength(1);
+  });
+});
+
+describe("a plan week that ended with sessions never placed", () => {
+  /** Week 1 held `inWeekOne` of its 3 sessions; nothing is placed later. */
+  const heldInWeekOne = (inWeekOne: number) => {
+    const plan = sub("sub-a", "Priya");
+    mockPrisma.mentorship.findMany.mockResolvedValue([
+      {
+        ...plan,
+        appointment: {
+          ...plan.appointment,
+          occurrences: delivered.slice(0, inWeekOne),
+        },
+      },
+    ]);
+  };
+
+  it("tells the learner once per week, the morning after, with the way to cancel, and nobody in operations", async () => {
+    heldInWeekOne(1);
+    await runAt("2026-03-09T09:30:00.000Z");
+    expect(mockTellLearner).toHaveBeenCalledTimes(1);
+    expect(mockTellLearner).toHaveBeenCalledWith(
+      expect.objectContaining({
+        key: "mentorship-week-closed:sub-a:1",
+        learnerUserId: "learner-sub-a",
+        appointmentId: "appt-sub-a",
+        notice: expect.objectContaining({
+          content: expect.stringMatching(
+            /Week 1 of Weekly coaching ended with 2 sessions .*cancel the plan from your booking/,
+          ),
+        }),
+      }),
+    );
+    expect(mockFinding).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: [] }),
+    );
+  });
+
+  it("tells operations after a second such week in a row", async () => {
+    heldInWeekOne(1);
+    await runAt("2026-03-16T09:30:00.000Z");
+    expect(mockTellLearner).toHaveBeenCalledWith(
+      expect.objectContaining({ key: "mentorship-week-closed:sub-a:2" }),
+    );
+    expect(mockFinding).toHaveBeenCalledWith(
+      expect.objectContaining({ ids: ["sub-a:week:2"] }),
+    );
+  });
+
+  it.each([
+    ["the week was filled", 3, "2026-03-09T09:30:00.000Z"],
+    ["it ended more than three days ago", 1, "2026-03-13T09:30:00.000Z"],
+    ["it is night in the plan's zone", 1, "2026-03-08T20:00:00.000Z"],
+  ])("says nothing when %s", async (_why, held, now) => {
+    heldInWeekOne(held);
+    await runAt(now);
+    expect(mockTellLearner).not.toHaveBeenCalled();
   });
 });

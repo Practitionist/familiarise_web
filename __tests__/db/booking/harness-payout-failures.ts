@@ -12,7 +12,10 @@ import {
   createPayoutBatch,
   processPayoutById,
 } from "../../../lib/payments/payouts/payout-service";
-import { seedLearner, seedHost } from "./harness";
+import { createOrgPayoutBatch } from "../../../lib/payments/payouts/org-payout-service";
+import { HOUR_MS, seedLearner, seedHost } from "./harness";
+
+const DAY_MS = 24 * HOUR_MS;
 
 export async function seedPayee() {
   const host = await seedHost();
@@ -87,6 +90,35 @@ export async function mintApproved(expertProfileId: string) {
   return prisma.expertPayout.findUniqueOrThrow({ where: { id: minted.id } });
 }
 
+/** The organisation's released shares in one approved payout, to a bank account verified three days ago. */
+export async function approvedOrgPayout(organizationId: string) {
+  const daysFromNow = (days: number) => new Date(Date.now() + days * DAY_MS);
+  const settledAt = daysFromNow(-3);
+  const account = await prisma.organizationPayoutAccount.create({
+    data: {
+      organizationId,
+      accountHolderName: "Host org",
+      accountNumberLast4: "4321",
+      bankName: "Test Bank",
+      ifscCode: "TEST0000001",
+      razorpayFundAccountId: `fa_dbtier_${organizationId}`,
+      status: "VERIFIED",
+      verifiedAt: settledAt,
+    },
+  });
+  await prisma.$executeRaw`UPDATE "OrganizationPayoutAccount" SET "updatedAt" = ${settledAt} WHERE id = ${account.id}`;
+  const { payoutId } = await createOrgPayoutBatch(
+    organizationId,
+    daysFromNow(-90),
+    daysFromNow(1),
+  );
+  await prisma.organizationPayout.updateMany({
+    where: { organizationId },
+    data: { status: "APPROVED", platformHeldAt: null },
+  });
+  return payoutId;
+}
+
 /** Sends an APPROVED payout through the real send path; RazorpayX's mock answers `createPayout`. */
 export async function send(
   payoutId: string,
@@ -147,3 +179,11 @@ export async function sentPayout(sharePaise: number, createPayout: Mock) {
   const providerPayoutId = await send(payout.id, createPayout);
   return { host, buyer, account, earning, payout, providerPayoutId };
 }
+
+/** The bank completes a sent payout, as RazorpayX's webhook delivers it. */
+export const deliverCompletion = (providerPayoutId: string) =>
+  handleRazorpayPayoutWebhook("payout.processed", {
+    id: providerPayoutId,
+    status: "processed",
+    utr: `utr_${randomUUID()}`,
+  });

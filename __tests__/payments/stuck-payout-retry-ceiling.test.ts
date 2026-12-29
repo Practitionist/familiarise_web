@@ -127,7 +127,17 @@ const mockDb = await vi.hoisted(async () => {
         },
       ),
     }),
+    // No refund left pay of these shares with the expert.
+    ledgerTransaction: strict("prisma.ledgerTransaction", {
+      findMany: vi.fn(async () => []),
+    }),
     expertEarnings: strict("prisma.expertEarnings", {
+      // The shares a payout hands back; no other read finds one here.
+      findMany: vi.fn(async ({ where }: { where: Where }) =>
+        typeof where.payoutId === "string" && "status" in where
+          ? mockEarnings.filter((e) => matches(e, where)).map((e) => ({ ...e }))
+          : [],
+      ),
       findFirst: vi.fn(async ({ where }: { where: { payment: unknown } }) => {
         const gate =
           where.payment === DISPUTE_GATED_PAYMENT_WHERE
@@ -421,6 +431,11 @@ beforeEach(() => {
     expertSharePaise: 600_000,
     refundedSharePaise: 0,
     releasedFromPayoutId: null,
+    paymentId: `pay_${id}`,
+    expertProfileId: "cprof_1",
+    cycleOrdinal: 0,
+    holdUntilAt: SUBMITTED_AT,
+    payment: { appointment: { occurrences: [] } },
   }));
   mockOrgPayouts = [];
   mockReadCheckpoint.mockResolvedValue(null);
@@ -980,6 +995,19 @@ describe("a payout that fails before anything was sent tells the expert why", as
       }),
       expect.anything(),
     );
+  });
+
+  it("a failed payout hands back a share whose session no longer stands as pending, not available", async () => {
+    approvedUnsent();
+    mockEarnings[0].refundedSharePaise = 50_000;
+    mockEarnings[1].holdUntilAt = null;
+
+    await processApprovedPayouts();
+
+    expect(linked()).toEqual([
+      ["READY", null],
+      ["PENDING", null],
+    ]);
   });
 
   it("an account paused after the batch read it is seen before the send: nothing is sent", async () => {

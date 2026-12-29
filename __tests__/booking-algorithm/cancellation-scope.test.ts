@@ -29,6 +29,10 @@ const mockRescheduleFindMany = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => [] as unknown[]),
 );
 
+const mockOccurrenceFindMany = vi.hoisted(() =>
+  vi.fn(async (..._args: unknown[]) => [] as unknown[]),
+);
+
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -36,7 +40,9 @@ vi.mock("../../lib/prisma", () => ({
       findFirst: (...a: unknown[]) => mockAppointmentFindFirst(...a),
     },
     // No session was released by a reschedule or refunded on its own.
-    appointmentOccurrence: { findMany: async () => [] },
+    appointmentOccurrence: {
+      findMany: (...a: unknown[]) => mockOccurrenceFindMany(...a),
+    },
     rescheduleRequest: {
       findMany: (...a: unknown[]) => mockRescheduleFindMany(...a),
     },
@@ -51,7 +57,10 @@ vi.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
-import { PLATFORM_DEFAULT_TERMS } from "@/lib/payments/operations/cancellation-policy";
+import {
+  PLATFORM_DEFAULT_TERMS,
+  quoteBookingRefund,
+} from "@/lib/payments/operations/cancellation-policy";
 import {
   bookingAppointmentFilter,
   resolveBookingRefundContext,
@@ -663,6 +672,156 @@ describe("resolveBookingRefundContext", () => {
       const ctx = await resolveBookingRefundContext({ appointmentId: WRAPPER });
 
       expect(ctx.unsettledVoidIds).toEqual(expected);
+    });
+  });
+
+  /**
+   * ₹36,000 for 24 sessions. Seven were held, session 8 ended an hour ago with
+   * no verdict, and 16 are placed ahead, each more than a day away.
+   */
+  describe("a plan session that ended and waits for its verdict", () => {
+    const session = (
+      ordinal: number,
+      startsInHours: number,
+      over: Record<string, unknown> = {},
+    ) => ({
+      id: `occ-${ordinal}`,
+      ordinal,
+      startsAt: hoursFromNow(startsInHours),
+      endsAt: hoursFromNow(startsInHours + 1),
+      completionStatus: "COMPLETED",
+      isTentative: false,
+      outcome: null,
+      outcomeConfirmedAt: null,
+      seatsSettledAt: null,
+      ...over,
+    });
+    const planRow = (eighth: Record<string, unknown>) => ({
+      id: WRAPPER,
+      cancellationPolicy: null,
+      payments: [
+        {
+          id: "pay-1",
+          amountPaise: 3_600_000,
+          paymentIntent: "order_1",
+          originalAmountPaise: 3_600_000,
+          goodwillCoveredPaise: 0,
+          refunds: [],
+          disputes: [],
+        },
+      ],
+      mentorship: {
+        sessionsTotal: 24,
+        sessionsRefunded: 0,
+        mentorshipPlan: { totalSessions: 24 },
+      },
+      occurrences: [
+        ...Array.from({ length: 7 }, (_, i) =>
+          session(i + 1, -24 * (8 - i) - 2),
+        ),
+        session(8, -2, eighth),
+        ...Array.from({ length: 16 }, (_, i) =>
+          session(i + 9, 48 + 24 * i, { completionStatus: "SCHEDULED" }),
+        ),
+      ],
+    });
+    const quoteOf = async (
+      eighth: Record<string, unknown>,
+      isExpertInitiated: boolean,
+    ) => {
+      mockAppointmentFindFirst.mockResolvedValueOnce(planRow(eighth));
+      const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
+      const { paidPayment, quotedAtMs: nowMs, ...inputs } = ctx;
+      return {
+        ctx,
+        refundPaise: quoteBookingRefund({
+          ...inputs,
+          nowMs,
+          isMentorship: true,
+          isExpertInitiated,
+          isFreeCreditFunded: false,
+          grossPaise: paidPayment?.amountPaise ?? 0,
+          refundablePaise: paidPayment?.refundablePaise ?? 0,
+        }).refundPaise,
+      };
+    };
+
+    it.each([true, false])(
+      "is left out of the refund and named, whoever cancels (expert: %s): ₹24,000, never ₹25,500",
+      async (isExpertInitiated) => {
+        const { ctx, refundPaise } = await quoteOf(
+          { completionStatus: "SCHEDULED" },
+          isExpertInitiated,
+        );
+
+        expect(refundPaise).toBe(2_400_000);
+        expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
+        expect(ctx.windowState).toBe("BEFORE");
+      },
+    );
+
+    it("is left out as well while a verdict against someone waits for its confirmation", async () => {
+      const { ctx, refundPaise } = await quoteOf(
+        { completionStatus: "VOIDED", outcome: "HOST_ABSENT" },
+        true,
+      );
+
+      expect(refundPaise).toBe(2_400_000);
+      expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
+    });
+
+    it("is named, and still counted once, while it is parked for a person", async () => {
+      mockOccurrenceFindMany.mockResolvedValueOnce([{ id: "occ-8" }]);
+      const { ctx, refundPaise } = await quoteOf(
+        { completionStatus: "UNVERIFIED", outcome: "INCONCLUSIVE" },
+        true,
+      );
+
+      expect(refundPaise).toBe(2_400_000);
+      expect(ctx.sessionsCompleted).toBe(8);
+      expect(ctx.awaitingVerdictIds).toEqual(["occ-8"]);
+    });
+
+    it("the expert's confirmed absence comes back in full, not at the lower top step of an organisation's ladder", async () => {
+      mockAppointmentFindFirst.mockResolvedValueOnce({
+        ...planRow({
+          completionStatus: "VOIDED",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: hoursFromNow(-0.5),
+        }),
+        cancellationPolicy: policyRow("org", [
+          { hoursBefore: 0, refundBps: 5_000 },
+        ]),
+      });
+      const ctx = await resolveBookingRefundContext({ mentorshipId: "sub-1" });
+      const { paidPayment, quotedAtMs: nowMs, ...inputs } = ctx;
+      const quote = quoteBookingRefund({
+        ...inputs,
+        nowMs,
+        isMentorship: true,
+        isExpertInitiated: false,
+        isFreeCreditFunded: false,
+        grossPaise: paidPayment?.amountPaise ?? 0,
+        refundablePaise: paidPayment?.refundablePaise ?? 0,
+      });
+
+      // Half of the 16 ahead, and all of session 8, which is not called a problem on our side.
+      expect(quote.refundPaise).toBe(1_200_000 + 150_000);
+      expect(quote.outage).toEqual({ sessions: 0, paise: 0 });
+    });
+
+    it("is refunded with the rest once its void is confirmed", async () => {
+      const { ctx, refundPaise } = await quoteOf(
+        {
+          completionStatus: "VOIDED",
+          outcome: "HOST_ABSENT",
+          outcomeConfirmedAt: hoursFromNow(-0.5),
+        },
+        true,
+      );
+
+      expect(refundPaise).toBe(2_550_000);
+      expect(ctx.awaitingVerdictIds).toEqual([]);
     });
   });
 

@@ -205,6 +205,8 @@ export const disputeUpdateEntitySchema = z
     amount_deducted: z.number().nullable().optional(),
     reason_code: z.string().nullable().optional(),
     reason_description: z.string().nullable().optional(),
+    /** Read by `recordDisputeFee`, so a fee we cannot read never stops the dispute itself. */
+    fee: z.unknown().optional(),
   })
   .passthrough();
 
@@ -243,6 +245,8 @@ const razorpayListedDisputeSchema = z.object({
   /** Paise Razorpay pulled from the balance; 0 until the dispute is lost. */
   amount_deducted: z.number().nullable().optional(),
   deduct_at_onset: z.boolean().optional(),
+  /** Read by `recordDisputeFee`, so a fee we cannot read never stops the dispute itself. */
+  fee: z.unknown().optional(),
 });
 
 export type RazorpayListedDispute = z.infer<typeof razorpayListedDisputeSchema>;

@@ -102,7 +102,7 @@ flowchart TD
 
 Both refusals roll the whole booking back, so nothing is stored. The ceiling is `maxOveragePerCyclePaise`: the over-cap total of this seat, base and surcharge without GST, leaving out reversed and failed charges. A seat carried over by a [programme supersede](#changing-and-retiring-a-programme) with the same start date also counts the old seat's charges. Under `PERSONAL` funding the meter and `BLOCK` still apply, but a charging behaviour just lets the booking through.
 
-The price cap, the surcharge, what each funding rail does, the `OverageEvent` states and the time limits for an unpaid member charge are all on [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md). Checkout shows a preview before Pay, and checkout decides.
+The price cap, the surcharge, what each funding rail does, and the `OverageEvent` states are on [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md), and the time limits for an unpaid member charge on [unpaid member charges](../../finance/50-b2b/06-unpaid-member-charges.md). Checkout shows a preview before Pay, and checkout decides.
 
 ## Giving an allowance back
 

@@ -3,10 +3,13 @@ import { APIError, createAuthMiddleware, isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { DisplayNameSchema } from "@/schemas/auth";
 import { newId } from "@/lib/ids/new-id";
+import prisma from "@/lib/prisma";
+import { assertSignUpAllowed } from "@/lib/sso/enforce-session";
 
 const NAME_PATHS = new Set(["/sign-up/email", "/update-user"]);
 
 const BodySchema = z.record(z.string(), z.unknown());
+const SignUpEmailSchema = z.string().max(320).pipe(z.email());
 const SignUpBodySchema = z.object({
   email: z.string(),
   name: z.string(),
@@ -53,6 +56,9 @@ export function parseDisplayName(raw: unknown): string {
 /**
  * Request-shape rules for the core credential flows:
  * - `name` on sign-up and profile update is a safe display name, trimmed.
+ * - No password sign-up on a domain whose organisation enforces SSO, judged on
+ *   the typed address before any lookup, so it does not reveal an account.
+ * - No `image` on either: a photo is uploaded, never pointed at.
  * - Only email-verification codes can be requested over HTTP.
  * - Every sign-up answer has one shape, including one that loses the
  *   `User.email` unique race, so none reveals that the address exists.
@@ -66,9 +72,20 @@ export const corePolicy = {
         handler: createAuthMiddleware(async (ctx) => {
           const body = BodySchema.safeParse(ctx.body);
           const fields = body.success ? body.data : {};
+          if ("image" in fields) {
+            throw new APIError("BAD_REQUEST", {
+              code: "IMAGE_NOT_ACCEPTED",
+              message: "Change your photo in your account settings.",
+            });
+          }
           // update-user may leave the name untouched; sign-up always sets one.
           if (!("name" in fields) && ctx.path === "/update-user") return;
           const name = parseDisplayName(fields.name);
+          if (ctx.path === "/sign-up/email") {
+            // A malformed address goes on to the endpoint, which refuses it.
+            const email = SignUpEmailSchema.safeParse(fields.email);
+            if (email.success) await assertSignUpAllowed(prisma, email.data);
+          }
           return { context: { body: { ...fields, name } } };
         }),
       },
