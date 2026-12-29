@@ -4,6 +4,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { PublicBreadcrumb } from "@/components/explore/PublicBreadcrumb";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
+import { PANEL_BUTTON, PANEL_LINK } from "@/components/explore/WarmPanel";
 import { LEAD, WRAP } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import { PALETTES } from "@/components/marketing/palettes";
@@ -40,7 +42,13 @@ async function loadDomain(slug: string) {
   const subdomains = metadata.subdomains.filter(
     (subdomain) => subdomain.domainId === domain.id,
   );
-  return { domain, count, domains: metadata.domains, subdomains };
+  return {
+    domain,
+    count,
+    total: metadata.expertMetadata.totalExperts,
+    domains: metadata.domains,
+    subdomains,
+  };
 }
 
 export async function generateMetadata({
@@ -67,7 +75,7 @@ export default async function ExpertsByFieldPage({
   const { domain: slug } = await params;
   const found = await loadDomain(slug);
   if (!found) notFound();
-  const { domain, count, domains, subdomains } = found;
+  const { domain, count, total, domains, subdomains } = found;
   const detail = fieldDetail(domain.name);
   // The field's real subdomains open a filtered directory; the curated topics are a fallback search.
   const topics =
@@ -189,7 +197,7 @@ export default async function ExpertsByFieldPage({
           <h2 className={subheading}>
             Top {domain.name.toLowerCase()} experts
           </h2>
-          {experts.length > 0 ? (
+          {experts.length > 0 && (
             <div className="mt-5 grid gap-5 sm:grid-cols-[repeat(auto-fill,minmax(17rem,1fr))]">
               {experts.map((expert) => (
                 <ExpertMiniCard
@@ -199,7 +207,23 @@ export default async function ExpertsByFieldPage({
                 />
               ))}
             </div>
-          ) : (
+          )}
+          {experts.length === 0 && total === 0 && (
+            <div className="mt-5">
+              <OpeningSoon
+                level="h3"
+                text="Experts you can book one to one will be listed here. Tell us what you need and we’ll help you look."
+              >
+                <Link href="/contactus" className={PANEL_BUTTON}>
+                  Tell us what you need
+                </Link>
+                <Link href="/become-an-expert" className={PANEL_LINK}>
+                  Become an expert
+                </Link>
+              </OpeningSoon>
+            </div>
+          )}
+          {experts.length === 0 && total > 0 && (
             <p className="mt-4 text-zinc-600">
               No listed experts in this field yet.
             </p>

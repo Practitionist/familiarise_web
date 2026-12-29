@@ -3,7 +3,7 @@ title: Checkout and pricing
 type: explanation
 audience: engineers changing checkout or pricing
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Checkout and pricing
@@ -90,10 +90,11 @@ The redemption cap alone would have allowed ₹400.00 of credit. The platform ke
 
 The page sends the total it displayed as `shownTotalPaise`, and the buyer is never charged more without confirming.
 
-- **Before any lock or order** (`assertShownTotalStillHolds`), checkout answers 409 `DISCOUNT_PRICE_CHANGED` with the new total when the code was disabled or expired, or when the fresh total is more than one paise above the shown one (the page keeps fractional paise). A lower total goes through. An organisation-funded order skips the comparison. The page removes a dead code as it shows the new total, so the confirm starts a fresh checkout without it.
+- **Before any lock or order** (`assertShownTotalStillHolds`), checkout answers 409 `DISCOUNT_PRICE_CHANGED` with the new total when the code was disabled or expired, or when the fresh total is more than one paise above the shown one (the page keeps fractional paise). A lower total goes through. The body also carries `previousTotalPaise`, the total they last saw, so the page names both. An organisation-funded order skips the comparison. The page removes a dead code as it shows the new total, so the confirm starts a fresh checkout without it.
 - **Inside the commit** (`lockCodeStillPricingOrder`), the code row is locked and judged again. If it is unusable or now takes a different amount off, the commit writes nothing and answers the same 409. The comparison is on the total before credits, so it can refuse even when the cash total is unchanged. An order already created is not re-priced.
+- **On a retry** (`replayByIdempotencyKey`), an open order that charges more than the page now shows is not handed back; it is [replaced](06-holds-retries-and-deadlines.md#4-retries-reloads-and-second-tabs) at the shown price.
 
-For example, Charlotte sees ₹1,800.00 on a ₹2,000.00 consultation with 10 % off (GST unregistered). The code is disabled at 10:02 IST and she presses Pay at 10:05 IST. She reads the new total, ₹2,000.00, and nothing is charged until she confirms.
+For example, Charlotte sees ₹1,800.00 on a ₹2,000.00 consultation with 10 % off (GST unregistered). The code is disabled at 10:02 IST and she presses Pay at 10:05 IST. She reads "The price changed from ₹1,800.00 to ₹2,000.00." and nothing is charged until she confirms.
 
 ### The platform fee is not a flat 20 %
 
@@ -160,6 +161,8 @@ A wallet debit commits only with its `Dr WALLET` journal line (`assertWalletDebi
 
 ## 5. Who may buy what
 
+A back-office account (`STAFF` or `ADMIN`) never buys. `POST /api/checkout` answers it 403 `PERSONAL_ACCOUNT_REQUIRED` before the body is read, so nothing is priced or held, and the operator who wants to learn signs in with a personal account. The expert page hides booking for the same two roles. The other doors that start a booking or take a product give the same refusal through `refuseBackofficeBuyer` (`lib/auth/backoffice-buyer.ts`): the request for approval, the trial request, and buying or claiming a digital product. A booking such an account already has keeps working.
+
 Pricing refuses these before any order, and the in-lock re-read repeats the expert checks.
 
 | Refusal                     | When                                                            |
@@ -170,9 +173,10 @@ Pricing refuses these before any order, and the in-lock re-read repeats the expe
 | `PLAN_NOT_PUBLISHED`        | The plan is withdrawn from sale                                 |
 | `WINDOW_DURATION_MISMATCH`  | The chosen time does not match the plan's length                |
 | `ORG_CREDIT_LIMIT_REACHED`  | Invoice exposure plus this booking exceeds the credit limit     |
+| `ACCOUNT_CLOSING`           | The buyer's account is erased or its erasure is open            |
 | learner overlap             | The buyer already has a session then, for a seat on any session |
 
-A plan visible only to an organisation sells only to that organisation's sponsored buyers. An approved request is paid through a [pay link](05-approval-payments.md), which does not go through this route.
+`ACCOUNT_CLOSING` is decided in the commit, under a lock on the buyer's account ([why](../../compliance/02-dpdp-and-privacy.md)). A plan visible only to an organisation sells only to that organisation's sponsored buyers. An approved request is paid through a [pay link](05-approval-payments.md), which does not go through this route.
 
 ## 6. Seats and late joiners
 
@@ -191,10 +195,13 @@ Checkout refuses a time that overlaps another booking the buyer holds or hosts: 
 - **The read.** `POST /api/checkout/buyer-clashes` takes the checkout body and answers for the signed-in buyer only (`readBuyerClashes`, `lib/payments/checkout/buyer-clashes.ts`). It uses the commit's own rules: `findLearnerClashes` for what counts as busy, and `seatSessionsToClear` for the sessions a webinar or class seat is sold now. A late joiner is not warned about a session that has run. An unpaid order of theirs for the same consultation plan is left out.
 - **The way out.** A consultation offers "Choose another time". A webinar or class offers its other dates or batches when one is on sale. The trial page links only to the other booking, because its time is already held and can't be moved while a payment is open.
 - **After a refusal** the page reads again, so a booking made while it was open shows in the same place.
+- **Over a seat of their own.** A consultation or a trial may be booked over a class or webinar the buyer only attends, once they confirm it. The picker offers those times (`overOwnSeats`), the page shows a box to tick, and the body carries `acceptSeatClash`. Without it the server answers 409 `SEAT_CLASH_UNCONFIRMED`, whatever the page showed (`lib/booking/seat-clash.ts`). A seat not paid for yet, a session they host or co-host, and any 1:1 are still refused. So is a seat bought over a 1:1.
+- **The answer is kept.** The booking's history carries `SEAT_CLASH_CONFIRMED_REASON`, from its opening row or, when an open order is reused, from one added then, and capture reads it, so the payment is not refunded over that seat. The expert's own clashes still refund it.
+- **A request for approval still refuses the overlap**, because approving it checks both calendars again.
 
 #### Why it only warns
 
-The read can be out of date a second later, so it never disables the button, and a failed read leaves the page as it was. The check inside the commit is the one that refuses. The read runs in the browser after the page loads, so it is never part of a cached page. The trial page is rendered per request and reads it on the server.
+The read can be out of date a second later, so it never refuses a sale by itself, and a failed read leaves the page as it was. The check inside the commit is the one that refuses. The read runs in the browser after the page loads, so it is never part of a cached page. The trial page is rendered per request and reads it on the server.
 
 ## Where in code
 

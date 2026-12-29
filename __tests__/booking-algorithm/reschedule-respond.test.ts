@@ -393,6 +393,19 @@ function decline() {
   });
 }
 
+it("a decline writes nothing when the caller's role is gone by the time the lock is held", async () => {
+  useDeclineRow();
+  await expect(
+    declineProposal({
+      rescheduleRequestId: REQ,
+      resolvedById: LEARNER_USER,
+      mayStillAnswer: async () => false,
+    }),
+  ).resolves.toEqual({ done: false, reason: "ROLE_LOST" });
+  expect(mockWithAppointmentLock).toHaveBeenCalled();
+  expect(txStub.rescheduleRequest.updateMany).not.toHaveBeenCalled();
+});
+
 /** The `op` of every report this module emitted, in order. */
 function reportedOps() {
   return reportSentryError.mock.calls.map(

@@ -26,6 +26,7 @@ import {
   pageNumberSchema,
   pageSizeSchema,
 } from "@/lib/backoffice/list-paging";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { TDS_QUARTER_CSV_COLUMNS } from "@/lib/backoffice/tds-display";
 import {
   readDueQuarters,
@@ -247,6 +248,10 @@ async function quarterView(
     );
   }
   const { quarter, page, pageSize, q, format } = query.data;
+  if (format === "csv") {
+    const refused = refuseListExport(session);
+    if (refused) return refused;
+  }
   const { rows, cappedDeductees } = await readTdsQuarter({
     financialYear: fy,
     quarter,

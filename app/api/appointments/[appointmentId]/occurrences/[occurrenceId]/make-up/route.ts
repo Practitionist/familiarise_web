@@ -10,6 +10,7 @@ const MakeUpBodySchema = z.object({ startsAt: z.string().datetime() });
 /**
  * POST { startsAt } — #1780 row 4: the host schedules the make-up of a
  * cancelled session (same ordinal), held within 14 days of the cancellation.
+ * An organisation's operator places it only inside the expert's published hours.
  */
 export async function POST(
   request: Request,
@@ -20,7 +21,7 @@ export async function POST(
   return classSessionRoute(
     params,
     { hostOnly: true, op: "class-session-make-up" },
-    async ({ occurrenceId }, hosted) => {
+    async ({ actor, occurrenceId }, hosted) => {
       const body = MakeUpBodySchema.safeParse(
         await request.json().catch(() => null),
       );
@@ -35,7 +36,7 @@ export async function POST(
           hosted,
           occurrenceId,
           new Date(body.data.startsAt),
-          { viewer: await getViewerZone() },
+          { viewer: await getViewerZone(), actorUserId: actor.userId },
         ),
       );
     },

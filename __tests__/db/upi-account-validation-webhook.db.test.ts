@@ -99,6 +99,7 @@ it("verifies an organisation's UPI account", async () => {
   const org = await prisma.organization.create({
     data: { name: "Host org", slug: `db-tier-${randomUUID()}` },
   });
+  const validationId = gatewayId("fav");
   const account = await prisma.organizationPayoutAccount.create({
     data: {
       organizationId: org.id,
@@ -106,12 +107,14 @@ it("verifies an organisation's UPI account", async () => {
       accountNumberLast4: "4321",
       bankName: "Test Bank",
       razorpayFundAccountId: gatewayId("fa"),
+      pendingValidationId: validationId,
     },
   });
 
   const event = await deliverUpiConfirmed(
     account.razorpayFundAccountId ?? "",
     account.id,
+    validationId,
   );
 
   expect(event).toEqual({ isProcessed: true, error: null });

@@ -111,7 +111,7 @@ Lighthouse's `image-delivery-insight` flags **1,319 KiB** of avoidable image dow
 ### 3.5 Bottleneck 5 (Render-Blocking CSS): Monolithic `app/globals.css` (`86.6%` Unused on Public Routes)
 
 - **Root Cause**: [`app/globals.css`](../../app/globals.css) (`1,576 lines`, `40.9 KB` raw, `26.4 KB` transferred as `_next/static/css/a4fd0beabaf48670.css`) is a render-blocking request costing **152–306 ms** (`render-blocking-insight`), with **22.8 KB (86.6%)** unused on `/` and `/explore/experts` (`unused-css-rules`).
-- It includes dormant `.dark` and `body:has(.onboarding-shell)` token overrides, dashboard-specific scrollport/layout utilities, and heavy `blur-[100px]` / `blur-[150px]` animated blob keyframes (`animate-blob`) that also increase GPU compositing time on mobile devices.
+- It includes dormant `.dark` token overrides, dashboard-specific scrollport/layout utilities, and heavy `blur-[100px]` / `blur-[150px]` animated blob keyframes (`animate-blob`) that also increase GPU compositing time on mobile devices.
 
 ### 3.6 Bottleneck 6 (Accessibility & SEO Audit Failures Preventing 100/100 Scores)
 

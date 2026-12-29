@@ -1,6 +1,6 @@
 /**
  * Three screens that print a start and an end outside the session lists: the
- * Next up card, the refused custom date in Settings and the onboarding Review
+ * appointment row, the refused custom date in Settings and the onboarding Review
  * step. Each says which clock and which day the range ends on.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,7 +22,7 @@ vi.mock("@/hooks/useTimezone", () => ({
 
 import { customWindowRefusalMessage } from "@/app/dashboard/expert/[expertId]/(features)/settings/settings";
 import ExpertReviewForm from "@/app/form/onboarding/components/ExpertReviewForm";
-import { NextUpHero } from "@/components/appointments/NextUpHero";
+import { AppointmentRow } from "@/components/appointments/AppointmentRow";
 import type { AppointmentActionAdapter } from "@/lib/appointments/adapter";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { ApiResponseError } from "@/lib/fetch-helpers";
@@ -44,7 +44,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe("the Next up card", () => {
+describe("an appointment row", () => {
   const adapter: AppointmentActionAdapter = {
     role: "expert",
     detailHref: () => null,
@@ -53,7 +53,7 @@ describe("the Next up card", () => {
     renderDialogs: () => null,
   };
 
-  const cardText = ([startsAt, endsAt]: string[], own = true) => {
+  const rowText = ([startsAt, endsAt]: string[], own = true) => {
     const appointment = {
       id: "appt_1",
       appointmentType: "CONSULTATION",
@@ -79,34 +79,27 @@ describe("the Next up card", () => {
       NOW,
     );
     const { container } = render(
-      <NextUpHero
+      <AppointmentRow
         vm={vm}
         adapter={adapter}
         viewerZone={{ zone: NEW_YORK, own }}
-        stats={[]}
       />,
     );
     return container.textContent;
   };
 
   it("dates the end of a session that runs past midnight", () => {
-    expect(cardText(OVERNIGHT)).toContain(
-      "Sun, 20 Dec · 11:30 PM – 12:30 AM (Mon 21 Dec)",
-    );
+    expect(rowText(OVERNIGHT)).toContain("11:30 PM – 12:30 AM (Mon 21 Dec)");
   });
 
   it("tells the two 1:30s of the repeated hour apart", () => {
-    expect(cardText(REPEATED)).toContain(
-      "Sun, 7 Nov · 1:30 AM EDT – 1:30 AM EST",
-    );
+    expect(rowText(REPEATED)).toContain("1:30 AM EDT – 1:30 AM EST");
   });
 
   it("keeps a plain session short, and names the zone once when it is not the viewer's own", () => {
-    expect(cardText(PLAIN)).toMatch(/Mon, 21 Dec · 10:00 AM – 11:00 AM(?! E)/);
+    expect(rowText(PLAIN)).toMatch(/10:00 AM – 11:00 AM(?! E)/);
     cleanup();
-    expect(cardText(PLAIN, false)).toMatch(
-      /Mon, 21 Dec · 10:00 AM – 11:00 AM EST(?! E)/,
-    );
+    expect(rowText(PLAIN, false)).toMatch(/10:00 AM – 11:00 AM EST(?! E)/);
   });
 });
 
@@ -123,15 +116,15 @@ describe("the refused custom date in Settings", () => {
       NEW_YORK,
     );
 
-  it("dates an end past midnight and names both clocks of the repeated hour, in the editor's 24-hour time", () => {
+  it("dates an end past midnight and names both clocks of the repeated hour, on the 12-hour clock", () => {
     expect(sentence(OVERNIGHT)).toBe(
-      "Sunday, December 20, 23:30 to 00:30 (Mon 21 Dec) overlaps another time on your list.",
+      "Sunday, December 20, 11:30 PM to 12:30 AM (Mon 21 Dec) overlaps another time on your list.",
     );
     expect(sentence(REPEATED)).toBe(
-      "Sunday, November 7, 01:30 EDT to 01:30 EST overlaps another time on your list.",
+      "Sunday, November 7, 1:30 AM EDT to 1:30 AM EST overlaps another time on your list.",
     );
     expect(sentence(PLAIN)).toBe(
-      "Monday, December 21, 10:00 to 11:00 overlaps another time on your list.",
+      "Monday, December 21, 10:00 AM to 11:00 AM overlaps another time on your list.",
     );
   });
 });

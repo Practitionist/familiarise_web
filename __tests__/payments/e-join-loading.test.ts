@@ -213,6 +213,7 @@ const reads: Case[] = [
         orgMembershipId: "m1",
         coveredPlanType: "CONSULTATION",
         bookingPricePaise: 100000,
+        engagementsConsumed: 1,
       }),
   ],
   [

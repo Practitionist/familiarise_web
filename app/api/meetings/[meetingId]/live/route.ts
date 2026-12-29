@@ -13,7 +13,8 @@ import { reportSentryError } from "@/lib/observability/report";
 
 /**
  * POST /api/meetings/[meetingId]/live
- * Transitions a backstage-enabled webinar or class room to live when invoked by an authorized host.
+ * Transitions a backstage-enabled webinar or class room to live. The plan's host may start it at any time the
+ * room is open; a co-presenter only from the booked start on (`startsLiveAtBookedTime`).
  */
 export async function POST(
   _req: NextRequest,
@@ -40,6 +41,18 @@ export async function POST(
         {
           error: "Only the host can start the live session.",
           reason: "not_host",
+        },
+        { status: 403 },
+      );
+    }
+
+    const startsAt = access.occurrence?.startsAt;
+    if (access.startsLiveAtBookedTime && startsAt && startsAt > new Date()) {
+      return NextResponse.json(
+        {
+          error: "Only the host can start this session before its booked time.",
+          reason: "before_start",
+          startsAt: startsAt.toISOString(),
         },
         { status: 403 },
       );

@@ -18,14 +18,14 @@ import "./setup";
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
     return { count: 0 };
   }),
   expireEventWaitlist: vi.fn(async function () {
-    return { expired: 0, purged: 0 };
+    return { expired: 2, purged: 0 };
   }),
   hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
@@ -233,6 +233,7 @@ describe("48h PENDING consultation expiry releases pinned slots", () => {
     expect(result.success).toBe(true);
     expect(result.consultationsExpired).toBe(3);
     expect(result.consultationSlotsReleased).toBe(5);
+    expect(result.eventWaitlistExpired).toBe(2);
     // the 48 h expiry tells the learner (c1 carries a party).
     expect(mockNotifyExpired).toHaveBeenCalledTimes(1);
     expect(mockNotifyExpired).toHaveBeenCalledWith(

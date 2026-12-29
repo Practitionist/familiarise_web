@@ -166,8 +166,13 @@ it("trial checkout page reads the trial in one joined statement", async () => {
   expect(expectJoinedCalls("trial", "findUnique")).toBeGreaterThan(0);
 });
 
-it("availability grid (public, webinar) reads in joined statements", async () => {
-  mockCaller = admin;
+it("availability grid (host, webinar) reads in joined statements", async () => {
+  mockCaller = expert;
+  mockSessionUser = {
+    id: "owner-1",
+    role: "EXPERT",
+    expertProfileId: EXPERT_ID,
+  };
   rows["expertProfile.findUnique"] = expertRow;
   rows["webinar.findFirst"] = {
     appointment: { id: "appt-1" },

@@ -6,7 +6,6 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  flattenLibrary,
   libraryScopeFor,
   parseLibraryQuery,
 } from "@/lib/library/library-query";
@@ -24,31 +23,21 @@ describe("org Library query", () => {
     );
   });
 
-  it("parses leniently and flattens groups with their session", () => {
+  it("parses leniently, with a safe default sort", () => {
     const sp = new URLSearchParams(
-      "kind=WORKSHOP&from=2026-02-30x&source=mine&page=0&q=%20cv%20",
+      "kind=WORKSHOP&from=2026-02-30x&source=mine&page=0&q=%20cv%20&sort=amount",
     );
     expect(parseLibraryQuery((k) => sp.get(k))).toEqual({
       q: "cv",
       kind: null,
       from: null,
       to: null,
+      zone: "UTC",
       source: "mine",
       person: null,
       status: null,
+      sort: "newest",
       page: 1,
     });
-    const session = {
-      appointmentId: "a",
-      kind: "CLASS",
-      title: "T",
-      startsAt: null,
-      sessionCount: null,
-      expertName: null,
-      counterpartName: null,
-    } as const;
-    expect(flattenLibrary([{ session, files: [{ id: "f" }] }])).toEqual([
-      { id: "f", session },
-    ]);
   });
 });

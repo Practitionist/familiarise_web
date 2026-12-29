@@ -1,7 +1,7 @@
 /**
- * The allocation idempotency key rides on the booking's one wrapper: a later
- * batch on a reused wrapper never overwrites the key an earlier batch stamped,
- * so that batch's retry still replays it; a wrapper with no key takes the new one.
+ * The allocation idempotency key rides on the booking's one wrapper and names
+ * its latest batch, the one a lost answer is retried for: week 2 of a plan takes
+ * over from week 1. A batch sent with no key leaves the stored one alone.
  */
 
 import { expect, it, vi } from "vitest";
@@ -30,10 +30,14 @@ function wrapperWorld(stampedKey: string | null) {
       where,
       data,
     }: {
-      where: { id: string; allocationIdempotencyKey: null };
+      where: { id: string; allocationIdempotencyKey?: null };
       data: { allocationIdempotencyKey: string };
     }) => {
-      if (where.id !== wrapper.id || wrapper.allocationIdempotencyKey !== null)
+      if (
+        where.id !== wrapper.id ||
+        ("allocationIdempotencyKey" in where &&
+          wrapper.allocationIdempotencyKey !== null)
+      )
         return { count: 0 };
       wrapper.allocationIdempotencyKey = data.allocationIdempotencyKey;
       return { count: 1 };
@@ -70,7 +74,7 @@ function wrapperWorld(stampedKey: string | null) {
   return { wrapper, updateMany, update, tx: tx as unknown as Tx };
 }
 
-const allocate = (tx: Tx, key: string) =>
+const allocate = (tx: Tx, key?: string) =>
   createAppointments(
     tx,
     "class",
@@ -84,16 +88,21 @@ const allocate = (tx: Tx, key: string) =>
     key,
   );
 
-it("keeps the first batch's key when a later batch reuses the wrapper", async () => {
+it("stamps a later batch's key over the first's, so its retry replays", async () => {
   const world = wrapperWorld("batch-1-key");
 
   await allocate(world.tx, "batch-2-key");
 
-  expect(world.wrapper.allocationIdempotencyKey).toBe("batch-1-key");
-  expect(world.update.mock.calls[0][0].data).not.toHaveProperty(
-    "allocationIdempotencyKey",
-  );
+  expect(world.wrapper.allocationIdempotencyKey).toBe("batch-2-key");
   expect(world.wrapper.occurrences).toHaveLength(1);
+});
+
+it("keeps the stored key when a batch carries none", async () => {
+  const world = wrapperWorld("batch-1-key");
+
+  await allocate(world.tx);
+
+  expect(world.wrapper.allocationIdempotencyKey).toBe("batch-1-key");
 });
 
 it("stamps the key on a reused wrapper that has none yet", async () => {
@@ -102,7 +111,7 @@ it("stamps the key on a reused wrapper that has none yet", async () => {
   await allocate(world.tx, "batch-1-key");
 
   expect(world.updateMany).toHaveBeenCalledWith({
-    where: { id: "apt-1", allocationIdempotencyKey: null },
+    where: { id: "apt-1" },
     data: { allocationIdempotencyKey: "batch-1-key" },
   });
   expect(world.wrapper.allocationIdempotencyKey).toBe("batch-1-key");

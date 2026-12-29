@@ -19,7 +19,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
-import { Prisma } from "@prisma/client";
+import { OrgDirectoryType, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { getOperatorOrganizations } from "@/lib/data/org-workspace";
@@ -36,6 +36,7 @@ import { attemptTrigger } from "@/lib/novu";
 import { reportSentryError } from "@/lib/observability/report";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { OrgOnboardingSchema } from "@/utils/onboarding";
+import { licenceSetByUs } from "@/lib/enterprise/licence-period";
 import { SelfServiceFundingSourceSchema } from "@/lib/labels/org-labels";
 import {
   claimOnboardingCompletion,
@@ -103,13 +104,17 @@ const CreateBodySchema = z
       .optional(),
     canSponsor: z.boolean().default(true),
     canHost: z.boolean().default(false),
-    fundingSource: SelfServiceFundingSourceSchema.default("PERSONAL"),
+    // LICENSE is named so it is refused in words, not as a bad field.
+    fundingSource: z
+      .union([SelfServiceFundingSourceSchema, z.literal("LICENSE")])
+      .default("PERSONAL"),
     billingEmail: z.string().email().max(320),
     paymentTermsDays: z.coerce.number().int().min(0).max(180).optional(),
     description: z.string().max(5000).nullable().optional(),
     industry: z.string().max(120).nullable().optional(),
     website: webUrlSchema().nullable().optional(),
     sizeBucket: SizeBucketSchema.nullable().optional(),
+    directoryType: z.nativeEnum(OrgDirectoryType).nullable().optional(),
     dataResidencyRegion: DataRegionSchema.default("IN"),
     // GSTIN / PAN: format-only validation here; live API verification
     // (NIC GST taxpayer search, sanctions screening) lands in PR-2.
@@ -184,6 +189,14 @@ export async function POST(req: NextRequest) {
   }
   const body = parsed.data;
   const onboarding = body.onboarding;
+
+  if (body.canSponsor && body.fundingSource === "LICENSE") {
+    const refused = licenceSetByUs();
+    return NextResponse.json(
+      { error: refused.message, code: refused.code },
+      { status: refused.httpStatus },
+    );
+  }
 
   // Only PlatformRole.ORG_OPERATOR (or a platform ADMIN seeding fixtures) creates
   // organizations. A not-yet-onboarded account becomes ORG_OPERATOR only by
@@ -309,7 +322,8 @@ export async function POST(req: NextRequest) {
           ...(body.description ||
           body.industry ||
           body.website ||
-          body.sizeBucket
+          body.sizeBucket ||
+          body.directoryType
             ? {
                 brandingProfile: {
                   create: {
@@ -317,6 +331,7 @@ export async function POST(req: NextRequest) {
                     industry: body.industry ?? null,
                     website: body.website ?? null,
                     sizeBucket: body.sizeBucket ?? null,
+                    directoryType: body.directoryType ?? null,
                   },
                 },
               }

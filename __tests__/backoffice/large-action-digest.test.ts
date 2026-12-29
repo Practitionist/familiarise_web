@@ -458,7 +458,7 @@ it("still mails an incomplete digest when the bounded read was cut and nothing i
   expect(sent.subject).toBe(
     "Large money actions on 2026-12-15: list incomplete",
   );
-  expect(sent.html).toContain("the audit log has the rest");
+  expect(sent.html).toContain("the activity log has the rest");
 });
 
 it("reads only actions some ops door writes", () => {

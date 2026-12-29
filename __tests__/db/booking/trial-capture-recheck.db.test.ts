@@ -271,16 +271,15 @@ describe("a paid trial's capture re-checks its time", () => {
   it("cancels a trial whose overlap only the database refuses", async () => {
     const expert = await seedHost();
     const held = await seedTrialHold(expert);
-    // The re-check finds a rival by its live seats; with none, only the constraint sees the session.
+    // The re-check asks only live bookings; an ended one whose session row still stands is seen by the constraint alone.
     await seedOneToOne(
       "consultation",
       expert,
       await seedLearner(),
       windowOf(held),
       {
-        status: "APPROVED",
+        status: "COMPLETED",
         isTentative: false,
-        participantStatus: "CANCELLED",
       },
     );
 
@@ -422,24 +421,25 @@ describe("an unpaid trial past its pay deadline", () => {
   });
 });
 
-describe("a captured payment that lost its booking link", () => {
-  /** The money was taken two hours ago and the payment points at no booking. */
-  async function orphan(held: Held) {
+describe("a captured payment whose confirmation never ran", () => {
+  /** The money was taken and nothing followed; `appointmentId: null` loses the booking link too. */
+  async function orphan(held: Held, lost: { appointmentId?: null } = {}) {
     await prisma.payment.update({
       where: { id: held.payment.id },
       data: {
         paymentStatus: "SUCCEEDED",
-        appointmentId: null,
         createdAt: new Date(Date.now() - 2 * HOUR_MS),
+        ...lost,
       },
     });
   }
+  const redrive = () => reconcileOrphanedConfirmations({ graceMinutes: -1 });
 
-  it("is healed onto its unpaid trial, which becomes SCHEDULED and paid", async () => {
+  it("schedules its unpaid trial", async () => {
     const held = await seedTrialHold(await seedHost());
     await orphan(held);
 
-    await reconcileOrphanedPayments();
+    await redrive();
 
     expect(await readTrial(held)).toMatchObject({
       status: "SCHEDULED",
@@ -451,54 +451,14 @@ describe("a captured payment that lost its booking link", () => {
     });
   });
 
-  it.each([
-    [
-      "of another amount",
-      async (held: Held) => {
-        await prisma.payment.update({
-          where: { id: held.payment.id },
-          data: { originalAmountPaise: BigInt(50_000) },
-        });
-      },
-    ],
-    [
-      "made by the trial's expert",
-      async (held: Held, host: SeededHost) => {
-        await prisma.payment.update({
-          where: { id: held.payment.id },
-          data: { userId: host.userId },
-        });
-      },
-    ],
-  ])("never pays for a trial with a payment %s", async (_name, change) => {
-    const host = await seedHost();
-    const held = await seedTrialHold(host);
-    await orphan(held);
-    await change(held, host);
-
-    await reconcileOrphanedPayments();
-
-    expect(await readTrial(held)).toMatchObject({
-      status: "AWAITING_PAYMENT",
-      paymentId: null,
-    });
-    expect(
-      await prisma.payment.findUniqueOrThrow({
-        where: { id: held.payment.id },
-        select: { appointmentId: true },
-      }),
-    ).toEqual({ appointmentId: null });
-    expect(refundPayment).not.toHaveBeenCalled();
-  });
-
   it("is refunded when the lapsed trial's time is another buyer's live hold", async () => {
     const host = await seedHost();
     const held = await seedTrialHold(host);
     await lapse(held);
-    await orphan(held);
     const next = await pickSameTime(host, held);
+    await orphan(held);
 
-    await reconcileOrphanedPayments();
+    await redrive();
 
     await expectCancelledAndOwed(held);
     // The money is parked as unbooked cash, never as a sale.
@@ -513,5 +473,23 @@ describe("a captured payment that lost its booking link", () => {
         where: { appointmentId: next.appointmentId, deletedAt: null },
       }),
     ).toBe(1);
+  });
+
+  it("never pays for a trial once its booking link is lost", async () => {
+    const held = await seedTrialHold(await seedHost());
+    await orphan(held, { appointmentId: null });
+
+    await reconcileOrphanedPayments();
+
+    expect(await readTrial(held)).toMatchObject({
+      status: "AWAITING_PAYMENT",
+      paymentId: null,
+    });
+    expect(
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: held.payment.id },
+        select: { appointmentId: true },
+      }),
+    ).toEqual({ appointmentId: null });
   });
 });

@@ -1,50 +1,47 @@
-import type { ReactNode } from "react";
 import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
 
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
   isOrgSettingsKey,
+  mergedSettingsKey,
+  orgSettingsHref,
   orgSettingsSectionsFor,
   type OrgSettingsKey,
 } from "@/lib/dashboard/org-settings-sections";
 
-import { BillingSettingsPanel } from "../BillingSettingsPanel";
-import { BrandingPanel } from "../BrandingPanel";
+import { BillingContactPanel } from "../BillingContactPanel";
 import { DataExportsPanel } from "../DataExportsPanel";
-import { DomainsPanel } from "../DomainsPanel";
-import { GeneralPanel } from "../GeneralPanel";
-import { SsoPanel } from "../SsoPanel";
+import { OwnersPanel } from "../OwnersPanel";
+import { ProfilePanel } from "../ProfilePanel";
+import { RulesPanel } from "../RulesPanel";
+import { SignInPanel } from "../SignInPanel";
+import { TaxPanel } from "../TaxPanel";
 import { WebhooksPanel } from "../WebhooksPanel";
 
 const PANELS: Record<OrgSettingsKey, (orgId: string) => ReactNode> = {
-  general: (orgId) => <GeneralPanel orgId={orgId} />,
-  branding: (orgId) => <BrandingPanel orgId={orgId} />,
-  sso: (orgId) => (
-    <div className="space-y-6">
-      <DomainsPanel orgId={orgId} />
-      <SsoPanel orgId={orgId} />
-    </div>
-  ),
-  billing: (orgId) => <BillingSettingsPanel orgId={orgId} />,
-  webhooks: (orgId) => <WebhooksPanel orgId={orgId} />,
+  general: (orgId) => <ProfilePanel orgId={orgId} />,
+  rules: (orgId) => <RulesPanel orgId={orgId} />,
+  owners: (orgId) => <OwnersPanel orgId={orgId} />,
+  tax: (orgId) => <TaxPanel orgId={orgId} />,
+  billing: (orgId) => <BillingContactPanel orgId={orgId} />,
+  sso: (orgId) => <SignInPanel orgId={orgId} />,
   "data-exports": (orgId) => <DataExportsPanel orgId={orgId} />,
+  webhooks: (orgId) => <WebhooksPanel orgId={orgId} />,
 };
 
-/**
- * One org Settings section (#1527). The gate is the section's own matrix
- * key; a role without it is sent Home, as the other org page gates do.
- */
+/** One settings section, gated by its own permission; the layout tells a role without it so. */
 export default async function OrgSettingsSectionPage({
   params,
 }: Readonly<{ params: Promise<{ orgId: string; section: string }> }>) {
   const { orgId, section } = await params;
+  const merged = mergedSettingsKey(section);
+  if (merged) redirect(orgSettingsHref(orgId, merged));
   if (!isOrgSettingsKey(section)) notFound();
   const access = await requireOrgAccess(orgId, { readOnly: true });
   if (access.error) notFound();
   const allowed = orgSettingsSectionsFor(access.member.role).some(
     (s) => s.key === section,
   );
-  if (!allowed) redirect(`/dashboard/organization/${orgId}/home`);
-
-  return PANELS[section](orgId);
+  return allowed ? PANELS[section](orgId) : null;
 }

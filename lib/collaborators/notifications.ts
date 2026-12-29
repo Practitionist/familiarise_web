@@ -122,8 +122,8 @@ function collaboratorNoticeKey(
 
 /**
  * The plan's host side: its owning expert, or on a plan with none the
- * organisation's active members who manage its catalogue. Whoever sent the
- * invitation is not on it for that reason alone.
+ * organisation's active members who manage its catalogue, while it is active
+ * itself. Whoever sent the invitation is not on it for that reason alone.
  */
 async function hostSideUserIds(
   tx: Tx,
@@ -137,6 +137,7 @@ async function hostSideUserIds(
   const members = await tx.orgMembership.findMany({
     where: {
       organizationId: plan.organizationId,
+      organization: { status: "ACTIVE", deletedAt: null },
       status: "ACTIVE",
       role: { in: rolesWithOrgPermission("catalog.manage") },
     },
@@ -349,9 +350,12 @@ export async function stageCollaboratorNotifications(
     ...(pendingInvite ? { pendingInvite: true } : {}),
   };
   const collaboratorUrl = goHref("expert", "collaborations");
-  const hostUrl = plan?.organizationId
-    ? `/dashboard/organization/${plan.organizationId}/collaborations`
-    : collaboratorUrl;
+  // The host is the owning expert, else the organisation's offering managers.
+  let hostUrl = collaboratorUrl;
+  if (plan?.organizationId) {
+    const org = `/dashboard/organization/${plan.organizationId}`;
+    hostUrl = owner ? `${org}/collaborations` : `${org}/catalog/cohosts`;
+  }
 
   const bells: (StagedTrigger | null)[] = [];
   const list: StagedRecipientEmail[] = [];

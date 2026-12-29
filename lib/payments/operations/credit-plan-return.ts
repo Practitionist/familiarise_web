@@ -9,13 +9,18 @@ import { PaymentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  fundingRailForIntent,
+  isFreeCreditIntent,
+} from "@/lib/payments/funding-rail";
 import {
   lockPaymentsTx,
   releasePaymentHolds,
 } from "@/lib/payments/payouts/payment-hold";
+import { owedBalancePaise } from "@/lib/payments/refundable-balance";
 import { RefundValidationError } from "./refund";
 import {
+  ENDED_PLAN_STATUSES,
   PARTIAL_CREDIT_CLOSED_PREFIX,
   PARTIAL_CREDIT_PREFIX,
 } from "./refund-purpose";
@@ -35,11 +40,23 @@ export async function creditStillUsedPaise(
   return Number(sum._sum.amountPaise ?? 0);
 }
 
-const ENDED_PLAN_STATUSES = new Set<string>(["CANCELLED", "COMPLETED"]);
+/** What a full refund of the payment returns: its balance or, on a payment made in referral credit, the credit it still holds. */
+export function wholeReturnPaise(
+  db: Pick<Tx, "referralCreditUsage">,
+  payment: {
+    id: string;
+    amountPaise: number;
+    paymentIntent: string;
+  } & Parameters<typeof owedBalancePaise>[1],
+): number | Promise<number> {
+  return fundingRailForIntent(payment.paymentIntent) === "CREDITS"
+    ? creditStillUsedPaise(db, payment.id)
+    : owedBalancePaise(payment.amountPaise, payment);
+}
 
 /**
  * An operator decides a queued partial credit return owes nothing: a plan's
- * unheld tranches start their hold, a seat's earnings leave the item's, and
+ * undated tranches start their hold, earnings an item held leave its hold, and
  * the queue rows retire, in the caller's commit. A plan must have ended
  * (cancelled or run out).
  */
@@ -95,8 +112,8 @@ export async function closeCreditReturnWithoutCredit(
       "PLAN_STILL_LIVE",
     );
   }
-  // An item being queued on the seat commits first, so this close answers it with the rest.
-  if (!plan) await lockPaymentsTx(tx, [input.paymentId]);
+  // An item being queued on the payment commits first, so this close answers it with the rest.
+  await lockPaymentsTx(tx, [input.paymentId]);
   const stamped = plan
     ? await stampTranchesOnCancel(tx, {
         paymentId: input.paymentId,
@@ -118,13 +135,11 @@ export async function closeCreditReturnWithoutCredit(
     },
     correlationId: `${PARTIAL_CREDIT_CLOSED_PREFIX}${input.paymentId}`,
   });
-  if (!plan) {
-    await releasePaymentHolds(
-      tx,
-      [input.paymentId],
-      [`${PARTIAL_CREDIT_PREFIX}${input.paymentId}`],
-      input.initiatedByUserId,
-    );
-  }
+  await releasePaymentHolds(
+    tx,
+    [input.paymentId],
+    [`${PARTIAL_CREDIT_PREFIX}${input.paymentId}`],
+    input.initiatedByUserId,
+  );
   return { stamped };
 }

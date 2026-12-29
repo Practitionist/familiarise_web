@@ -7,6 +7,8 @@
 // per row.
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+
+import { matchesWhere, type Where } from "../fixtures/mem-db";
 const mockStageNotices = vi.hoisted(() => vi.fn());
 const mockFlush = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) => undefined),
@@ -76,7 +78,7 @@ vi.mock("@/lib/auth/session-access-log", () => ({
   stampSessionEnds: vi.fn(),
 }));
 vi.mock("@/lib/api/organizations/seat-count", () => ({
-  releaseSeatsForTerminatedAssignments: vi.fn(),
+  endMemberPlaces: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({
   dispatchWebhookEvent: vi.fn(),
@@ -354,6 +356,7 @@ describe("the host side", () => {
       expect.objectContaining({
         where: {
           organizationId: "org",
+          organization: { status: "ACTIVE", deletedAt: null },
           status: "ACTIVE",
           role: { in: rolesWithOrgPermission("catalog.manage") },
         },
@@ -364,7 +367,7 @@ describe("the host side", () => {
       organizationId: "org",
       scope: "org",
       dashboardUrl: expect.stringContaining(
-        "/dashboard/organization/org/collaborations",
+        "/dashboard/organization/org/catalog/cohosts",
       ),
     });
     expect(emailsTo()).toEqual([
@@ -373,6 +376,36 @@ describe("the host side", () => {
       "u-op2@example.com",
     ]);
   });
+
+  it.each([
+    ["suspended", { status: "SUSPENDED", deletedAt: null }],
+    ["deactivated", { status: "DEACTIVATED", deletedAt: null }],
+    ["deleted", { status: "ACTIVE", deletedAt: new Date() }],
+  ])(
+    "skips the members of a %s organisation; the plan's own expert still hears",
+    async (_state, organization) => {
+      const members = [
+        {
+          userId: "u-op1",
+          organizationId: "org",
+          status: "ACTIVE",
+          role: "OWNER",
+          organization,
+        },
+      ];
+      tx.orgMembership.findMany.mockImplementationOnce(
+        async ({ where }: { where: Where }) =>
+          members.filter((m) => matchesWhere(m, where)),
+      );
+      plan = { ...plan, organizationId: "org", expertProfile: null };
+      await stage("WITHDRAWN");
+      expect(bellsTo()).toEqual([]);
+
+      plan = { ...plan, expertProfile: hostProfile };
+      await stage("WITHDRAWN");
+      expect(bellsTo()).toEqual([["u-host"]]);
+    },
+  );
 
   it("never includes the operator who ended the row", async () => {
     plan = { ...plan, organizationId: "org", expertProfile: null };

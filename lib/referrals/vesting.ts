@@ -23,11 +23,17 @@ import {
   type ReferralProgramConfigRow,
 } from "./program-config";
 import { refundInitiatedByBuyer } from "./refund-cause";
+import {
+  OWED_REFERRAL_CAPTURE_WHERE,
+  retryOwedReferralCaptures,
+} from "./capture-retry";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 /** A sweep stops starting rows after this, inside the ticker's 20 s target budget. */
 const RUN_DEADLINE_MS = 12_000;
+/** Failed captures are retried for at most this long before the vest pass. */
+const RETRY_DEADLINE_MS = 3_000;
 
 export type ReferralVoidReason =
   | "REFUNDED"
@@ -336,7 +342,7 @@ async function deliveryState(
 
   let occ = r.qualifyingOccurrence;
   if (!occ || occ.deletedAt || occ.completionStatus === "RESCHEDULED") {
-    const nextId = await firstLiveOccurrenceId(tx, pay.appointmentId);
+    const nextId = await firstLiveOccurrenceId(tx, pay);
     occ = nextId
       ? await tx.appointmentOccurrence.findUnique({
           where: { id: nextId },
@@ -709,7 +715,7 @@ const QUALIFYING_REFERRAL_WHERE: Prisma.ReferralWhereInput = {
   status: "QUALIFYING",
 };
 
-/** Ticker idle probe: any QUALIFYING referral is examined by the sweep. */
+/** Ticker idle probe: any QUALIFYING referral is examined by the sweep, and so is a capture whose referral step failed. */
 export async function hasVestReferralWork(
   db: PrismaLike,
   _now: Date,
@@ -720,7 +726,12 @@ export async function hasVestReferralWork(
     where: QUALIFYING_REFERRAL_WHERE,
     select: { id: true },
   });
-  return row !== null;
+  if (row !== null || outOfTime()) return true;
+  const owed = await db.idempotencyRecord.findFirst({
+    where: OWED_REFERRAL_CAPTURE_WHERE,
+    select: { id: true },
+  });
+  return owed !== null;
 }
 
 /** The ticker sweep: least recently examined QUALIFYING first, one transaction per referral. */
@@ -785,6 +796,20 @@ export async function runVestReferralCredits(opts: {
     "vest-referral-credits",
     { failMode: "closed" },
     async ({ signal }) => {
+      // First, so a referral qualified here is examined in the same run.
+      const started = Date.now();
+      const owed = await retryOwedReferralCaptures({
+        limit: opts.limit,
+        outOfTime: () =>
+          signal.aborted || Date.now() - started > RETRY_DEADLINE_MS,
+      });
+      if (owed.failures.length > 0) {
+        reportSentryMessage("REFERRAL_CAPTURE_RETRY_FAILURES", {
+          subsystem: "referrals",
+          level: "warning",
+          extra: { failures: owed.failures.slice(0, 20) },
+        });
+      }
       const result = await vestQualifyingReferrals({
         limit: opts.limit,
         signal,

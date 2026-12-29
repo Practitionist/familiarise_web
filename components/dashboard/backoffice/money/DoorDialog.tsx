@@ -2,11 +2,16 @@
 
 import { useState, type ReactNode } from "react";
 
+import {
+  SessionRefundNote,
+  useSessionRefund,
+} from "@/components/dashboard/backoffice/door-impact";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReasonDialog } from "./ReasonDialog";
 import { useOpsDoor } from "./ops-door";
+import { fromOperatorWallTime } from "@/lib/time/operator-zone";
 import type { TypedConfirmWord } from "@/lib/ui/typed-confirm";
 
 /** One console door: where it posts, its copy, and any fields it asks for. */
@@ -24,6 +29,8 @@ export type Door = {
   typed?: TypedConfirmWord;
   /** What the door does and whether it can be undone. */
   warning?: string;
+  /** The class session the door cancels, whose refund the dialog shows first. */
+  cancelsSession?: string;
 };
 
 /** The reason-gated dialog behind every class and sweep door, with its typed word where it has one. */
@@ -54,12 +61,13 @@ export function DoorDialog({
       ? `Couldn't ${door.confirm.charAt(0).toLowerCase()}${door.confirm.slice(1)}`
       : undefined,
   });
+  const refund = useSessionRefund(door?.cancelsSession, "CANCEL_SESSION");
   if (!door) return null;
   const isMakeUp = door.extra === "make-up";
+  // Back-office times are India time, whatever the computer is set to.
+  const makeUpAt = fromOperatorWallTime(startsAt);
   const extraBody = (): Record<string, unknown> =>
-    isMakeUp
-      ? { startsAt: new Date(startsAt).toISOString(), bypassWindow: bypass }
-      : {};
+    isMakeUp ? { startsAt: makeUpAt?.toISOString(), bypassWindow: bypass } : {};
   return (
     <ReasonDialog
       open
@@ -68,7 +76,9 @@ export function DoorDialog({
       description={door.description}
       confirmLabel={door.confirm}
       pending={mutation.isPending}
-      canConfirm={canConfirm && (!isMakeUp || startsAt !== "")}
+      canConfirm={
+        canConfirm && refund.canConfirm && (!isMakeUp || makeUpAt !== null)
+      }
       requireTyped={door.typed}
       warning={door.warning}
       onConfirm={(reason, typed) =>
@@ -84,10 +94,11 @@ export function DoorDialog({
       }
     >
       {children}
+      <SessionRefundNote refund={refund} />
       {isMakeUp && (
         <>
           <div className="space-y-1.5">
-            <Label htmlFor="makeup-at">Make-up starts at</Label>
+            <Label htmlFor="makeup-at">Make-up starts at (India time)</Label>
             <Input
               id="makeup-at"
               type="datetime-local"

@@ -4,7 +4,7 @@ type: reference
 band: 30-programs-and-lifecycle
 audience: engineers changing seat assignment, the cycle job or seat cancellation
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Cycle engine and rollover
@@ -62,11 +62,19 @@ An archived programme is left alone too. Two consequences are easy to miss:
 - **`autoRenew` off closes every seat at its own period end, even in the middle of the term.** The contracts API turns it on by default, the dashboard's create dialog leaves it off, and the seeded IIT Madras contract has it off.
 - **The whole next period must fit in the term.** An annual seat that ends on 1 January, under a contract that ends on 30 June, is closed on 1 January although the contract still runs. A contract with no `effectiveTo` never clamps.
 
-**A roll** writes a row that starts at the old `periodEnd`, lasts one cycle and has every counter at zero, so the 80 % warning and the overage ceiling start afresh. It moves no money. The old row points to it through `rolledToAssignmentId`. The cycle is the programme's `MONTHLY`, `QUARTERLY` or `ANNUAL` setting, added in UTC calendar months (`nextPeriodEnd()`). A day that does not exist becomes the month's last day and stays there: a period ending 31 January rolls to 28 February, then to 28 March.
+**A roll** writes a row that starts at the old `periodEnd`, lasts one cycle and has every counter at zero, so the 80 % warning and the overage ceiling start afresh. It moves no money. The old row points to it through `rolledToAssignmentId`. The cycle is the programme's `MONTHLY`, `QUARTERLY` or `ANNUAL` setting, added in [India calendar months](#months-are-counted-in-india) (`nextPeriodEnd()`).
 
 **A close** frees the billed seat on a licensed programme and tells the member by bell and email. A roll tells nobody. Both write `PROGRAM_ASSIGNMENT_ROLLED` to the organisation's audit log, and a close adds `closed: true` and the reason.
 
 A refund of a booking made before the roll returns its units to the old row, so the new period does not grow.
+
+### Months are counted in India
+
+Program places and the [licence clock](07-contract-lifecycle.md#licence-fee-and-the-term) both add their months to the India date and keep the India time of day, so a month from 1 March 00:00 IST ends on 1 April, not on 29 March.
+
+- **A day the month lacks** becomes its last day: from 31 January, 28 February (29 in a leap year).
+- **The day comes back** after it: the next period ends on 31 March. A licence takes the day from the day it started (`startsAt`); a place takes it from the row being rolled and the one before it. So a yearly place that started on 29 February stays on the 28th after two years.
+- **A period already stored with a shifted end** finishes as stored, and the next is one month from that day: stored to 29 March, then 29 April. Nothing is rewritten.
 
 ### When the job runs
 
@@ -76,14 +84,14 @@ The job runs hourly from 03:20 to 19:20 UTC and takes only periods that ended by
 
 ## Example: a credit pool seat rolls from March to April
 
-Rachel Anderson has a seat in the seeded `IIT Student Coaching Pool`, a credit pool of ₹10,000.00 (1,000,000 paise) a month. The seed differs in two ways, so assume that the IIT Madras contract has `autoRenew` on and ends on 31 December 2027, and that her seat runs monthly from 1 March 2027, 00:00 UTC (the seed writes a year-long period). In March she books one consultation for ₹4,720.00 (472,000 paise).
+Rachel Anderson has a seat in the seeded `IIT Student Coaching Pool`, a credit pool of ₹10,000.00 (1,000,000 paise) a month. The seed differs in two ways, so assume that the IIT Madras contract has `autoRenew` on and ends on 31 December 2027, and that her seat runs monthly from 1 March 2027, 00:00 IST (the seed writes a year-long period). In March she books one consultation for ₹4,720.00 (472,000 paise).
 
-On Thursday 1 April her period ends at 00:00 UTC (05:30 IST). The 03:20 UTC run (08:50 IST) finds the contract active, auto-renew on and a next period ending 1 May, inside the term.
+On Thursday 1 April her period ends at 00:00 IST. The 03:20 UTC run (08:50 IST) finds the contract active, auto-renew on and a next period ending 1 May, inside the term.
 
 | Field                  | March row afterwards | New April row          |
 | ---------------------- | -------------------- | ---------------------- |
-| `periodStart`          | 1 March, 00:00 UTC   | 1 April, 00:00 UTC     |
-| `periodEnd`            | 1 April, 00:00 UTC   | 1 May, 00:00 UTC       |
+| `periodStart`          | 1 March, 00:00 IST   | 1 April, 00:00 IST     |
+| `periodEnd`            | 1 April, 00:00 IST   | 1 May, 00:00 IST       |
 | `status`               | `ROLLED`             | `ACTIVE`               |
 | `consumedPaise`        | 472,000, kept        | 0, so ₹10,000.00 spare |
 | `engagementsUsed`      | 1, kept              | 0                      |
@@ -96,17 +104,19 @@ With auto-renew off, the March row would be `CLOSED` (`AUTORENEW_OFF`) and Rache
 
 The seat actions below need an `ACTIVE` sponsor.
 
-| Action                             | Who                                                                                     | What happens                                                                                                                                                                |
-| ---------------------------------- | --------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cancel (`PATCH` `{"cancel":true}`) | `programs.assign`: `OWNER`, `MAINTAINER`, `MANAGER`                                     | `CANCELLED`; the period ends now, or at its start if it had not begun. Usage stays, the billed seat is freed and the member is told. A row that is not `ACTIVE` answers 409 |
-| Delete                             | `programs.assign`                                                                       | Only a seat with no recorded booking (409 otherwise). An `ACTIVE` one frees its billed seat                                                                                 |
-| Change the dates                   | `programs.seat.period`: `OWNER`, `MAINTAINER` (else 403)                                | `ACTIVE` or `PAUSED` rows only (409 `ASSIGNMENT_NOT_LIVE`); an overlap answers 409 `ASSIGNMENT_OVERLAP`. Longer dates arm sponsored spend again, hence the narrower role    |
-| Member removed, leaves or erased   | [Membership rules](../00-foundations/05-organization-lifecycle.md#removing-and-leaving) | `ACTIVE` and `PAUSED` seats not yet ended become `CANCELLED`, end now and stop being billed                                                                                 |
-| Programme cancelled                | `programs.manage`                                                                       | Its `ACTIVE` and `PAUSED` seats become `CANCELLED`                                                                                                                          |
-| Programme superseded               | `programs.manage`                                                                       | Old seats become `CANCELLED` and new rows carry them on ([programmes](02-programs.md#changing-and-retiring-a-programme))                                                    |
-| Contract ends                      | Expiry job or `OWNER`                                                                   | Seats become `CLOSED`, with one audit row each ([contracts](07-contract-lifecycle.md))                                                                                      |
+| Action                             | Who                                                                                     | What happens                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ---------------------------------- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cancel (`PATCH` `{"cancel":true}`) | `programs.assign`: `OWNER`, `MAINTAINER`, `MANAGER`                                     | `CANCELLED`; the period ends now, or at its start if it had not begun. Usage stays, the billed seat is freed and the member is told. A row that is not `ACTIVE` answers 409                                                                                                                                                                                                                                                                 |
+| Delete                             | `programs.assign`                                                                       | Only a seat with no recorded booking (409 `PLACE_USED`), and on a per-person licence only one that has not started (409 `PLACE_STARTED`). An `ACTIVE` one frees its billed seat                                                                                                                                                                                                                                                             |
+| Change the dates                   | `programs.seat.period`: `OWNER`, `MAINTAINER` (else 403)                                | `ACTIVE` or `PAUSED` rows only (409 `ASSIGNMENT_NOT_LIVE`); an overlap answers 409 `ASSIGNMENT_OVERLAP`, and a place changed meanwhile 409 `ASSIGNMENT_CHANGED`. Longer dates arm sponsored spend again, hence the narrower role. On a per-person licence a started seat keeps its first day and can't end before today (409 `PLACE_STARTED`), and [no date adds days nobody had](09-ended-places-and-closing.md#a-place-that-ends-partway) |
+| Member removed, leaves or erased   | [Membership rules](../00-foundations/05-organization-lifecycle.md#removing-and-leaving) | `ACTIVE` and `PAUSED` seats become `CANCELLED`, end now and leave the billed count. One whose period is already over is not rolled                                                                                                                                                                                                                                                                                                          |
+| Programme cancelled                | `programs.manage`                                                                       | Its `ACTIVE` and `PAUSED` seats become `CANCELLED`                                                                                                                                                                                                                                                                                                                                                                                          |
+| Programme superseded               | `programs.manage`                                                                       | Old seats become `CANCELLED` and new rows carry them on ([programmes](02-programs.md#changing-and-retiring-a-programme))                                                                                                                                                                                                                                                                                                                    |
+| Contract ends                      | Expiry job or `OWNER`                                                                   | Seats become `CLOSED`, with one audit row each ([contracts](07-contract-lifecycle.md))                                                                                                                                                                                                                                                                                                                                                      |
 
-**A cancelled seat comes back** when the member is assigned to the programme again from the same start date. The row returns to `ACTIVE` with the new end date, keeps its usage, is billed again, and the member is told (`reviveCancelledSeats()`). Keeping the usage means a cancel followed by an assign never resets the cap, and the overage ceiling still counts the earlier charges. A rolled, closed or paused row from that date answers 409 `ASSIGNMENT_NOT_ACTIVE`: choose another start date.
+On a per-person licence an ended seat's [days are still billed](09-ended-places-and-closing.md#a-place-that-ends-partway), once, on the period's invoice.
+
+**A cancelled seat comes back** when the member is assigned to the programme again from the same start date. The row returns to `ACTIVE` with the new end date, keeps its usage, is billed again, and the member is told (`reviveCancelledSeats()`). Keeping the usage means a cancel followed by an assign never resets the cap, and the overage ceiling still counts the earlier charges. The new end can't be before the day it was cancelled. On a per-person licence this works only on the day it was cancelled; later, [add the member again from today](09-ended-places-and-closing.md#a-place-that-ends-partway). A rolled, closed or paused row from that date answers 409 `ASSIGNMENT_NOT_ACTIVE`: choose another start date.
 
 ## When something goes wrong
 
@@ -131,15 +141,15 @@ A seat's state is stored, so no reader has to work it out from dates, and each p
 
 ## Where in code
 
-| What                            | Where                                                                      |
-| ------------------------------- | -------------------------------------------------------------------------- |
-| Roll or close, date addition    | `lib/enterprise/cycle-engine.ts`                                           |
-| The job, its slot and window    | `jobs/billing/advance-program-cycles.ts`, `lib/cron/schedule.ts`           |
-| Seat routes                     | `app/api/organizations/[orgId]/programs/[programId]/assignments/`          |
-| Claim, revival, reversal        | `lib/api/organizations/program-helpers.ts`                                 |
-| Billed seat count, contract end | `lib/api/organizations/seat-count.ts`                                      |
-| Removal and erasure             | `lib/enterprise/member-removal.ts`, `lib/compliance/erasure/scrub-user.ts` |
-| Which organisations roll        | `lib/enterprise/org-status.ts`                                             |
+| What                                           | Where                                                                      |
+| ---------------------------------------------- | -------------------------------------------------------------------------- |
+| Roll or close, date addition                   | `lib/enterprise/cycle-engine.ts`, `lib/compliance/ist-period.ts`           |
+| The job, its slot and window                   | `jobs/billing/advance-program-cycles.ts`, `lib/cron/schedule.ts`           |
+| Seat routes                                    | `app/api/organizations/[orgId]/programs/[programId]/assignments/`          |
+| Claim, revival, reversal                       | `lib/api/organizations/program-helpers.ts`                                 |
+| Billed seat count, contract end, member's exit | `lib/api/organizations/seat-count.ts`                                      |
+| Removal and erasure                            | `lib/enterprise/member-removal.ts`, `lib/compliance/erasure/scrub-user.ts` |
+| Which organisations roll                       | `lib/enterprise/org-status.ts`                                             |
 
 ## Deprecated & Superseded Approaches
 

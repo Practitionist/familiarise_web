@@ -68,7 +68,7 @@ import {
   DIALOG_TITLE,
 } from "./dialog-theme";
 import { timeRange } from "@/lib/time/time-range";
-import { authHref } from "@/lib/navigation/auth-return";
+import { authHref, onboardingHref } from "@/lib/navigation/auth-return";
 import { replaceUrl } from "@/lib/navigation/history";
 
 /** "Book this time" from a waitlist notice: the plan's dialog opens on that time. */
@@ -593,6 +593,13 @@ export default function ConsultationPricingToggle({
       if (bypassRef) bypassRef.current = true;
       onRefreshSlots?.();
     } catch (error) {
+      if (
+        error instanceof ApiResponseError &&
+        error.code === "ONBOARDING_REQUIRED"
+      ) {
+        router.push(onboardingHref(keepPickInAddress(planId, pick)));
+        return;
+      }
       console.warn("Request for approval failed", error);
       if (
         error instanceof ApiResponseError &&
@@ -795,6 +802,8 @@ export default function ConsultationPricingToggle({
                             purpose={requestMode ? "request" : "book"}
                             settled={Number(option.pricePaise ?? 0) <= 0}
                             learnerUserId={learnerUserId}
+                            // Approving a request still refuses this overlap.
+                            overOwnSeats={!requestMode}
                             heldStarts={heldStarts}
                             notifyPlan={{
                               planKind: "CONSULTATION",

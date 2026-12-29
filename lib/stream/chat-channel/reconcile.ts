@@ -192,6 +192,8 @@ interface Opener {
   rowId: string;
   userId: string;
   privileged: boolean;
+  /** The write added the caller to a team chat they were not in. */
+  joined: boolean;
   /** Set when the row was reconciled; the rest describe that last pass. */
   reconciled: boolean;
   admitted: boolean;
@@ -738,6 +740,7 @@ async function reconcileLive(
   let channel = found;
   if (!channel && state.exists) {
     channel = (await createStreamChannel(row, state, opener, ctx)) ?? undefined;
+    if (ctx.open && opener && channel) ctx.open.joined = true;
   } else if (channel) {
     const plan = planMembers(
       await channelMembers(channel, ctx),
@@ -760,6 +763,7 @@ async function reconcileLive(
     // Reopen before adding people, and close only after.
     if (!state.frozen) await applyFrozen(row, channel, null, ctx);
     await applyMembers(channel, plan, state, ctx);
+    if (ctx.open && opener && plan.add.includes(opener)) ctx.open.joined = true;
   }
   if (channel && state.frozen)
     await applyFrozen(row, channel, state.frozen, ctx);
@@ -1110,7 +1114,13 @@ export type ChatOpenTarget =
   | { kind: "collab"; planType: "webinar" | "class"; planId: string };
 
 export type ChatOpenResult =
-  | { ok: true; channelType: "messaging" | "team"; channelId: string }
+  | {
+      ok: true;
+      channelType: "messaging" | "team";
+      channelId: string;
+      /** This open added the caller to a team chat they were not in. */
+      joined: boolean;
+    }
   | {
       ok: false;
       status: 403 | 404 | 423 | 503;
@@ -1235,6 +1245,7 @@ export async function openChatChannel(
     rowId: row.id,
     userId,
     privileged: isPrivileged(userRole),
+    joined: false,
     reconciled: false,
     admitted: false,
     exists: false,
@@ -1255,5 +1266,6 @@ export async function openChatChannel(
     ok: true,
     channelType: channelTypeOf(seed.kind),
     channelId: seed.streamChannelId,
+    joined: open.joined,
   };
 }

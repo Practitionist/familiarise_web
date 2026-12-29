@@ -22,6 +22,8 @@ const mockDb = await vi.hoisted(async () => ({
   },
   emailSuppression: { findUnique: vi.fn(async () => null) },
   organizationInvoice: { findMany: vi.fn(), updateMany: vi.fn() },
+  // The bank took no payment back.
+  dispute: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};
@@ -30,6 +32,7 @@ const mockDb = await vi.hoisted(async () => ({
   expertReview: { findUnique: vi.fn(), updateMany: vi.fn() },
   expertPayout: { updateMany: vi.fn(), findUnique: vi.fn() },
   expertEarnings: {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),
@@ -37,6 +40,7 @@ const mockDb = await vi.hoisted(async () => ({
   notificationOutbox: { upsert: vi.fn() },
   organizationPayout: { updateMany: vi.fn(), findUniqueOrThrow: vi.fn() },
   organizationEarnings: {
+    findMany: vi.fn(async () => []),
     updateMany: vi.fn(async function () {
       return { count: 1 };
     }),
@@ -91,6 +95,10 @@ vi.mock("@sentry/nextjs", () => ({
 }));
 vi.mock("@sentry/core", async () => await import("@sentry/nextjs"));
 vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
+  CLAWBACK_VOID_KEY_PREFIX: "clawback-void:",
+  DISPUTE_FEE_KEY_FAMILY: "dispute-fee",
+  DISPUTE_FEE_SENT_KEY_PREFIX: "dispute-fee-sent:",
+  ORG_CLAWBACK_KEY_PREFIX: "clawback:",
   releaseClawbackRecovery: vi.fn(),
 }));
 vi.mock("@/lib/enterprise/outbound-webhooks/dispatch", () => ({

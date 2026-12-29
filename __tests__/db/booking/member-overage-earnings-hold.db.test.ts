@@ -426,7 +426,7 @@ describe("a delivered mentorship tranche keeps its stamped date when a later cyc
   });
 });
 
-it("a voided cycle's tranche and the plan's organisation earning lose their stamps and are stamped afresh when the make-up is delivered; a released tranche keeps its date", async () => {
+it("a voided cycle's tranche and the plan's organisation earning lose their stamps and are stamped afresh when the make-up is delivered, a released tranche no bank has included", async () => {
   const { host, appointmentId, periodStart, parent } =
     await mintMentorship(false);
   // The buyer kept one of the two sessions, so one delivered session delivers the plan in full
@@ -477,12 +477,6 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
       status: t.status,
       holdUntilAt: t.holdUntilAt,
     }));
-  const releasedTranche = {
-    cycleOrdinal: 1,
-    status: "READY",
-    holdUntilAt: stamped,
-  };
-
   // An incident over the delivered session voids it: its cycle is undelivered again.
   const incident = await prisma.platformIncident.create({
     data: {
@@ -512,7 +506,7 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
   ).toEqual({ completionStatus: "VOIDED" });
   expect(await holds()).toEqual([
     { cycleOrdinal: 0, status: "PENDING", holdUntilAt: null },
-    releasedTranche,
+    { cycleOrdinal: 1, status: "PENDING", holdUntilAt: null },
   ]);
   expect(await orgHold()).toEqual({ status: "PENDING", holdUntilAt: null });
 
@@ -540,13 +534,10 @@ it("a voided cycle's tranche and the plan's organisation earning lose their stam
     holdHours: holdHoursFor("MENTORSHIP"),
   });
   // A freshly seeded expert is new, so the stamp carries the three new-expert days.
+  const holdUntilAt = new Date(fresh.getTime() + 3 * DAY_MS);
   expect(await holds()).toEqual([
-    {
-      cycleOrdinal: 0,
-      status: "PENDING",
-      holdUntilAt: new Date(fresh.getTime() + 3 * DAY_MS),
-    },
-    releasedTranche,
+    { cycleOrdinal: 0, status: "PENDING", holdUntilAt },
+    { cycleOrdinal: 1, status: "PENDING", holdUntilAt },
   ]);
   // An organisation earning carries no new-expert days.
   expect(await orgHold()).toEqual({ status: "PENDING", holdUntilAt: fresh });

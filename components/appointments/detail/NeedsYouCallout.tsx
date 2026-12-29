@@ -11,7 +11,7 @@ import Link from "next/link";
 import * as Sentry from "@sentry/nextjs";
 import { useZonedFormat } from "@/lib/time/zoned-format";
 import { BellRing, CreditCard, LifeBuoy, Loader2, Timer } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -154,8 +154,11 @@ function Shell({
       >
         Needs you
       </p>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-sm text-foreground">{children}</div>
+      {/* The words keep a readable width; the buttons wrap under them when short of room. */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 basis-72 text-sm text-foreground">
+          {children}
+        </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {actions}
           {!embedded && (
@@ -277,7 +280,7 @@ function ApproveOrDecline({
         result.awaitingPayment
           ? {
               title: result.payExpiresAt
-                ? `Awaiting payment — the client has until ${format(result.payExpiresAt, "EEE d MMM HH:mm")} to pay`
+                ? `Awaiting payment — the client has until ${format(result.payExpiresAt, "EEE d MMM, h:mm a")} to pay`
                 : "Awaiting payment — the client was sent the pay link",
               description: `${names.payer} was sent the payment link; the times are held until it is paid.`,
             }
@@ -359,7 +362,7 @@ function ApproveOrDecline({
           <Button
             size="sm"
             variant="outline"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             disabled={approving || declining}
             onClick={() => setDeclineOpen(true)}
           >
@@ -382,7 +385,7 @@ function ApproveOrDecline({
                   Keep request
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-red-600 text-white hover:bg-red-700"
+                  className={buttonVariants({ variant: "destructive" })}
                   disabled={declining}
                   onClick={(e) => {
                     e.preventDefault();
@@ -552,7 +555,7 @@ function RemindOrWithdraw({
           <Button
             size="sm"
             variant="outline"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+            className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
             disabled={busy}
             onClick={() => setWithdrawOpen(true)}
           >
@@ -575,7 +578,7 @@ function RemindOrWithdraw({
                   Keep approval
                 </AlertDialogCancel>
                 <AlertDialogAction
-                  className="bg-red-600 text-white hover:bg-red-700"
+                  className={buttonVariants({ variant: "destructive" })}
                   disabled={withdrawing}
                   onClick={(e) => {
                     e.preventDefault();
@@ -596,7 +599,7 @@ function RemindOrWithdraw({
         <>
           {names.payer} has the payment link
           {linkDeadline
-            ? ` until ${format(linkDeadline, "EEE d MMM HH:mm")}`
+            ? ` until ${format(linkDeadline, "EEE d MMM, h:mm a")}`
             : ""}
           .{heldLine}
         </>
@@ -793,7 +796,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
       const amount = pending
         ? `${formatCurrencyAmount(Number(pending.amountPaise), SETTLEMENT_CURRENCY)}${gstSplit(pending)}`
         : "";
-      const by = deadline ? format(deadline, "EEE d MMM HH:mm") : null;
+      const by = deadline ? format(deadline, "EEE d MMM, h:mm a") : null;
       let line: string;
       if (payFirst) {
         const what = payFirst === "trial" ? "trial time" : "time";
@@ -858,7 +861,7 @@ function CalloutBody(props: Omit<NeedsYouCalloutProps, "embedded">) {
                 <Button
                   size="sm"
                   variant="outline"
-                  className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+                  className="text-red-700 hover:bg-destructive/10 hover:text-red-800 dark:text-red-400 dark:hover:text-red-300"
                   disabled={control.busy}
                   onClick={() => control.answer("decline")}
                 >

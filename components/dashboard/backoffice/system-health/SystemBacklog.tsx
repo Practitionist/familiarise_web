@@ -4,33 +4,26 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { ReasonDialog } from "@/components/dashboard/backoffice/money/ReasonDialog";
-import { useOpsDoor } from "@/components/dashboard/backoffice/money/ops-door";
-import { AllCaughtUp } from "@/components/dashboard/EmptyState";
-import { ErrorState } from "@/components/dashboard/ErrorState";
-import { Section } from "@/components/dashboard/Section";
-import { TablePagination } from "@/components/dashboard/TablePagination";
+import { plural } from "@/components/dashboard/backoffice/money/money-parts";
+import { useDoor } from "@/components/dashboard/backoffice/money/ops-door";
 import {
-  ResponsiveTable,
-  useRowSelection,
-} from "@/components/ui/responsive-table";
-import { Skeleton } from "@/components/ui/skeleton";
+  ListPanel,
+  RowsLoading,
+} from "@/components/dashboard/backoffice/record-parts";
+import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { ErrorState } from "@/components/dashboard/ErrorState";
+import { Panel } from "@/components/dashboard/Panel";
 import { useToast } from "@/hooks/use-toast";
 import { useListParams } from "@/hooks/useListParams";
 import {
   systemBacklogSchema,
-  type BacklogItem,
   type BacklogQueue,
   type SystemBacklogBody,
 } from "@/schemas/backoffice/system-backlog";
 
-import {
-  backlogColumns,
-  BacklogRowAction,
-  offersAction,
-  type PendingAction,
-} from "./backlog-rows";
-import { EmailReplayBar } from "./EmailReplayBar";
+import { BacklogRow, type PendingAction } from "./backlog-rows";
+import { SendEmailsAgain } from "./SendEmailsAgain";
 
 export const SYSTEM_BACKLOG_QUERY_KEY = ["system-backlog"] as const;
 
@@ -47,34 +40,9 @@ async function fetchBacklog(
   return systemBacklogSchema.parse(await res.json());
 }
 
-const replayable = (item: BacklogItem): boolean =>
-  item.action?.kind === "emailRetry";
-
-interface RowActionInput {
-  canRefund: boolean;
-  canRetryEmail: boolean;
-  onAct: (action: PendingAction) => void;
-  onSettled: () => void;
-}
-
-/** The table's renderer for the action a backlog row takes in place. */
-function backlogRowAction(input: RowActionInput) {
-  return (item: BacklogItem) => (
-    <BacklogRowAction
-      item={item}
-      canRefund={input.canRefund}
-      canRetryEmail={input.canRetryEmail}
-      onAct={input.onAct}
-      onSettled={input.onSettled}
-    />
-  );
-}
-
-function QueueSection({
+function QueuePanel({
   queue,
   pageSize,
-  canRefund,
-  canRetryEmail,
   onPageChange,
   onAct,
   onSettled,
@@ -82,106 +50,99 @@ function QueueSection({
 }: Readonly<{
   queue: BacklogQueue;
   pageSize: number;
-  canRefund: boolean;
-  canRetryEmail: boolean;
   onPageChange: (page: number) => void;
   onAct: (action: PendingAction) => void;
   onSettled: () => void;
   onReplayed: (count: number) => void;
 }>) {
-  const { basePath } = useBackofficeCapability();
-  const items = queue.items;
-  // Only emails the replay route would take can be ticked, and only by a viewer who may replay.
-  const replayableIds = canRetryEmail
-    ? (items?.rows ?? []).filter(replayable).map((item) => item.id)
-    : [];
-  const selection = useRowSelection(replayableIds);
-  const howToFix = queue.runbookUrl && (
-    <>
-      {" "}
-      <a
-        href={queue.runbookUrl}
-        target="_blank"
-        rel="noopener noreferrer"
-        className="underline underline-offset-2"
-      >
-        How to fix
-      </a>
-    </>
-  );
-
+  const { basePath, can } = useBackofficeCapability();
+  const { items } = queue;
   if (items === null) {
     return (
-      <Section variant="card" title={queue.label}>
-        <p role="alert" className="text-sm text-destructive">
-          This queue could not be read. The others are unaffected.
+      <Panel title={queue.label}>
+        <p role="alert" className="p-4 text-sm text-rose-700 sm:p-5">
+          This list could not be read. The others are fine.
         </p>
-      </Section>
+      </Panel>
     );
   }
-
-  const hasActions = items.rows.some((item) =>
-    offersAction(item, canRefund, canRetryEmail),
-  );
-  const selectable = replayableIds.length > 0;
-
+  const canRetryEmail = can("compliance.manage");
+  // Only emails the route would take go again, and only from a viewer who may send them.
+  const replayable = canRetryEmail
+    ? items.rows
+        .filter((item) => item.action?.kind === "emailRetry")
+        .map((item) => item.id)
+    : [];
   return (
-    <Section
-      variant="card"
-      title={`${queue.label} (${items.total})`}
-      description={
+    <ListPanel
+      title={
         <>
-          {queue.todo}
-          {howToFix}
+          {queue.label}{" "}
+          <span className="ml-2 font-normal tabular-nums text-muted-foreground">
+            {items.total}
+          </span>
         </>
       }
+      action={
+        replayable.length > 1 && (
+          <SendEmailsAgain ids={replayable} onSent={onReplayed} />
+        )
+      }
+      filters={
+        <p className="text-[13px] text-muted-foreground">
+          {queue.todo}
+          {queue.runbookUrl && (
+            <>
+              {" "}
+              <a
+                href={queue.runbookUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-4"
+              >
+                How to fix it
+              </a>
+            </>
+          )}
+        </p>
+      }
+      loading={false}
+      failed={false}
+      onRetry={onSettled}
+      isEmpty={false}
+      empty={null}
+      pagination={
+        items.total > pageSize
+          ? {
+              page: items.page,
+              pageSize,
+              total: items.total,
+              onPageChange,
+            }
+          : undefined
+      }
     >
-      <ResponsiveTable<BacklogItem>
-        columns={backlogColumns(queue.deadline, basePath)}
-        rows={items.rows}
-        getRowId={(item) => item.id}
-        rowActions={
-          hasActions
-            ? backlogRowAction({ canRefund, canRetryEmail, onAct, onSettled })
-            : undefined
-        }
-        selectable={selectable}
-        isRowSelectable={replayable}
-        selectedIds={selection.selectedIds}
-        allSelected={selection.allSelected}
-        onToggle={selection.onToggle}
-        onToggleAll={selection.onToggleAll}
-        bulkBar={
-          <EmailReplayBar
-            selectedIds={[...selection.selectedIds]}
-            onClear={selection.clear}
-            onBlocked={selection.onToggle}
-            onReplayed={(count) => {
-              selection.clear();
-              onReplayed(count);
-            }}
-          />
-        }
-      />
-      {items.total > pageSize && (
-        <TablePagination
-          className="pt-4"
-          page={items.page}
-          pageSize={pageSize}
-          total={items.total}
-          onPageChange={onPageChange}
+      {items.rows.map((item) => (
+        <BacklogRow
+          key={item.id}
+          item={item}
+          deadline={queue.deadline}
+          basePath={basePath}
+          canRefund={can("refunds.manage")}
+          canRetryEmail={canRetryEmail}
+          onAct={onAct}
+          onSettled={onSettled}
         />
-      )}
-    </Section>
+      ))}
+    </ListPanel>
   );
 }
 
 /**
- * System health's Backlog: each watched queue that holds stuck work, oldest
+ * System health's Stuck: each watched queue that holds stuck work, oldest
  * first, with the action its rows take in place. An empty queue is not shown.
  */
 export function SystemBacklog() {
-  const { can } = useBackofficeCapability();
   const { page, filters, setParams } = useListParams({
     filterKeys: ["queue"] as const,
   });
@@ -194,27 +155,20 @@ export function SystemBacklog() {
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });
-  const door = useOpsDoor({
-    success: () => acting?.success ?? "Done",
-    invalidate: [SYSTEM_BACKLOG_QUERY_KEY],
-    onDone: () => setActing(null),
-  });
+  const door = useDoor([SYSTEM_BACKLOG_QUERY_KEY]);
 
   if (!data) {
-    if (isError) {
-      return (
-        <ErrorState
-          title="The backlog could not be loaded"
-          onRetry={() => void refetch()}
-        />
-      );
-    }
     return (
-      <output aria-busy="true" className="block space-y-4">
-        <span className="sr-only">Loading…</span>
-        <Skeleton className="h-32 rounded-xl" />
-        <Skeleton className="h-32 rounded-xl" />
-      </output>
+      <Panel>
+        {isError ? (
+          <ErrorState
+            title="Stuck work could not be loaded"
+            onRetry={() => void refetch()}
+          />
+        ) : (
+          <RowsLoading />
+        )}
+      </Panel>
     );
   }
 
@@ -223,19 +177,20 @@ export function SystemBacklog() {
   );
 
   return (
-    <div className="space-y-4">
+    <>
       {shown.length === 0 ? (
-        <AllCaughtUp
-          title={`All caught up: ${data.queues.length} queues checked`}
-        />
+        <Panel>
+          <EmptyState
+            title="Nothing is stuck"
+            description={`We looked at ${plural(data.queues.length, "list")}: refunds, payouts, emails and bookings that stop halfway show here.`}
+          />
+        </Panel>
       ) : (
         shown.map((queue) => (
-          <QueueSection
+          <QueuePanel
             key={queue.key}
             queue={queue}
             pageSize={data.pageSize}
-            canRefund={can("refunds.manage")}
-            canRetryEmail={can("compliance.manage")}
             onPageChange={(next) =>
               setParams({ page: next, filters: { queue: queue.key } })
             }
@@ -243,28 +198,26 @@ export function SystemBacklog() {
             onSettled={() => void refetch()}
             onReplayed={(count) => {
               toast({
-                title:
-                  count === 1
-                    ? "1 email queued to send again"
-                    : `${count} emails queued to send again`,
+                title: `${plural(count, "email")} in line to go again`,
               });
               void refetch();
             }}
           />
         ))
       )}
-      <ReasonDialog
-        open={acting !== null}
-        onOpenChange={(open) => !open && setActing(null)}
-        title={acting?.title ?? ""}
-        description={acting?.description ?? ""}
-        confirmLabel={acting?.confirmLabel ?? "Confirm"}
-        pending={door.isPending}
-        onConfirm={(reason) =>
-          acting &&
-          door.mutate({ url: acting.url, body: { ...acting.body, reason } })
-        }
-      />
-    </div>
+      {acting && (
+        <ConfirmDialog
+          open
+          onOpenChange={(open) => !open && setActing(null)}
+          title={acting.title}
+          description={acting.description}
+          confirmLabel={acting.confirmLabel}
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await door(acting.url, { ...acting.body, reason }, acting.success);
+          }}
+        />
+      )}
+    </>
   );
 }

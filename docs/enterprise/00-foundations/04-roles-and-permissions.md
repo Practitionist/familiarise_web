@@ -107,7 +107,7 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 | `members.payoutRecipient.change`      |   ✓   |     —      |       ✓       |    —    |    —    |   —    | Where an expert's organisation share is paid                                |
 | `members.remove.force`                |   ✓   |     —      |       —       |    —    |    —    |   —    | Remove past open obligations, never past hosted sessions                    |
 | `invitations.manage`                  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | List, send, resend, revoke and bulk-import invitations                      |
-| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Audit page, then filtered by the two keys below                         |
+| `audit.read`                          |   ✓   |     ✓      |       ✓       |    ✓    |    ✓    |   —    | The Activity log, then filtered by the two keys below                       |
 | `audit.read.ops`                      |   ✓   |     ✓      |       —       |    ✓    |    ✓    |   —    | Rows that are not money rows                                                |
 | `audit.read.money`                    |   ✓   |     ✓      |       ✓       |    —    |    —    |   —    | Money rows                                                                  |
 | `activity.read`                       |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | The home activity feed                                                      |
@@ -153,16 +153,17 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 | `quality.read`                        |   ✓   |     ✓      |       —       |    ✓    |    ✓    |   —    | Aggregated satisfaction over the organisation's sessions                    |
 | `appointments.actForOrg.reschedule`   |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | Ask to move an organisation-funded booking                                  |
 | `appointments.actForOrg.cancel`       |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Cancel one, which refunds money                                             |
-| `appointments.allocate.calendarRead`  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Read a member expert's free times and set a funded booking's times          |
+| `appointments.allocate`               |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Set the times of an organisation-funded booking                             |
+| `appointments.allocate.calendarRead`  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Read a member expert's free times for allocation                            |
 | `memberContent.delete`                |   —   |     —      |       —       |    —    |    —    |   —    | Nobody. Takedowns are platform staff's                                      |
 | `appointments.unscheduled.read`       |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | Bookings paid for but not yet given a time                                  |
 
 The persona grants are separate and apply on any role. `ORG_PERSONA_PERMISSIONS` lists the only two, and no role holds them.
 
-| Key                  | Persona   | What it gates                                                                                                                                                   |
-| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `myProgram.read`     | `LEARNER` | The My Program page and its navigation item (also needs `canSponsor`)                                                                                           |
-| `myArrangement.read` | `EXPERT`  | The Compensation navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
+| Key                  | Persona   | What it gates                                                                                                                                             |
+| -------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `myProgram.read`     | `LEARNER` | The My program page and its navigation item (also needs `canSponsor`)                                                                                     |
+| `myArrangement.read` | `EXPERT`  | The My pay navigation item (also needs `canHost`). The page admits anyone who delivers for the organisation: this persona or an expert profile on the row |
 
 `SUPPORT` holds `operations.read`, `quality.read` and `audit.read.ops` but no billing or payout key, so it can triage without a money figure. `quality.read` is its own key, so widening `operations.read` cannot widen it by accident.
 
@@ -182,7 +183,7 @@ Logos and banners go through the branding asset route, not this one. An organisa
 
 ### Billing changes a tenant cannot make
 
-`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only between `PERSONAL`, `WALLET` and `LICENSE`, because only the platform switches `INVOICE` on (`INVOICE_FUNDING_PLATFORM_ONLY`). Leaving `WALLET` needs a drained wallet, no open shortfall and no unpaid member overage on a wallet-funded booking. Leaving `INVOICE` needs no issued or overdue invoice.
+`billing.manage` may lower a credit limit but never raise or remove it (`CREDIT_LIMIT_PLATFORM_ONLY`), and `billing.fundingSource.switch` moves only to `PERSONAL` or `WALLET`, because only the platform switches `INVOICE` or `LICENSE` on (`INVOICE_FUNDING_PLATFORM_ONLY`, `LICENCE_SET_BY_US`). Nothing may be open on the old way ([what blocks a change](03-funding-and-programs.md#what-blocks-a-change)).
 
 ### Who may grant, change or remove a role
 
@@ -226,7 +227,7 @@ Records fall into three classes, and each has its own rule.
 
 **Act-for-org verbs** reach only 1:1 and mentorship bookings that the organisation's own money funds (`resolveOrgActor` in `lib/booking/org-actor.ts`). A webinar or class seat is refused: the booking carries the host's id, and moving it would change every attendee's seat. Each cancel or reschedule request writes an audit row in the `MEMBER` category in the same transaction (`APPOINTMENT_CANCELLED_FOR_ORG`, `APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG`).
 
-**Allocating times** is the other write. `POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate` needs `appointments.allocate.calendarRead`, an organisation-funded 1:1 or mentorship that the expert has already approved, and no earlier allocation. It writes `APPOINTMENT_ALLOCATED_FOR_ORG`. The same key lets the operator read a member expert's calendar, and a named learner must be an active member of the same organisation before their busy times are read.
+**Allocating times** is the other write. `POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate` needs `appointments.allocate`, an organisation-funded 1:1 or mentorship that the expert has already approved, no earlier allocation, and an expert who has not left. It writes `APPOINTMENT_ALLOCATED_FOR_ORG`. A second key, `appointments.allocate.calendarRead`, lets the operator read a member expert's calendar, and a named learner must be an active member of the same organisation before their busy times are read.
 
 **Owning the plan is a separate ground.** `catalog.manage` in the organisation that owns a plan lets its holder cancel any booking on it, trials and group events included, whoever paid; the learner is refunded in full (`mayCancelForOrg`). Paying for a trial on somebody else's plan gives no right over it.
 
@@ -234,7 +235,7 @@ Records fall into three classes, and each has its own rule.
 
 ### Payout approval needs a second person
 
-An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. Above ₹50,000.00 (5,000,000 paise), or within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states and the co-approval rule are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval-and-states).
+An organisation payout batch is paid only after someone with `payouts.approve` approves it, and the person who created it cannot while another active holder exists (`403 PAYOUT_SECOND_APPROVER_REQUIRED`). A sole approver types the organisation's slug as `confirmSelfApproval`, and the audit row records `selfApproved`. When the payout takes the organisation above ₹50,000.00 (5,000,000 paise), counting approved payouts not paid yet and those paid in the last 30 days, or was created within seven days of a payout account change, a Familiarise admin must also co-approve, and the batch stays `PENDING` until then. The states are in [organisation payouts](../../finance/40-payouts/05-org-payouts-and-clawbacks.md#approval-and-states), and the co-approval rule in [when Familiarise also approves](../../finance/40-payouts/08-familiarise-check-on-organisation-payouts.md).
 
 **Example.** Daniel Anderson is LearnPro's only approver. On 15 January 2027 at 11:00 IST he creates a batch of ₹6,400.00 (640,000 paise) and approves it by typing `learnpro-academy`.
 
@@ -263,7 +264,7 @@ Organisation roles never touch credit extension, invoice issue or void, bank rec
 | A suspended member                                   | `/appointments`          |
 | Any other status, or no membership                   | Their personal dashboard |
 
-The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
+The compensation page shows the split that applies to that expert (their override, else the organisation default, else the platform default) and, when there is no override and `RATE_CARD_SCOPED_RESOLUTION` is on, the narrower plan and contract cards that could apply to their bookings. It never shows another expert's card. The page-by-page view of these keys is in [dashboard pages](../30-programs-and-lifecycle/04-dashboard-pages.md).
 
 ## Which rows a list returns
 

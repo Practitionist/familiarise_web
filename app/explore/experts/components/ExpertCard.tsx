@@ -5,11 +5,8 @@ import Link from "next/link";
 import { BadgeCheck, Star } from "lucide-react";
 import type { PlanEmailSupport } from "@prisma/client";
 
-import {
-  ExpertFace,
-  jobLine,
-  sessionLength,
-} from "@/components/explore/ExpertMiniCard";
+import { ExpertFace } from "@/components/explore/ExpertMiniCard";
+import { jobLine, sessionLength } from "@/lib/explore/person-lines";
 import {
   BuyerPrice,
   useBuyerPrice,

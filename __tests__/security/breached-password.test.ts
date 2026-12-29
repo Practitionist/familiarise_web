@@ -63,14 +63,16 @@ describe("breachedPasswordCheck", () => {
     );
   });
 
-  it.each(["/sign-up/email", "/change-password", "/reset-password"])(
-    "runs before %s",
-    (endpoint) => {
-      expect(matcher({ path: endpoint } as Parameters<typeof matcher>[0])).toBe(
-        true,
-      );
-    },
-  );
+  it.each([
+    "/sign-up/email",
+    "/change-password",
+    "/reset-password",
+    "/email-otp/reset-password",
+  ])("runs before %s", (endpoint) => {
+    expect(matcher({ path: endpoint } as Parameters<typeof matcher>[0])).toBe(
+      true,
+    );
+  });
 
   it.each(["/admin/create-user", "/set-password", "/sign-in/email"])(
     "does not run on %s",

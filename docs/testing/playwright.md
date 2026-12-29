@@ -16,28 +16,56 @@ A browser journey drives the built app the way a person does, then reads the row
 | Razorpay | A stand-in on this machine, `tests/e2e/support/razorpay.ts`, with made-up keys. See [Paying](#paying).               |
 | Vendors  | All others off. No Stream, Resend, Novu, Supabase, Turnstile or Sentry key is set, and storage points at `.invalid`. |
 
+The one build is served twice, because the platform launches without a GST registration and organisation billing needs one:
+
+| Run          | Folder           | `PLATFORM_GSTIN`                          | What it covers                                            |
+| ------------ | ---------------- | ----------------------------------------- | --------------------------------------------------------- |
+| Unregistered | `local/`         | Not set, so no GST is charged             | Learners, experts and staff                               |
+| Registered   | `organisations/` | A made-up number, so prices carry 18% GST | Organisations that pay, and what their members pay on top |
+
+Both runs use the same database, one after the other. `E2E_GST_REGISTERED=true` selects the second (`playwright.config.ts`).
+
 The browser may only reach `localhost`; any other request is aborted (`tests/e2e/support/test.ts`). The run refuses to start when a database or Redis variable names another machine, or when the database is not called `ci` (`assertLocalTargets` in `tests/e2e/support/local-env.ts`, tested in `__tests__/e2e/local-guard.test.ts`).
+
+Every journey comes from one address, so the fixture clears the rate limits' counters before each of them. Within a journey the limits apply as they do for a real visitor.
 
 ## The journeys
 
-| Spec                                        | What the person does                                                             | What is read in Postgres                                                                                      |
-| ------------------------------------------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
-| `sign-in.spec.ts`                           | Types a wrong password, then the right one.                                      | No session after the first, one after the second.                                                             |
-| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total.               | No consultation of that plan and no new payment exists yet.                                                   |
-| `pay-and-cancel.spec.ts`                    | Pays for a session and closes the page; later cancels it for a full refund.      | `PENDING`, then `SUCCEEDED` and booked by the webhook alone; one full refund, and nothing owed to the expert. |
-| `cancel-a-free-booking.spec.ts`             | Books a free session, cancels it, then the expert looks.                         | `CANCELLED` by the learner, no refund. Both dashboards list it so.                                            |
-| `reschedule-a-booking.spec.ts`              | Books a free session, then moves it to Saturday 9:00 pm.                         | One request, accepted by itself, and one session at the new time.                                             |
-| `change-weekly-hours.spec.ts`               | An expert moves Monday and removes Wednesday; a learner sees only the new hours. | One weekly window: Monday, 15:00 to 17:00.                                                                    |
-| `decide-on-requests.spec.ts`                | A learner asks for two sessions; the expert approves one and declines the other. | One booked, one released, nothing charged.                                                                    |
-| `sign-up-and-onboard.spec.ts`               | Signs up; a verified newcomer onboards as a learner.                             | A waiting code and no session; then the learner profile and dates.                                            |
-| `book-a-free-trial.spec.ts`                 | Books a mentorship's free trial and returns to the profile.                      | One `SCHEDULED` trial at zero price, with no payment.                                                         |
-| `turn-a-notification-off.spec.ts`           | Turns one notification off and signs in again elsewhere.                         | That one preference is off and the rest are on.                                                               |
-| `edit-the-public-profile.spec.ts`           | An expert rewrites their headline and summary; a visitor reads.                  | The new words, and the expert still `VERIFIED`.                                                               |
-| `take-and-leave-a-webinar-seat.spec.ts`     | Takes a free webinar seat, finds it and leaves it.                               | The seat `CONFIRMED`, then `CANCELLED`, with no refund.                                                       |
-| `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                  | A confirmed seat for every session, on a zero-amount payment.                                                 |
-| `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                             | An `ACTIVE` membership and an `ACCEPTED` invitation.                                                          |
-| `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                             | The case, its two messages and its assignee.                                                                  |
-| `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                  | The learner is not an operator; a session only after the code.                                                |
+| Spec                                        | What the person does                                                                                                               | What is read in Postgres                                                                                      |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `sign-in.spec.ts`                           | Types a wrong password, then the right one.                                                                                        | No session after the first, one after the second.                                                             |
+| `book-a-session.spec.ts`                    | Explores, opens an expert, picks a time, signs in, sees the total.                                                                 | No consultation of that plan and no new payment exists yet.                                                   |
+| `pay-and-cancel.spec.ts`                    | Pays for a session and closes the page; later cancels it for a full refund.                                                        | `PENDING`, then `SUCCEEDED` and booked by the webhook alone; one full refund, and nothing owed to the expert. |
+| `cancel-a-free-booking.spec.ts`             | Books a free session, cancels it, then the expert looks.                                                                           | `CANCELLED` by the learner, no refund. Both dashboards list it so.                                            |
+| `reschedule-a-booking.spec.ts`              | Books a free session, then moves it to Saturday 9:00 pm.                                                                           | One request, accepted by itself, and one session at the new time.                                             |
+| `change-weekly-hours.spec.ts`               | An expert moves Monday and removes Wednesday; a learner sees only the new hours. Then the expert adds Friday night, 10 pm to 2 am. | Monday, 15:00 to 17:00, alone; then Friday, 22:00 to 02:00 too.                                               |
+| `decide-on-requests.spec.ts`                | A learner asks for two sessions; the expert approves one and declines the other.                                                   | One booked, one released, nothing charged.                                                                    |
+| `sign-up-and-onboard.spec.ts`               | Signs up; a verified newcomer onboards as a learner.                                                                               | A waiting code and no session; then the learner profile and dates.                                            |
+| `book-a-free-trial.spec.ts`                 | Books a mentorship's free trial and returns to the profile.                                                                        | One `SCHEDULED` trial at zero price, with no payment.                                                         |
+| `turn-a-notification-off.spec.ts`           | Turns one notification off and signs in again elsewhere.                                                                           | That one preference is off and the rest are on.                                                               |
+| `edit-the-public-profile.spec.ts`           | An expert rewrites their headline and summary; a visitor reads.                                                                    | The new words, and the expert still `VERIFIED`.                                                               |
+| `take-and-leave-a-webinar-seat.spec.ts`     | Takes a free webinar seat, finds it and leaves it.                                                                                 | The seat `CONFIRMED`, then `CANCELLED`, with no refund.                                                       |
+| `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                                                                    | A confirmed seat for every session, on a zero-amount payment.                                                 |
+| `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                                                                               | An `ACTIVE` membership and an `ACCEPTED` invitation.                                                          |
+| `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                                                                               | The case, its two messages and its assignee.                                                                  |
+| `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                                                                    | The learner is not an operator; a session only after the code.                                                |
+
+### Journeys that move money
+
+Each one reads the double-entry ledger too (`support/ledger.ts`), and compares every account the journal touched, so an unbalanced or misplaced line fails it. The figures are the ones the screen must show.
+
+| Spec                                   | What the person does                                                                                                             | What is read in Postgres                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `buy-and-leave-a-class-seat.spec.ts`   | Pays ₹2,000 for a class of four sessions whose first is 12 hours away, then leaves: ₹250 of that one and ₹1,500 of the rest.     | The seat `CONFIRMED`, then `REFUNDED`; one refund of ₹1,750; the expert keeps ₹200.                            |
+| `cancel-a-mentorship-part-way.spec.ts` | Pays ₹4,000 for four sessions; the expert places the first; once it was held, the learner stops and gets ₹3,000 back.            | The plan `APPROVED`, then `CANCELLED`; one refund of ₹3,000; the expert keeps ₹800.                            |
+| `host-cancels-a-webinar.spec.ts`       | Pays ₹800, can no longer leave 12 hours before; then the expert cancels.                                                         | The event `CANCELLED` and the seat `REFUNDED`; ₹800 back; nothing owed to the expert.                          |
+| `pay-for-an-approved-request.spec.ts`  | Asks for a ₹1,000 session, and pays from the bookings page once the expert has said yes.                                         | No payment until the yes, then one order; `APPROVED` once it is paid.                                          |
+| `add-money-to-the-wallet.spec.ts`      | An owner starts a ₹5,000 payment into the wallet and closes the page; later the wallet holds ₹5,000.                             | The top-up `PENDING`, then `CONFIRMED` by the webhook alone; the stored balance and the ledger agree.          |
+| `book-on-the-wallet.spec.ts`           | A member books a ₹1,180 session on the organisation's wallet; the owner sees it go from ₹5,000 to ₹3,820; cancelling returns it. | One payment with one `WALLET` leg and no gateway; the same balance in the account and the ledger at each step. |
+| `pay-for-an-extra-session.spec.ts`     | A member's ₹2,360 session goes past the ₹1,360 the program covers. They read ₹1,118 before they book, and pay it after.          | The charge `PENDING`, then `CHARGED`, on a payment of its own; the organisation still owes ₹1,360.             |
+| `pay-an-invoice.spec.ts`               | An owner pays an ₹11,800 invoice online, and it reads "Paid" at once.                                                            | The invoice `PAID` with its receipt; nothing is owed any more.                                                 |
+
+A run cannot wait for a session to take place. `cancel-a-mentorship-part-way.spec.ts` writes what the hourly check leaves of a session that was held, and everything around it is done on the screens.
 
 ## Paying
 
@@ -48,17 +76,19 @@ sequenceDiagram
     participant B as Browser
     participant A as App
     participant S as Razorpay stand-in
-    B->>A: Pay with Razorpay
+    B->>A: Pay ₹X
     A->>S: Create the order
     S-->>A: order_…
     A-->>B: The sheet shows the order and its amount
-    Note over B: The page closes
-    B->>S: The journey pays the order
+    Note over B: The buyer presses "Pay now", or the page closes first
+    B->>S: The order is paid
     S->>A: Signed payment.captured webhook
     A->>A: Confirm the payment and the booking
     B->>A: Cancel the booking
     A->>S: Refund, with an idempotency key
 ```
+
+The sheet has one button, "Pay now". It pays the order and hands the page what Razorpay's sheet would: the order, the payment and a signature made with the run's made-up secret. The app checks that signature and asks the stand-in about the payment, as it would ask Razorpay. A journey that closes the page instead calls `payOrder`, and then only the webhook speaks.
 
 The stand-in refuses an unknown id, a currency other than INR and a refund above the captured amount, and it answers a repeated idempotency key with the refund it already made. It proves our side of the exchange only. That Razorpay itself behaves this way is checked with a test payment on the deploy preview.
 
@@ -73,6 +103,8 @@ scripts/dev/e2e-local.sh
 scripts/dev/e2e-local.sh sign-in.spec.ts --headed
 ```
 
+A spec named this way runs in whichever of the two runs has it, and the other run passes with no tests, so check the count when you type a name.
+
 The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100, 8079 and 8081). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
 
 When a journey fails in CI, the job log prints the page as the journey last saw it, and the `browser-journeys` artifact holds the trace. Open it with `npx playwright show-trace <trace.zip>`.
@@ -82,9 +114,10 @@ When a journey fails in CI, the job log prints the page as the journey last saw 
 ```text
 playwright.config.ts
 tests/e2e/
-├── local/      journeys that write data (*.spec.ts)
-├── screens/    one helper per screen; selectors live only here
-└── support/    environment and guard, fixture, database, Redis and Razorpay stand-ins, the shared `test`
+├── local/          journeys before GST registration (*.spec.ts)
+├── organisations/  journeys that need it: organisation billing (*.spec.ts)
+├── screens/        one helper per screen; selectors live only here
+└── support/        environment and guard, fixture, database and ledger, Redis and Razorpay stand-ins, the shared `test`
 ```
 
 A new journey takes its people from `support/people.ts`, drives screens only through `screens/`, and imports `test` and `expect` from `support/test.ts`.

@@ -103,6 +103,7 @@ vi.mock("../../lib/stream-client", async () => ({
   }),
 }));
 vi.mock("../../lib/novu/subscriber", () => ({
+  removeSubscriber: async () => undefined,
   deleteSubscriber: async (id: string) => {
     if (mockVendors.down) return false;
     mockVendors.erased.push(`novu:${id}`);
@@ -155,14 +156,21 @@ vi.mock("../../lib/auth-helpers", async () => ({
     "../../lib/auth-helpers",
   )),
   requireApiAuth: async () => ({ session: { user: mockActor } }),
-  requireBackofficeSurface: async () => ({ session: { user: mockActor } }),
+  requireBackofficeSurface: async () => ({
+    session: {
+      user: { ...mockActor, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
+  }),
 }));
 
+import { purgeUnverifiedUsers } from "../../lib/auth/purge-unverified-users";
 import { DELETE } from "../../app/api/user/[id]/route";
 import { GET as listRequests } from "../../app/api/admin/erasure-requests/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
 import { POST as fileRequest } from "../../app/api/users/me/erasure-requests/route";
+import { eraseRequest } from "../fixtures/erasure-door";
 import { POST as resendWebhook } from "../../app/api/webhooks/resend/route";
 import { POST as decideReport } from "../../app/api/staff/moderation/reports/[reportId]/action/route";
 import { POST as takeDown } from "../../app/api/admin/digital-products/[id]/takedown/route";
@@ -359,6 +367,38 @@ it("keeps the account row while a file is still owed, and removes it once that i
 
   expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
   expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+});
+
+it("deletes the files of a purged unfinished account after an outage, though its row is gone", async () => {
+  const { userId } = await seedUser();
+  await prisma.user.update({
+    where: { id: userId },
+    data: {
+      emailVerified: true,
+      createdAt: new Date(Date.now() - 31 * 86_400_000),
+    },
+  });
+  const { avatar } = await seedVendorCopies(userId);
+
+  await purgeUnverifiedUsers();
+
+  expect(await prisma.user.count({ where: { id: userId } })).toBe(0);
+  expect(await steps(userId)).toEqual({ STORAGE: "PENDING" });
+
+  fakeStorage.hooks.beforeRemove = async () => {
+    throw new Error("storage 503");
+  };
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  expect(await steps(userId)).toEqual({ STORAGE: "RETRY" });
+  expect(fakeStorage.has("profile-images", avatar)).toBe(true);
+
+  fakeStorage.hooks.beforeRemove = null;
+  await fourHoursLater(userId);
+  await retryModerationEnforcement();
+  expect(fakeStorage.has("profile-images", avatar)).toBe(false);
+  expect(await steps(userId)).toEqual({ STORAGE: "SENT" });
+  expect(await requestOf(userId)).toMatchObject({ status: "COMPLETED" });
 });
 
 it("a second click repeats nothing: one request, the same answer", async () => {
@@ -702,7 +742,7 @@ it("mails a receipt when the request is filed and one notice when it completes, 
 
   mockVendors.task = "running";
   const params = { params: Promise.resolve({ id }) };
-  expect((await process({} as never, params)).status).toBe(202);
+  expect((await process(eraseRequest(id), params)).status).toBe(202);
   await fourHoursLater(userId, id);
   await retryModerationEnforcement();
   expect(await requestOf(userId)).toMatchObject({ status: "IN_PROGRESS" });
@@ -761,7 +801,7 @@ it("holds a host's deletion, at either door, while an ended free webinar waits f
   const own = await deleteOwnAccount(userId);
   expect(own.status).toBe(409);
   expect(await own.json()).toMatchObject(held);
-  const operator = await process({} as never, params);
+  const operator = await process(eraseRequest(id), params);
   expect(operator.status).toBe(409);
   expect(await operator.json()).toMatchObject(held);
 
@@ -825,7 +865,7 @@ it("shows an admin the deletion as self-service, refuses a rejection, and keeps 
 
   await prisma.user.delete({ where: { id: userId } });
   expect(await listed(1)).toMatchObject({ selfService: true, user: null });
-  expect((await process({} as never, params)).status).toBe(409);
+  expect((await process(eraseRequest(id), params)).status).toBe(409);
 });
 
 /** A file in the covers bucket, and the URL its column holds. */
@@ -967,7 +1007,7 @@ async function seedCovers() {
 async function eraseAsAdmin(userId: string) {
   mockActor.id = (await seedUser("ADMIN")).userId;
   const { id } = await prisma.erasureRequest.create({ data: { userId } });
-  return process({} as never, { params: Promise.resolve({ id }) });
+  return process(eraseRequest(id), { params: Promise.resolve({ id }) });
 }
 
 it.each([
@@ -1327,7 +1367,7 @@ it("an admin's run rolls back when its request is closed before the scrub claims
     (tx) =>
       tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`,
   );
-  const run = process({} as never, { params: Promise.resolve({ id }) });
+  const run = process(eraseRequest(id), { params: Promise.resolve({ id }) });
   await someoneWaits();
   await prisma.erasureRequest.update({
     where: { id },

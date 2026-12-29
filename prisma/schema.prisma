@@ -1293,6 +1293,8 @@ model Organization {
   // #778 §D — GST credit notes (Sec 34) issued against this org's invoices.
   creditNotes     CreditNote[]
   invoiceReceipts OrganizationInvoiceReceipt[]
+  paymentDisputes Dispute[]
+  disputeFees     DisputeFee[]
 
   // #appt-support — org-scoped read views over members' per-appointment support
   // threads + CSAT (denormalized org tag; org admins triage / see quality).
@@ -1738,6 +1740,10 @@ model WalletTopUp {
   /// When Razorpay reported a capture this top-up never credited as refunded in full; the
   /// orphaned-captures sweep and Stuck work stop at it.
   captureRefundedAt DateTime? @db.Timestamptz(3)
+  /// What has gone back to the payer, by refund or by a lost dispute; never above amountPaise.
+  returnedPaise     BigInt    @default(0)
+
+  disputes Dispute[]
 
   // Polling progress is separate from business modification and aging.
   lastReconciledAt DateTime? @db.Timestamptz(3)
@@ -2091,6 +2097,10 @@ model OrganizationPayoutAccount {
 
   razorpayContactId     String? @unique
   razorpayFundAccountId String?
+  /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
+  pendingValidationId   String?   @db.VarChar(32)
+  /// When the wait on `pendingValidationId` began.
+  pendingValidationAt   DateTime? @db.Timestamptz(3)
 
   status     OrgPayoutAccountStatus @default(PENDING_VERIFICATION)
   verifiedAt DateTime? @db.Timestamptz(3)
@@ -2461,10 +2471,15 @@ model OrganizationInvoiceReceipt {
   receivedOn     DateTime             @db.Date
   /// The admin who recorded a bank transfer; null for a gateway capture.
   recordedById   String? @db.Uuid
+  /// What has gone back to the payer, by refund or by a lost dispute; never above amountPaise.
+  /// The invoice still owes it, unless a credit note took it off the bill.
+  returnedPaise  BigInt               @default(0)
+  disputes       Dispute[]
   createdAt      DateTime             @default(now()) @db.Timestamptz(3)
 
   @@unique([organizationId, reference])
   @@index([invoiceId])
+  @@index([reference])
 }
 
 enum InvoiceReceiptMethod {
@@ -2915,6 +2930,8 @@ enum LedgerAccountKind {
   GATEWAY_FEE // expense: the gateway's fee net of its GST
   GST_INPUT_CREDIT // asset: GST charged on the gateway fee, claimable as input tax credit
   EXPERT_DEBT_WRITE_OFF // expense: an expert's debt the platform cancelled
+  GATEWAY_RECEIVABLE // asset: money the bank took twice, which the gateway owes back
+  DISPUTE_COST // expense: bank dispute fees the platform pays, and money taken twice that never came back
 }
 
 // #778 §B — typed txn kind (was free String). A typo ("BOOKNG") silently broke
@@ -2963,6 +2980,8 @@ enum LedgerTransactionKind {
   GATEWAY_SETTLEMENT // one settlement's net moved from GATEWAY_CLEARING to CASH
   WALLET_ADJUSTMENT // an operator's signed wallet correction, against PLATFORM_PROMO or PLATFORM_FEE
   EXPERT_DEBT // an expert's repayment of a debt, or its write-off, against EXPERT_RECEIVABLE
+  DISPUTE_FEE // a bank dispute fee charged, moved between the expert and the platform, or given back
+  GATEWAY_RECEIVABLE // money the bank took twice, booked as owed back, then recovered or written off
 }
 
 model LedgerEntry {
@@ -3232,6 +3251,8 @@ model ExpertProfile {
   invitedCollaborations Collaborator[] @relation("CollaboratorInvitedBy")
 
   trials Trial[]
+
+  disputeFees DisputeFee[]
 
   // Program curated panels this expert is listed on (enforced at checkout)
   programAllowlists ProgramExpertAllowlist[]
@@ -4126,7 +4147,7 @@ model Mentorship {
   sessionsReturned Int @default(0)
 
   /// Sessions the expert dropped back to the plan ("I can't make this
-  /// session"); each moved the plan end 7 days later. CHECK 0..2 in the migration.
+  /// session"); each moved the plan end 7 days later. CHECK >= 0 in the migration.
   sessionsDroppedByExpert Int @default(0)
 
   /// Weekly cap and session length frozen at purchase; plan edits never move
@@ -5587,6 +5608,11 @@ model Meeting {
   extendedSeconds Int @default(0)
   extensionsUsed  Int @default(0)
 
+  /// Whether a class room keeps its learners silent unless a host brings them on. Null until a host or the first learner to speak settles it: the room then follows its seats (`isLockedBySeats`).
+  isRoomLocked    Boolean?
+  /// Class learners who may be heard in this room, saved before Stream is told. A lock empties it.
+  speakingUserIds String[] @default([]) @db.Uuid
+
   /// When Stream's final participant record was stored as this room's MeetingPresence rows; set once, by compare-and-set.
   attendanceSettledAt              DateTime? @db.Timestamptz(3)
   /// Stream sessions of this occurrence whose stats report Stream announced ready (`call.stats_report_ready`); attendance settles only after them.
@@ -6464,8 +6490,10 @@ model ParkedCapture {
   /// The code the gateway reported, kept as sent; every amount on this row and its refunds is in its minor units.
   currency         String @db.VarChar(3)
   amountMinor      BigInt
-  /// What SUCCEEDED refunds returned; equals amountMinor exactly when the row is REFUNDED.
+  /// What SUCCEEDED refunds returned; with takenBackMinor it equals amountMinor exactly when the row is REFUNDED.
   refundedMinor    BigInt              @default(0)
+  /// What the bank took back on lost disputes and no refund also returned.
+  takenBackMinor   BigInt              @default(0)
   status           ParkedCaptureStatus @default(OPEN)
   closedAt         DateTime?           @db.Timestamptz(3)
   /// Console refunds asked for; attempt n sends the gateway keys parked-<pay_id>-<n>, and the count never goes back.
@@ -6479,6 +6507,7 @@ model ParkedCapture {
   updatedAt        DateTime            @updatedAt @db.Timestamptz(3)
 
   refunds ParkedCaptureRefund[]
+  disputes Dispute[]
 
   @@index([status, createdAt])
   @@index([paymentId])
@@ -6509,7 +6538,7 @@ enum ParkedCaptureReason {
 enum ParkedCaptureStatus {
   OPEN // the money is held; an operator can refund it
   REFUND_PENDING // a refund is in flight at the gateway
-  REFUNDED // every unit captured went back; closed
+  REFUNDED // every unit captured went back, by refund or by a lost dispute; closed
 }
 
 model Dispute {
@@ -6544,8 +6573,19 @@ model Dispute {
   dueAt               DateTime?      @db.Timestamptz(3) // Deadline to respond to dispute
   isChargeRefundable  Boolean        @default(true)
 
-  payment   Payment @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
-  paymentId String @db.Uuid
+  /// The disputed receipt: exactly one of these four (CHECK dispute_one_receipt).
+  payment          Payment?                    @relation(fields: [paymentId], references: [id], onUpdate: Cascade, onDelete: Restrict)
+  paymentId        String?                     @db.Uuid
+  walletTopUp      WalletTopUp?                @relation(fields: [walletTopUpId], references: [id], onDelete: Restrict)
+  walletTopUpId    String?                     @db.Uuid
+  invoiceReceipt   OrganizationInvoiceReceipt? @relation(fields: [invoiceReceiptId], references: [id], onDelete: Restrict)
+  invoiceReceiptId String?                     @db.Uuid
+  parkedCapture    ParkedCapture?              @relation(fields: [parkedCaptureId], references: [id], onDelete: Restrict)
+  parkedCaptureId  String?                     @db.Uuid
+  /// The organisation whose top-up or invoice payment is disputed; null for a booking's payment.
+  organization     Organization?               @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organizationId   String?                     @db.Uuid
+  fees             DisputeFee[]
 
   // #269 — operator coordination. SetNull so an admin's departure never
   // strands a dispute row; assignment UI tracked in the residuals register.
@@ -6562,9 +6602,41 @@ model Dispute {
   @@index([status])
   @@index([dueAt])
   @@index([paymentId, status])
+  @@index([organizationId, status])
   @@index([assignedToUserId])
   // Finance date-range exports + evidence-deadline sweeps.
   @@index([createdAt])
+}
+
+/// A fee the bank charged on a dispute that went past the first round, booked once per phase.
+model DisputeFee {
+  id              String          @id @default(uuid(7)) @db.Uuid
+  dispute         Dispute         @relation(fields: [disputeRowId], references: [id], onDelete: Restrict)
+  disputeRowId    String          @db.Uuid
+  phase           DisputeFeePhase
+  amountPaise     BigInt
+  /// The expert who pays it, at fault for a session the payment paid for. At most one of the two is set (CHECK
+  /// dispute_fee_one_bearer); while neither is, the platform pays.
+  expertProfile   ExpertProfile?  @relation(fields: [expertProfileId], references: [id], onDelete: Restrict)
+  expertProfileId String?         @db.Uuid
+  /// The organisation that pays it: the expert at fault earned no share, because it is paid for the booking.
+  organization    Organization?   @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  organizationId  String?         @db.Uuid
+  /// When a later ruling moved it, once, to whoever it now blames or back to the platform.
+  movedAt         DateTime?       @db.Timestamptz(3)
+  /// When the bank gave it back.
+  reversedAt      DateTime?       @db.Timestamptz(3)
+  createdAt       DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@unique([disputeRowId, phase])
+  @@index([expertProfileId])
+  @@index([organizationId])
+}
+
+enum DisputeFeePhase {
+  PRE_ARBITRATION
+  ARBITRATION
 }
 
 enum DisputeStatus {
@@ -6921,6 +6993,10 @@ model PayoutAccount {
   fundAccountValidationId String? @unique @db.VarChar(32)
   /// The validation (fav_…) this account waits on; only that validation's answer is written, and the write clears it.
   pendingValidationId     String? @db.VarChar(32)
+  /// When the wait on `pendingValidationId` began.
+  pendingValidationAt     DateTime? @db.Timestamptz(3)
+  /// When the bank last answered that it cannot pay into this account; a new wait or a valid answer clears it.
+  validationFailedAt      DateTime? @db.Timestamptz(3)
 
   /// The one payout gate: the bank validated the account and its name check is MATCHED or APPROVED (`payout_account_verified_name_passed`).
   isVerified Boolean @default(false)
@@ -8856,6 +8932,8 @@ enum StreamRevocationKind {
   RECORDING_STOP
   /// A recording start not confirmed yet, verified by the sweep if its request died; planId is the Meeting, userId who pressed Record.
   RECORDING_START_CHECK
+  /// A class learner's voice Stream has not confirmed as given or taken, so the sweep takes it; planId is the Meeting.
+  CLASS_VOICE_CHECK
 }
 
 /// Durable outbox row for external vendor erasure steps (Novu subscriber,
@@ -8909,6 +8987,8 @@ enum ErasureStatus {
   IN_PROGRESS
   COMPLETED
   REJECTED
+  /// The person took a PENDING request back; `completedAt` is when.
+  WITHDRAWN
 }
 
 /// DPDP §11 right-to-access bundle job. OWNER / BILLING_ADMIN files via

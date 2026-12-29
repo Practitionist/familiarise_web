@@ -23,6 +23,7 @@ export const refundNeedsSchema = z.object({
           "seat-share-unrecorded",
           "dispute-figure-mismatch",
           "dispute-awaiting-figure",
+          "fee-credit",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -36,8 +37,19 @@ export const refundNeedsSchema = z.object({
       holdRef: z.string().nullish(),
       releasable: z.boolean().optional(),
       caseId: z.string().nullish(),
-      /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
+      /** Something waiting for a dispute's missing figure: the dispute an operator records it on. */
       disputeRowId: z.string().nullish(),
+      /** Money the bank took twice, still owed back by Razorpay: the key an operator closes it by. */
+      receivableRef: z.string().nullish(),
+      /** A bank fee to send back by hand: to whom, and what we owe them now. */
+      feeCredit: z
+        .object({
+          rail: z.enum(["EXPERT", "ORG"]),
+          payeeId: z.string(),
+          name: z.string(),
+          amountPaise: z.number(),
+        })
+        .nullish(),
       /** A refund left to a person: the row's own figure, before any refund. */
       sharePaise: z.number().nullish(),
       /** The payment as it stands for such a row, and the most the row's refund may send now. */
@@ -114,6 +126,7 @@ const NO_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "incident-undated-seat",
   "dispute-figure-mismatch",
   "dispute-awaiting-figure",
+  "fee-credit",
 ]);
 
 const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([
@@ -141,5 +154,5 @@ export function refundActionLabel(item: RefundNeed): string | null {
   // A settled top-up only waits for its hold release.
   if (item.kind === "owed-already-held" && typeof item.amountPaise !== "number")
     return null;
-  return CASH_REFUND_KINDS.has(item.kind) ? "Issue refund" : "Return credits";
+  return CASH_REFUND_KINDS.has(item.kind) ? "Refund it" : "Give sessions back";
 }

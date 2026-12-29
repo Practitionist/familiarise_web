@@ -608,6 +608,8 @@ const BUSINESS_ERROR_ENTRIES = [
       "ALREADY_RENEWED",
       // A refunded seat cannot be bought again yet; a paused or unverified expert takes no new booking.
       "SEAT_REBUY_UNSUPPORTED",
+      // A 1:1 over a class or webinar seat the buyer holds, not confirmed yet.
+      "SEAT_CLASH_UNCONFIRMED",
       "NOT_ACCEPTING_BOOKINGS",
       "EXPERT_NOT_VERIFIED",
       // A mentorship session going back to the plan.
@@ -662,6 +664,12 @@ const BUSINESS_ERROR_ENTRIES = [
     code: "PLAN_NOT_FEASIBLE",
     errorType: ErrorTypes.BOOKING_RULE,
     httpStatus: 422,
+  },
+  // The buyer's account is erased or waits for its erasure.
+  {
+    code: "ACCOUNT_CLOSING",
+    errorType: ErrorTypes.BOOKING_RULE,
+    httpStatus: 409,
   },
   // The buyer already holds a live seat on this webinar or class.
   {

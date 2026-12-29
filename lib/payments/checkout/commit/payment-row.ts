@@ -125,9 +125,7 @@ export async function writeCheckoutPayment(
     taxAmountPaise: isOrgLicensedPayment ? 0 : taxAmount,
     paymentMethod: noInstrument ? PaymentMethod.NONE : PaymentMethod.CARD,
     paymentIntent: mintedOrder.id,
-    // Random v4, not newId(): an idempotency key.
-    clientIdempotencyKey:
-      validatedData.clientIdempotencyKey ?? globalThis.crypto.randomUUID(),
+    clientIdempotencyKey: validatedData.clientIdempotencyKey,
     requestFingerprint: checkoutRequestFingerprint(validatedData),
     paymentGateway: validatedData.paymentGateway,
     paymentStatus: skipPayment

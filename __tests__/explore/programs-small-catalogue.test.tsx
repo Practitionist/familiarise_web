@@ -77,7 +77,7 @@ describe("programs page with a small catalogue", () => {
 
   it("offers a way on instead of a list and filters when there is nothing", () => {
     renderPage(0, []);
-    expect(heading("No classes or webinars to book right now")).toBeTruthy();
+    expect(heading("Opening soon")).toBeTruthy();
     expect(screen.queryByLabelText("Search programs")).toBeNull();
     expect(heading("Coming up")).toBeNull();
     expect(heading("Browse by topic")).toBeNull();

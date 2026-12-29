@@ -52,8 +52,22 @@ describe("MeetingLobbyGateCard TOO_EARLY auto-retry", () => {
 
     expect(onRetryJoin).toHaveBeenCalledTimes(3);
     expect(screen.getByTestId("early-lobby-rechecking").textContent).toContain(
-      "Use Check Again",
+      "Use Check again",
     );
+  });
+
+  it("goes back to a named page, so it works when opened from an email", () => {
+    render(
+      <MeetingLobbyGateCard
+        meetingId="m1"
+        onRetryJoin={vi.fn()}
+        access={{ hasAccess: false, role: null, message: "Not your booking" }}
+      />,
+    );
+
+    expect(
+      screen.getByRole("link", { name: "Back to your appointments" }),
+    ).toHaveAttribute("href", "/dashboard/go/auto/appointments");
   });
 
   it("shows which check is running once the room is due to open", async () => {

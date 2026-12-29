@@ -13,7 +13,9 @@ import {
   END_BEFORE_START_MESSAGE,
   UpdateAnnouncementSchema,
 } from "@/schemas/announcements";
+import { announcementLogOf } from "@/lib/announcements/announcement-log";
 import { endsAfterStart } from "@/lib/announcements/announcement-state";
+import { recordOperatorChange } from "@/lib/backoffice/shared-route-log";
 
 interface RouteParams {
   params: Promise<{ id: string }>;
@@ -122,9 +124,23 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
         { status: 400 },
       );
     }
-    const announcement = await prisma.announcement.update({
-      where: { id },
-      data: { ...fields, ...windowColumns({ startDate, endDate }) },
+    const announcement = await prisma.$transaction(async (tx) => {
+      const updated = await tx.announcement.update({
+        where: { id },
+        data: { ...fields, ...windowColumns({ startDate, endDate }) },
+      });
+      await recordOperatorChange(tx, session.user, {
+        surface: "announcements.manage",
+        action: "announcement.update",
+        targetKind: "Announcement",
+        targetId: id,
+        before: announcementLogOf(existingAnnouncement),
+        after: {
+          ...announcementLogOf(updated),
+          fields: Object.keys(parsed.data),
+        },
+      });
+      return updated;
     });
 
     // Invalidate the cached banner read so the edit shows immediately.
@@ -192,8 +208,15 @@ export async function DELETE(request: NextRequest, { params }: RouteParams) {
       );
     }
 
-    await prisma.announcement.delete({
-      where: { id },
+    await prisma.$transaction(async (tx) => {
+      const deleted = await tx.announcement.delete({ where: { id } });
+      await recordOperatorChange(tx, session.user, {
+        surface: "announcements.manage",
+        action: "announcement.delete",
+        targetKind: "Announcement",
+        targetId: id,
+        before: announcementLogOf(deleted),
+      });
     });
 
     // Invalidate the cached banner read so the removal shows immediately.

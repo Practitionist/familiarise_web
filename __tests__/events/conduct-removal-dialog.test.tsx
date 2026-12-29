@@ -14,6 +14,7 @@ const mockCall = vi.hoisted(() => ({
 }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }) }));
 vi.mock("@stream-io/video-react-sdk", () => ({
+  hasAudio: () => false,
   useCall: () => mockCall,
   useCallStateHooks: () => ({
     useParticipants: () => [

@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { captureToApply } from "@/lib/payments/webhooks/order-holding";
 import {
   autoRefundMoneyState,
   HOLD_RELEASED_NOTE,
@@ -151,8 +152,8 @@ async function deriveBookingState(
   };
 }
 
-/** The buyer's add-to-calendar links for the next confirmed session, only while their own seat is paid. */
-async function buyerCalendarLinks(
+/** The next confirmed session and its add-to-calendar links, only while the buyer's own seat is paid. */
+async function buyerNextSession(
   payment: VerifyPayment,
   derived: { bookingState: BookingState; moneyState: MoneyState } | null,
   userId: string,
@@ -178,13 +179,17 @@ async function buyerCalendarLinks(
       appointment.class?.classPlan?.title,
     appointment.appointmentType,
   );
-  return calendarLinks({
-    appointmentId: appointment.id,
-    userId,
+  return {
     title,
     startsAt: next.startsAt,
-    endsAt: next.endsAt,
-  });
+    calendar: calendarLinks({
+      appointmentId: appointment.id,
+      userId,
+      title,
+      startsAt: next.startsAt,
+      endsAt: next.endsAt,
+    }),
+  };
 }
 
 export async function GET(req: NextRequest) {
@@ -300,8 +305,11 @@ export async function GET(req: NextRequest) {
             () => razorpayClient.orders.fetchPayments(paymentIntent),
             paymentsWait,
           );
-          const captured = orderPayments.items?.find(
-            (p) => p.status === "captured",
+          const captured = await captureToApply(
+            paymentIntent,
+            (orderPayments.items ?? [])
+              .filter((p) => p.status === "captured")
+              .map((p) => ({ ...p, amount: Number(p.amount) })),
           );
 
           // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
@@ -313,10 +321,7 @@ export async function GET(req: NextRequest) {
                 Object.keys(orderNotes).length > 0
                   ? orderNotes
                   : razorpayNotesSchema.parse(captured.notes),
-              amountPaise:
-                captured.amount !== undefined
-                  ? Number(captured.amount)
-                  : undefined,
+              amountPaise: captured.amount,
               refundedAtGatewayPaise: 0,
               currency: captured.currency,
               gatewayPaymentId: captured.id,
@@ -390,7 +395,7 @@ export async function GET(req: NextRequest) {
       payment,
       describeViewerZone({ userTimezone: session.user.timezone }).zone,
     );
-    const calendar = await buyerCalendarLinks(
+    const nextSession = await buyerNextSession(
       payment,
       derived,
       session.user.id,
@@ -431,7 +436,13 @@ export async function GET(req: NextRequest) {
       status: "SUCCEEDED",
       ...(derived ?? {}),
       ...(refundAnswer ?? {}),
-      ...(calendar ? { calendar } : {}),
+      ...(nextSession
+        ? {
+            title: nextSession.title,
+            startsAt: nextSession.startsAt.toISOString(),
+            calendar: nextSession.calendar,
+          }
+        : {}),
       message: "Payment verified successfully",
       appointment: appointment
         ? {

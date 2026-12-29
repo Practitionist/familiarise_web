@@ -6,12 +6,13 @@ import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { loadScript } from "../plans/utils";
 import { CheckoutInput } from "@/schemas/checkout";
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   buildCheckoutOptions,
   holdTimeoutSeconds,
 } from "@/lib/payments/client/checkout-options";
 import { useCheckoutFlags } from "./CheckoutFlags";
+import type { CheckoutProblem } from "./use-checkout-problem";
 import {
   busyRetryToast,
   checkoutNeedsGateway,
@@ -150,7 +151,10 @@ type RazorpayCheckoutProps = RazorpayCheckoutSource & {
    */
   onBeforeCheckout?: () => Promise<boolean>;
   /** The idle button text; a free order reads "Confirm booking". */
-  label?: string;
+  label?: ReactNode;
+  className?: string;
+  /** Shows why a press did not pay in place of a toast. */
+  onProblem?: (problem: CheckoutProblem) => void;
   /**
    * Set where the page showed the order free: an answer that needs payment
    * comes here instead of opening the sheet, so the buyer sees the price first.
@@ -182,6 +186,8 @@ export default function RazorpayCheckout({
   description,
   onBeforeCheckout,
   label = "Pay with Razorpay",
+  className,
+  onProblem,
   onPaidWhenFree,
 }: RazorpayCheckoutProps) {
   const { toast } = useToast();
@@ -190,6 +196,41 @@ export default function RazorpayCheckout({
   // Synchronous re-entry guard: state updates land a render later than a second click.
   const inFlight = useRef(false);
   const attemptKey = useCheckoutAttemptKey();
+
+  /** Why nothing was paid: in the page when it has a place for it, else a toast. */
+  const tell = (
+    title: string,
+    description: string,
+    options: {
+      failed?: boolean;
+      action?: { label: string; altText: string; run: () => void };
+    } = {},
+  ) => {
+    const { failed, action } = options;
+    if (onProblem) {
+      onProblem({
+        title,
+        description,
+        tone: failed ? "bad" : "warn",
+        ...(action ? { action: { label: action.label, run: action.run } } : {}),
+      });
+      return;
+    }
+    toast({
+      title,
+      description,
+      ...(failed ? { variant: "destructive" as const } : {}),
+      ...(action
+        ? {
+            action: (
+              <ToastAction altText={action.altText} onClick={action.run}>
+                {action.label}
+              </ToastAction>
+            ),
+          }
+        : {}),
+    });
+  };
 
   const handleCheckout = async () => {
     if (inFlight.current) return;
@@ -364,42 +405,41 @@ export default function RazorpayCheckout({
 
   /** Releases this checkout's hold (payment, seat or time) at the buyer's request. */
   const cancelHeldCheckout = async (paymentId: string) => {
-    const couldNotCancel = {
-      title: "Couldn't cancel the checkout",
-      description:
+    const couldNotCancel = () =>
+      tell(
+        "Couldn't cancel the checkout",
         "Your hold ends on its own in a few minutes; nothing is charged unless you pay.",
-      variant: "destructive" as const,
-    };
+        { failed: true },
+      );
     try {
       const response = await fetch(
         `/api/checkout/pending/${encodeURIComponent(paymentId)}`,
         { method: "DELETE" },
       );
       // Only a confirmed release ends the attempt; any other answer keeps the key, so the next press replays the hold.
-      if (response.ok) attemptKey.forget();
-      toast(
-        response.ok
-          ? {
-              title: "Checkout cancelled",
-              description: "Nothing was charged, and the hold is released.",
-            }
-          : couldNotCancel,
+      if (!response.ok) {
+        couldNotCancel();
+        return;
+      }
+      attemptKey.forget();
+      tell(
+        "Checkout cancelled",
+        "Nothing was charged, and the hold is released.",
       );
     } catch (error) {
       reportPaymentsError(error);
-      toast(couldNotCancel);
+      couldNotCancel();
     }
   };
 
   /** Opens the Razorpay sheet on an order; false when it could not open. */
   const openGateway = async (order: GatewayOrder): Promise<boolean> => {
     if (!process.env.NEXT_PUBLIC_RAZORPAY_KEY_ID) {
-      toast({
-        title: "Payment System Configuration Error",
-        description:
-          "The Razorpay payment system is not properly configured on this website. This is a technical issue on our end. Please contact support for assistance, or try a different payment method.",
-        variant: "destructive",
-      });
+      tell(
+        "Payment System Configuration Error",
+        "The Razorpay payment system is not properly configured on this website. This is a technical issue on our end. Please contact support for assistance, or try a different payment method.",
+        { failed: true },
+      );
       return false;
     }
 
@@ -410,12 +450,11 @@ export default function RazorpayCheckout({
       holdTimeoutSeconds(order.holdExpiresAt) === 0 ||
       order.status === "EXPIRED"
     ) {
-      toast({
-        title: "Your reserved time has run out",
-        description:
-          "This time is no longer held for you. Please choose the time again to continue.",
-        variant: "destructive",
-      });
+      tell(
+        "Your reserved time has run out",
+        "This time is no longer held for you. Please choose the time again to continue.",
+        { failed: true },
+      );
       return false;
     }
 
@@ -435,12 +474,11 @@ export default function RazorpayCheckout({
     }
 
     if (!isLoaded) {
-      toast({
-        title: "Payment System Not Loading",
-        description:
-          "The Razorpay payment system couldn't load. This may be due to a slow connection or ad blocker. Please check your internet connection, disable any ad blockers, and try again.",
-        variant: "destructive",
-      });
+      tell(
+        "Payment System Not Loading",
+        "The Razorpay payment system couldn't load. This may be due to a slow connection or ad blocker. Please check your internet connection, disable any ad blockers, and try again.",
+        { failed: true },
+      );
       return false;
     }
 
@@ -501,24 +539,20 @@ export default function RazorpayCheckout({
       onDismiss: () => {
         setIsProcessing(false);
         const { paymentId } = order;
-        toast({
-          title: "Payment not completed",
-          description:
-            "You closed the payment window before finishing. Your booking is still held — you can retry whenever you're ready.",
+        tell(
+          "Payment not completed",
+          "You closed the payment window before finishing. Your booking is still held — you can retry whenever you're ready.",
           // Releasing the hold frees the time or seat for someone else now.
-          ...(paymentId
+          paymentId
             ? {
-                action: (
-                  <ToastAction
-                    altText="Cancel this checkout and release the hold"
-                    onClick={() => void cancelHeldCheckout(paymentId)}
-                  >
-                    Cancel checkout
-                  </ToastAction>
-                ),
+                action: {
+                  label: "Cancel checkout",
+                  altText: "Cancel this checkout and release the hold",
+                  run: () => void cancelHeldCheckout(paymentId),
+                },
               }
-            : {}),
-        });
+            : {},
+        );
       },
     });
 
@@ -532,7 +566,11 @@ export default function RazorpayCheckout({
   };
 
   return (
-    <Button onClick={handleCheckout} disabled={isProcessing || disabled}>
+    <Button
+      onClick={handleCheckout}
+      disabled={isProcessing || disabled}
+      className={className}
+    >
       {isProcessing ? "Processing..." : label}
     </Button>
   );

@@ -21,22 +21,40 @@ interface OrgPayerSelectorProps {
    */
   planType?: CoveredPlanType;
   planId?: string;
+  /** The event being bought, whose sessions left set a class's price. */
+  eventId?: string;
+  /** The code applied on the page; the quote takes the same discount as checkout. */
+  discountCode?: string;
 }
+
+/** What the preview prices: the plan and what the page knows of this order. */
+type QuotedOrder = Pick<
+  OrgPayerSelectorProps,
+  "planType" | "planId" | "eventId" | "discountCode"
+>;
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 
-/** One preview per organisation and plan, shared by the payer rows and the overage warning. */
+/** One preview per organisation and order, shared by the payer rows and the overage warning. */
 function checkoutPreviewQuery(
   organizationId: string,
-  planType: CoveredPlanType | undefined,
-  planId: string | undefined,
+  { planType, planId, eventId, discountCode }: QuotedOrder,
 ) {
   return {
-    queryKey: ["overage-preview", organizationId, planType, planId],
+    queryKey: [
+      "overage-preview",
+      organizationId,
+      planType,
+      planId,
+      eventId,
+      discountCode,
+    ],
     queryFn: async () => {
       const query = new URLSearchParams({
         planType: planType ?? "",
         planId: planId ?? "",
+        ...(eventId ? { eventId } : {}),
+        ...(discountCode ? { discountCode } : {}),
       });
       const res = await fetch(
         `/api/organizations/${organizationId}/checkout/overage-preview?${query}`,
@@ -54,17 +72,13 @@ function checkoutPreviewQuery(
 function OverageWarning({
   organizationId,
   organizationName,
-  planType,
-  planId,
+  order,
 }: {
   organizationId: string;
   organizationName: string;
-  planType: CoveredPlanType;
-  planId: string;
+  order: QuotedOrder;
 }) {
-  const { data } = useQuery(
-    checkoutPreviewQuery(organizationId, planType, planId),
-  );
+  const { data } = useQuery(checkoutPreviewQuery(organizationId, order));
 
   if (!data?.applicable) return null;
 
@@ -89,15 +103,12 @@ function OverageWarning({
         <div className="flex items-start gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
           <div className="space-y-1 text-amber-950">
-            <p className="font-medium">
-              Co-Pay Split Checkout — {total} Personal Overage
-            </p>
+            <p className="font-medium">You pay {total} of this</p>
             <p className="text-xs text-amber-900 leading-relaxed">
-              This booking exceeds your covered allocation under{" "}
-              {data.programName ?? organizationName}. Your organization covers
-              your remaining entitlement, and you&apos;ll be charged{" "}
-              <strong>{total}</strong> with your personal card or UPI at
-              checkout.
+              This booking goes over what {data.programName ?? organizationName}{" "}
+              covers for you. Your organisation pays the rest. We send you a
+              link to pay <strong>{total}</strong> by card or UPI after you
+              book.
             </p>
           </div>
         </div>
@@ -189,7 +200,10 @@ export function OrgPayerSelector({
   onSelect,
   planType,
   planId,
+  eventId,
+  discountCode,
 }: OrgPayerSelectorProps) {
+  const order = { planType, planId, eventId, discountCode };
   const { data: session } = useSession();
   const memberships = session?.user?.organizationMemberships ?? [];
   const reasonIdPrefix = useId();
@@ -203,7 +217,7 @@ export function OrgPayerSelector({
   // Checkout's own refusal for each organisation; one it would refuse is never selectable.
   const previews = useQueries({
     queries: sponsoringMemberships.map((m) =>
-      checkoutPreviewQuery(m.organizationId, planType, planId),
+      checkoutPreviewQuery(m.organizationId, order),
     ),
   });
   // A failed refresh keeps its last data; only a preview that answered now refuses.
@@ -350,8 +364,7 @@ export function OrgPayerSelector({
         <OverageWarning
           organizationId={selectedOrganizationId}
           organizationName={selectedMembership.organizationName}
-          planType={planType}
-          planId={planId}
+          order={order}
         />
       )}
 

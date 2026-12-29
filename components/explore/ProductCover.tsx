@@ -48,6 +48,7 @@ export function ProductCover({
   category,
   seller,
   imagePath,
+  compact = false,
   sizes = "(min-width: 1280px) 20vw, (min-width: 768px) 33vw, 50vw",
 }: Readonly<{
   title: string;
@@ -55,12 +56,21 @@ export function ProductCover({
   seller: string;
   imagePath: string | null;
   sizes?: string;
+  /** A small tile for a list row: the colour and category, no drawn title. */
+  compact?: boolean;
 }>) {
   const shape =
     "relative aspect-[4/5] w-full overflow-hidden rounded-[6px_18px_18px_6px] shadow-[inset_8px_0_0_#00000026,0_16px_30px_-18px_#0007] transition-transform duration-200 motion-safe:group-hover:-translate-y-1.5";
   if (imagePath) {
     return (
-      <div className={cn(shape, "bg-page-soft")}>
+      <div
+        className={cn(
+          compact
+            ? "relative aspect-[4/5] w-full overflow-hidden rounded-md"
+            : shape,
+          "bg-page-soft",
+        )}
+      >
         <Image
           src={imagePath}
           alt=""
@@ -72,6 +82,17 @@ export function ProductCover({
     );
   }
   const style = STYLES[category];
+  if (compact) {
+    return (
+      <div
+        aria-hidden="true"
+        className="flex aspect-[4/5] w-full items-center justify-center overflow-hidden rounded-md text-[10px] font-bold uppercase"
+        style={style.box}
+      >
+        {DIGITAL_PRODUCT_CATEGORY_LABEL[category].slice(0, 3)}
+      </div>
+    );
+  }
   return (
     <div
       aria-hidden="true"

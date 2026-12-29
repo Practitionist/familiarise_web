@@ -30,6 +30,7 @@ vi.mock("../../lib/rate-limit", () => ({
   availabilityGridLimiter: undefined,
   orgWalletTopUpLimiter: undefined,
   inviteAcceptIpLimiter: undefined,
+  mobileApiIpLimiter: undefined,
   streamJoinLimiter: undefined,
   streamApiLimiter: undefined,
 }));

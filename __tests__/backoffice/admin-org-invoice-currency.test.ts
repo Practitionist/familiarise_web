@@ -123,9 +123,8 @@ const { doors } = await vi.hoisted(
 const run = (action: string, body: Record<string, unknown>) =>
   doors[action].run(
     {
-      organization: {
-        findUnique: async () => ({ status: "ACTIVE", canSponsor: true }),
-      },
+      billingSubscription: { updateMany: async () => ({ count: 0 }) },
+      $queryRaw: async () => [{ status: "ACTIVE", canSponsor: true }],
     },
     {
       params: { orgId: "org-1", invoiceId: "inv-1" },

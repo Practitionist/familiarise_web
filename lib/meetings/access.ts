@@ -74,6 +74,8 @@ interface MeetingResolved {
   canReopen?: boolean;
   /** An accepted presenter collaborator on a webinar or class plan, not the plan owner. */
   coPresenter?: boolean;
+  /** A co-presenter of a session that names its own expert: they start the broadcast from the booked start on. */
+  startsLiveAtBookedTime?: boolean;
   /** An accepted speaking-crew collaborator: a participant who publishes audio and video on joining. */
   speakingCrew?: boolean;
   /** Set when access rests on an accepted collaboration alone: the plan it is on. */
@@ -110,6 +112,7 @@ const SOLD_PLAN_INCLUDE = {
         select: {
           id: true,
           title: true,
+          maxParticipants: true,
           organizationId: true,
           expertProfileId: true,
           recordingEnabled: true,
@@ -385,6 +388,7 @@ export async function resolveMeetingAccess(
     message: string,
     staff: {
       coPresenter?: boolean;
+      startsLiveAtBookedTime?: boolean;
       speakingCrew?: boolean;
       collaboratorOf?: PlanRef;
     } = {},
@@ -470,6 +474,7 @@ export async function resolveMeetingAccess(
       message,
       reason: "granted",
       ...(staff.coPresenter ? { coPresenter: true } : {}),
+      ...(staff.startsLiveAtBookedTime ? { startsLiveAtBookedTime: true } : {}),
       ...(staff.speakingCrew ? { speakingCrew: true } : {}),
       ...(staff.collaboratorOf ? { collaboratorOf: staff.collaboratorOf } : {}),
       streamCallId,
@@ -506,6 +511,10 @@ export async function resolveMeetingAccess(
         return isPresenterRole(collab.role)
           ? grant("host", "Access granted as accepted co-presenter", {
               coPresenter: true,
+              // With nobody named to host it, the co-presenter keeps the early start.
+              startsLiveAtBookedTime: Boolean(
+                expertProfileId ?? occurrenceExpertProfileId,
+              ),
               collaboratorOf: teamPlan,
             })
           : grant("participant", "Access granted as accepted collaborator", {

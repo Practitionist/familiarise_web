@@ -7,7 +7,7 @@ import {
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
 import prisma, { type Tx } from "@/lib/prisma";
-import type { CheckoutInput } from "@/schemas/checkout";
+import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
   getInvoiceCreditLimitPaise,
   assertVerifiedDomainOrThrow,
@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -44,6 +45,15 @@ export function assertWithinInvoiceCreditLimit(
     { httpStatus: 402, code: "ORG_CREDIT_LIMIT_REACHED" },
   );
 }
+
+/** The organisation changed how it pays between pricing and the booking's commit. */
+export const fundingSourceChangedError = () =>
+  Object.assign(
+    new Error(
+      "This organization's funding source changed while this booking was in progress. Please refresh and try again.",
+    ),
+    { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
+  );
 
 /**
  * An org's unbilled invoice accruals NET of their refund reversal legs
@@ -191,11 +201,11 @@ export interface OrgFundingGate {
   callerMembershipId: string | null;
   creditEffectiveLimit: number | null;
   referralCreditsDropped: boolean;
-  validatedData: CheckoutInput;
+  validatedData: CheckoutRequest;
 }
 
 export async function resolveOrgFunding(
-  validatedData: CheckoutInput,
+  validatedData: CheckoutRequest,
   userId: string,
   appointmentType: Exclude<CheckoutInput["appointmentType"], "TRIAL">,
 ): Promise<OrgFundingGate> {
@@ -269,6 +279,19 @@ export async function resolveOrgFunding(
       );
     }
 
+    // SECURITY: Verify the caller is an active OrgMembership of this org, before anything about what it owes.
+    const callerMembership = await prisma.orgMembership.findUnique({
+      where: { userId_organizationId: { userId, organizationId: org.id } },
+      select: { persona: true, status: true, id: true },
+    });
+    if (!callerMembership || callerMembership.status !== "ACTIVE") {
+      // qa-1753 — the pre-tx twin of the in-tx check carries the same code.
+      throw Object.assign(
+        new Error("You are not an active member of this organization."),
+        { httpStatus: 403, code: "ORG_MEMBERSHIP_REQUIRED" },
+      );
+    }
+
     // #812 — dunning-suspend gate (config-gated, default off). The dunning cron's
     // Stage 3 stamps OrganizationInvoice.dunningSuspendedAt once an invoice is
     // unpaid past the grace window; while any such invoice is still OVERDUE, new
@@ -300,17 +323,8 @@ export async function resolveOrgFunding(
       }
     }
 
-    // SECURITY: Verify the caller is an active OrgMembership of this org.
-    const callerMembership = await prisma.orgMembership.findUnique({
-      where: { userId_organizationId: { userId, organizationId: org.id } },
-      select: { persona: true, status: true, id: true },
-    });
-    if (!callerMembership || callerMembership.status !== "ACTIVE") {
-      // qa-1753 — the pre-tx twin of the in-tx check carries the same code.
-      throw Object.assign(
-        new Error("You are not an active member of this organization."),
-        { httpStatus: 403, code: "ORG_MEMBERSHIP_REQUIRED" },
-      );
+    if ((org.billingAccount?.fundingSource ?? "PERSONAL") !== "PERSONAL") {
+      await assertNoDisputePause(prisma, org.id);
     }
 
     // #701 — DPDP consent gate. The member is having a session booked + paid on

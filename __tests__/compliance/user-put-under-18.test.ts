@@ -5,10 +5,13 @@
 /**
  * PUT /api/user/[id] applies the 18+ rule to every date-of-birth write: an
  * under-18 date is a typed 400 VALIDATION on `dateOfBirth` and writes nothing.
+ * It takes a photo only from the person's own folder or a sign-in provider, and
+ * keeps the one already saved.
  */
 
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 const mockUserUpdate = vi.hoisted(() => vi.fn());
+const STORED_PHOTO = vi.hoisted(() => "https://old.example/photo.png");
 // Profile files have their own suite (erasure-profile-files.test.ts); stubbed so no storage call is made.
 vi.mock(
   "../../lib/compliance/erasure/profile-files",
@@ -20,7 +23,10 @@ vi.mock(
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    user: { update: (...a: unknown[]) => mockUserUpdate(...a) },
+    user: {
+      update: (...a: unknown[]) => mockUserUpdate(...a),
+      findUnique: vi.fn(async () => ({ image: STORED_PHOTO })),
+    },
     expertProfile: { findUnique: vi.fn().mockResolvedValue(null) },
   },
 }));
@@ -43,6 +49,7 @@ vi.mock("../../lib/data/public-cache", () => ({
 
 import { NextRequest } from "next/server";
 import { PUT } from "@/app/api/user/[id]/route";
+import { publicObjectUrl } from "@/lib/storage/public-object-url";
 import { UNDER_AGE_MESSAGE } from "@/lib/compliance/age";
 
 const NOW = new Date("2031-03-15T12:00:00Z");
@@ -140,4 +147,69 @@ it.each([
 ])("takes the time zone %j", async (currentTimezone, stored) => {
   expect((await put({ currentTimezone })).status).toBe(200);
   expect(mockUserUpdate.mock.calls[0][0].data.timezone).toBe(stored);
+});
+
+it("clears an optional field sent blank and leaves one that was not sent", async () => {
+  expect(
+    (await put({ phone: "", address: " ", city: "", bio: "" })).status,
+  ).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data).toMatchObject({
+    phone: null,
+    address: null,
+    city: null,
+    bio: null,
+    country: undefined,
+    linkedinUrl: undefined,
+  });
+});
+
+it("keeps the stored phone when the body does not name it", async () => {
+  await put({ address: "12 MG Road" });
+  const { data } = mockUserUpdate.mock.calls[0][0];
+  expect(data.phone).toBeUndefined();
+  expect(data.address).toBe("12 MG Road");
+});
+
+const photo = (path: string, bucket = "profile-images") =>
+  publicObjectUrl("https://test.supabase.co", bucket, path);
+
+const save = (image: string) => put({ image });
+
+it.each([
+  ["their own upload", photo("avatars/user_1/a.png")],
+  ["a Google photo", "https://lh3.googleusercontent.com/a/photo=s96-c"],
+  ["a LinkedIn photo", "https://media.licdn.com/dms/image/x?e=1&t=a"],
+  ["the photo already saved", STORED_PHOTO],
+])("saves %s", async (_name, image) => {
+  expect((await save(image)).status).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data.image).toBe(image);
+});
+
+it.each([
+  ["another person's upload", photo("avatars/someone/a.png")],
+  [
+    "a path that leaves their folder",
+    photo("avatars/user_1/") + "..%2Fsomeone%2Fa.png",
+  ],
+  ["another bucket", photo("covers/user_1/a.png", "profile-media")],
+  ["another site", "https://elsewhere.example/a.png"],
+  [
+    "a provider's name before an @",
+    "https://lh3.googleusercontent.com@elsewhere.example/a",
+  ],
+  ["a provider over http", "http://lh3.googleusercontent.com/a"],
+  ["no address at all", "photo"],
+])("refuses %s", async (_name, image) => {
+  const res = await save(image);
+  expect(res.status).toBe(400);
+  expect(await res.json()).toMatchObject({
+    code: "VALIDATION",
+    field: "image",
+  });
+  expect(mockUserUpdate).not.toHaveBeenCalled();
+});
+
+it("leaves the photo alone when the form sends none", async () => {
+  expect((await save("")).status).toBe(200);
+  expect(mockUserUpdate.mock.calls[0][0].data.image).toBeUndefined();
 });

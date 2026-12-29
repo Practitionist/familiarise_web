@@ -162,6 +162,8 @@ const db = await vi.hoisted(async () => {
       findFirst: vi.fn(async () => payout),
       findUnique: vi.fn(async (): Promise<Row | null> => payout),
       findUniqueOrThrow: vi.fn(async () => payout),
+      // Nothing else paid: the 30-day sum is tested on real Postgres.
+      aggregate: vi.fn(async () => ({ _sum: { amountPaise: null } })),
       findMany: vi.fn(async ({ where }: { where: Where }) =>
         [payout].filter((r) => matches(r, where)),
       ),

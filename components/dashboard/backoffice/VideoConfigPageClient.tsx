@@ -4,20 +4,11 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { RowsLoading } from "@/components/dashboard/backoffice/record-parts";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import {
-  DashboardContent,
-  PageHeader,
-} from "@/components/dashboard/PageScaffold";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   Select,
@@ -26,7 +17,6 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Skeleton } from "@/components/ui/skeleton";
 import {
   CALL_RESOLUTIONS,
   DEFAULT_VIDEO_CONFIG,
@@ -44,9 +34,9 @@ const configResponseSchema = z.object({ config: storedVideoConfigSchema });
 const refusalSchema = z.object({ error: z.string() });
 
 const FIELD_LABEL: Record<keyof PlatformVideoConfig, string> = {
-  callTargetResolution: "Call video",
-  screenshareTargetResolution: "Screen share",
-  recordingQuality: "Recording",
+  callTargetResolution: "Video in calls",
+  screenshareTargetResolution: "Screen sharing",
+  recordingQuality: "Recordings",
 };
 const FIELD_KEYS: (keyof PlatformVideoConfig)[] = [
   "callTargetResolution",
@@ -56,7 +46,7 @@ const FIELD_KEYS: (keyof PlatformVideoConfig)[] = [
 
 async function fetchVideoConfig(): Promise<PlatformVideoConfig> {
   const res = await fetch(VIDEO_CONFIG_API);
-  if (!res.ok) throw new Error("Failed to load video quality settings");
+  if (!res.ok) throw new Error("The settings could not be loaded");
   return configResponseSchema.parse(await res.json()).config;
 }
 
@@ -73,7 +63,9 @@ async function saveVideoConfig(
   if (res.ok) return;
   const refusal = refusalSchema.safeParse(await res.json().catch(() => null));
   throw new Error(
-    refusal.success ? refusal.data.error : "Failed to update video quality",
+    refusal.success
+      ? refusal.data.error
+      : "The settings were not saved. Try again.",
   );
 }
 
@@ -125,7 +117,7 @@ function QualityField<T extends string>({
   onChange,
 }: Readonly<FieldProps<T>>) {
   return (
-    <div className="space-y-2">
+    <div className="space-y-1.5">
       <Label htmlFor={id}>{label}</Label>
       <Select
         value={value}
@@ -134,7 +126,7 @@ function QualityField<T extends string>({
           if (match) onChange(match);
         }}
       >
-        <SelectTrigger id={id} className="max-w-xs">
+        <SelectTrigger id={id} className="min-h-10 max-w-xs">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -145,24 +137,8 @@ function QualityField<T extends string>({
           ))}
         </SelectContent>
       </Select>
-      <p className="text-sm text-muted-foreground">{hints[value]}</p>
+      <p className="text-[13px] text-muted-foreground">{hints[value]}</p>
     </div>
-  );
-}
-
-function VideoConfigSkeleton() {
-  return (
-    <output aria-busy="true" className="block space-y-6">
-      <span className="sr-only">Loading…</span>
-      {FIELD_KEYS.map((key) => (
-        <div key={key} className="space-y-2">
-          <Skeleton className="h-4 w-24" />
-          <Skeleton className="h-9 max-w-xs" />
-          <Skeleton className="h-4 w-80 max-w-full" />
-        </div>
-      ))}
-      <Skeleton className="h-9 w-20" />
-    </output>
   );
 }
 
@@ -188,99 +164,101 @@ function VideoConfigForm({
 
   return (
     <>
-      <QualityField
-        id="call-resolution"
-        label={FIELD_LABEL.callTargetResolution}
-        options={CALL_RESOLUTIONS}
-        value={draft.callTargetResolution}
-        hints={VIDEO_COST_HINTS.call}
-        onChange={(callTargetResolution) => edit({ callTargetResolution })}
-      />
-      <QualityField
-        id="screenshare-resolution"
-        label={FIELD_LABEL.screenshareTargetResolution}
-        options={SCREENSHARE_RESOLUTIONS}
-        value={draft.screenshareTargetResolution}
-        hints={VIDEO_COST_HINTS.screenshare}
-        onChange={(screenshareTargetResolution) =>
-          edit({ screenshareTargetResolution })
-        }
-      />
-      <QualityField
-        id="recording-quality"
-        label={FIELD_LABEL.recordingQuality}
-        options={RECORDING_QUALITIES}
-        value={draft.recordingQuality}
-        hints={VIDEO_COST_HINTS.recording}
-        onChange={(recordingQuality) => edit({ recordingQuality })}
-      />
-      {saved && (
-        <output className="block text-sm text-muted-foreground">
-          Video quality updated. New and reopened calls use it.
+      <div className="space-y-5 p-4 sm:p-5">
+        <QualityField
+          id="call-resolution"
+          label={FIELD_LABEL.callTargetResolution}
+          options={CALL_RESOLUTIONS}
+          value={draft.callTargetResolution}
+          hints={VIDEO_COST_HINTS.call}
+          onChange={(callTargetResolution) => edit({ callTargetResolution })}
+        />
+        <QualityField
+          id="screenshare-resolution"
+          label={FIELD_LABEL.screenshareTargetResolution}
+          options={SCREENSHARE_RESOLUTIONS}
+          value={draft.screenshareTargetResolution}
+          hints={VIDEO_COST_HINTS.screenshare}
+          onChange={(screenshareTargetResolution) =>
+            edit({ screenshareTargetResolution })
+          }
+        />
+        <QualityField
+          id="recording-quality"
+          label={FIELD_LABEL.recordingQuality}
+          options={RECORDING_QUALITIES}
+          value={draft.recordingQuality}
+          hints={VIDEO_COST_HINTS.recording}
+          onChange={(recordingQuality) => edit({ recordingQuality })}
+        />
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border p-4 sm:p-5">
+        <output className="text-sm text-muted-foreground">
+          {saved
+            ? "Saved. New calls use it."
+            : "A call that is going on keeps what it has."}
         </output>
-      )}
-      <ConfirmDialog
-        trigger={<Button disabled={!dirty}>Save</Button>}
-        title="Change video quality?"
-        description="New and reopened calls use the new quality. Calls already running keep theirs."
-        confirmLabel="Save"
-        requireReason={{ label: "Reason" }}
-        onConfirm={async ({ reason }) => {
-          await saveVideoConfig(patch, reason ?? "");
-          setSaved(true);
-          onSaved();
-        }}
-      >
-        <ul className="list-disc space-y-1 pl-5 text-sm">
-          {changes.map((change) => (
-            <li key={change}>{change}</li>
-          ))}
-        </ul>
-      </ConfirmDialog>
+        <ConfirmDialog
+          trigger={
+            <Button className="min-h-10" disabled={!dirty}>
+              Save
+            </Button>
+          }
+          title="Change call quality?"
+          description="New calls and calls opened again use it. A call that is going on keeps what it has."
+          confirmLabel="Save it"
+          requireReason={{}}
+          onConfirm={async ({ reason }) => {
+            await saveVideoConfig(patch, reason ?? "");
+            setSaved(true);
+            onSaved();
+          }}
+        >
+          <ul className="list-disc space-y-1 pl-5 text-sm">
+            {changes.map((change) => (
+              <li key={change}>{change}</li>
+            ))}
+          </ul>
+        </ConfirmDialog>
+      </div>
     </>
   );
 }
 
+/** How sharp calls and recordings are, which sets what we pay for each minute. */
 export default function VideoConfigPageClient() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: fetchVideoConfig });
 
-  return (
-    <>
-      <PageHeader
-        title="Video quality"
-        description="Applies to calls created or reopened after a change; calls already running keep their quality."
+  let body = <RowsLoading rows={3} />;
+  if (query.data)
+    body = (
+      <VideoConfigForm
+        current={query.data}
+        onSaved={() =>
+          void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
+        }
       />
-      <DashboardContent>
-        <Card className="max-w-3xl">
-          <CardHeader>
-            <CardTitle className="text-base">Quality and cost</CardTitle>
-            <CardDescription>
-              Higher quality raises the per-minute video bill. Defaults are{" "}
-              {DEFAULT_VIDEO_CONFIG.callTargetResolution} calls,{" "}
-              {DEFAULT_VIDEO_CONFIG.recordingQuality} recordings and{" "}
-              {DEFAULT_VIDEO_CONFIG.screenshareTargetResolution} screen share.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-6">
-            {query.isPending && <VideoConfigSkeleton />}
-            {query.isError && (
-              <ErrorState
-                title="The current settings could not load"
-                onRetry={() => void query.refetch()}
-              />
-            )}
-            {query.data && (
-              <VideoConfigForm
-                current={query.data}
-                onSaved={() =>
-                  void queryClient.invalidateQueries({ queryKey: QUERY_KEY })
-                }
-              />
-            )}
-          </CardContent>
-        </Card>
-      </DashboardContent>
-    </>
+    );
+  else if (query.isError)
+    body = (
+      <ErrorState
+        title="The settings could not be loaded"
+        onRetry={() => void query.refetch()}
+      />
+    );
+
+  return (
+    <div className="max-w-4xl">
+      <Panel title="Call quality">
+        <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">
+          Sharper video costs us more for each minute. The usual setting is{" "}
+          {DEFAULT_VIDEO_CONFIG.callTargetResolution} calls,{" "}
+          {DEFAULT_VIDEO_CONFIG.screenshareTargetResolution} screen sharing and{" "}
+          {DEFAULT_VIDEO_CONFIG.recordingQuality} recordings.
+        </p>
+        {body}
+      </Panel>
+    </div>
   );
 }

@@ -57,6 +57,7 @@ it("launches a host organisation and sends its invitations", async () => {
   vi.stubGlobal("fetch", fetchMock);
   render(
     <ReviewStep
+      hostOrgsEnabled
       onNext={() => {}}
       onBack={() => {}}
       initialData={{
@@ -64,27 +65,47 @@ it("launches a host organisation and sends its invitations", async () => {
         billingEmail: "billing@host.test",
         canSponsor: false,
         canHost: true,
-        platformBps: 1000,
-        orgBps: 500,
-        expertBps: 8500,
+        directoryType: "CONSULTING_AGENCY",
         inviteEmails: ["expert@host.test"],
         inviteRole: "MEMBER",
       }}
     />,
   );
   expect(
-    screen.getByText(/once a platform admin approves your organisation/),
+    screen.getByText(/10% to Familiarise, 10% to you and 80% to the expert/),
   ).toBeInTheDocument();
+  expect(screen.getByText("Coaching academy")).toBeInTheDocument();
 
-  fireEvent.click(screen.getByRole("button", { name: "Launch Organization" }));
+  fireEvent.click(screen.getByRole("button", { name: "Create organisation" }));
 
   await waitFor(() => expect(push).toHaveBeenCalled(), { timeout: 4_000 });
   expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
     "/api/organizations",
     "/api/organizations/org-1/invitations",
   ]);
+  expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+    directoryType: "CONSULTING_AGENCY",
+  });
   expect(JSON.parse(String(fetchMock.mock.calls[1][1]?.body))).toMatchObject({
     role: "MEMBER",
     persona: "EXPERT",
   });
+});
+
+it("shows the role invitees were given, as chosen", () => {
+  render(
+    <ReviewStep
+      hostOrgsEnabled={false}
+      onNext={() => {}}
+      onBack={() => {}}
+      initialData={{
+        name: "School",
+        billingEmail: "accounts@school.test",
+        inviteEmails: ["neha@school.test"],
+        inviteRole: "MEMBER",
+      }}
+    />,
+  );
+  expect(screen.getByText("Learner")).toBeInTheDocument();
+  expect(screen.queryByText(/^Member$/)).toBeNull();
 });

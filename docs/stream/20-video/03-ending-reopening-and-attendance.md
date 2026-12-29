@@ -148,7 +148,7 @@ The booked end is what was sold: the outcome classifier, reminders, earnings and
 | ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | Move `endsAt` and count the extension in Stream | Extending and then leaving on time lost 15 minutes, a reopen reset the counter, and a failed revert let a retry add time again |
 
-The database's overlap guard `occurrence_no_confirmed_overlap` sees only booked ends, so the extra minutes are protected by the check and the slot locks, not by a constraint.
+The database's overlap guard `occurrence_no_confirmed_overlap` sees only booked ends, so the extra minutes are protected by the check, the slot locks and every later booking's own overlap read (`holdsTimeDuring`), not by a constraint.
 
 ## Attendance
 
@@ -204,7 +204,7 @@ A live copy built from join and leave webhooks was tried. Stream does not promis
 - `lib/stream/session-handlers.ts`, `call-presence.ts`
 - `lib/meetings/end-reasons.ts`, `settle-attendance.ts`, `reconcile-orphaned-sessions.ts`, `duration-cap.ts`
 - `lib/booking/session-outcome-sweep.ts`, `lib/booking/host-slot-batch.ts`
-- `app/meetings/[id]/components/EndCallButton.tsx`, `OverrunBanner.tsx`
+- `app/meetings/[id]/components/EndCallButton.tsx`, `useOverrun.ts`
 
 ## Deprecated & Superseded Approaches
 

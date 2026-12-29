@@ -12,9 +12,9 @@ export const NEWSLETTER_API = "/api/admin/newsletter";
 export type BroadcastRole = (typeof BROADCAST_ROLES)[number];
 
 export const ROLE_LABELS: Record<BroadcastRole, string> = {
-  LEARNER: "Learners (account, not an expert)",
+  LEARNER: "Learners",
   EXPERT: "Experts",
-  NO_ACCOUNT: "No account",
+  NO_ACCOUNT: "People with no account",
 };
 
 /** `POST /api/admin/newsletter/broadcast` with `mode: "render"`. */
@@ -35,10 +35,14 @@ export async function postBroadcast<S extends z.ZodTypeAny>(
   const payload: unknown = await response.json().catch(() => null);
   if (!response.ok) {
     const refusal = refusalSchema.safeParse(payload);
-    throw new Error(refusal.success ? refusal.data.error : "Failed to send");
+    throw new Error(
+      refusal.success
+        ? refusal.data.error
+        : "That didn’t go through. Try again.",
+    );
   }
   const parsed = schema.safeParse(payload);
-  if (!parsed.success) throw new Error("The answer could not be read.");
+  if (!parsed.success) throw new Error("We could not read the answer.");
   return parsed.data;
 }
 
@@ -89,7 +93,7 @@ export function subscriberLine(stats: {
 }): string {
   const parts = [
     `${count(stats.SUBSCRIBED)} confirmed`,
-    `${count(stats.PENDING)} pending`,
+    `${count(stats.PENDING)} not confirmed yet`,
     `${count(stats.UNSUBSCRIBED)} unsubscribed`,
   ];
   if (stats.BOUNCED > 0) parts.push(`${count(stats.BOUNCED)} bounced`);
@@ -107,8 +111,8 @@ export function skipReasonLabel(reason: string): string {
     "not_subscribed:UNSUBSCRIBED": "unsubscribed",
     "not_subscribed:BOUNCED": "bounced",
     "not_subscribed:PENDING": "not confirmed",
-    no_marketing_consent: "no marketing consent",
-    "held:pre-launch": "held before launch",
+    no_marketing_consent: "didn’t agree to marketing",
+    "held:pre-launch": "held back by our email settings",
     "policy:newsletter_consent_withdrawn": "left the list",
     "policy:recipient_erased": "account erased",
   };
@@ -133,12 +137,12 @@ export function campaignCountsLine(campaign: {
     .map(([label, n]) => `${count(n)} ${label}`)
     .join(", ");
   return [
-    `${count(campaign.queued)} queued`,
+    `${count(campaign.queued)} waiting`,
     `${count(campaign.sent)} sent`,
     skipped > 0 ? `${count(skipped)} skipped (${reasons})` : "0 skipped",
     `${count(campaign.failed)} failed`,
     ...(campaign.unconfirmed
-      ? [`${count(campaign.unconfirmed)} unconfirmed`]
+      ? [`${count(campaign.unconfirmed)} not known`]
       : []),
   ].join(" · ");
 }

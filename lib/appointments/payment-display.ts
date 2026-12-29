@@ -291,6 +291,24 @@ export function outageRefundLine(
   return ` ${amount} of it is for ${sessions} session${sessions === 1 ? "" : "s"} lost to a problem on our side, returned in full.`;
 }
 
+/** The plan sessions a cancel leaves for their result, said to whoever cancels; empty when there are none. */
+export function awaitingResultLine(quote: {
+  sessionsAwaitingResult?: number;
+  fundingRail?: string | null;
+}): string {
+  const sessions = quote.sessionsAwaitingResult;
+  if (!sessions) return "";
+  // A person sizes what comes back of referral credit, so no refund is promised.
+  if (quote.fundingRail === "CREDITS") {
+    return sessions === 1
+      ? "1 session has ended and waits for its result, so it isn't in this refund. If it turns out it wasn't held, our team reviews the credit return for it."
+      : `${sessions} sessions have ended and wait for their results, so they aren't in this refund. Our team reviews the credit return for any that turns out not to have been held.`;
+  }
+  return sessions === 1
+    ? "1 session has ended and waits for its result, so it isn't in this refund. If it turns out it wasn't held, it is refunded then."
+    : `${sessions} sessions have ended and wait for their results, so they aren't in this refund. Any that turns out not to have been held is refunded then.`;
+}
+
 /** Not "returned": an earlier refund may still be on its way, and a dispute only holds the money. */
 const LESS_EARLIER_REFUNDS =
   "after taking off earlier refunds and disputes on this payment";

@@ -46,6 +46,7 @@ stateDiagram-v2
   PENDING --> CANCELLED: organisation cancels, or money owed back
   APPROVED --> CANCELLED: money owed back, never claimed
   APPROVED --> PROCESSING: hourly run claims
+  PROCESSING --> CANCELLED: money owed back before the send
   APPROVED --> FAILED: account refused
   PROCESSING --> COMPLETED: bank confirms
   PROCESSING --> FAILED: refused, or not paid
@@ -54,11 +55,11 @@ stateDiagram-v2
   PROCESSING --> REVERSED: bank reverses first
 ```
 
-The bank can also reverse a `PENDING` or `APPROVED` payout; the drawing leaves those two edges out. `PAYOUT_ALLOWED_FROM` (`lib/enterprise/transitions.ts`) holds the ordinary moves; the late confirmation, the reversal before completion and the cancel for money owed (`cancelOpenPayoutsForPayments`) are their own conditional updates.
+The bank can also reverse a `PENDING` or `APPROVED` payout; the drawing leaves those two edges out. `PAYOUT_ALLOWED_FROM` (`lib/enterprise/transitions.ts`) holds the ordinary moves; the late confirmation, the reversal before completion and [the cancel for money owed](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent) (`cancelOpenPayoutsForPayments`) are their own conditional updates.
 
-**Inside the organisation.** `PATCH /api/organizations/[orgId]/payouts/[payoutId]` with `APPROVED` needs `payouts.manage`, a fresh session and `payouts.approve`, which Owner and Billing admin hold. The member who created the batch cannot approve it while a second holder exists. When only one person can approve, they approve their own by typing the organisation's slug, and the audit row records `selfApproved`. A scheduled batch has no human creator. Only a `PENDING` payout can be cancelled from this page.
+**Inside the organisation.** `PATCH /api/organizations/[orgId]/payouts/[payoutId]` with `APPROVED` needs `payouts.manage`, a fresh session and `payouts.approve`, which Owner and Billing admin hold. The member who created the batch cannot approve it while a second holder exists. When only one person can approve, they approve their own by typing the organisation's slug, and the audit row records `selfApproved`. A scheduled batch has no human creator. Only a `PENDING` payout that Familiarise does not hold can be cancelled (409 `PAYOUT_HELD`): a cancel returns its earnings to `READY`, and a payout prepared from them would carry no hold.
 
-**By the platform.** The organisation's approval is not enough when the cash amount is above ₹50,000 (5,000,000 paise), or the payout was created within 7 days of the payout account changing (`orgPayoutNeedsPlatformApproval`). The payout stays `PENDING` with `platformApprovalRequiredAt`, and an administrator co-approves at `POST /api/admin/org-payouts/[id]/approve` (step-up, reason, and the word `APPROVE` from ₹10,000). The door refuses the person who approved it for the organisation, and a creator who is a member of that organisation. An administrator who started the batch from the back office may co-approve it, and no second administrator is needed ([admin money doors](../70-operations/02-admin-money-doors.md)).
+**By the platform.** A payout that takes the organisation above ₹50,000, counting approved payouts not paid yet and those paid in the last 30 days, or whose payout account changed in the seven days before it was created, or at any time since, also needs a platform administrator. It stays `PENDING` with `platformApprovalRequiredAt` until one co-approves it. What counts, and who may, is in [when Familiarise also approves](08-familiarise-check-on-organisation-payouts.md).
 
 **Holds and the stop switch.** `POST /api/admin/org-payouts/[id]/hold` (step-up, reason) stamps `platformHeldAt` on a `PENDING` or `APPROVED` payout, which the run then neither selects nor claims; `.../release` clears it. A `PROCESSING` payout cannot be held. Of the [stored payout controls](03-expert-payouts.md#the-stored-controls), only the stop switch applies to this rail. While it is on, no batch is created (the member's request answers 409), approval still works, and an approved payout waits. Every gateway request, first or repeated, first marks the payout under the lock Stop takes (`markOrgSendStarting`), re-reading the switch, any hold and the destination, and reads the switch once more just before the request leaves, so a stop committed late still sends nothing. A first send refused at either check stays `PROCESSING` for the stuck-payout job. Stop's answer lists the payouts already on their way. The risk gates and caps are the expert rail's, because every organisation payout already needs an approval.
 
@@ -78,7 +79,7 @@ The request is IMPS up to ₹5,00,000 and NEFT above, with the key `payout_<id>`
 
 - **Completed** (`markOrgPayoutCompleted`): earnings `BATCHED` to `PAID`. A refund that landed in flight makes a shortfall, which becomes a clawback. The ledger posts `orgpayout:<id>`: `Dr ORG_PAYABLE` for the net less recovered clawback, `Cr CASH` for `amountPaise`, `Cr TDS_PAYABLE` for the tax. A `TDSRecord` is written when tax was withheld at a positive rate; tax with no rate raises `ORG_PAYOUT_TDS_RATE_MISSING` instead.
 - **Failed** (`markOrgPayoutFailed`): earnings back to `READY`, staged tax rows dropped, recovery released. It is never sent again; a new batch pays the earnings.
-- **Failed, then confirmed**: the payout completes on the amounts it was sent with. Earnings still `READY` return to it, the recovery is taken again, and whatever another payout already paid becomes a clawback. `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` tells an operator.
+- **Failed, then confirmed**: the payout completes on the amounts it was sent with. Earnings still `READY` return to it, the recovery is taken again, and whatever another payout already paid becomes a clawback, less [pay the platform bears](../../booking/30-pay-for-a-session-not-held.md#when-that-payout-fails). `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` tells an operator.
 - **Reversed** (`markOrgPayoutReversed`): after completion, the inverse journal `orgpayout-reversal:<id>` posts, `PAID` earnings reopen, the tax record is reversed in full, recovery is released and the account moves `VERIFIED` to `SUSPENDED`, so no batch is made for it until the details are saved and verified again. Before completion, the earnings only detach and the account is untouched.
 
 ## Tax on this rail
@@ -114,6 +115,8 @@ sequenceDiagram
 | Organisation | `Dr ORG_RECEIVABLE / Cr ORG_PAYABLE`, key `clawback:<driver>:<payoutId>:<orgEarningsId>`, one per share | Less the tax reversed pro rata (`orgClawbackNetOfTds`)                              |
 
 A lost dispute uses `dispute:<disputeId>` as the driver and a completion shortfall `shortfall:<payoutId>`. The payout's `clawbackAmountPaise` rises by the same figure. No cash moves: the refund journal left a debit on the payable and the clawback moves it onto a receivable. A wallet top-up never settles it, and the organisation's accrued-usage panel leaves it out.
+
+A bank's dispute fee is a debt too, key `dispute-fee:<disputeId>:<phase>`, of an expert at fault or of the organisation paid for their sessions ([the bank's fee](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#the-banks-fee)).
 
 **Recovery** happens when the next payout is built (`recoverClawbackOnPayout`), posting `clawback-recovery:<payoutId>` (`Dr` payable, `Cr` receivable). The expert row keeps its gross `amountPaise` and the recovery lives only in the ledger; the organisation row's `amountPaise` is reduced. The TDS base is untouched on both rails, and no debt stops a payout. What is owed is the receivable balance on the expert rail, and the net of the `clawback:` family of journals on the organisation rail.
 
@@ -191,8 +194,8 @@ LearnPro Academy hosts experts on the seeded rate card of 1000, 1000 and 8000 ba
 | --------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------- |
 | A batched organisation earning points at a payout                     | CHECK `org_earnings_batched_has_payout`              | None (database constraint)                                     |
 | `amount + TDS + recovered = net` before a posting                     | `assertOrgPayoutWithholdingIdentity`                 | `__tests__/enterprise/org-payout-withholding-postings.test.ts` |
-| The organisation's approver or member-creator never co-approves       | `approveOrgPayout`                                   | `__tests__/payments/org-payout-platform-controls.test.ts`      |
 | A held payout is never sent                                           | `platformHeldAt` null in the claim and the selection | `__tests__/payments/org-payout-platform-controls.test.ts`      |
+| A held payout is never cancelled by the organisation                  | `platformHeldAt` null in the cancel                  | `__tests__/db/enterprise/org-payout-decisions.db.test.ts`      |
 | A payout goes only to the account recorded at mint                    | `orgPayoutAccountRefusal`                            | `__tests__/enterprise/org-payout-redrive-gates.test.ts`        |
 | A recovery posts once per payout and is released when it does not pay | The `clawback-recovery` key family                   | `__tests__/payments/clawback-recovery-netting.test.ts`         |
 | Debt repayment and write-off never exceed what is owed                | The read inside the Serializable door                | `__tests__/db/booking/expert-debt.db.test.ts`                  |
@@ -202,7 +205,7 @@ LearnPro Academy hosts experts on the seeded rate card of 1000, 1000 and 8000 ba
 ## Where in code
 
 - `lib/payments/payouts/org-payout-service.ts`: batch, approval, claim, send, completion, failure, reversal and re-drive.
-- `lib/payments/payouts/org-payout-platform-hold.ts`, `payout-requirements.ts` (`orgPayoutNeedsPlatformApproval`), `cancel-open-payouts.ts`.
+- `lib/payments/payouts/org-payout-platform-hold.ts`, `org-payout-approvals.ts` (the 30-day sum and its lock), `payout-requirements.ts` (`orgPayoutPlatformReview`), `cancel-open-payouts.ts`.
 - `lib/payments/payouts/clawback-recovery.ts`, `paid-expert-clawback.ts`, `clawback-notifications.ts`, `expert-debt.ts` and `lib/payments/operations/reversal-engine.ts`: debts.
 - `lib/data/expert-debt.ts`: `readExpertDebt`.
 - `app/api/organizations/[orgId]/payouts/`, `app/api/admin/org-payouts/`, `app/api/admin/experts/[expertProfileId]/debt/`.

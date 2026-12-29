@@ -3,6 +3,7 @@
 import { memo, type RefObject } from "react";
 
 import type { ActiveFilter } from "@/app/explore/components/FilterChips";
+import { LoadFailed } from "@/components/explore/LoadFailed";
 import type { IExpertCardData } from "@/types/expert";
 import { cn } from "@/utils/tailwind";
 
@@ -22,6 +23,9 @@ interface ExpertResultsProps {
   onSelect?: (expert: IExpertCardData) => void;
   chips: ActiveFilter[];
   onClearAll: () => void;
+  /** The list could not be read. */
+  failed: boolean;
+  onRetry: () => void;
 }
 
 function EmptyState({
@@ -94,9 +98,24 @@ function ExpertResultsImpl({
   onSelect,
   chips,
   onClearAll,
+  failed,
+  onRetry,
 }: Readonly<ExpertResultsProps>) {
   if ((isLoading || isRefetching) && experts.length === 0) {
     return <Skeleton rows={4} />;
+  }
+
+  if (failed && experts.length === 0) {
+    return (
+      <div className="mt-5">
+        <LoadFailed
+          level="h3"
+          title="We couldn’t load the experts"
+          text="Something went wrong on our side. Your filters are still here."
+          onRetry={onRetry}
+        />
+      </div>
+    );
   }
 
   const grouped = groupExpertsByDomain(experts);

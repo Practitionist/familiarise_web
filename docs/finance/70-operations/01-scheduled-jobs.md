@@ -51,42 +51,42 @@ For example, the tick serving Tuesday 12 January 2027 at 01:35 IST (Monday 20:05
 
 Minutes are past each quarter hour.
 
-| Job (slug)                         | Minutes | Bite     | Held | What it does                                                                                  |
-| ---------------------------------- | ------- | -------- | ---- | --------------------------------------------------------------------------------------------- |
-| `sweep-stuck-webhook-events`       | :00     | 50, 15 s | no   | Re-drives unprocessed Razorpay and Stream events ([webhook recovery](04-webhook-recovery.md)) |
-| `sweep-orphaned-topup-captures`    | :00     | 25, 24 s | no   | Credits wallet top-ups Razorpay captured but the wallet never received                        |
-| `alert-orphaned-payments`          | :00     | 10, 20 s | no   | Records a `SystemEvent` per paid but unbooked payment; answers 500 while any exist            |
-| `sync-payment-earnings`            | :00     | 50, 15 s | yes  | Creates missing earnings rows, taking back any refunded part of each share                    |
-| `maintenance-booking-remediation`  | :00     | 1, 15 s  | yes  | Cancels a booking an admin confirmed for a maintenance window                                 |
-| `reconcile-refunds`                | :05     | 10, 20 s | yes  | Settles or resends `PENDING` refunds and imports Razorpay refunds we do not hold              |
-| `abandoned-payments`               | :05     | 10, 24 s | yes  | Expires unpaid checkouts and pay links, returns what they used, cancels the order             |
-| `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed in the last 72 hours       |
-| `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                   |
-| `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                     |
-| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                      |
-| `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                    |
-| `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                              |
+| Job (slug)                         | Minutes | Bite     | Held | What it does                                                                                                    |
+| ---------------------------------- | ------- | -------- | ---- | --------------------------------------------------------------------------------------------------------------- |
+| `sweep-stuck-webhook-events`       | :00     | 50, 15 s | no   | Re-drives unprocessed Razorpay and Stream events ([webhook recovery](04-webhook-recovery.md))                   |
+| `sweep-orphaned-topup-captures`    | :00     | 25, 24 s | no   | Credits wallet top-ups Razorpay captured but the wallet never received                                          |
+| `alert-orphaned-payments`          | :00     | 10, 20 s | no   | Records a `SystemEvent` per paid but unbooked payment; answers 500 while any exist                              |
+| `sync-payment-earnings`            | :00     | 50, 15 s | yes  | Creates missing earnings rows, taking back any refunded part of each share                                      |
+| `maintenance-booking-remediation`  | :00     | 1, 15 s  | yes  | Cancels a booking an admin confirmed for a maintenance window                                                   |
+| `reconcile-refunds`                | :05     | 10, 20 s | yes  | Settles or resends `PENDING` refunds and imports Razorpay refunds we do not hold                                |
+| `abandoned-payments`               | :05     | 10, 24 s | yes  | Expires unpaid checkouts and pay links, returns what they used, cancels the order                               |
+| `reconcile-payment-status`         | :05     | 50, 15 s | yes  | Asks Razorpay about `PENDING` payments, and re-reads orders closed (`EXPIRED` or `FAILED`) in the last 72 hours |
+| `reconcile-orphaned-confirmations` | :05     | 10, 20 s | no   | Re-runs slot confirmation for paid bookings still tentative                                                     |
+| `release-earnings`                 | :05     | 50, 15 s | yes  | Moves earnings past their hold to `READY`                                                                       |
+| `expire-unpaid-trials`             | :05     | 25, 15 s | yes  | Closes trials nobody paid or answered; it moves no money                                                        |
+| `retry-auto-refunds`               | :10     | 10, 20 s | yes  | Drives owed refunds, backing off 1 hour then 4; pages at the third failure                                      |
+| `expire-stale-requests`            | :10     | 20, 20 s | yes  | Expires stale requests and refunds the paid ones                                                                |
 
 The capture and refund rules are in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md) and [refunds](../30-refunds-disputes/01-refunds.md#5-when-a-refund-does-not-finish).
 
 ### Every 30 minutes, hourly and every 2 or 4 hours
 
-| Job (slug)                       | When                      | Bite       | Held | What it does                                                             |
-| -------------------------------- | ------------------------- | ---------- | ---- | ------------------------------------------------------------------------ |
-| `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window         |
-| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Links, refunds or escalates a paid payment with no booking               |
-| `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds |
-| `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out        |
-| `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass        |
-| `settle-cancelled-sessions`      | :25 and :55               | 10, 20 s   | yes  | Refunds each seat of a cancelled class session not made up in 14 days    |
-| `settle-platform-incidents`      | hourly :30                | 10, 20 s   | yes  | Voids a declared incident's sessions and applies remedies                |
-| `reconcile-standalone-purchases` | hourly :45                | 5, 20 s    | yes  | Recovers digital product purchases whose capture never arrived           |
-| `process-payouts`                | hourly :00                | 5, 24 s    | yes  | Sends `APPROVED` payouts; parks them while live payouts are off          |
-| `reconcile-disputes`             | hourly :00                | 10, 20 s   | yes  | Polls open disputes and imports ones we do not hold                      |
-| `handle-stuck-payouts`           | even hours :40            | 5, 24 s    | yes  | Settles or resends payouts stuck in `PROCESSING` over 24 hours           |
-| `reconcile-payout-status`        | odd hours :40             | 8, 24 s    | yes  | Polls payouts older than 48 hours and checks late returns                |
-| `reconcile-org-invoice-payments` | 03:55, then every 4 hours | 5, 24 s    | yes  | Marks organisation invoices paid when the confirmation never arrived     |
-| `reconcile-ledgers`              | hourly :55                | none, 20 s | no   | Advances the ledger audit; reuses a report completed the same UTC day    |
+| Job (slug)                       | When                      | Bite       | Held | What it does                                                                |
+| -------------------------------- | ------------------------- | ---------- | ---- | --------------------------------------------------------------------------- |
+| `vest-referral-credits`          | :05 and :35               | 10, 20 s   | yes  | Vests or voids referrals after the session and its refund window            |
+| `reconcile-orphaned-payments`    | :10 and :40               | 10, 20 s   | yes  | Refunds a paid payment with no booking, or lists an old one                 |
+| `support-sla-sweep`              | :10 and :40               | 20, 15 s   | no   | SLA and dispute-deadline alerts, 28-day auto-close, conduct auto-refunds    |
+| `auto-complete-appointments`     | :15 and :45               | 25, 24 s   | yes  | Completes finished sessions, which lets the earnings hold run out           |
+| `detect-expert-no-shows`         | :20 and :50               | 10, 24 s   | yes  | Proposes an expert no-show, for a person or the window-close pass           |
+| `settle-cancelled-sessions`      | :25 and :55               | 10, 20 s   | yes  | Refunds each seat of a cancelled class session not made up in 14 days       |
+| `settle-platform-incidents`      | hourly :30                | 10, 20 s   | yes  | Voids a declared incident's sessions and applies remedies                   |
+| `reconcile-standalone-purchases` | hourly :45                | 5, 20 s    | yes  | Recovers digital product purchases whose capture never arrived              |
+| `process-payouts`                | hourly :00                | 5, 24 s    | yes  | Sends `APPROVED` payouts; parks them while live payouts are off             |
+| `reconcile-disputes`             | hourly :00                | 10, 20 s   | yes  | Polls open disputes, imports ones we do not hold, books and moves bank fees |
+| `handle-stuck-payouts`           | even hours :40            | 5, 24 s    | yes  | Settles or resends payouts stuck in `PROCESSING` over 24 hours              |
+| `reconcile-payout-status`        | odd hours :40             | 8, 24 s    | yes  | Polls payouts older than 48 hours and checks late returns                   |
+| `reconcile-org-invoice-payments` | 03:55, then every 4 hours | 5, 24 s    | yes  | Marks organisation invoices paid when the confirmation never arrived        |
+| `reconcile-ledgers`              | hourly :55                | none, 20 s | no   | Advances the ledger audit; reuses a report completed the same UTC day       |
 
 `reconcile-ledgers` is the one job that yields when a tick would exceed the cap. Its 200 `RUNNING` answer means "continue", not "clean", and a 207 means discrepancies ([ledger drift](06-ledger-drift-runbook.md)). The two payout recovery jobs are described in [failed and lost payouts](../40-payouts/07-failed-and-lost-payouts.md). `reconcile-org-invoice-payments` takes at most five stored order ids a run, so 30 a day: check the age of the backlog before relying on it.
 

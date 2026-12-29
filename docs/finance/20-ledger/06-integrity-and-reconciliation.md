@@ -19,6 +19,7 @@ The database refuses these, so no sweep checks them again.
 | An unbalanced, edited or zero-amount journal line                                                               | `06_ledger_guards`                                                         |
 | Funding legs that do not add up to the payment                                                                  | `payment_legs_sum_to_amount`, `05_payment_guards`                          |
 | A new refund beyond what refunds and lost disputes leave                                                        | `payment_refunds_within_amount`, which still records a refund already paid |
+| A payment lowered below what refunds and lost disputes returned                                                 | `payment_amount_vs_refunds`                                                |
 | A negative cached wallet balance                                                                                | `billing_account_wallet_nonnegative`, `08_organisation_guards`             |
 | A batched earning with no payout                                                                                | `expert_earnings_batched_has_payout`, `org_earnings_batched_has_payout`    |
 | Two confirmed sessions of one expert overlapping                                                                | `occurrence_no_confirmed_overlap`, `04_booking_guards`                     |

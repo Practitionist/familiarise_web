@@ -20,6 +20,7 @@ import { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   IllegalTransitionError,
@@ -73,6 +74,11 @@ import {
   PersonaSchema,
   memberRoleLabel,
 } from "@/lib/labels/org-labels";
+import {
+  MEMBER_EXPERT_SELECT,
+  memberExpertOf,
+} from "@/lib/data/org-members-query";
+import { readMemberPlaces } from "@/lib/data/org-member-places";
 
 const MemberStatusSchema = z.enum([
   "PENDING",
@@ -130,7 +136,7 @@ export async function GET(
         select: { id: true, name: true, email: true, image: true },
       },
       learnerProfile: { select: { id: true } },
-      expertProfile: { select: { id: true } },
+      expertProfile: { select: MEMBER_EXPERT_SELECT },
     },
   });
   if (!membership) {
@@ -149,15 +155,19 @@ export async function GET(
   // member list already hides them without `payouts.read`, and the detail
   // now matches it (MANAGER and SUPPORT read members, not their pay).
   const canSeePay = isSelf || hasOrgPermission(access.member, "payouts.read");
-  return NextResponse.json({
-    membership: canSeePay
-      ? membership
-      : {
-          ...membership,
-          payoutRecipient: undefined,
-          rateCardOverrideId: undefined,
-        },
-  });
+  const shaped = {
+    ...membership,
+    expertProfile: memberExpertOf(membership.expertProfile),
+    ...(!canSeePay && {
+      payoutRecipient: undefined,
+      rateCardOverrideId: undefined,
+    }),
+  };
+  // Another person's places are the seat roster: `programs.read` only.
+  const programs = hasOrgPermission(access.member, "programs.read")
+    ? await readMemberPlaces(membership.id)
+    : undefined;
+  return NextResponse.json({ membership: shaped, programs });
 }
 
 type MemberPatch = z.infer<typeof PatchBodySchema>;
@@ -267,8 +277,16 @@ async function auditMemberChange(
   }
 }
 
+/** A change of where an expert is paid needs a fresh sign-in; the transaction rolls back and answers `response`. */
+class StepUpRequiredError extends Error {
+  constructor(readonly response: NextResponse) {
+    super("Changing the payout recipient needs a fresh sign-in");
+  }
+}
+
 /** Maps a guard refusal or an `httpStatus`-tagged error onto the response. */
 function errorResponse(err: unknown): NextResponse | null {
+  if (err instanceof StepUpRequiredError) return err.response;
   if (err instanceof MembershipGuardError) {
     return NextResponse.json(
       {
@@ -600,6 +618,14 @@ export async function PATCH(
             current,
             transitions.personaEffects,
           );
+          // Asked for or a side effect of a persona change, as the payout routing door asks.
+          if (
+            otherData.payoutRecipient !== undefined &&
+            otherData.payoutRecipient !== current.payoutRecipient
+          ) {
+            const stale = requireFreshSession(access.session);
+            if (stale) throw new StepUpRequiredError(stale);
+          }
           const updated =
             Object.keys(otherData).length > 0
               ? await tx.orgMembership.update({

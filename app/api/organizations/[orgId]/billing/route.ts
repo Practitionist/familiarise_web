@@ -9,13 +9,18 @@
  * Shape (consumed by `BillingPageClient.fetchBilling`):
  *   {
  *     walletFrozen: boolean,
- *     walletFrozenReason: string | null,
  *     dunningSuspended: boolean,
  *     dunningSuspendedInvoiceNumber: string | null,
  *     fundingSource: FundingSource | null,
  *     monthToDate: { net: number, paymentCount: number },
  *     outstanding: { amount: number, invoiceCount: number },
+ *     nextToPay: { id, invoiceNumber, status, dueDate, amountPaise } | null,
+ *     creditUsedPaise: number | null,
  *     pendingCharges: { amount: number, paymentCount: number } | null,
+ *     walletLeftPaise: number,
+ *     walletHeldPaise: number,
+ *     disputePause: { walletPaise: number, invoiceNumbers: string[], awaitingAmount: boolean } | null,
+ *     memberPaid: boolean,
  *     paymentTermsDays: number,
  *     invoiceAddressProblem: string | null,
  *   }
@@ -23,10 +28,19 @@
  * `monthToDate` counts only the org's own rails (WALLET/INVOICE/LICENSE) — a
  * member's card payment tagged to the org is not its spend — net of SUCCEEDED refunds.
  *
- * `pendingCharges` is non-null only for INVOICE-funded orgs (where
- * Payment rows accrue with `billableToOrgInvoiceId = null` until the
- * monthly cron rolls them into an OrganizationInvoice). Its amount is net of
- * refund reversal legs, the same figure the credit-limit exposure reads.
+ * `outstanding` is what the unpaid invoices still owe, less credit notes and part
+ * payments: the figure the invoice list and the Pay button use. `nextToPay` is the
+ * one due first. `creditUsedPaise` is the exposure checkout holds against the limit.
+ *
+ * `pendingCharges` is non-null only for an org billed by invoice, which accrues
+ * until the monthly rollup; a licence accrues its extra sessions the same way.
+ * Its amount is net of refund reversal legs, as the credit-limit exposure is.
+ *
+ * `walletLeftPaise` is wallet money on an org that pays another way (a refund that
+ * came back later), and `memberPaid` keeps the pay-back list in reach after one.
+ *
+ * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputePause` why a lost one stops new bookings
+ * on the org's money: what is owed again, or that the bank has not said how much it took.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -39,6 +53,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { istDateKey, istMonthStart } from "@/lib/compliance/ist-period";
 import {
@@ -49,8 +64,19 @@ import {
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
-import { orgFundedPaymentWhere } from "@/lib/data/org-sponsored-seats";
-import { readUnbilledAccrualPaise } from "@/lib/payments/checkout/org-funding";
+import {
+  memberPaidPaymentWhere,
+  orgFundedPaymentWhere,
+} from "@/lib/data/org-sponsored-seats";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  heldForOpenDisputesPaise,
+  readDisputePause,
+} from "@/lib/payments/wallet-dispute";
+import {
+  readInvoiceExposurePaise,
+  readUnbilledAccrualPaise,
+} from "@/lib/payments/checkout/org-funding";
 
 export async function GET(
   _req: NextRequest,
@@ -67,8 +93,21 @@ export async function GET(
   const billingAccount = await prisma.billingAccount.findFirst({
     where: { ownerOrgId: orgId },
     // creditLimitPaise drives the INVOICE credit-limit visibility line.
-    select: { id: true, fundingSource: true, creditLimitPaise: true },
+    select: {
+      id: true,
+      fundingSource: true,
+      creditLimitPaise: true,
+      walletBalancePaise: true,
+    },
   });
+  const funding = billingAccount?.fundingSource ?? null;
+  const accrues = funding === "INVOICE" || funding === "LICENSE";
+  // Contract terms beyond the flat fee follow the role that reads contracts.
+  const readsTerms = hasOrgPermission(access.member, "contracts.read");
+  const readsMemberPaid = hasOrgPermission(
+    access.member,
+    "reimbursements.read",
+  );
 
   // Month-to-date is the IST calendar month.
   const startOfMonth = istMonthStart(istDateKey().slice(0, 7));
@@ -82,9 +121,11 @@ export async function GET(
   const [
     monthAgg,
     monthRefundAgg,
-    outstandingAgg,
+    unpaidInvoices,
     pendingAgg,
     pendingAccruedPaise,
+    creditUsedPaise,
+    memberPaid,
     licenseContract,
   ] = await Promise.all([
     prisma.payment.aggregate({
@@ -96,28 +137,49 @@ export async function GET(
       where: { status: "SUCCEEDED", payment: monthOrgSpend },
       _sum: { amountPaise: true },
     }),
-    prisma.organizationInvoice.aggregate({
+    prisma.organizationInvoice.findMany({
       where: {
         organizationId: orgId,
         status: { in: ["ISSUED", "OVERDUE"] },
       },
-      _sum: { totalPaise: true },
-      _count: { _all: true },
+      orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+      select: {
+        id: true,
+        invoiceNumber: true,
+        status: true,
+        dueDate: true,
+        totalPaise: true,
+      },
     }),
-    billingAccount?.fundingSource === "INVOICE"
+    accrues
       ? prisma.payment.aggregate({
           where: {
             organizationId: orgId,
-            billingAccountId: billingAccount.id,
             billableToOrgInvoiceId: null,
             paymentStatus: "SUCCEEDED",
+            legs: {
+              some: {
+                source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
+                amountPaise: { gt: 0 },
+              },
+            },
           },
           _count: { _all: true },
         })
       : Promise.resolve(null),
-    billingAccount?.fundingSource === "INVOICE"
-      ? readUnbilledAccrualPaise(prisma, orgId)
-      : Promise.resolve(0),
+    accrues ? readUnbilledAccrualPaise(prisma, orgId) : Promise.resolve(0),
+    funding === "INVOICE"
+      ? readInvoiceExposurePaise(prisma, orgId)
+      : Promise.resolve(null),
+    // Paying members back is the org's only record of it, so any row keeps the list.
+    funding === "PERSONAL" || !readsMemberPaid
+      ? Promise.resolve(funding === "PERSONAL" && readsMemberPaid)
+      : prisma.payment
+          .findFirst({
+            where: memberPaidPaymentWhere(orgId),
+            select: { id: true },
+          })
+          .then((row) => row !== null),
     // Surface the active LICENSE contract + its BillingSubscription for
     // the Annual License panel on /billing. T5 (#756 GS-1) wires the
     // contract create flow to atomically insert a BillingSubscription;
@@ -126,7 +188,7 @@ export async function GET(
     // LICENSE contracts (e.g. older fee-less ones alongside a newer one
     // that captured the fee) should show the one with the actual
     // commercial value, not whichever has the most recent effectiveFrom.
-    billingAccount?.fundingSource === "LICENSE"
+    funding === "LICENSE"
       ? prisma.contract.findFirst({
           where: {
             organizationId: orgId,
@@ -144,6 +206,8 @@ export async function GET(
                 model: true,
                 cycle: true,
                 flatFeePaise: true,
+                ratePerSeatPaise: true,
+                activeSeatCount: true,
                 currentCycleStart: true,
                 currentCycleEnd: true,
                 nextInvoiceAt: true,
@@ -154,6 +218,8 @@ export async function GET(
       : Promise.resolve(null),
   ]);
 
+  const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const next = unpaidInvoices.find((i) => (owed.get(i.id) ?? 0) > 0);
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
     select: {
@@ -184,14 +250,20 @@ export async function GET(
       : Promise.resolve(null),
   ]);
 
+  const disputePause = await readDisputePause(prisma, orgId);
+  const walletHeldPaise = await heldForOpenDisputesPaise(
+    prisma,
+    orgId,
+    billingAccount?.walletBalancePaise ?? 0,
+  );
+
   return NextResponse.json({
+    disputePause,
+    walletHeldPaise,
     walletFrozen,
-    walletFrozenReason: walletFrozen
-      ? "Wallet spend is paused pending a balance-reconciliation review."
-      : null,
     dunningSuspended: suspendingInvoice !== null,
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
-    fundingSource: billingAccount?.fundingSource ?? null,
+    fundingSource: funding,
     // null = unlimited (#777 §B credit-limit visibility).
     creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
     monthToDate: {
@@ -201,9 +273,22 @@ export async function GET(
       paymentCount: monthAgg._count._all,
     },
     outstanding: {
-      amount: sumPaise(outstandingAgg._sum.totalPaise),
-      invoiceCount: outstandingAgg._count._all,
+      amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
+      invoiceCount: unpaidInvoices.length,
     },
+    nextToPay: next
+      ? {
+          id: next.id,
+          invoiceNumber: next.invoiceNumber,
+          status: next.status,
+          dueDate: next.dueDate.toISOString(),
+          amountPaise: owed.get(next.id) ?? 0,
+        }
+      : null,
+    creditUsedPaise,
+    walletLeftPaise:
+      funding === "WALLET" ? 0 : (billingAccount?.walletBalancePaise ?? 0),
+    memberPaid,
     pendingCharges: pendingAgg
       ? {
           amount: pendingAccruedPaise,
@@ -227,6 +312,11 @@ export async function GET(
                 model: licenseContract.subscription.model,
                 cycle: licenseContract.subscription.cycle,
                 flatFeePaise: licenseContract.subscription.flatFeePaise,
+                ...(readsTerms && {
+                  ratePerSeatPaise:
+                    licenseContract.subscription.ratePerSeatPaise,
+                  activeSeatCount: licenseContract.subscription.activeSeatCount,
+                }),
                 currentCycleStart:
                   licenseContract.subscription.currentCycleStart.toISOString(),
                 currentCycleEnd:

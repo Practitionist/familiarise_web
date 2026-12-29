@@ -31,7 +31,7 @@ it("serves the same five sections to staff and admin; a section's admin-only tab
 
 it("resolves every section key, the audit log included, and nothing else", () => {
   for (const key of MONEY_TAB_KEYS) expect(findMoneyTab(key)?.key).toBe(key);
-  expect(findMoneyTab("audit")?.label).toBe("Audit log");
+  expect(findMoneyTab("audit")?.label).toBe("Activity log");
   expect(findMoneyTab("class-series")).toBeUndefined();
 });
 

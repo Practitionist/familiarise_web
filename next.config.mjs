@@ -459,6 +459,9 @@ const nextConfig = {
         hostname: "avatars.githubusercontent.com",
       },
       {
+        hostname: "media.licdn.com",
+      },
+      {
         hostname: "upload.wikimedia.org",
       },
       {
@@ -520,6 +523,38 @@ const nextConfig = {
       {
         source: "/use-cases/mentorship",
         destination: "/mentorship",
+        permanent: true,
+      },
+      // Old bookmarks named the inner view `tab`, which is `show` now; these come first.
+      ...[
+        ["recordings", "all", "appointments?tab=recordings&show=all"],
+        [
+          "newsletter",
+          "subscribers",
+          "announcements?tab=newsletter&show=subscribers",
+        ],
+      ].map(([from, tab, to]) => ({
+        source: `/dashboard/:tree(admin|staff)/${from}`,
+        has: [{ type: "query", key: "tab", value: tab }],
+        destination: `/dashboard/:tree/${to}`,
+        permanent: false,
+      })),
+      // Back-office pages that are now a tab of, or a page under, another one.
+      // Query strings carry over.
+      ...[
+        ["recordings", "appointments?tab=recordings"],
+        ["newsletter", "announcements?tab=newsletter"],
+        ["video-config", "maintenance?tab=calls"],
+        ["metrics", "support/figures"],
+      ].map(([from, to]) => ({
+        source: `/dashboard/:tree(admin|staff)/${from}`,
+        destination: `/dashboard/:tree/${to}`,
+        permanent: false,
+      })),
+      // Data permissions is a tab of the Activity log. Query strings carry over.
+      {
+        source: "/dashboard/organization/:orgId/consent",
+        destination: "/dashboard/organization/:orgId/audit/consent",
         permanent: true,
       },
     ];

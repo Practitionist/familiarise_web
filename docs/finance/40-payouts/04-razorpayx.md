@@ -3,7 +3,7 @@ title: RazorpayX payouts and account validation
 type: reference
 audience: engineers changing payout accounts or the bank rail
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # RazorpayX payouts and account validation
@@ -53,7 +53,7 @@ A validation that says `completed` has only finished. The account is valid only 
 
 **Erased experts.** The manual add and the ₹1 flow check that the expert is live before creating anything at RazorpayX, and every write of a bank answer takes the expert's payout lock and refuses an erased expert (410 `EXPERT_ERASED`), so a late answer never writes bank details back after an erasure. If an erasure commits while RazorpayX objects are being made, `retireVendorObjects` deactivates them, after queueing the step on the erasure request's vendor outbox so the retry sweep finishes it if RazorpayX does not answer.
 
-**Organisation accounts.** An Owner saves them through `PUT /api/organizations/[orgId]/payout-account` (`payouts.account.manage`, fresh session). Each save resets the account to `PENDING_VERIFICATION` and, when RazorpayX is configured and an IFSC is given, runs a penny drop; a `valid` answer, then or by webhook, moves it to `VERIFIED`. There is no name check against a PAN on this rail.
+**Organisation accounts.** An Owner saves them through `PUT /api/organizations/[orgId]/payout-account` (`payouts.account.manage`, fresh session). Each save resets the account to `PENDING_VERIFICATION` and, when RazorpayX is configured and an IFSC is given, runs a penny drop. Only that validation's answer, then or by webhook, moves it to `VERIFIED` or `FAILED_VERIFICATION`. There is no name check against a PAN on this rail.
 
 ## The holder name must match the PAN
 
@@ -116,7 +116,7 @@ Against a PAN name "Grace Anderson":
 
 The expert never sees the bank's registered name or the score. Every expert read goes through `expertAccountView` (`lib/data/expert-payout-setup.ts`), which drops both, shows the holder name only when the expert typed it, and adds a `nameReview` note. Sending ₹1 from the UPI app proves whichever account pays it, which is saved as its own account when it differs from the typed one. The note offers what can still be sent for an account under review: the ₹1 (a typed account whose name matches), the ₹1 or a cancelled cheque (a close or missing name that nobody has proven), or the cheque alone (no name, proven by ₹1). The wording lives in `payout-requirements.ts`. A refused account says only that the name could not be confirmed, because a refusal can come from a comma in the expert's own name (bank "SHARMA, AMIT" for PAN "Amit Sharma").
 
-An administrator lists accounts in `NEEDS_REVIEW` or `REFUSED` at `GET /api/admin/payout-accounts/name-checks` and decides one with `POST` (`payouts.manage`, step-up, reason, ops log row). Each listed account carries `evidenceVersion`, a stamp of the bank's name, the score and the PAN name. A decision sends it back and is refused with `NAME_CHECK_CHANGED` when the evidence moved, and with `PAN_NOT_CONFIRMED` when there is no confirmed name to decide against. The body is `payoutAccountId`, `decision` (`APPROVE` or `REFUSE`), `reviewedEvidenceVersion`, the reason and, for a document, `documentId` and `documentType` (`CANCELLED_CHEQUE` or `BANK_STATEMENT`). The document refusals are 422 `DOCUMENT_REQUIRED`, `DOCUMENT_TYPE_REQUIRED` and `DOCUMENT_NOT_FROM_ACCOUNT_CASE`.
+An administrator decides on the Bank accounts tab of Payouts. It lists accounts in `NEEDS_REVIEW` or `REFUSED` from `GET /api/admin/payout-accounts/name-checks` and decides one with `POST` (`payouts.manage`, step-up, reason, ops log row). Each listed account carries `evidenceVersion`, a stamp of the bank's name, the score and the PAN name. A decision sends it back and is refused with `NAME_CHECK_CHANGED` when the evidence moved, and with `PAN_NOT_CONFIRMED` when there is no confirmed name to decide against. The body is `payoutAccountId`, `decision` (`APPROVE` or `REFUSE`), `reviewedEvidenceVersion`, the reason and, for a document, `documentId` and `documentType` (`CANCELLED_CHEQUE` or `BANK_STATEMENT`). The document refusals are 422 `DOCUMENT_REQUIRED`, `DOCUMENT_TYPE_REQUIRED` and `DOCUMENT_NOT_FROM_ACCOUNT_CASE`.
 
 **An approval needs a document** unless the ₹1 proved control and the score is 60 or above. The CHECK `payout_account_name_approval_supported` holds the same rule, and `payout_account_name_approval_recorded` requires who and why. The document is a cancelled cheque or bank statement the expert uploaded to the support case opened for that account, and the administrator records which it is. A staff upload, or a file from another case, is refused, and a staff upload does not stop the page asking for the expert's own. The expert opens that case with "Send a cancelled cheque" (`POST /api/expert/payout-accounts/[id]/evidence-case`), and pressing it again returns the same open case. One limit is known: the support service reuses an open case of the same category, so an expert with an open PAN-mismatch case uploads into it, and the administrator still sees the file. Erasure replaces the decision's free text with `Erased` and keeps who decided, when and the case link.
 
@@ -137,15 +137,13 @@ Every way of proving an account once set `isVerified` from the bank's "active" a
 
 ## Answers that arrive late or twice
 
-An account whose answer is still to come waits on one validation, `PayoutAccount.pendingValidationId`, and only that validation's answer is written, whether it comes back synchronously or by webhook. A failed validation ends the wait too, and a redelivery writes nothing. Just after a wait begins the validation is read once (`applyAwaitedAnswerIfReady`), which covers a webhook that landed before the wait was recorded. If that read also fails, the account keeps waiting and "Check again" asks the bank afresh.
-
-"Check again" is the reverify action (`PATCH /api/expert/payout-accounts/[id]`). It never clears a wait before a replacement exists: it swaps the stamp it read for a reservation (`validation-reservation.ts`) by compare-and-set. A reverify that finds another's reservation under two minutes old, or that lost the compare-and-set, answers 409 `PAYOUT_ACCOUNT_CHANGED`. An older reservation belongs to a request that died and is taken over. If the bank call fails, the earlier stamp is put back (only ever a validation the bank issued) and read once. An account whose name an administrator decided answers `NAME_CHECK_DECIDED` and keeps the decision. Submitting the same details again is a new submission: it is re-scored, and an earlier decision is dropped.
+An account takes only the answer of the one validation it waits on, on both rails. How that holds, the bank's "no", the limit on "Check again" and the list of accounts with no answer are in [bank checks of a payout account](09-bank-checks-of-a-payout-account.md).
 
 ## Changing where the money goes
 
 Every submission of payout details, and every switch of the default account, starts a 48-hour wait. `payoutAccountHold()` refuses a payout during it, at batch creation and again at the send, so a payout already approved is not sent to details submitted since; its earnings return to a later batch. A payout goes only to the account recorded when it was created. The "your payout account changed" email, with a freeze link, is staged in the transaction that saves the account or moves the default (`stageAccountChangedNotice`), so a destination never changes without it; an email that fails to render leaves a `review:render_failed` row and never stops the change.
 
-- **Freeze.** The link opens `/dashboard/payouts/freeze`, and only its same-origin POST freezes every account of that payee. A frozen account is never paid, a new account inherits the freeze, and only an administrator lifts it (`POST /api/admin/payout-accounts/unfreeze`, step-up, reason).
+- **Freeze.** The link opens `/dashboard/payouts/freeze`, and only its same-origin POST freezes every account of that payee. A frozen account is never paid, a new account inherits the freeze, and only an administrator lifts it, on the Bank accounts tab of Payouts (`POST /api/admin/payout-accounts/unfreeze`, step-up, reason).
 - **Deleting** an account is refused while a payout is `PENDING`, `APPROVED` or `PROCESSING`, or while the account is frozen. Deleting the default promotes the newest other account, which then waits.
 - **A bank return** after completion, or a failure for a bad account, unverifies or freezes the destination; see [failed and lost payouts](07-failed-and-lost-payouts.md#failure-classes-and-what-each-one-does) and, for organisations, [organisation payouts](05-org-payouts-and-clawbacks.md#completion-failure-and-reversal).
 

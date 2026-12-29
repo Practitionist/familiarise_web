@@ -85,7 +85,7 @@ export const AUTH_ERROR_COPY = {
   ),
   CREDENTIAL_ACCOUNT_NOT_FOUND: entry(
     "This account has no password",
-    "You signed up with Google or GitHub, or through your organisation's SSO. Use that button instead.",
+    "You signed up with Google or LinkedIn, or through your organisation's SSO. Use that button instead.",
   ),
   USER_NOT_FOUND: entry(
     "We couldn't find that account",
@@ -94,7 +94,7 @@ export const AUTH_ERROR_COPY = {
   ),
   EMAIL_NOT_VERIFIED: entry(
     "Verify your email first",
-    "Enter the 6-digit code we emailed you. Used Google or GitHub? Verify this address with them first.",
+    "Enter the 6-digit code we emailed you. Used Google or LinkedIn? Verify this address with them first.",
     "resend-verification",
     undefined,
     true,
@@ -225,7 +225,7 @@ export const AUTH_ERROR_COPY = {
   ),
   SSO_REQUIRED: entry(
     "Use your organisation's sign-in",
-    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use the SSO button below.",
+    "Your organisation requires its own sign-in for this email, so password and Google sign-in are turned off. Use your organisation's sign-in instead.",
     "email",
     "switch-to-sso",
   ),
@@ -271,7 +271,23 @@ export const AUTH_ERROR_COPY = {
   // OAuth and SSO callbacks redirect with lowercase codes; lookup upper-cases them.
   ACCOUNT_NOT_LINKED: entry(
     "Reset your password to connect this account",
-    "An account with this email exists but its address isn't verified, so we can't connect Google or GitHub to it. Reset its password to prove the address is yours, then try again.",
+    "An account with this email exists but its address isn't verified, so we can't connect Google or LinkedIn to it. Reset its password to prove the address is yours, then try again.",
+    "forgot-password",
+  ),
+  LINK_FROM_SETTINGS: entry(
+    "Sign in the way you did before",
+    "An account with this email already exists. Sign in with your password or your usual button, then connect this one in your account settings. No password yet? Use Forgot password to set one.",
+    "sign-in",
+  ),
+  VERIFICATION_PASSWORD_REQUIRED: entry(
+    "Enter your password",
+    "Type the password you signed up with, next to the code.",
+    "password",
+  ),
+  VERIFICATION_PASSWORD_MISMATCH: entry(
+    "That isn't the password for this account",
+    "Use the password you chose when you signed up. If you didn't choose one, or can't remember it, reset it: that also verifies your email.",
+    "password",
     "forgot-password",
   ),
   UNABLE_TO_LINK_ACCOUNT: entry(
@@ -281,7 +297,7 @@ export const AUTH_ERROR_COPY = {
   ),
   ACCOUNT_ALREADY_LINKED_TO_DIFFERENT_USER: entry(
     "That account belongs to someone else",
-    "This Google or GitHub account is connected to a different Familiarise account. Sign in to that one instead.",
+    "This Google or LinkedIn account is connected to a different Familiarise account. Sign in to that one instead.",
     "sign-in",
   ),
   ACCOUNT_OWNERSHIP_CONFLICT: entry(
@@ -291,11 +307,11 @@ export const AUTH_ERROR_COPY = {
   ),
   EMAIL_DOES_NOT_MATCH: entry(
     "That account uses a different email",
-    "Use a Google or GitHub account with the same email address as your Familiarise account.",
+    "Use a Google or LinkedIn account with the same email address as your Familiarise account.",
   ),
   EMAIL_NOT_FOUND: entry(
     "Your provider didn't share an email address",
-    "Make an email address visible in your Google or GitHub settings, or sign up with email and password.",
+    "Make an email address visible in your Google or LinkedIn settings, or sign up with email and password.",
     "sign-up",
   ),
   ACCESS_DENIED: entry(

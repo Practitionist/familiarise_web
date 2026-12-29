@@ -2,7 +2,7 @@
 // the buyer country, read in its own transaction before any lock.
 
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
   type BookingMode,
@@ -22,7 +22,10 @@ import {
   type CheckoutQuoteTerms,
 } from "@/lib/payments/pricing/derive-checkout-amount";
 import { appointmentTypeToServiceType } from "@/lib/payments/tax/tax-engine";
-import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
+import {
+  currentGstRegime,
+  type GstRegime,
+} from "@/lib/payments/tax/gst-regime";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { normalizeDiscountCode } from "@/lib/payments/pricing/discount-code";
@@ -51,6 +54,59 @@ import {
   ownOpenOrderHolds,
 } from "@/lib/payments/checkout/order-reuse";
 import { CHECKOUT_PRE_COMMIT_TX_OPTIONS } from "@/lib/payments/checkout/request-deadline";
+
+/** A discount code as an order is priced with it: null when unknown, `lapsed` once it was turned off or ran out of time. */
+export async function readOrderDiscount(
+  db: Pick<PrismaLike, "discountCode">,
+  code: string,
+) {
+  const discount = await db.discountCode.findUnique({
+    where: { code: normalizeDiscountCode(code) },
+  });
+  if (!discount) return null;
+  const lapsed =
+    !discount.isActive ||
+    (discount.expiresAt !== null && new Date() > discount.expiresAt);
+  return { discount, lapsed };
+}
+
+/**
+ * Who brought this sale, and everything its amount is derived from except the code and the credit balance.
+ * The welcome terms are read as for an order with no code: the derivation drops them while a code applies.
+ */
+export async function resolveQuoteTerms(
+  db: PrismaLike,
+  order: {
+    basePaise: number;
+    gstRegime: GstRegime;
+    appointmentType: Parameters<typeof appointmentTypeToServiceType>[0];
+    buyerUserId: string;
+    expert: { id: string; userId: string } | null;
+    /** The signed own-link cookie. */
+    viaToken: string | null;
+    orgFunded: boolean;
+    useReferralCredits: boolean;
+  },
+) {
+  const attribution = await resolveCheckoutAttribution(db, {
+    buyerUserId: order.buyerUserId,
+    expertProfileId: order.expert?.id ?? null,
+    expertUserId: order.expert?.userId ?? null,
+    viaToken: order.viaToken,
+    orgFunded: order.orgFunded,
+    hasDiscountCode: false,
+  });
+  const quoteTerms: CheckoutQuoteTerms = {
+    basePaise: order.basePaise,
+    gstRegime: order.gstRegime,
+    serviceType: appointmentTypeToServiceType(order.appointmentType),
+    welcomeDiscount: attribution.welcomeDiscount,
+    creditCapBps: attribution.creditCapBps,
+    promoFeeBps: attribution.promoFeeBps,
+    useReferralCredits: order.useReferralCredits,
+  };
+  return { attribution, quoteTerms };
+}
 
 /**
  * Calculate final amount with discount and validate plan availability
@@ -410,15 +466,10 @@ export async function calculateAmountAndValidate(
     // then refuses with that total, so the buyer confirms it before any order exists.
     let discountDropped = false;
     if (validatedData.discountCode) {
-      const discount = await tx.discountCode.findUnique({
-        where: { code: normalizeDiscountCode(validatedData.discountCode) },
-      });
+      const found = await readOrderDiscount(tx, validatedData.discountCode);
+      const discount = found?.discount;
 
-      if (
-        discount &&
-        (!discount.isActive ||
-          (discount.expiresAt !== null && new Date() > discount.expiresAt))
-      ) {
+      if (found?.lapsed) {
         discountDropped = true;
       } else if (discount) {
         if (
@@ -463,25 +514,17 @@ export async function calculateAmountAndValidate(
     // The credit balance is still read lazily, only once the order clears the
     // redemption floor, so orders that cannot spend a credit keep it out of the
     // transaction's read set.
-    // The welcome terms are read as for an order with no code: the derivation drops them
-    // while a code applies, and the commit needs them to quote the order without its code.
-    const attribution = await resolveCheckoutAttribution(tx, {
-      buyerUserId: userId,
-      expertProfileId: plan.expertProfile?.id ?? null,
-      expertUserId: plan.expertProfile?.userId ?? null,
-      viaToken: referral?.viaToken ?? null,
-      orgFunded: referral?.orgFunded ?? false,
-      hasDiscountCode: false,
-    });
-    const quoteTerms: CheckoutQuoteTerms = {
+    // The commit needs the welcome terms to quote the order without its code.
+    const { attribution, quoteTerms } = await resolveQuoteTerms(tx, {
       basePaise: amount,
       gstRegime,
-      serviceType: appointmentTypeToServiceType(validatedData.appointmentType),
-      welcomeDiscount: attribution.welcomeDiscount,
-      creditCapBps: attribution.creditCapBps,
-      promoFeeBps: attribution.promoFeeBps,
+      appointmentType: validatedData.appointmentType,
+      buyerUserId: userId,
+      expert: plan.expertProfile ?? null,
+      viaToken: referral?.viaToken ?? null,
+      orgFunded: referral?.orgFunded ?? false,
       useReferralCredits: validatedData.useReferralCredits === true,
-    };
+    });
     const derived = await deriveCheckoutAmount({
       ...quoteTerms,
       discount: appliedDiscount,

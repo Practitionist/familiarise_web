@@ -4,11 +4,8 @@ import { memo, useId, useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Star } from "lucide-react";
 
-import {
-  ExpertFace,
-  jobLine,
-  sessionLength,
-} from "@/components/explore/ExpertMiniCard";
+import { ExpertFace } from "@/components/explore/ExpertMiniCard";
+import { jobLine, sessionLength } from "@/lib/explore/person-lines";
 import { WRAP } from "@/components/marketing/Section";
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { CompanyLogo } from "@/components/ui/company-logo";

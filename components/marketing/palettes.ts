@@ -10,5 +10,6 @@ export const PALETTES = {
   rose: { deep: "#b3173f", soft: "#ffe3e8", line: "#f2a5b5" },
   ink: { deep: "#2b0a2e", soft: "#ffd6ea", line: "#ff5fa8" },
   butter: { deep: "#1c1a17", soft: "#ffe27a", line: "#e0b92e" },
+  pine: { deep: "#0f4a36", soft: "#dcf3e6", line: "#9ad1b4" },
   business: { deep: "#6a1030", soft: "#f8eef1", line: "#d9c3ca" },
 } as const satisfies Record<string, Palette>;

@@ -8,7 +8,15 @@ import {
   type FormEvent,
   type ReactNode,
 } from "react";
-import { Check, Loader2, LogOut, UserRound, X } from "lucide-react";
+import {
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  LogOut,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,12 +33,15 @@ import * as Sentry from "@sentry/nextjs";
 import { authClient, useSession } from "@/lib/auth-client";
 import { AUTH_PROVIDERS, type AuthProviderId } from "@/lib/auth-providers";
 import { PROVIDER_ICONS } from "@/components/auth/auth-icons";
+import { useConfiguredSocialProviders } from "@/components/auth/social-providers-context";
 import { signInHref, signOutEverywhere } from "@/lib/auth/sign-out";
 import {
   humanizeAuthError,
   normalizeAuthErrorCode,
 } from "@/lib/labels/auth-errors";
 import { withReauth } from "@/lib/auth/reauth-client";
+import { replaceUrl } from "@/lib/navigation/history";
+import { ForgotCurrentPassword } from "./ForgotCurrentPassword";
 
 const MIN_PASSWORD_LENGTH = 8;
 
@@ -84,13 +95,19 @@ interface PasswordErrors {
 }
 
 /** From the retired `/settings/change-password` page (#1527 §14). */
-export function PasswordSection() {
+export function PasswordSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [errors, setErrors] = useState<PasswordErrors>({});
   const [isSaving, setIsSaving] = useState(false);
+  const [shown, setShown] = useState(false);
 
   const reset = () => {
     setCurrent("");
@@ -178,9 +195,9 @@ export function PasswordSection() {
 
   return (
     <Section
-      title="Password"
-      description="The password you sign in with."
-      variant="card"
+      title={bare ? undefined : "Password"}
+      description="Your other devices are signed out when you save."
+      variant={bare ? "plain" : "card"}
     >
       <form onSubmit={submit} className="space-y-4">
         {(
@@ -195,7 +212,7 @@ export function PasswordSection() {
             ["next", "New password", next, setNext, "new-password"],
             [
               "confirm",
-              "Confirm new password",
+              "New password again",
               confirm,
               setConfirm,
               "new-password",
@@ -206,7 +223,7 @@ export function PasswordSection() {
             <Label htmlFor={`password-${key}`}>{label}</Label>
             <Input
               id={`password-${key}`}
-              type="password"
+              type={shown ? "text" : "password"}
               autoComplete={autoComplete}
               value={value}
               onChange={(e) => setValue(e.target.value)}
@@ -214,6 +231,13 @@ export function PasswordSection() {
               {...invalidProps(errors[key], `password-${key}-error`)}
             />
             <FieldError id={`password-${key}-error`} message={errors[key]} />
+            {key === "current" && <ForgotCurrentPassword />}
+            {key === "next" && (
+              <p className="text-sm text-muted-foreground">
+                At least {MIN_PASSWORD_LENGTH} characters. A few words together
+                are easy to remember.
+              </p>
+            )}
           </div>
         ))}
         {/* A refusal that belongs to no single input — a save that failed, a
@@ -221,6 +245,20 @@ export function PasswordSection() {
             `FieldError` (and the same `data-field-error` hook the
             scroll-to-first-error helper looks for) so it is announced and
             focusable in the same way as a field sentence. */}
+        <Button
+          type="button"
+          variant="ghost"
+          className="h-11 px-2"
+          aria-pressed={shown}
+          onClick={() => setShown(!shown)}
+        >
+          {shown ? (
+            <EyeOff aria-hidden className="mr-2 h-4 w-4" />
+          ) : (
+            <Eye aria-hidden className="mr-2 h-4 w-4" />
+          )}
+          {shown ? "Hide passwords" : "Show passwords"}
+        </Button>
         <FieldError message={errors.form} />
         <SettingsSaveBar
           isSaving={isSaving}
@@ -292,7 +330,12 @@ function formatLastActive(iso: string): string {
 /** Why the device list failed to load — the UI says different things. */
 type SessionsLoadError = "signed-out" | "retryable";
 
-export function SessionsSection() {
+export function SessionsSection({
+  bare = false,
+}: Readonly<{
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
   const { toast } = useToast();
   const [sessions, setSessions] = useState<DeviceSession[] | null>(null);
   const [total, setTotal] = useState(0);
@@ -514,7 +557,7 @@ export function SessionsSection() {
         </p>
         <Button
           variant="outline"
-          size="sm"
+          className="h-10"
           onClick={() => {
             window.location.href = "/auth/signin";
           }}
@@ -529,7 +572,7 @@ export function SessionsSection() {
         <p className="text-sm text-muted-foreground">
           We couldn&apos;t load your sessions.
         </p>
-        <Button variant="outline" size="sm" onClick={() => void load()}>
+        <Button variant="outline" className="h-10" onClick={() => void load()}>
           Retry
         </Button>
       </div>
@@ -557,7 +600,7 @@ export function SessionsSection() {
             {!s.isCurrent && (
               <Button
                 variant="ghost"
-                size="sm"
+                className="h-10"
                 onClick={() => setPendingRevoke(s)}
               >
                 Sign out
@@ -569,7 +612,7 @@ export function SessionsSection() {
           <li className="pt-3">
             <Button
               variant="ghost"
-              size="sm"
+              className="h-10"
               disabled={isLoading}
               onClick={() => void loadMore()}
             >
@@ -583,9 +626,9 @@ export function SessionsSection() {
 
   return (
     <Section
-      title="Sessions"
+      title={bare ? undefined : "Sessions"}
       description="Every device signed in to your account. Signed in somewhere you don't recognize? End that session."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       {sessionsBody}
       <div className="mt-4 flex flex-wrap gap-2">
@@ -593,7 +636,7 @@ export function SessionsSection() {
           trigger={
             <Button
               variant="outline"
-              size="sm"
+              className="h-10"
               disabled={isLoading || total < 2}
             >
               <LogOut className="mr-1.5 h-4 w-4" />
@@ -608,7 +651,7 @@ export function SessionsSection() {
         />
         <ConfirmDialog
           trigger={
-            <Button variant="outline" size="sm">
+            <Button variant="outline" className="h-10">
               <LogOut className="mr-1.5 h-4 w-4" />
               Sign out everywhere, this device too
             </Button>
@@ -655,7 +698,13 @@ interface LinkedAccount {
  */
 export function ConnectedAccountsSection({
   returnHref,
-}: Readonly<{ returnHref: string }>) {
+  bare = false,
+}: Readonly<{
+  returnHref: string;
+  /** Inside a settings row that already names it: no card and no title. */
+  bare?: boolean;
+}>) {
+  const configured = useConfiguredSocialProviders();
   const { toast } = useToast();
   const { data: session } = useSession();
   const [accounts, setAccounts] = useState<LinkedAccount[]>([]);
@@ -676,6 +725,38 @@ export function ConnectedAccountsSection({
   useEffect(() => {
     void load();
   }, [load]);
+
+  const showLinkFailure = useCallback(
+    (error: unknown) => {
+      const { title, description } = humanizeAuthError("signin", error);
+      toast({ title, description, variant: "destructive" });
+    },
+    [toast],
+  );
+
+  // A refused connection comes back here with its code in the address.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const code = url.searchParams.get("error");
+    if (!code) return;
+    showLinkFailure({ code });
+    url.searchParams.delete("error");
+    url.searchParams.delete("error_description");
+    replaceUrl(`${url.pathname}${url.search}${url.hash}`);
+  }, [showLinkFailure]);
+
+  const connect = async (provider: AuthProviderId) => {
+    try {
+      const { error } = await authClient.linkSocial({
+        provider,
+        callbackURL: returnHref,
+        errorCallbackURL: returnHref,
+      });
+      if (error) showLinkFailure(error);
+    } catch {
+      showLinkFailure({ status: 0 });
+    }
+  };
 
   // BetterAuth 1.7 selects the account by its local row id (from
   // listAccounts), not by provider.
@@ -701,14 +782,19 @@ export function ConnectedAccountsSection({
   };
 
   const hasPassword = accounts.some((a) => a.provider === "credential");
+  // One no longer configured stays listed while it is linked, so it can be disconnected.
+  const providers = AUTH_PROVIDERS.filter(
+    ({ id }) =>
+      configured.includes(id) || accounts.some((a) => a.provider === id),
+  );
   // The last way in cannot be removed, or the account would be unreachable.
   const canUnlink = accounts.length > 1;
 
   return (
     <Section
-      title="Connected accounts"
+      title={bare ? undefined : "Connected accounts"}
       description="Signing in with any connected provider opens this same account."
-      variant="card"
+      variant={bare ? "plain" : "card"}
     >
       {isLoading ? (
         <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
@@ -730,7 +816,7 @@ export function ConnectedAccountsSection({
               <StatusBadge label="Connected" tone="success" size="sm" />
             </li>
           )}
-          {AUTH_PROVIDERS.map((provider) => {
+          {providers.map((provider) => {
             const Icon = PROVIDER_ICONS[provider.id];
             const linkedAccount = accounts.find(
               (a) => a.provider === provider.id,
@@ -754,7 +840,7 @@ export function ConnectedAccountsSection({
                         trigger={
                           <Button
                             variant="ghost"
-                            size="sm"
+                            className="h-10"
                             aria-label={`Disconnect ${provider.label}`}
                           >
                             <X className="h-4 w-4" />
@@ -771,13 +857,8 @@ export function ConnectedAccountsSection({
                 ) : (
                   <Button
                     variant="outline"
-                    size="sm"
-                    onClick={() =>
-                      void authClient.linkSocial({
-                        provider: provider.id as AuthProviderId,
-                        callbackURL: returnHref,
-                      })
-                    }
+                    className="h-10"
+                    onClick={() => void connect(provider.id)}
                   >
                     <Check className="mr-1.5 h-4 w-4" />
                     Connect

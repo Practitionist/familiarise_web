@@ -67,6 +67,8 @@ export async function purgePlanSurfaces(
     ...new Set(list.map((p) => p.organizationId).filter(Boolean)),
   ] as string[];
   if (orgIds.length === 0) return;
+  // The directory says what each organisation offers and what a call costs.
+  revalidatePath(ORGANISATIONS_DIRECTORY);
   // Loaded lazily so the client bundle that imports this module never pulls the database client.
   const orgs = await import("@/lib/prisma")
     .then(({ default: prisma }) =>

@@ -133,6 +133,7 @@ async function releasePreMintedSeat(
     await releaseSupersededHolds({
       userId,
       paymentIds: rows.map((row) => row.id),
+      paymentIntents: intents,
     });
   }
 }

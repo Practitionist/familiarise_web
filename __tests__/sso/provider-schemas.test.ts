@@ -110,15 +110,23 @@ describe("generateProviderId", () => {
 
 describe("sso_provider_id_not_reserved", () => {
   test("the DB CHECK lists exactly RESERVED_PROVIDER_IDS", () => {
-    const sql = fs.readFileSync(
-      path.join(process.cwd(), "prisma/sql/check-constraints.sql"),
-      "utf8",
-    );
-    const match =
-      /"sso_provider_id_not_reserved"\s+CHECK \(lower\(btrim\("providerId"\)\) NOT IN \(([^)]*)\)\)/.exec(
-        sql,
-      );
-    expect(match).not.toBeNull();
+    const root = path.join(process.cwd(), "prisma/migrations");
+    const history = fs
+      .readdirSync(root, { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort()
+      .map((dir) =>
+        fs.readFileSync(path.join(root, dir, "migration.sql"), "utf8"),
+      )
+      .join("\n");
+    // The last definition in the history is the one the database holds.
+    const match = [
+      ...history.matchAll(
+        /"sso_provider_id_not_reserved"\s+CHECK \(lower\(btrim\("providerId"\)\) NOT IN \(([^)]*)\)\)/g,
+      ),
+    ].at(-1);
+    expect(match).toBeDefined();
     const inSql = [...(match?.[1] ?? "").matchAll(/'([^']+)'/g)].map(
       (m) => m[1],
     );

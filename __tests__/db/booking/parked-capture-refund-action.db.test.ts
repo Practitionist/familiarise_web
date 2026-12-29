@@ -325,7 +325,7 @@ it("one click refunds the ₹500, the processed webhook closes the row in the ad
   // Until the gateway says processed, the row stays listed as pending with its button disabled.
   expect(await listedFor(payment.id)).toEqual([
     expect.objectContaining({
-      state: "Refund of ₹500.00 pending at the gateway",
+      state: "Refund of ₹500.00 on its way at Razorpay",
       action: expect.objectContaining({ step: "waiting" }),
     }),
   ]);
@@ -602,7 +602,7 @@ describe("one console attempt at a time", () => {
 
     expect(await listedFor(payment.id)).toEqual([
       expect.objectContaining({
-        state: "Refund of ₹500.00 pending at the gateway",
+        state: "Refund of ₹500.00 on its way at Razorpay",
         action: expect.objectContaining({ step: "waiting" }),
       }),
     ]);
@@ -610,7 +610,7 @@ describe("one console attempt at a time", () => {
     expect(await listedFor(payment.id)).toEqual([
       expect.objectContaining({
         state:
-          "Refund of ₹500.00 got no answer from the gateway; sending it again cannot refund twice",
+          "Refund of ₹500.00 got no answer from Razorpay; sending it again cannot refund twice",
         action: expect.objectContaining({
           step: "resend_attempt",
           heldText: "₹500.00",
@@ -639,7 +639,7 @@ describe("one console attempt at a time", () => {
 
     expect(await listedFor(payment.id)).toEqual([
       expect.objectContaining({
-        state: "Refund of ₹100.00 pending at the gateway",
+        state: "Refund of ₹100.00 on its way at Razorpay",
         action: expect.objectContaining({ step: "waiting" }),
       }),
     ]);

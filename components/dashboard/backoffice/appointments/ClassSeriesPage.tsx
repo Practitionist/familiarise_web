@@ -30,7 +30,7 @@ export function ClassSeriesPage({
   const next = view.upcoming[0];
 
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
         breadcrumbs={[
           recordListCrumb(

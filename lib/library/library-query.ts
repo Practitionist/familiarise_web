@@ -1,8 +1,8 @@
 /**
  * The Library list contract (Documents · Recordings) shared by the server
  * reads and the client browser. Pure: no prisma, so client components import
- * it. One page is a page of sessions (appointments), each carrying its rows,
- * so the grouped and the flat view page the same way.
+ * it. One page is a page of bookings, each carrying its rows; the sort
+ * runs over every matching booking before the page is cut.
  */
 
 import type { OrgRole, MemberStatus } from "@prisma/client";
@@ -33,6 +33,19 @@ export const LIBRARY_KIND_LABEL: Record<LibraryKind, string> = {
   WEBINAR: "Webinar",
   CLASS: "Class",
 };
+
+/** Filter chips. */
+export const LIBRARY_KIND_PLURAL: Record<LibraryKind, string> = {
+  CONSULTATION: "Consultations",
+  MENTORSHIP: "Mentorships",
+  TRIAL: "Trials",
+  WEBINAR: "Webinars",
+  CLASS: "Classes",
+};
+
+/** Newest and oldest go by a booking's latest session or file; person by the other side's name. */
+export const LIBRARY_SORTS = ["newest", "oldest", "person"] as const;
+export type LibrarySort = (typeof LIBRARY_SORTS)[number];
 
 /** Document thread filters, relative to the viewer. */
 export const LIBRARY_DOC_STATUSES = [
@@ -66,13 +79,16 @@ export const LIBRARY_PAGE_SIZE = 10;
 export interface LibraryQuery {
   q: string;
   kind: LibraryKind | null;
-  /** Inclusive calendar days, `YYYY-MM-DD` (UTC). */
+  /** Inclusive calendar days in `zone`, `YYYY-MM-DD`. */
   from: string | null;
   to: string | null;
+  /** The viewer's zone. */
+  zone: string;
   source: DocumentSource | null;
   /** The other person on the booking (user id). */
   person: string | null;
   status: LibraryDocStatus | null;
+  sort: LibrarySort;
   page: number;
 }
 
@@ -82,7 +98,7 @@ function oneOf<T extends string>(list: readonly T[], raw: string | null) {
   return list.includes(raw as T) ? (raw as T) : null;
 }
 
-/** URL filters that change which Library page is read (`view` and `scope` do not). */
+/** URL settings that change which Library page is read (`scope` is a fixed param). */
 export const LIBRARY_READ_FILTERS = [
   "kind",
   "from",
@@ -90,6 +106,7 @@ export const LIBRARY_READ_FILTERS = [
   "source",
   "person",
   "status",
+  "sort",
 ] as const;
 
 /** The read's query string; the client's query key ends with it, so a server seed builds it here too. */
@@ -116,6 +133,8 @@ export function libraryQueryString(
 /** Lenient parse: an unknown value is dropped, never a 400. */
 export function parseLibraryQuery(
   get: (key: string) => string | null,
+  /** Only the from and to days read it, so a read without dates may leave it out. */
+  zone = "UTC",
 ): LibraryQuery {
   const day = (raw: string | null) =>
     raw && DAY.test(raw) && !Number.isNaN(Date.parse(raw)) ? raw : null;
@@ -125,9 +144,11 @@ export function parseLibraryQuery(
     kind: oneOf(LIBRARY_KINDS, get("kind")),
     from: day(get("from")),
     to: day(get("to")),
+    zone,
     source: oneOf(DOCUMENT_SOURCES, get("source")),
     person: /^[\w-]{1,64}$/.test(get("person") ?? "") ? get("person") : null,
     status: oneOf(LIBRARY_DOC_STATUSES, get("status")),
+    sort: oneOf(LIBRARY_SORTS, get("sort")) ?? "newest",
     page: Number.isFinite(page) && page >= 1 ? page : 1,
   };
 }
@@ -151,10 +172,11 @@ export function libraryScopeFor(
  * The Everyone view is counts only, so no free text, person or source may
  * narrow it: a match on a file name, a recording title or a participant would
  * confirm content the view never shows. Kind, dates and status stay: the rows
- * and counts display them.
+ * and counts display them. A person sort would order rows by a hidden name.
  */
 export function everyoneLibraryQuery(query: LibraryQuery): LibraryQuery {
-  return { ...query, q: "", person: null, source: null };
+  const sort = query.sort === "person" ? "newest" : query.sort;
+  return { ...query, q: "", person: null, source: null, sort };
 }
 
 /** The Everyone view is counts only, so it offers no source filter. */
@@ -216,6 +238,10 @@ export interface LibraryDocument {
   needsYou: boolean;
   /** Worded like the status filter that returns this row. */
   chip: { label: string; tone: Tone };
+  /** What the viewer's turn asks of them; null when there is nothing to do. */
+  action: "review" | "upload_version" | null;
+  /** Who wrote the review notes: "Your note" or "Angela's note". */
+  noteBy: string;
   removalRequested: boolean;
   latest: {
     id: string;
@@ -307,6 +333,8 @@ export interface LibraryTimeline {
   sessionCount: number;
   firstSessionAt: string | null;
   lastSessionAt: string | null;
+  /** A class batch or mentorship: whether its sessions are to come, under way or over; null for other bookings. */
+  phase: "not_started" | "running" | "finished" | null;
   retention: LibraryRetention | null;
   moreUpcoming: number;
 }
@@ -329,20 +357,45 @@ export interface LibraryGroup<F> {
 
 export interface LibraryPage<F> {
   groups: LibraryGroup<F>[];
-  /** Sessions matching the filters, not files. */
+  /** Bookings shown under the filters, not files. */
   total: number;
+  /** Set when only the newest this-many bookings were read, so older ones are left out. */
+  cappedAt?: number;
   page: number;
   pageSize: number;
   facets?: { people: { id: string; name: string }[] };
 }
 
-/** The flat view: every file of the page's sessions, tagged with its session. */
-export function flattenLibrary<F extends { id: string }>(
-  groups: LibraryGroup<F>[],
-): (F & { session: LibrarySession })[] {
-  return groups.flatMap((g) =>
-    g.files.map((file) => ({ ...file, session: g.session })),
-  );
+/** What a booking is sorted and grouped by. */
+export interface LibraryFacts {
+  /** ISO time of its latest session or file. */
+  activity: string | null;
+  /** The other person's name; null for a group or a counts-only view. */
+  person: string | null;
+}
+
+function byFacts(sort: LibrarySort) {
+  return (a: LibraryFacts, b: LibraryFacts): number => {
+    const x = a.activity ?? "";
+    const y = b.activity ?? "";
+    if (sort === "oldest") return x.localeCompare(y);
+    if (sort === "person" && a.person !== b.person) {
+      if (a.person === null) return 1;
+      if (b.person === null) return -1;
+      return a.person.localeCompare(b.person);
+    }
+    return y.localeCompare(x);
+  };
+}
+
+/** Orders every matching booking, before the page is cut. */
+export function arrangeLibrary<T>(
+  items: readonly T[],
+  factsOf: (item: T) => LibraryFacts,
+  { sort }: Pick<LibraryQuery, "sort">,
+): T[] {
+  const compare = byFacts(sort);
+  return [...items].sort((a, b) => compare(factsOf(a), factsOf(b)));
 }
 
 /** The shared thread order, read off a Library row. */

@@ -5,6 +5,7 @@
 
 import type { DisputeStatus } from "@prisma/client";
 
+import type { DisputeReceipt } from "@/lib/backoffice/money-list-schemas";
 import type { BookingRef } from "@/lib/data/booking-title";
 
 /**
@@ -23,7 +24,8 @@ export interface DisputeDetails {
   status: DisputeStatus;
   reason: string | null;
   paymentGateway: string;
-  paymentId: string;
+  /** Null when the dispute is about an organisation's money or a payment we hold. */
+  paymentId: string | null;
   dueAt: string | null;
   isChargeRefundable: boolean;
   /** Present only for viewers holding `disputes.manage`. */
@@ -33,6 +35,23 @@ export interface DisputeDetails {
   assignedTo: { id: string; name: string } | null;
   createdAt: string;
   updatedAt: string;
+  /** What the bank took; null while the dispute is open or the figure is missing. */
+  deductedAmountPaise: number | null;
+  /** Wallet money no booking may spend until we know what the bank took. */
+  walletHeldPaise: number;
+  /** What the organisation still owes after a lost top-up. */
+  walletOwedPaise: number;
+  /** Fees the bank charged past the first round. */
+  fees: Array<{
+    id: string;
+    phase: "PRE_ARBITRATION" | "ARBITRATION";
+    amountPaise: number;
+    reversedAt: string | null;
+    /** The expert or the organisation that pays it; null when we do. */
+    paidBy: string | null;
+    paidByOrganisation: boolean;
+  }>;
+  receipt: DisputeReceipt | null;
   payment: {
     id: string;
     paymentIntent: string;

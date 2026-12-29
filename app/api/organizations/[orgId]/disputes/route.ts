@@ -6,6 +6,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { readDisputeFigures } from "@/lib/payments/wallet-dispute";
 import {
   SETTLEMENT_CURRENCY,
   withSettlementCurrency,
@@ -39,18 +40,24 @@ export async function GET(
   }
   const q = parsed.data;
   const scope = {
-    payment: {
-      OR: [
-        { organizationId: orgId },
-        { hostOrganizationId: orgId },
-        { organizationEarnings: { some: { organizationId: orgId } } },
-      ],
-    },
+    OR: [
+      { organizationId: orgId },
+      {
+        payment: {
+          OR: [
+            { organizationId: orgId },
+            { hostOrganizationId: orgId },
+            { organizationEarnings: { some: { organizationId: orgId } } },
+          ],
+        },
+      },
+    ],
   } satisfies Prisma.DisputeWhereInput;
   const where = { ...scope, ...(q.status && { status: q.status }) };
   const [disputes, total, allCount, openCount, lostAmounts] = await Promise.all(
     [
       prisma.dispute.findMany({
+        relationLoadStrategy: "join",
         where,
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: q.limit,
@@ -64,6 +71,10 @@ export async function GET(
           dueAt: true,
           createdAt: true,
           updatedAt: true,
+          organizationId: true,
+          invoiceReceipt: {
+            select: { invoice: { select: { invoiceNumber: true } } },
+          },
           payment: {
             select: {
               id: true,
@@ -90,8 +101,26 @@ export async function GET(
     ],
   );
 
+  const figuresOf = disputes.some((d) => !d.payment)
+    ? await readDisputeFigures(prisma, orgId)
+    : () => ({ walletHeldPaise: 0, walletOwedPaise: 0 });
+
   return NextResponse.json({
-    data: disputes.map(({ payment, reason, ...dispute }) => {
+    data: disputes.map(({ payment, reason, ...row }) => {
+      const { organizationId: payer, invoiceReceipt, ...dispute } = row;
+      const ownMoney = {
+        ...withSettlementCurrency(dispute),
+        ...figuresOf(dispute),
+        invoiceNumber: invoiceReceipt?.invoice.invoiceNumber ?? null,
+      };
+      if (!payment) {
+        return {
+          ...ownMoney,
+          reason: payer === orgId ? reason : null,
+          payment: null,
+          relationship: invoiceReceipt ? "INVOICE" : "WALLET_TOP_UP",
+        };
+      }
       const buyer = payment.organizationId === orgId;
       const host =
         payment.hostOrganizationId === orgId ||
@@ -99,7 +128,7 @@ export async function GET(
       let relationship = "HOST";
       if (buyer) relationship = host ? "BUYER_AND_HOST" : "BUYER";
       return {
-        ...withSettlementCurrency(dispute),
+        ...ownMoney,
         reason: buyer ? reason : null,
         payment: buyer ? { id: payment.id } : null,
         relationship,

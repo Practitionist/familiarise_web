@@ -48,7 +48,7 @@ export function TimelineStrip({ events }: { events: TimelineEvent[] }) {
               </p>
               {event.at && (
                 <p className="text-xs text-muted-foreground tabular-nums">
-                  {format(event.at, "EEE d MMM, HH:mm")}
+                  {format(event.at, "EEE d MMM, h:mm a")}
                 </p>
               )}
             </div>

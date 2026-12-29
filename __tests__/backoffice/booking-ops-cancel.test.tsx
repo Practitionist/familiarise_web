@@ -110,7 +110,7 @@ async function openCancel(typeWord = true) {
     await screen.findByRole("button", { name: "Cancel booking" }),
   );
   fireEvent.change(
-    await screen.findByLabelText("Reason (kept in the audit log)"),
+    await screen.findByLabelText("Reason (kept in the activity log)"),
     { target: { value: "Expert left the platform" } },
   );
   if (typeWord)
@@ -188,6 +188,15 @@ describe("BookingOpsPanel platform cancel", () => {
       confirm: "CANCEL",
       reason: "Expert left the platform",
     });
+  });
+
+  it("tells staff that an ended plan session waits for its result and is not in the figure", async () => {
+    serve(view(), { ...QUOTE, sessionsAwaitingResult: 1 });
+    renderPanel();
+    await openCancel(false);
+    expect(
+      await screen.findByText(/1 session has ended and waits for its result/),
+    ).toHaveTextContent(`Refunds ${formatCurrencyAmount(250_000, "INR")}`);
   });
 
   it("names the seats support decides on a whole-event cancel", async () => {

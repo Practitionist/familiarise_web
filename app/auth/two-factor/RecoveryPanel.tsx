@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { Button } from "@/components/ui/button";
+import { AUTH_LINK, AUTH_PRIMARY } from "@/components/auth/auth-styles";
 import { authClient } from "@/lib/auth-client";
 import { TWO_FACTOR_RECOVERY_REQUEST_PATH } from "@/lib/auth/two-factor-recovery-contract";
 import {
@@ -54,36 +54,28 @@ export function RecoveryPanel({
 
   if (!open) {
     return (
-      <button
-        type="button"
-        className="font-medium text-zinc-300 underline-offset-4 hover:text-white hover:underline"
-        onClick={() => setOpen(true)}
-      >
+      <button type="button" className={AUTH_LINK} onClick={() => setOpen(true)}>
         Can&apos;t use your authenticator or backup codes?
       </button>
     );
   }
   return (
-    <div className="w-full space-y-3 rounded-md border border-zinc-800 p-4 text-zinc-300">
+    <div className="my-2 w-full space-y-3 rounded-2xl border border-zinc-200 bg-zinc-50 p-5">
       <p>
         Administrators can get a one-time recovery link by email. It removes
         your authenticator, backup codes and passkeys and signs you out
         everywhere; you keep your password and set up a new authenticator.
       </p>
       <p>Staff: ask an administrator to reset your two-factor.</p>
-      <Button
+      <button
         type="button"
-        className="w-full bg-white text-black hover:bg-white/90"
+        className={AUTH_PRIMARY}
         disabled={busy}
         onClick={() => void request()}
       >
         {busy ? "Sending…" : "Email me a recovery link"}
-      </Button>
-      {answer ? (
-        <p role="status" className="text-zinc-200">
-          {answer}
-        </p>
-      ) : null}
+      </button>
+      {answer ? <p role="status">{answer}</p> : null}
     </div>
   );
 }

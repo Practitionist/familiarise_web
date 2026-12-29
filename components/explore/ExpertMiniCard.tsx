@@ -7,6 +7,7 @@ import Link from "next/link";
 
 import { BuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
+import { jobLine, sessionLength } from "@/lib/explore/person-lines";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 import type { IExpertCardData } from "@/types/expert";
 import { cn } from "@/utils/tailwind";
@@ -21,21 +22,6 @@ function initials(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const last = words.length > 1 ? words.at(-1) : "";
   return `${words[0]?.[0] ?? ""}${last?.[0] ?? ""}`.toUpperCase();
-}
-
-export function jobLine(job: {
-  title: string;
-  company: string;
-  isCurrent: boolean;
-}): string {
-  const line = `${job.title}, ${job.company}`;
-  return job.isCurrent ? line : `Formerly ${line}`;
-}
-
-export function sessionLength(hours: number): string {
-  const minutes = Math.round(hours * 60);
-  if (minutes < 60 || minutes % 60 !== 0) return `${minutes} min`;
-  return minutes === 60 ? "1 hour" : `${minutes / 60} hours`;
 }
 
 /** The photo, or the person's initials when there is none. Size it with `className`. */

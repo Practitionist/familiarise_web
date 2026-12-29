@@ -1,8 +1,7 @@
-import type { OrgDirectoryType, OrgSizeBucket } from "@prisma/client";
+import type { OrgDirectoryType } from "@prisma/client";
 
 import {
   appendList,
-  parseBooleanParam,
   parseEnumListParam,
   parseEnumParam,
   parseNullableEnumParam,
@@ -11,8 +10,9 @@ import {
 } from "@/lib/explore/filter-codec";
 import {
   DEFAULT_ORGANISATION_FILTERS,
+  ORG_BOOKABLE,
+  ORG_SORT_OPTIONS,
   type IOrganisationFilters,
-  type OrgCapabilityFilter,
   type OrgSortOption,
 } from "@/lib/explore/organisation-types";
 
@@ -24,47 +24,31 @@ export const ORG_DIRECTORY_TYPES = [
   "OTHER",
 ] as const satisfies readonly OrgDirectoryType[];
 
-export const ORG_SIZE_BUCKETS = [
-  "SMALL_1_50",
-  "MEDIUM_51_200",
-  "LARGE_201_1000",
-  "ENTERPRISE_1000_PLUS",
-] as const satisfies readonly OrgSizeBucket[];
-
-export const ORG_CAPABILITIES = [
-  "host",
-  "sponsor",
-  "hybrid",
-] as const satisfies readonly OrgCapabilityFilter[];
-
-export const ORG_SORT_OPTIONS = [
-  "nameAsc",
-  "nameDesc",
-  "expertsDesc",
-  "newest",
-] as const satisfies readonly OrgSortOption[];
-
 export const ORG_SORT_LABEL: Record<OrgSortOption, string> = {
-  nameAsc: "Name (A–Z)",
-  nameDesc: "Name (Z–A)",
-  expertsDesc: "Most experts",
-  newest: "Newest",
+  best: "Recommended",
+  people: "Most people",
+  az: "Name, A to Z",
 };
+
+/** Sort values that addresses saved before may carry. */
+const SORT_ALIASES: Record<string, OrgSortOption> = {
+  nameAsc: "az",
+  expertsDesc: "people",
+};
+
+const SEARCH_MAX = 100;
 
 export function orgFiltersFromSearchParams(
   params: ReadonlyParams,
 ): IOrganisationFilters {
+  const sort = params.get("sort");
   return {
-    search: params.get("search") || "",
+    search: (params.get("search") ?? "").slice(0, SEARCH_MAX),
     types: parseEnumListParam(params.getAll("type"), ORG_DIRECTORY_TYPES),
-    industries: params.getAll("industry").filter(Boolean),
-    sizes: parseEnumListParam(params.getAll("size"), ORG_SIZE_BUCKETS),
-    capability: parseNullableEnumParam(
-      params.get("capability"),
-      ORG_CAPABILITIES,
-    ),
-    hasExperts: parseBooleanParam(params.get("hasExperts")),
-    sort: parseEnumParam(params.get("sort"), ORG_SORT_OPTIONS, "nameAsc"),
+    book: parseNullableEnumParam(params.get("book"), ORG_BOOKABLE),
+    sort:
+      SORT_ALIASES[sort ?? ""] ??
+      parseEnumParam(sort, ORG_SORT_OPTIONS, "best"),
   };
 }
 
@@ -74,27 +58,16 @@ export function orgFiltersToSearchParams(
   const params = new URLSearchParams();
   setIfChanged(params, "search", filters.search, "");
   appendList(params, "type", filters.types);
-  appendList(params, "industry", filters.industries);
-  appendList(params, "size", filters.sizes);
-  if (filters.capability) params.set("capability", filters.capability);
-  if (filters.hasExperts) params.set("hasExperts", "true");
-  setIfChanged(
-    params,
-    "sort",
-    filters.sort,
-    DEFAULT_ORGANISATION_FILTERS.sort,
-  );
+  if (filters.book) params.set("book", filters.book);
+  setIfChanged(params, "sort", filters.sort, DEFAULT_ORGANISATION_FILTERS.sort);
   return params.toString();
 }
 
-export function hasActiveOrgFilters(filters: IOrganisationFilters): boolean {
+/** Whether anything narrows the list; a sort only reorders it. */
+export function isOrgListNarrowed(filters: IOrganisationFilters): boolean {
   return (
-    filters.search !== "" ||
+    filters.search.trim() !== "" ||
     filters.types.length > 0 ||
-    filters.industries.length > 0 ||
-    filters.sizes.length > 0 ||
-    filters.capability !== null ||
-    filters.hasExperts ||
-    filters.sort !== DEFAULT_ORGANISATION_FILTERS.sort
+    filters.book !== null
   );
 }

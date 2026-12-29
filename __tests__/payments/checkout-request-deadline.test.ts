@@ -252,7 +252,7 @@ function stages(
   );
   releaseSupersededHolds.mockImplementation(
     (params: { txOptions?: TxOptions }) =>
-      stageTaking(ms.release ?? 50, undefined, params.txOptions),
+      stageTaking(ms.release ?? 50, { released: 1 }, params.txOptions),
   );
 }
 

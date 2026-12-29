@@ -45,7 +45,7 @@ export async function awaitsPersonsAnswer(
 }
 
 /**
- * Locks a payout's earnings in its send's transaction. A door that leaves a refund to a person writes the batched
+ * Locks a payout and then its earnings in its send's transaction, the order every payout door takes. A door that leaves a refund to a person writes the batched
  * ones in its commit (`holdForPersonsAnswer`), so one that commits during the send aborts it for a fresh read.
  */
 export async function lockEarningsForSend(
@@ -53,6 +53,9 @@ export async function lockEarningsForSend(
   rail: Rail,
   payoutId: string,
 ): Promise<void> {
+  await (rail === "expert"
+    ? tx.$queryRaw`SELECT id FROM "ExpertPayout" WHERE id = ${payoutId}::uuid FOR NO KEY UPDATE`
+    : tx.$queryRaw`SELECT id FROM "OrganizationPayout" WHERE id = ${payoutId}::uuid FOR NO KEY UPDATE`);
   await (rail === "expert"
     ? tx.$queryRaw`SELECT id FROM "ExpertEarnings" WHERE "payoutId" = ${payoutId}::uuid ORDER BY id FOR SHARE`
     : tx.$queryRaw`SELECT id FROM "OrganizationEarnings" WHERE "orgPayoutId" = ${payoutId}::uuid ORDER BY id FOR SHARE`);

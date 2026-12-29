@@ -195,6 +195,36 @@ it("stops starting rows when the deadline passes inside an arm", async () => {
   }
 });
 
+it("a slow first arm stops at its share of the time, and a later arm still handles its rows", async () => {
+  consultations.findMany.mockImplementation(async (args: CohortRead) => {
+    const ids = isStalePendingRead(args)
+      ? ["cons-1", "cons-2", "cons-3"]
+      : isPaymentPendingRead(args)
+        ? ["cons-a"]
+        : [];
+    return ids.map((id) => ({ id, appointment: { id: `apt-${id}` } }));
+  });
+  lapseApprovedRequest.mockResolvedValue({ moved: 1, appointmentId: null });
+  const startedAt = Date.now();
+  const now = vi.spyOn(Date, "now").mockReturnValue(startedAt);
+  consultations.updateMany.mockImplementation(async () => {
+    // Each row of the first arm takes 45 % of the run's time.
+    now.mockReturnValue(Date.now() + SWEEP_START_DEADLINE_MS * 0.45);
+    return { count: 1 };
+  });
+
+  try {
+    const result = await expireStaleRequests({ startedAt });
+    expect(expiredWrites()).toEqual(["cons-1"]);
+    expect(result).toMatchObject({
+      consultationsExpired: 1,
+      paymentPendingExpired: 1,
+    });
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it("a refund owed by a row admitted before the deadline is not driven after it", async () => {
   stalePendingConsultations(["cons-1", "cons-2"]);
   const paymentsOf = prisma.$queryRaw as Mock;

@@ -184,12 +184,14 @@ export async function rollupOrgInvoiceAccruals(params: {
           select: {
             id: true,
             taxAmountPaise: true,
+            // Set on an overage accrual, the only child payment an invoice bills.
+            parentPayment: { select: { id: true, taxAmountPaise: true } },
             // Bill the base accrual AND any CHARGE_ORG overage (#715) on the
             // booking, NET of refund reversal legs (#786 — refunds append
             // negative *_REVERSAL siblings instead of mutating the original).
             legs: {
               where: { source: { in: INVOICE_ACCRUAL_SOURCES } },
-              select: { amountPaise: true },
+              select: { source: true, amountPaise: true },
             },
           },
         });
@@ -207,13 +209,19 @@ export async function rollupOrgInvoiceAccruals(params: {
           .map((p) => {
             const legsPaise = p.legs.reduce((s, l) => s + l.amountPaise, 0);
             const taxPaise = accruedTaxPaise(p.taxAmountPaise, p.legs);
+            // A base no member paid: the tax of its price is on its booking's own line.
+            const baseOf = p.legs.some((l) => l.source === "INVOICE_ACCRUAL")
+              ? p.parentPayment
+              : null;
             return {
               paymentId: p.id,
-              description: `Sponsored session (booking ${p.id.slice(0, 8)})`,
+              description: baseOf
+                ? `Session past the limit, not paid by the member (booking ${baseOf.id.slice(0, 8)})`
+                : `Sponsored session (booking ${p.id.slice(0, 8)})`,
               quantity: 1,
               legsPaise,
               taxPaise,
-              untaxed: p.taxAmountPaise === 0,
+              untaxed: (baseOf ?? p).taxAmountPaise === 0,
               unitPricePaise: legsPaise - taxPaise,
             };
           })
@@ -421,7 +429,7 @@ export async function rollupOrgInvoiceAccruals(params: {
         let emailArgs: OrgBillingEmailArgs | null = null;
         if (issueImmediately) {
           const origin = getAppUrl();
-          const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing`;
+          const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing/invoices/${invoice.id}`;
           const ownerRows = tx.orgMembership?.findMany
             ? await tx.orgMembership.findMany({
                 where: {

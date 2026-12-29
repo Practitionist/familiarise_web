@@ -254,7 +254,8 @@ export async function transitionMembership(
 
 // VOID is pre-payment cancellation of an issued invoice; REFUNDED is
 // post-payment (see the OrgInvoiceStatus enum docstring). CANCELLED only
-// kills DRAFTs that were never issued.
+// kills DRAFTs that were never issued. PAID goes back to ISSUED only when a
+// lost bank dispute takes the payment back (`reopenInvoiceTx`), never here.
 export const INVOICE_ALLOWED_FROM: Record<
   OrgInvoiceStatus,
   OrgInvoiceStatus[]

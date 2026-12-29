@@ -7,10 +7,15 @@ import prisma from "@/lib/prisma";
 import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
+import {
+  DISPUTE_RECEIPT_SELECT,
+  disputeReceiptOf,
+} from "@/lib/backoffice/dispute-receipt";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import { readDisputeFigures } from "@/lib/payments/wallet-dispute";
 import { isId } from "@/schemas/common/id";
 
 interface RouteParams {
@@ -68,6 +73,19 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         assignedTo: { select: { id: true, name: true } },
         createdAt: true,
         updatedAt: true,
+        deductedAmountPaise: true,
+        fees: {
+          orderBy: { createdAt: "asc" },
+          select: {
+            id: true,
+            phase: true,
+            amountPaise: true,
+            reversedAt: true,
+            expertProfile: { select: { user: { select: { name: true } } } },
+            organization: { select: { name: true } },
+          },
+        },
+        ...DISPUTE_RECEIPT_SELECT,
         payment: {
           select: {
             id: true,
@@ -207,8 +225,26 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
         }
       : null;
 
+    const {
+      fees,
+      organization: _organization,
+      walletTopUp: _walletTopUp,
+      invoiceReceipt: _invoiceReceipt,
+      parkedCapture: _parkedCapture,
+      ...facts
+    } = dispute;
+    const figures = dispute.organization
+      ? (await readDisputeFigures(prisma, dispute.organization.id))(dispute)
+      : { walletHeldPaise: 0, walletOwedPaise: 0 };
     return NextResponse.json({
-      ...withSettlementCurrency(dispute),
+      ...withSettlementCurrency(facts),
+      ...figures,
+      receipt: disputeReceiptOf(dispute),
+      fees: fees.map(({ expertProfile, organization, ...fee }) => ({
+        ...fee,
+        paidBy: organization?.name ?? expertProfile?.user.name ?? null,
+        paidByOrganisation: organization !== null,
+      })),
       payment: dispute.payment
         ? {
             ...withSettlementCurrency(dispute.payment),

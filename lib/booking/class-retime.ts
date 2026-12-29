@@ -15,6 +15,7 @@ import { BookingRuleError } from "./booking-rule-error";
 import {
   CLASS_CHANGED_MEANWHILE,
   commitClassMove,
+  countSeatClashes,
   MOVABLE_SESSION_SELECT,
   MOVABLE_SESSION_WHERE,
   moveRefusal,
@@ -26,10 +27,12 @@ import {
   claimEventMove,
   eventMovesLeft,
   RETIMED_REASON,
+  SOLD_MOVE_REASON,
 } from "./event-move-limit";
 import { eventTimeRefusal } from "./event-time-rules";
 import { RESCHEDULE_LEAD_TIME_MS } from "./lead-time";
 import { extendRetimeLeave, retimeLeaveUntil } from "./retime-leave";
+import { readCommittedMove } from "./session-move-record";
 
 export type ClassSeriesRetimeResult = {
   moved: number;
@@ -74,22 +77,85 @@ async function assertSnapshotCurrent(
   return { schedulingTimezone: cls.schedulingTimezone };
 }
 
+interface ClassSeriesMove {
+  hosted: HostedClass;
+  starts: Date[];
+  actorUserId: string;
+  /** The zone a refusal names a time in. */
+  viewer?: ViewerZone;
+  /** The keyed request's operation, the same on a retry that takes over a crashed run. */
+  operationId?: string | null;
+}
+
+/** The answer of the move this operation already committed, whatever moved since; null when it committed none. */
+async function committedSeriesMove({
+  hosted,
+  operationId,
+}: ClassSeriesMove): Promise<ClassSeriesRetimeResult | null> {
+  const move = await readCommittedMove(prisma, operationId);
+  if (!move) return null;
+  const appointmentId = hosted.appointment.id;
+  const rows = await prisma.bookingStatusHistory.findMany({
+    where: {
+      appointmentId,
+      entity: "OCCURRENCE",
+      createdAt: move.createdAt,
+      reason: { in: [RETIMED_REASON, SOLD_MOVE_REASON] },
+    },
+    select: { entityId: true },
+  });
+  const cls = await prisma.class.findUniqueOrThrow({
+    where: { id: hosted.cls.id },
+    select: { retimeDeadlineAt: true },
+  });
+  const sessions = await prisma.appointmentOccurrence.findMany({
+    where: {
+      id: { in: rows.map((row) => row.entityId) },
+      ...MOVABLE_SESSION_WHERE,
+    },
+    select: { startsAt: true, endsAt: true },
+  });
+  return {
+    moved: rows.length,
+    retimeDeadlineAt: cls.retimeDeadlineAt ?? move.createdAt,
+    attendeesWithClash: await countSeatClashes(appointmentId, sessions),
+  };
+}
+
+/**
+ * Moves the series once per operation: a retry of a run that committed and then died answers as that run would
+ * have, and writes nothing, whatever the host moved since.
+ */
+export async function retimeClassSeries(
+  args: ClassSeriesMove,
+): Promise<ClassSeriesRetimeResult> {
+  const before = await committedSeriesMove(args);
+  if (before) return before;
+  try {
+    return await moveSeriesOnce(args);
+  } catch (error) {
+    // The first run may have committed while this one was on its way to the locks.
+    const meanwhile =
+      error instanceof BookingRuleError
+        ? await committedSeriesMove(args)
+        : null;
+    if (meanwhile) return meanwhile;
+    throw error;
+  }
+}
+
 /**
  * Moves the class's movable sessions to `starts` (one per movable session, in
  * order), keeping each session's length. Refuses with RETIME_NOT_ALLOWED when
  * the count differs or the class changed meanwhile, EVENT_TIME_INVALID for an
  * off-grid or too-soon start, SCHEDULE_CONFLICT when the host's or a co-host's
  * calendar is taken, COHOST_OUTSIDE_HOURS when a co-host has not published a
- * new time.
+ * new time, HOST_OUTSIDE_HOURS when the organisation picks one the host has not.
  */
-export async function retimeClassSeries(args: {
-  hosted: HostedClass;
-  starts: Date[];
-  actorUserId: string;
-  /** The zone a refusal names a time in. */
-  viewer?: ViewerZone;
-}): Promise<ClassSeriesRetimeResult> {
-  const { hosted, actorUserId, viewer } = args;
+async function moveSeriesOnce(
+  args: ClassSeriesMove,
+): Promise<ClassSeriesRetimeResult> {
+  const { hosted, actorUserId, viewer, operationId } = args;
   const appointmentId = hosted.appointment.id;
   const now = new Date();
   const starts = [...args.starts].sort((a, b) => a.getTime() - b.getTime());
@@ -144,7 +210,11 @@ export async function retimeClassSeries(args: {
     actorUserId,
     viewer,
     now,
+    operationId,
     assertMovable: async (tx) => {
+      if (await readCommittedMove(tx, operationId)) {
+        throw moveRefusal(CLASS_CHANGED_MEANWHILE);
+      }
       const current = await assertSnapshotCurrent(
         tx,
         hosted.cls.id,

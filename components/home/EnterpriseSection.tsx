@@ -67,7 +67,7 @@ export function EnterpriseSection({
           href="/explore/enterprise/organisations"
           className={cn(BUTTON, FOCUS_LIGHT, "border-white/40")}
         >
-          Browse organisations
+          Browse colleges and academies
         </Link>
       </div>
     </section>

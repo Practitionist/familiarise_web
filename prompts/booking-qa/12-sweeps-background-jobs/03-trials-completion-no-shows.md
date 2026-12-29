@@ -20,6 +20,8 @@ From code: `auto-complete-appointments` classifies each past `SCHEDULED` session
 
 **Aftermath:** B1's trial page says the hold expired and offers to book again; H1's trial list shows it cancelled with the reason.
 
+**Also check** a trial left without a time: a confirmed trial whose only session is `RESCHEDULED` after a declined move that could not restore it (`resolvedAt` 8 days back, owner-approved). The run ends it `CANCELLED`, refunds what was paid in full, tells both people once, and B1 can book a trial with H1 again. With `resolvedAt` 6 days back nothing changes. Database tier: `__tests__/db/booking/parked-trial.db.test.ts`.
+
 **Probe further:** which deadline did the job use, `paymentDueAt` or `Payment.expiresAt` (MO-07)? If they differ, does the checkout page show the one the job uses?
 
 ## SW-19 — Retired: no paid trial waits on the expert
@@ -61,8 +63,8 @@ Control D: a paid session whose call ran and ended 3 hours ago.
 **Expect:**
 
 - After the first run each session is voided as expert absent. H2's notices say the miss goes on their reliability record.
-- After the second run H2 has three `EXPERT_NO_SHOW` strikes, one for the webinar although it had two buyers. The free trial is `CANCELLED`. The paid trial keeps its status.
-- B1 gets one bell and one email for the free trial. The button opens H2's page, and the text links to the other experts. B1 can book another free trial with H2.
+- After the second run H2 has three `EXPERT_NO_SHOW` strikes, one for the webinar although it had two buyers. Both trials are `CANCELLED`. The paid trial has one full `Refund` keyed `expert-absent:<session>:pay:<payment>`, and its session is no longer on "Sessions that need a decision".
+- B1 gets one bell and one email for each trial; the paid one says what was paid is refunded in full. The button opens H2's page, and the text links to the other experts. B1 can book another free trial with H2.
 - The third run changes nothing.
 
 **Probe further:** the same inside a declared platform incident: no strike.

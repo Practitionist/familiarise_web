@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 
-import { AuthFormSkeleton } from "@/app/auth/AuthFormSkeleton";
+import { AuthCardSkeleton } from "@/app/auth/AuthCardSkeleton";
 import { RecoverSecondFactor } from "./RecoverSecondFactor";
 
 // The address carries a single-use token: no referrer leaves with it.
@@ -14,7 +14,7 @@ export const metadata: Metadata = {
 /** Opened from the recovery email; only its button changes anything. */
 export default function RecoverSecondFactorPage() {
   return (
-    <Suspense fallback={<AuthFormSkeleton />}>
+    <Suspense fallback={<AuthCardSkeleton />}>
       <RecoverSecondFactor />
     </Suspense>
   );

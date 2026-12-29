@@ -3,7 +3,7 @@ title: Single sign-on design
 type: explanation
 audience: engineers changing SSO code, and on-call debugging a refused SSO sign-in
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-25
 ---
 
 # Single sign-on design
@@ -60,7 +60,7 @@ The IdP gets one redirect URI for each provider, built on the server from `BETTE
 
 ## 2. Sign-in, claim checks and JIT membership
 
-The sign-in page asks `GET /api/auth/sso/domain-check?email=` when the email field loses focus. It answers `ssoBody` whenever an approved provider covers the domain. `enforceSSO` says whether the password form is hidden; when it is false the page offers SSO beside the password.
+The sign-in page asks `GET /api/auth/sso/domain-check?email=` when the email field loses focus. It answers `ssoBody` whenever an approved provider covers the domain. `enforceSSO` says whether the password form is hidden; when it is false the page offers the company's button under the password form. Either way the button is named after the organisation. Before the email is known, the same sign-in can be started from **Work or staff sign-in** on the sign-in page.
 
 ```mermaid
 sequenceDiagram

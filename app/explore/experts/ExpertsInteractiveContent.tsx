@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { IExpertCardData } from "@/types/expert";
 import { pushUrl } from "@/lib/navigation/history";
+import { OpeningSoon } from "@/components/explore/OpeningSoon";
+import { PANEL_BUTTON, PANEL_LINK } from "@/components/explore/WarmPanel";
 import { HEADING, WRAP } from "@/components/marketing/Section";
 import type { ExpertStatKey, IPublicStat } from "@/lib/data/public-stats";
 import { showsShelves } from "@/lib/explore/shelves";
@@ -24,7 +26,6 @@ import { FeaturedExperts } from "./components/FeaturedExperts";
 import { FieldGuideBanner } from "./components/FieldGuideBanner";
 import { FilterPanel } from "./components/FilterPanel";
 import { SearchBar, type SortOption } from "./components/SearchBar";
-import { FOCUS } from "./components/theme";
 
 interface ExpertsInteractiveContentProps {
   metadata: IExpertsMetaData | null;
@@ -32,36 +33,6 @@ interface ExpertsInteractiveContentProps {
   featuredExperts: IExpertCardData[];
   trendingExperts: IExpertCardData[];
   newestExperts: IExpertCardData[];
-}
-
-/** Stands in for the list while nobody is listed. */
-function NoExpertsYet() {
-  const button = cn(
-    "inline-flex min-h-12 items-center rounded-xl border-2 border-page-deep px-5 font-bold",
-    FOCUS,
-  );
-  return (
-    <div className="rounded-[20px] bg-page-soft px-7 py-12 md:px-10">
-      <h2 className="font-headline text-[clamp(1.625rem,3vw,2.375rem)] font-extrabold leading-tight tracking-[-0.03em]">
-        Who are you looking for?
-      </h2>
-      <p className="mt-2 max-w-[34em]">
-        Tell us what you need and we’ll help you look. And if you’re the one
-        people ask at work, you can become an expert here.
-      </p>
-      <div className="mt-6 flex flex-wrap gap-3">
-        <Link
-          href="/contactus"
-          className={cn(button, "bg-page-deep text-white")}
-        >
-          Tell us what you need
-        </Link>
-        <Link href="/become-an-expert" className={cn(button, "text-page-deep")}>
-          Become an expert
-        </Link>
-      </div>
-    </div>
-  );
 }
 
 export default function ExpertsInteractiveContent({
@@ -82,8 +53,16 @@ export default function ExpertsInteractiveContent({
 
   // Main listing — keepPreviousData inside the hook keeps stale results
   // visible during refetch.
-  const { experts, isLoading, isLoadingMore, isRefetching, hasMore, loadMore } =
-    useExperts(filters);
+  const {
+    experts,
+    error,
+    isLoading,
+    isLoadingMore,
+    isRefetching,
+    hasMore,
+    loadMore,
+    refresh,
+  } = useExperts(filters);
 
   // Sentinel-driven infinite scroll. The hook owns the IntersectionObserver
   // lifecycle (one observer per hasMore/isLoading transition, not one per
@@ -190,7 +169,9 @@ export default function ExpertsInteractiveContent({
     return `${experts.length}${hasMore ? "+" : ""} shown`;
   }, [total, chips.length, experts.length, hasMore, isLoading, isRefetching]);
 
-  const nobodyListed = total === 0 && experts.length === 0;
+  // Nobody is listed at all; a filtered or failed list says so for itself.
+  const nobodyListed =
+    total === 0 && experts.length === 0 && chips.length === 0 && !error;
   const shelves = showsShelves(total ?? 0);
 
   return (
@@ -241,7 +222,14 @@ export default function ExpertsInteractiveContent({
         }}
       >
         {nobodyListed ? (
-          <NoExpertsYet />
+          <OpeningSoon text="Experts you can book one to one will be listed here. Tell us what you need and we’ll help you look.">
+            <Link href="/contactus" className={PANEL_BUTTON}>
+              Tell us what you need
+            </Link>
+            <Link href="/become-an-expert" className={PANEL_LINK}>
+              Become an expert
+            </Link>
+          </OpeningSoon>
         ) : (
           <>
             <h2 className={cn(HEADING, "text-[clamp(1.875rem,3vw,2.875rem)]")}>
@@ -291,6 +279,8 @@ export default function ExpertsInteractiveContent({
                   onSelect={openDetails}
                   chips={chips}
                   onClearAll={clearAll}
+                  failed={Boolean(error)}
+                  onRetry={refresh}
                 />
               </div>
             </div>

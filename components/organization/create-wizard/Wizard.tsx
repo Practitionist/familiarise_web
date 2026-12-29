@@ -1,24 +1,30 @@
 "use client";
 
-import React, { useState } from "react";
+import {
+  useCallback,
+  useState,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import Link from "next/link";
-import { Check, X } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChevronLeft } from "lucide-react";
+
+import { PageHeader } from "@/components/dashboard/PageScaffold";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/utils/tailwind";
 
-import { getSteps } from "./types";
+import { getSteps, readOrgDraft } from "./types";
 import type { OrgWizardData } from "./types";
+import type { OrganisationDraft } from "@/utils/onboarding-draft";
 import { OrgInfoStep } from "./OrgInfoStep";
 import { BillingStep } from "./BillingStep";
-import { RevenueRatesStep } from "./RevenueRatesStep";
 import { InviteTeamStep } from "./InviteTeamStep";
 import { ReviewStep } from "./ReviewStep";
 
 export interface CreateOrganizationWizardProps {
   /**
-   * Where the "Familiarise" brand link and the Cancel button point. When
-   * omitted the brand + cancel controls are hidden — used by the onboarding
-   * caller, which has its own header.
+   * Where Cancel and the first step's back link point. Omitted by the
+   * onboarding caller, which has its own header.
    */
   cancelHref?: string;
   /**
@@ -38,12 +44,16 @@ export interface CreateOrganizationWizardProps {
   /** Override the post-launch redirect target. */
   finalRedirectPath?: (orgId: string) => string;
   /**
-   * #863 — whether host orgs are enabled (ENABLE_HOST_ORGS). The flag is
-   * server-only, so the render sites read it and pass it here; OrgInfoStep
-   * hides the "Host experts" capability when false so a user can't tick a
-   * box the POST would only reject with 400 HOST_ORGS_GATED.
+   * Whether host orgs are enabled (ENABLE_HOST_ORGS). The flag is server-only,
+   * so every render site reads it; off, the host choice is hidden, because the
+   * POST refuses it with HOST_ORGS_GATED.
    */
-  hostOrgsEnabled?: boolean;
+  hostOrgsEnabled: boolean;
+  /**
+   * Where the sub-step and the answers live when the caller saves them (the
+   * onboarding wizard). Without it the wizard keeps them itself.
+   */
+  draft?: [OrganisationDraft, Dispatch<SetStateAction<OrganisationDraft>>];
 }
 
 export function CreateOrganizationWizard({
@@ -52,23 +62,32 @@ export function CreateOrganizationWizard({
   onboarding,
   afterLaunch,
   finalRedirectPath,
-  hostOrgsEnabled = true,
-}: CreateOrganizationWizardProps = {}) {
-  const [step, setStep] = useState(0);
-  const [wizardData, setWizardData] = useState<Partial<OrgWizardData>>({});
+  hostOrgsEnabled,
+  draft,
+}: CreateOrganizationWizardProps) {
+  const local = useState<OrganisationDraft>({});
+  const [state, setState] = draft ?? local;
   // Retained for backwards compatibility with `stepProps.isSubmitting`; the
   // final POST now happens in ReviewStep, so no mid-flight submits here.
   const [isSubmitting] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
-  // Steps are recomputed whenever capabilities change so the stepper only
-  // renders the billing/rate-card steps when the org actually sponsors/hosts.
-  // An org with `canSponsor=false, canHost=false` is a configuration error;
-  // OrgInfoStep rejects it before `handleNext` fires.
-  const steps = getSteps({
-    canSponsor: wizardData.canSponsor ?? true,
-    canHost: wizardData.canHost ?? false,
-  });
+  const {
+    answers: wizardData,
+    steps,
+    index: step,
+  } = readOrgDraft(state, hostOrgsEnabled);
+  const goTo = (target: number) =>
+    setState((prev) => ({ ...prev, stepKey: steps[target]?.key }));
+
+  const keep = useCallback(
+    (partial: Partial<OrgWizardData>) =>
+      setState((prev) => ({
+        ...prev,
+        answers: { ...prev.answers, ...partial },
+      })),
+    [setState],
+  );
 
   // Org creation is deferred to the Review step. Earlier steps are pure
   // state mutations on `wizardData` — that avoids orphan Organization rows
@@ -77,26 +96,34 @@ export function CreateOrganizationWizard({
   // step 1. See docs/onboarding/01-system-reference.md.
   const handleNext = (stepData: Partial<OrgWizardData>) => {
     setCreateError(null);
-    setWizardData((prev) => ({ ...prev, ...stepData }));
-    setStep((s) => Math.min(s + 1, steps.length - 1));
+    // The next step list may differ: Next can switch a capability on or off.
+    const next = getSteps({
+      canSponsor: stepData.canSponsor ?? wizardData.canSponsor ?? true,
+    });
+    const at = next.findIndex((s) => s.key === steps[step].key);
+    keep(stepData);
+    setState((prev) => ({
+      ...prev,
+      stepKey: next[Math.min(at + 1, next.length - 1)].key,
+    }));
   };
 
-  // On step 0, "Back" exits the wizard via `onCancel` (onboarding caller
-  // uses this to return to the role picker). Subsequent steps just
-  // decrement within the wizard.
+  // On step 0, "Back" exits the wizard via `onCancel` (the onboarding caller
+  // returns to the step before it). Subsequent steps just decrement.
   const handleBack = () => {
     if (step === 0) {
       onCancel?.();
       return;
     }
-    setStep((s) => Math.max(s - 1, 0));
+    goTo(step - 1);
   };
-  const handleGoToStep = (target: number) => setStep(target);
+  const handleGoToStep = (target: number) => goTo(target);
 
   const stepProps = {
     onNext: handleNext,
     onBack: handleBack,
     onGoToStep: handleGoToStep,
+    onDraftChange: draft ? keep : undefined,
     initialData: wizardData,
     isSubmitting,
     onboarding,
@@ -111,105 +138,77 @@ export function CreateOrganizationWizard({
 
   const currentStep = steps[step];
 
-  return (
-    <div className="min-h-screen bg-zinc-50">
-      {/* Header */}
-      {cancelHref && (
-        <header className="sticky top-0 z-40 bg-white/80 backdrop-blur-xl border-b border-zinc-200/50">
-          <div className="container mx-auto px-4 py-4 flex items-center justify-between max-w-3xl">
-            <Link
-              href={cancelHref}
-              className="text-sm font-semibold text-zinc-900 hover:text-zinc-700"
-            >
-              Familiarise
-            </Link>
-            <div className="flex items-center gap-4">
-              <span className="text-sm text-zinc-500">
-                Step {step + 1} of {steps.length}
-              </span>
-              <Link
-                href={cancelHref}
-                className="flex items-center gap-1 text-sm text-zinc-500 hover:text-zinc-900 transition-colors"
-                title="Cancel setup"
-              >
-                <X className="w-4 h-4" />
-                <span className="hidden sm:inline">Cancel</span>
-              </Link>
-            </div>
-          </div>
-        </header>
-      )}
-
-      {/* Main content */}
-      <main className="container mx-auto px-4 py-8 max-w-3xl">
-        {/* Stepper */}
-        <div className="flex items-start justify-between mb-8">
-          {steps.map((s, index) => (
-            <React.Fragment key={s.key}>
-              <div className="flex flex-col items-center">
-                <div
-                  className={cn(
-                    "w-9 h-9 rounded-full flex items-center justify-center text-sm font-medium border-2 transition-all",
-                    index < step &&
-                      "bg-primary border-primary text-primary-foreground",
-                    index === step &&
-                      "bg-primary border-primary text-primary-foreground ring-4 ring-primary/20",
-                    index > step &&
-                      "border-muted-foreground/30 text-muted-foreground",
-                  )}
-                >
-                  {index < step ? <Check className="w-4 h-4" /> : index + 1}
-                </div>
-                <span
-                  className={cn(
-                    "text-xs mt-1.5 text-center max-w-[80px] truncate",
-                    index <= step
-                      ? "text-primary font-medium"
-                      : "text-muted-foreground",
-                  )}
-                >
-                  {s.label}
-                </span>
-              </div>
-              {index < steps.length - 1 && (
-                <div
-                  className={cn(
-                    "flex-1 h-0.5 mx-2 mt-[18px] transition-colors",
-                    index < step ? "bg-primary" : "bg-muted-foreground/20",
-                  )}
-                />
-              )}
-            </React.Fragment>
-          ))}
+  const content = (
+    <>
+      {createError && (
+        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+          {createError}
         </div>
+      )}
+      {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
+      {currentStep.key === "billing" && <BillingStep {...stepProps} />}
+      {currentStep.key === "invite-team" && <InviteTeamStep {...stepProps} />}
+      {currentStep.key === "review" && <ReviewStep {...stepProps} />}
+    </>
+  );
 
-        {/* Form card */}
-        <Card className="shadow-lg">
-          <CardHeader className="text-center pb-2">
-            <CardTitle className="text-2xl">{currentStep.label}</CardTitle>
-            <p className="text-muted-foreground text-sm mt-1">
-              {currentStep.subtitle}
-            </p>
-          </CardHeader>
-          <CardContent className="pt-4 pb-8 px-6 sm:px-8">
-            {createError && (
-              <div className="mb-4 p-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-                {createError}
-              </div>
-            )}
+  // Onboarding draws the heading and the step list itself.
+  if (draft) return content;
 
-            {currentStep.key === "org-info" && <OrgInfoStep {...stepProps} />}
-            {currentStep.key === "billing" && <BillingStep {...stepProps} />}
-            {currentStep.key === "revenue-rates" && (
-              <RevenueRatesStep {...stepProps} />
-            )}
-            {currentStep.key === "invite-team" && (
-              <InviteTeamStep {...stepProps} />
-            )}
-            {currentStep.key === "review" && <ReviewStep {...stepProps} />}
-          </CardContent>
-        </Card>
-      </main>
+  const back =
+    "mb-2 inline-flex min-h-10 items-center gap-1 rounded-sm text-sm text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <div className="mx-auto w-full max-w-4xl">
+      {step > 0 ? (
+        <button type="button" className={back} onClick={() => goTo(step - 1)}>
+          <ChevronLeft className="h-4 w-4" aria-hidden />
+          {steps[step - 1].label}
+        </button>
+      ) : (
+        cancelHref && (
+          <Link href={cancelHref} className={back}>
+            <ChevronLeft className="h-4 w-4" aria-hidden />
+            All organisations
+          </Link>
+        )
+      )}
+      <PageHeader
+        title="New organisation"
+        description={`Step ${step + 1} of ${steps.length}: ${currentStep.label}`}
+        actions={
+          cancelHref && (
+            <Button asChild variant="outline" className="min-h-10">
+              <Link href={cancelHref}>Cancel</Link>
+            </Button>
+          )
+        }
+      />
+      <ol aria-label="Steps" className="mb-6 flex gap-2">
+        {steps.map((s, index) => (
+          <li
+            key={s.key}
+            aria-current={index === step ? "step" : undefined}
+            className="min-w-0 flex-1"
+          >
+            <span
+              className={cn(
+                "block h-1.5 rounded-full",
+                index <= step ? "bg-foreground" : "bg-foreground/15",
+              )}
+            />
+            <span
+              className={cn(
+                "mt-1.5 hidden text-[13px] sm:block",
+                index === step ? "font-medium" : "text-muted-foreground",
+              )}
+            >
+              {s.label}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {content}
     </div>
   );
 }

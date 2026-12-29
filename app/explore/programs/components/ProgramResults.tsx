@@ -7,6 +7,7 @@ import type { Program } from "@/lib/explore/programs";
 import { cn } from "@/utils/tailwind";
 
 import ProgramCard from "./ProgramCard";
+import { LoadFailed } from "@/components/explore/LoadFailed";
 import { PANEL_BUTTON, WarmPanel } from "@/components/explore/WarmPanel";
 
 interface ProgramResultsProps {
@@ -77,20 +78,13 @@ function ProgramResultsImpl({
       </div>
 
       {empty && failed && (
-        <div role="alert" className="mt-5">
-          <WarmPanel
+        <div className="mt-5">
+          <LoadFailed
             level="h3"
             title="We couldn’t load the programs"
             text="Something went wrong on our side. Your filters are still here."
-          >
-            <button
-              type="button"
-              className={PANEL_BUTTON}
-              onClick={() => window.location.reload()}
-            >
-              Try again
-            </button>
-          </WarmPanel>
+            onRetry={() => window.location.reload()}
+          />
         </div>
       )}
       {empty && !failed && (

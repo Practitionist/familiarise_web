@@ -9,7 +9,7 @@ export const STEPS = [
   },
   {
     title: "Talk with our founder.",
-    text: "A real conversation, and a check of your employer by work email or LinkedIn, before you can take bookings.",
+    text: "A real conversation about what you do and who you can help, before you can take bookings.",
   },
   {
     title: "Set your prices and formats.",

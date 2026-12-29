@@ -31,6 +31,7 @@ vi.mock("../../lib/booking/participants", () => ({
 import { payWindowEnd } from "../../lib/payments/operations/approval-payment";
 import {
   bookTrialInTx,
+  FreeTrialLimitError,
   TrialDailyLimitError,
   TrialTimeRefusedError,
 } from "../../lib/trials/book-trial";
@@ -58,13 +59,17 @@ function fakeTx(requestedToday: Date[] = []) {
           take,
         }: {
           where: { requestedAt: { gt: Date } };
-          take: number;
+          take?: number;
         }) =>
           requested
             .filter((at) => at > where.requestedAt.gt)
             .sort((a, b) => b.getTime() - a.getTime())
             .slice(0, take)
-            .map((requestedAt) => ({ requestedAt })),
+            .map((requestedAt, i) => ({
+              id: `t${i}`,
+              status: "SCHEDULED",
+              requestedAt,
+            })),
       ),
       create: vi.fn(async ({ data }: { data: { status: string } }) => {
         requested.push(NOW);
@@ -72,6 +77,7 @@ function fakeTx(requestedToday: Date[] = []) {
       }),
       updateMany: vi.fn(),
     },
+    payment: { findMany: vi.fn(async () => []) },
     bookingStatusHistory: {
       create: vi.fn(async function () {
         return {};
@@ -199,14 +205,28 @@ it.each(["OUTSIDE_AVAILABILITY", "SLOT_TAKEN"] as const)(
   },
 );
 
+it("refuses a free trial past the month's three before anything is written, and never a paid one", async () => {
+  const days = (n: number) => new Date(NOW.getTime() - n * 86_400_000);
+  const used = [days(20), days(9), days(2)];
+  const free = fakeTx(used).tx;
+  await expect(
+    bookTrialInTx(free as unknown as Tx, args(false)),
+  ).rejects.toEqual(new FreeTrialLimitError(days(-10)));
+  expect(free.trial.create).not.toHaveBeenCalled();
+
+  const paid = fakeTx(used).tx;
+  await bookTrialInTx(paid as unknown as Tx, args(true));
+  expect(paid.trial.create).toHaveBeenCalledTimes(1);
+});
+
 describe("three trials in any 24 hours, counted where the trial is written", () => {
   const hoursAgo = (hours: number) =>
     new Date(NOW.getTime() - hours * 3_600_000);
 
   it("two requests with one left, one after the other under the learner's lock: one trial, one refusal", async () => {
     const { tx } = fakeTx([hoursAgo(20), hoursAgo(2)]);
-    await bookTrialInTx(tx as unknown as Tx, args(false));
-    const second = await bookTrialInTx(tx as unknown as Tx, args(false)).catch(
+    await bookTrialInTx(tx as unknown as Tx, args(true));
+    const second = await bookTrialInTx(tx as unknown as Tx, args(true)).catch(
       (e: unknown) => e,
     );
 
@@ -224,13 +244,13 @@ describe("three trials in any 24 hours, counted where the trial is written", () 
 
   it("a trial requested more than 24 hours ago no longer counts", async () => {
     const { tx } = fakeTx([hoursAgo(30), hoursAgo(25), hoursAgo(3)]);
-    await bookTrialInTx(tx as unknown as Tx, args(false));
+    await bookTrialInTx(tx as unknown as Tx, args(true));
     expect(tx.trial.create).toHaveBeenCalledTimes(1);
   });
 
   it("counts the learner's trials with every expert, whatever became of them", async () => {
     const { tx } = fakeTx();
-    await bookTrialInTx(tx as unknown as Tx, args(false));
+    await bookTrialInTx(tx as unknown as Tx, args(true));
     expect(tx.trial.findMany).toHaveBeenCalledWith({
       where: {
         learnerProfileId: "cee-1",

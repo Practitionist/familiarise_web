@@ -5,21 +5,24 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/hooks/use-toast";
 import { fetchWithReauth } from "@/lib/auth/reauth-client";
 
-/** A door's typed refusal, with the code the route answered. */
+/** A door's typed refusal, with the code and status the route answered. */
 export class OpsDoorError extends Error {
   constructor(
     message: string,
     readonly code: string,
+    readonly status = 0,
   ) {
     super(message);
   }
 }
 
-/** Sends one console door (a POST unless `method` says PATCH); a refusal throws with the route's own copy. */
+type DoorMethod = "POST" | "PATCH" | "DELETE";
+
+/** Sends one console door (a POST unless `method` says otherwise); a refusal throws with the route's own copy. */
 export async function callOpsDoor(
   url: string,
   body: Record<string, unknown>,
-  method: "POST" | "PATCH" = "POST",
+  method: DoorMethod = "POST",
 ): Promise<Record<string, unknown>> {
   const res = await fetchWithReauth(url, {
     method,
@@ -31,6 +34,7 @@ export async function callOpsDoor(
     throw new OpsDoorError(
       typeof json.error === "string" ? json.error : "The action failed.",
       typeof json.code === "string" ? json.code : "FAILED",
+      res.status,
     );
   }
   return json;
@@ -58,7 +62,7 @@ export function useOpsDoor(opts: {
     }: {
       url: string;
       body: Record<string, unknown>;
-      method?: "POST" | "PATCH";
+      method?: DoorMethod;
     }) => callOpsDoor(url, body, method),
     onSuccess: (data) => {
       const done =
@@ -82,4 +86,29 @@ export function useOpsDoor(opts: {
         void queryClient.invalidateQueries({ queryKey: [...key] });
     },
   });
+}
+
+/**
+ * One door behind a confirm dialog. A refusal throws, so the dialog stays open
+ * and shows it; the given reads refresh either way, because a refusal can mean
+ * the record moved on.
+ */
+export function useDoor(invalidate: readonly (readonly unknown[])[]) {
+  const { toast } = useToast();
+  const queryClient = useQueryClient();
+  return async (
+    url: string,
+    body: Record<string, unknown>,
+    done: string | ((data: Record<string, unknown>) => string),
+    method: DoorMethod = "POST",
+  ): Promise<Record<string, unknown>> => {
+    try {
+      const data = await callOpsDoor(url, body, method);
+      toast({ title: typeof done === "string" ? done : done(data) });
+      return data;
+    } finally {
+      for (const key of [...invalidate, ["backoffice-nav-counts"]])
+        void queryClient.invalidateQueries({ queryKey: [...key] });
+    }
+  };
 }

@@ -22,7 +22,12 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sanitizeAuditDetails } from "@/lib/enterprise/audit-sanitize";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
-import { auditRowScope } from "@/lib/enterprise/audit-visibility";
+import {
+  auditActorWhere,
+  auditRowScope,
+  PLATFORM_ACTOR_PREFIX,
+} from "@/lib/enterprise/audit-visibility";
+import { auditFilterOptions } from "@/lib/enterprise/audit-filter-options";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 import { isId } from "@/schemas/common/id";
 
@@ -57,9 +62,13 @@ const QuerySchema = z.object({
         : [],
     ),
   actorOrgMembershipId: z.string().optional(),
+  // One program's history, the row that replaced another program included.
+  programId: z.string().uuid().optional(),
   q: z.string().max(200).optional(),
   from: z.coerce.date().optional(),
   to: z.coerce.date().optional(),
+  // `1` answers with the Who and Action filter values instead of rows.
+  options: z.enum(["1"]).optional(),
   // Cursor = base64 of `<iso>|<id>` from the last row returned.
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(25),
@@ -91,6 +100,9 @@ export async function GET(
     );
   }
   const q = parsed.data;
+  if (q.options) {
+    return NextResponse.json(await auditFilterOptions(orgId, rowScope));
+  }
 
   // Decode cursor (iso|id). Invalid cursors are silently ignored —
   // caller gets page 1 instead of a 400, which is friendlier for
@@ -118,9 +130,7 @@ export async function GET(
     AND: [rowScope],
     ...(q.categories.length > 0 ? { category: { in: q.categories } } : {}),
     ...(q.actions.length > 0 ? { action: { in: q.actions } } : {}),
-    ...(q.actorOrgMembershipId
-      ? { actorOrgMembershipId: q.actorOrgMembershipId }
-      : {}),
+    ...(q.actorOrgMembershipId ? auditActorWhere(q.actorOrgMembershipId) : {}),
     ...(q.from || q.to
       ? {
           createdAt: {
@@ -144,6 +154,13 @@ export async function GET(
         }
       : {}),
   };
+
+  if (q.programId) {
+    const about = ["programId", "successorProgramId"].map((key) => ({
+      details: { path: [key], equals: q.programId },
+    }));
+    where.AND = [rowScope, { OR: about }];
+  }
 
   const rows = await prisma.orgAuditLog.findMany({
     where,
@@ -235,6 +252,8 @@ function auditActorKind(
   memberMap: Map<string, unknown>,
 ): "member" | "platform_admin" | "former_member" | "system" {
   if (!actorOrgMembershipId) return "system";
-  if (actorOrgMembershipId.startsWith("__admin_stub_")) return "platform_admin";
+  if (actorOrgMembershipId.startsWith(PLATFORM_ACTOR_PREFIX)) {
+    return "platform_admin";
+  }
   return memberMap.has(actorOrgMembershipId) ? "member" : "former_member";
 }

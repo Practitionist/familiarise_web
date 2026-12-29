@@ -7,12 +7,12 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { Mail, Send } from "lucide-react";
 import { useState } from "react";
 
+import { TextField } from "@/components/dashboard/form/fields";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/components/ui/use-toast";
@@ -42,7 +42,18 @@ type SendMode = "test" | "warmup" | "all";
 
 /** Why fewer people than match will receive it. */
 function skippedLine(counted: AudiencePreview): string {
-  return `${counted.matching.toLocaleString("en-IN")} confirmed subscribers match; ${counted.skippedNoConsent} have no live marketing consent, ${counted.skippedSuppressed} are suppressed and ${counted.skippedHeld} are held before launch.`;
+  const left = [
+    counted.skippedNoConsent > 0 &&
+      `${people(counted.skippedNoConsent)} didn’t agree to marketing`,
+    counted.skippedSuppressed > 0 &&
+      `${people(counted.skippedSuppressed)} can’t get our emails`,
+    counted.skippedHeld > 0 &&
+      `${people(counted.skippedHeld)} held back by our email settings`,
+  ].filter(Boolean);
+  const matching = `${people(counted.matching)} on the list ${counted.matching === 1 ? "matches" : "match"}`;
+  return left.length > 0
+    ? `${matching}. Left out: ${left.join(", ")}.`
+    : `${matching}.`;
 }
 
 /** The newsletter being written: its audience, the message beside its preview, and the sends. */
@@ -94,7 +105,7 @@ export function NewsletterCompose() {
           return {
             title: "The test was not sent",
             description:
-              "Your address may be suppressed or held before launch, or the send failed.",
+              "Our email settings may hold back your address, or the send failed.",
             variant: "destructive",
           };
         }
@@ -103,13 +114,13 @@ export function NewsletterCompose() {
       const result = await postBroadcast(body, campaignQueuedSchema);
       if (result.alreadyQueued !== undefined) {
         return {
-          title: "Already warmed up",
+          title: "They already have it",
           description: `${people(result.alreadyQueued)} already have this message. Send it to everyone to reach the rest.`,
         };
       }
       return {
-        title: "Newsletter queued",
-        description: `${people(result.queued)} queued. The email job sends it over its next runs; progress shows under Campaigns.`,
+        title: "The newsletter is on its way",
+        description: `${people(result.queued)} will get it over the next minutes. You can follow it under Sent.`,
       };
     },
     onSuccess: (toastCopy, { mode }) => {
@@ -147,124 +158,134 @@ export function NewsletterCompose() {
     );
 
   return (
-    <div className="space-y-6">
-      <NewsletterAudience
-        sources={sources}
-        role={role}
-        tags={tagsDraft}
-        onSourcesChange={setSources}
-        onRoleChange={setRole}
-        onTagsChange={setTagsDraft}
-        onTagsCommit={() => setTags(tagsDraft)}
-      />
+    <>
+      <Panel title="Who gets it">
+        <div className="space-y-4 p-4 sm:p-5">
+          <NewsletterAudience
+            sources={sources}
+            role={role}
+            tags={tagsDraft}
+            onSourcesChange={setSources}
+            onRoleChange={setRole}
+            onTagsChange={setTagsDraft}
+            onTagsCommit={() => setTags(tagsDraft)}
+          />
+          <div
+            className="space-y-1 border-t border-border pt-4 text-sm"
+            aria-live="polite"
+          >
+            <p className="font-medium">
+              {describeAudience(audience)}
+              {countReady && `: ${people(sendable)} will get it`}
+              {!countReady && !counted.isError && ": counting who gets it…"}
+            </p>
+            {countReady && counted.data && (
+              <p className="text-muted-foreground">
+                {skippedLine(counted.data)}
+              </p>
+            )}
+            {counted.isError && (
+              <p role="alert" className="text-rose-700">
+                We couldn’t count who gets it, so you can’t send yet.
+              </p>
+            )}
+          </div>
+        </div>
+      </Panel>
 
-      <div className="space-y-1 text-sm" aria-live="polite">
-        <p>
-          <span className="font-medium">Sending to:</span>{" "}
-          {describeAudience(audience)}.{" "}
-          {countReady
-            ? `${people(sendable)} will receive it.`
-            : "Counting the audience…"}
-        </p>
-        {countReady && counted.data && (
-          <p className="text-muted-foreground">{skippedLine(counted.data)}</p>
-        )}
-        {counted.isError && (
-          <p className="text-destructive">
-            The audience count did not load, so sending stays off until it does.
-          </p>
-        )}
-      </div>
-
-      <div className="grid gap-6 lg:grid-cols-2">
-        <div className="space-y-4">
-          <div className="space-y-2">
-            <Label htmlFor="newsletter-subject">Subject</Label>
-            <Input
+      <Panel title="The message">
+        <div className="grid gap-6 p-4 sm:p-5 lg:grid-cols-2">
+          <div className="space-y-4">
+            <TextField
               id="newsletter-subject"
+              label="Subject"
               value={subject}
-              onChange={(event) => setSubject(event.target.value)}
-              placeholder="What is new at Familiarise"
+              onChange={setSubject}
               maxLength={200}
             />
+            <div className="space-y-1.5">
+              <Label htmlFor="newsletter-body">Text, as HTML</Label>
+              <Textarea
+                id="newsletter-body"
+                value={htmlBody}
+                onChange={(event) => setHtmlBody(event.target.value)}
+                placeholder="<p>Hello…</p>"
+                rows={16}
+                aria-describedby="newsletter-body-note"
+                className="font-mono text-sm"
+              />
+              <p
+                id="newsletter-body-note"
+                className="text-[13px] text-muted-foreground"
+              >
+                We add the line that lets people leave the list.
+              </p>
+            </div>
           </div>
-          <div className="space-y-2">
-            <Label htmlFor="newsletter-body">Body (HTML)</Label>
-            <Textarea
-              id="newsletter-body"
-              value={htmlBody}
-              onChange={(event) => setHtmlBody(event.target.value)}
-              placeholder="<p>Hello…</p>"
-              rows={16}
-              className="font-mono text-sm"
-            />
-            <p className="text-xs text-muted-foreground">
-              An unsubscribe footer is added to every message.
-            </p>
-          </div>
+          <NewsletterPreview subject={subject} htmlBody={htmlBody} />
         </div>
-        <NewsletterPreview subject={subject} htmlBody={htmlBody} />
-      </div>
-
-      <div className="flex flex-wrap items-end gap-3">
-        <Button
-          variant="outline"
-          disabled={broadcast.isPending || !messageReady}
-          onClick={sendTest}
-        >
-          <Mail className="mr-2 h-4 w-4" /> Send test to me
-        </Button>
-
-        <div className="flex items-end gap-2">
-          <div className="space-y-1">
-            <Label htmlFor="newsletter-warmup" className="text-xs">
-              Warm-up size
-            </Label>
-            <Input
+        <div className="flex flex-wrap items-end justify-between gap-4 border-t border-border p-4 sm:p-5">
+          <Button
+            variant="outline"
+            className="min-h-10"
+            disabled={broadcast.isPending || !messageReady}
+            onClick={sendTest}
+          >
+            Send me a test
+          </Button>
+          <div className="flex flex-wrap items-end gap-3">
+            <TextField
               id="newsletter-warmup"
+              label="Try it on a few first"
               type="number"
               min={1}
-              value={warmupLimit}
-              onChange={(event) =>
-                setWarmupLimit(Math.max(1, Number(event.target.value) || 1))
+              value={String(warmupLimit)}
+              onChange={(value) =>
+                setWarmupLimit(Math.max(1, Number(value) || 1))
               }
-              className="w-24"
+              className="w-36"
+            />
+            <ConfirmDialog
+              trigger={
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  disabled={listSendOff}
+                >
+                  Send to the first {warmupCount}
+                </Button>
+              }
+              title={`Send to ${people(warmupCount)}?`}
+              description={`“${subject.trim()}” goes to the ${people(warmupCount)} who joined the list most recently, within minutes. When you send it to everyone later, they don’t get it twice.`}
+              warning="An email can’t be taken back."
+              confirmLabel={`Send to ${people(warmupCount)}`}
+              requireReason={{}}
+              onConfirm={async ({ reason }) => {
+                await broadcast.mutateAsync({ mode: "warmup", reason });
+              }}
+            />
+            <ConfirmDialog
+              trigger={
+                <Button className="min-h-10" disabled={listSendOff}>
+                  {broadcast.isPending
+                    ? "Sending…"
+                    : `Send to all ${sendable.toLocaleString("en-IN")}`}
+                </Button>
+              }
+              title={`Send to ${people(sendable)}?`}
+              description={`“${subject.trim()}” goes to: ${describeAudience(audience)}. Anyone who already has it is left out.`}
+              warning="An email can’t be taken back."
+              confirmLabel={`Send to ${people(sendable)}`}
+              requireReason={{}}
+              onConfirm={async ({ reason }) => {
+                await broadcast.mutateAsync({ mode: "all", reason });
+              }}
             />
           </div>
-          <ConfirmDialog
-            trigger={
-              <Button variant="secondary" disabled={listSendOff}>
-                Warm-up send (first {warmupCount})
-              </Button>
-            }
-            title={`Send to ${people(warmupCount)}?`}
-            description={`"${subject.trim()}" is queued now for the ${people(warmupCount)} in this audience who confirmed most recently, and the email job sends it within minutes. A later full send of the same message skips them. An email cannot be recalled.`}
-            confirmLabel="Send warm-up"
-            requireReason={{ label: "Reason" }}
-            onConfirm={async ({ reason }) => {
-              await broadcast.mutateAsync({ mode: "warmup", reason });
-            }}
-          />
         </div>
-
-        <ConfirmDialog
-          trigger={
-            <Button disabled={listSendOff}>
-              <Send className="mr-2 h-4 w-4" />
-              {broadcast.isPending ? "Queueing…" : "Send newsletter"}
-            </Button>
-          }
-          title={`Send to ${people(sendable)}?`}
-          description={`"${subject.trim()}" is queued now for: ${describeAudience(audience)}, and the email job sends it over its next runs. Anyone it already reached is skipped. An email cannot be recalled.`}
-          confirmLabel="Send newsletter"
-          requireReason={{ label: "Reason" }}
-          onConfirm={async ({ reason }) => {
-            await broadcast.mutateAsync({ mode: "all", reason });
-          }}
-        />
-      </div>
+      </Panel>
 
       <NewsletterCampaigns />
-    </div>
+    </>
   );
 }

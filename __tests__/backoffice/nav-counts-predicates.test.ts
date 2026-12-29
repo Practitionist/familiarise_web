@@ -86,9 +86,11 @@ describe("nav badges reuse their page's predicate", () => {
     expect(
       read("components/dashboard/backoffice/refunds/refund-needs.ts"),
     ).toContain('fetch("/api/admin/refunds/needs-human")');
-    const page = read("components/dashboard/shared/RefundsPage.tsx");
-    expect(page).toContain("queryFn: fetchRefundNeeds");
-    expect(page).toContain(".data?.items.length");
+    const list = read(
+      "components/dashboard/backoffice/refunds/RefundsNeedsAction.tsx",
+    );
+    expect(list).toContain("queryFn: fetchRefundNeeds");
+    expect(list).toContain("items.length");
   });
 
   it("the Compliance badge counts erasures and open breaches, never failed emails", () => {

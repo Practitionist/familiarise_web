@@ -24,6 +24,17 @@ it("keeps the key for a retry that shows the same class sessions", () => {
   expect(result.current(classSeat([4, 2]))).toBe(first);
 });
 
+it("never sends the same key once the page shows another total", () => {
+  const { result } = renderHook(() => useCheckoutAttemptKey());
+  const seat = (shownTotalPaise: number) =>
+    result.current({ ...classSeat([2, 4]), shownTotalPaise });
+
+  const first = seat(100_000);
+
+  expect(seat(100_000)).toBe(first);
+  expect(seat(90_000)).not.toBe(first);
+});
+
 it("never sends the same key once the page shows other class sessions", () => {
   const { result } = renderHook(() => useCheckoutAttemptKey());
 

@@ -83,10 +83,8 @@ import {
   listProductTopics,
   listPublicDigitalProducts,
 } from "@/lib/data/digital-products-public";
-import {
-  DEFAULT_ORGANISATION_FILTERS,
-  getOrganisationsPage,
-} from "@/lib/data/explore-organisations";
+import { getOrganisationsPage } from "@/lib/data/explore-organisations";
+import { DEFAULT_ORGANISATION_FILTERS } from "@/lib/explore/organisation-types";
 import { parseProductsQuery } from "@/lib/explore/products-query";
 
 const req = (path: string) => new NextRequest(`http://localhost${path}`);
@@ -95,6 +93,17 @@ const planParams = <K extends string>(key: K) => ({
 });
 const productsQuery = parseProductsQuery({});
 const orgFilters = DEFAULT_ORGANISATION_FILTERS;
+type OrgReadArgs = {
+  select: {
+    orgMemberships: {
+      select: {
+        expertProfile: {
+          select: { consultationPlans: { where: unknown; orderBy: unknown } };
+        };
+      };
+    };
+  };
+};
 
 const trendingRows = [{ id: "p1", webinars: [], classes: [] }];
 
@@ -204,16 +213,6 @@ const reads: [string, string, string, () => Promise<unknown>, (() => void)?][] =
       "organization",
       "findMany",
       () => getOrganisationsPage(orgFilters),
-    ],
-    [
-      "organisations ranked by experts",
-      "organization",
-      "findMany",
-      () => getOrganisationsPage({ ...orgFilters, sort: "expertsDesc" }),
-      () =>
-        (rows["organization.findMany"] = [
-          { id: "o1", name: "A", _count: { orgMemberships: 1 } },
-        ]),
     ],
   ];
 
@@ -384,4 +383,21 @@ describe("the star samples nested in an expert row", () => {
     await readProfile();
     expect(sampleFilters()).toEqual([{ deletedAt: null }]);
   });
+});
+
+it("prices a person by the same calls on the list and the organisation page", async () => {
+  await getOrganisationsPage(orgFilters);
+  await fetchOrgBySlug("acme");
+  const [list, page] = ["findMany", "findFirst"].map((method) => {
+    const call = calls.find(
+      (c) => c.model === "organization" && c.method === method,
+    );
+    const { where, orderBy } = (call?.args as OrgReadArgs).select.orgMemberships
+      .select.expertProfile.select.consultationPlans;
+    return { where, orderBy };
+  });
+  expect(page).toEqual(list);
+  expect(list.where).toEqual(
+    expect.objectContaining({ status: "PUBLISHED", archivedAt: null }),
+  );
 });

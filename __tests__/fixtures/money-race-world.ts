@@ -55,7 +55,9 @@ export const earningsTable = {
     if (args.where?.status === "READY" && args.where?.payoutId === null) {
       await runOnce("afterReadyEarningsRead");
     }
-    if (args.where?.payout) await runOnce("afterOpenPayoutEarningsRead");
+    if (args.where?.status === "BATCHED" && args.where?.paymentId) {
+      await runOnce("afterOpenPayoutEarningsRead");
+    }
     return rows;
   }),
   groupBy: vi.fn(
@@ -228,6 +230,9 @@ const expertProfileTable = {
 
 function buildTx(undo: Undo[]) {
   return {
+    // The payout lock; this world runs one statement at a time.
+    $queryRaw: vi.fn(async () => []),
+    ledgerTransaction: { findMany: vi.fn(async () => []) },
     platformPayoutConfig: { findUnique: async () => OPEN_CONTROLS_ROW },
     expertProfile: expertProfileTable,
     expertEarnings: journaled(earningsTable, state.earnings, undo),
@@ -284,6 +289,7 @@ export function resetRaceWorld() {
 export function seedPayment(id = "pay-1"): Row {
   const payment: Row = {
     id,
+    appointment: null,
     userId: "u-buyer",
     paymentIntent: `order_${id}`,
     gatewayPaymentId: `gw_${id}`,
@@ -313,7 +319,8 @@ export function seedEarning(over: Row = {}): Row {
     expertSharePaise: 400_000,
     refundedSharePaise: 0,
     preHoldStatus: null,
-    holdUntilAt: null,
+    cycleOrdinal: null,
+    holdUntilAt: new Date(0),
     ...over,
   };
   // The payout relation reads live, so a relation filter sees the payout's current status.

@@ -22,6 +22,7 @@ const tx = vi.hoisted(() => ({
     createManyAndReturn: (...args: unknown[]) =>
       mockCreateManyAndReturn(...args),
   },
+  opsActionLog: { create: async () => ({ id: "log-1" }) },
 }));
 
 vi.mock("@/lib/prisma", () => ({

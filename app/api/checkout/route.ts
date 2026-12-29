@@ -1,6 +1,6 @@
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
-import { checkoutSchema } from "@/schemas/checkout";
+import { checkoutSchema, type CheckoutRequest } from "@/schemas/checkout";
 import { handleCheckout } from "@/lib/payments/checkout";
 import {
   classifyError,
@@ -12,6 +12,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import { NextRequest, NextResponse } from "next/server";
 import { requireApiAuth } from "@/lib/auth-helpers";
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import {
   EventCheckoutLockUnavailableError,
   BookingLockUnavailableError,
@@ -47,9 +48,11 @@ import {
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
 import {
   checkoutDeadline,
   CheckoutDeadlineError,
+  stageTxOptions,
 } from "@/lib/payments/checkout/request-deadline";
 
 /** Contention refusals per reason; their share of checkout attempts is the slot-reservation trigger. */
@@ -76,6 +79,21 @@ function notChargedRetryAnswer(
   );
 }
 
+/** A back-office account never buys: the operator tools expect no payment of its own. */
+function backofficeRefusal(): NextResponse {
+  return NextResponse.json(
+    {
+      error:
+        "Back-office accounts can't book. Sign in with a personal account to book. You have not been charged.",
+      errorType: ErrorTypes.BOOKING_RULE,
+      code: "PERSONAL_ACCOUNT_REQUIRED",
+      yourCardWasNotCharged: true,
+      timestamp: new Date().toISOString(),
+    },
+    { status: 403 },
+  );
+}
+
 /** A 1:1 time another buyer holds: the pre-check refusal or the overlap constraint at insert. */
 function isSlotTaken(error: unknown): boolean {
   return isExclusionViolation(error) || error instanceof SlotTakenError;
@@ -88,10 +106,16 @@ export async function POST(req: NextRequest) {
   let replayUserId: string | undefined;
   let replayKey: string | undefined;
   let replayFingerprint: string | undefined;
+  let replayShownTotal: number | undefined;
   try {
-    const authResult = await requireApiAuth({ expectUser: true });
+    const authResult = await requireApiAuth({
+      expectUser: true,
+      onboarded: true,
+    });
     if (authResult.error) return authResult.error;
     const session = authResult.session!;
+    // The session is read from the user's row on every request, so this is the role as it stands now.
+    if (isBackofficeRole(session.user.role)) return backofficeRefusal();
     replayUserId = session.user.id;
 
     // Rate limit: 5 checkouts per minute per user
@@ -102,7 +126,23 @@ export async function POST(req: NextRequest) {
     const read = await readJsonBody(req);
     if (read.error) return read.error;
     const body = read.body;
-    const validatedData = checkoutSchema.parse(body);
+    const input = checkoutSchema.parse(body);
+    if (!input.clientIdempotencyKey) {
+      return NextResponse.json(
+        {
+          error:
+            "This page is out of date. Refresh it and try again. You have not been charged.",
+          errorType: "IDEMPOTENCY_KEY_REQUIRED",
+          yourCardWasNotCharged: true,
+          timestamp: new Date().toISOString(),
+        },
+        { status: 400 },
+      );
+    }
+    const validatedData: CheckoutRequest = {
+      ...input,
+      clientIdempotencyKey: input.clientIdempotencyKey,
+    };
 
     // Only allow mock payments in development — prevent client-side bypass in production
     const isMockPayment =
@@ -111,30 +151,53 @@ export async function POST(req: NextRequest) {
     // #828 — fast-path replay: a double-click / network retry / second tab
     // with the same key gets the original attempt's response, never a second
     // Payment + tentative slots + gateway order.
-    // #1093 §3 — a nullable unique deduplicates nothing: every keyless
-    // checkout previously had NO double-charge protection while the code read
-    // as though the index covered it. Mint server-side when absent so the
-    // column is never null in practice; the NOT NULL flip is staged for the
-    // pre-MVP reset.
-    // Random v4, not newId(): an idempotency key.
-    validatedData.clientIdempotencyKey ??= globalThis.crypto.randomUUID();
     replayFingerprint = checkoutRequestFingerprint(validatedData);
     // The key may name a paid checkout, so a failed lookup is a fault, never a not-charged answer.
-    const replay = await replayByIdempotencyKey(
-      session.user.id,
-      validatedData.clientIdempotencyKey,
-      replayFingerprint,
-    ).catch((cause: unknown) => {
-      throw new Error("Checkout replay lookup failed", { cause });
-    });
-    if (replay === "fingerprint-mismatch") {
-      // A changed price input is a new attempt; order reuse retires the stale order.
-      // Random v4, not newId(): an idempotency key.
-      validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
-    } else if (replay) {
-      return replay;
+    const fingerprint = replayFingerprint;
+    const lookUpKey = () =>
+      replayByIdempotencyKey(
+        session.user.id,
+        validatedData.clientIdempotencyKey,
+        fingerprint,
+        validatedData.shownTotalPaise,
+      ).catch((cause: unknown) => {
+        throw new Error("Checkout replay lookup failed", { cause });
+      });
+    const replay = await lookUpKey();
+    if (replay instanceof NextResponse) return replay;
+    if (replay) {
+      if (replay.newAttempt === "order_never_created") {
+        // Its seat still counts as taken, on a full event against its own buyer. The seat's
+        // payment row is written again in place, so this key goes on naming it.
+        const { released } = await releaseSupersededHolds({
+          paymentIds: [replay.paymentId],
+          paymentIntents: [replay.paymentIntent],
+          userId: session.user.id,
+          txOptions: stageTxOptions(deadline, "the dead seat's release"),
+        });
+        // Another retry took the seat over first: its attempt is the one to answer with.
+        if (released === 0) {
+          const current = await lookUpKey();
+          if (current instanceof NextResponse) return current;
+        }
+      } else {
+        // A changed price input is a new attempt; order reuse retires the stale order.
+        // Random v4, not newId(): an idempotency key.
+        validatedData.clientIdempotencyKey = globalThis.crypto.randomUUID();
+      }
+      // A body that names no total is held to the last one this key charged.
+      validatedData.shownTotalPaise ??= replay.lastTotalPaise;
+      // Our own page changes its key with its inputs, so `inputs_changed` counts faulty clients.
+      console.warn(
+        JSON.stringify({
+          event: "checkout_key_reused_for_new_attempt",
+          reason: replay.newAttempt,
+          timestamp: new Date().toISOString(),
+        }),
+      );
     }
     replayKey = validatedData.clientIdempotencyKey;
+    replayShownTotal = validatedData.shownTotalPaise;
 
     // Unified checkout flow: Create payment first, then appointment via webhook
     // Supports both real and mock payments via isMockPayment flag
@@ -202,6 +265,7 @@ export async function POST(req: NextRequest) {
         replayUserId,
         replayKey,
         replayFingerprint,
+        replayShownTotal,
       );
       if (replay instanceof NextResponse) return replay;
     }
@@ -219,6 +283,7 @@ export async function POST(req: NextRequest) {
         replayUserId,
         replayKey,
         replayFingerprint,
+        replayShownTotal,
       );
       if (replay instanceof NextResponse) return replay;
     }
@@ -458,6 +523,7 @@ export async function POST(req: NextRequest) {
           ? {
               code: error.code,
               newTotalPaise: error.newTotalPaise,
+              previousTotalPaise: error.previousTotalPaise,
               currency: error.currency,
               discountRemoved: error.discountRemoved,
               totalUnchanged: error.totalUnchanged,

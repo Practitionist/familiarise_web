@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
+import { istDayStart } from "@/lib/compliance/ist-period";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -37,6 +38,8 @@ import {
   GST_INVOICE_REGISTRATION_MESSAGE,
 } from "@/lib/payments/tax/gst-regime";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
 
 const LineItemSchema = z.object({
   description: z.string().min(1).max(500),
@@ -81,6 +84,51 @@ async function assertInvoiceablePurchaseOrder(
     throw new OpsRefusal(
       "PO_NOT_ACTIVE",
       `PurchaseOrder is ${po.status}; only ACTIVE POs can be invoiced against`,
+    );
+  }
+}
+
+/**
+ * Holds a licence organisation's billing clock while an invoice that names the
+ * days it covers is written, so the licence jobs read it, and refuses days
+ * already invoiced.
+ */
+async function claimLicenceDays(
+  tx: Tx,
+  billingAccountId: string,
+  input: CreateOrgInvoiceInput,
+): Promise<void> {
+  const { contractId, billingCycleStart, billingCycleEnd } = input;
+  if (!contractId || !billingCycleStart || !billingCycleEnd) return;
+  if (istDayStart(billingCycleEnd) <= istDayStart(billingCycleStart)) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_OUT_OF_ORDER",
+      "The last licence day can’t be before the first.",
+      400,
+    );
+  }
+  const held = await tx.billingSubscription.updateMany({
+    where: { billingAccountId },
+    data: { updatedAt: new Date() },
+  });
+  if (held.count === 0) return;
+  const overlapping = await tx.organizationInvoice.count({
+    where: {
+      billingAccountId,
+      contractId: { not: null },
+      status: { notIn: ["VOID", "CANCELLED"] },
+      // India days on both sides: an end is not one of its days, and a stored
+      // one may fall partway through the day a licence closed.
+      billingCycleStart: { lt: istDayStart(billingCycleEnd) },
+      billingCycleEnd: {
+        gte: new Date(istDayStart(billingCycleStart).getTime() + DAY_MS),
+      },
+    },
+  });
+  if (overlapping > 0) {
+    throw new OpsRefusal(
+      "LICENCE_DAYS_ALREADY_INVOICED",
+      "Some of these licence days are already on an invoice. Choose days that aren’t, or cancel that draft first.",
     );
   }
 }
@@ -159,6 +207,8 @@ export async function createOrgInvoice(
       );
     }
   }
+
+  await claimLicenceDays(tx, billingAccountId, input);
 
   const subtotal = input.items.reduce(
     (sum, item) => sum + item.quantity * item.unitPrice,
@@ -345,7 +395,7 @@ export async function notifyIssuedOrgInvoice(
   notice: IssuedOrgInvoiceNotice,
 ): Promise<void> {
   try {
-    const dashboardUrl = `${origin}/dashboard/organization/${orgId}/billing`;
+    const dashboardUrl = `${origin}/dashboard/organization/${orgId}/billing/invoices/${notice.invoiceId}`;
     const ownerRows = await prisma.orgMembership.findMany({
       where: { organizationId: orgId, status: "ACTIVE", role: "OWNER" },
       select: { userId: true },

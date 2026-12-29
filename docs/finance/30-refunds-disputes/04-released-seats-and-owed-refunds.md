@@ -8,11 +8,11 @@ last-reviewed: 2026-12-24
 
 # Released seats and owed refunds
 
-When a seat or a plan ends, the money still due is recorded in the same commit and sent afterwards, so a crash never loses it and two doors never send it twice. This page covers that record, how much a released class or webinar seat is due, and the plan and goodwill rules. How one refund is sent and repaired is in [refunds](01-refunds.md).
+When a seat or a plan ends, the money still due is recorded in the same commit and sent afterwards, so it is never lost or sent twice. How one refund is sent and repaired is in [refunds](01-refunds.md).
 
 ## 1. The owed refund
 
-The debt is a marker on `Payment` (`refundOwedKey`, `refundOwedPaise`, reason, attempts and next-drive time), stamped by the transaction that ends the booking. A null amount means the whole balance, the only shape the credits rail takes. Look for how a marker ends.
+The debt is a marker on `Payment` (`refundOwedKey`, `refundOwedPaise`, reason, attempts and next-drive time), stamped by the transaction that ends the booking. A null amount means the whole balance, the only shape the credits rail takes.
 
 ```mermaid
 stateDiagram-v2
@@ -55,7 +55,7 @@ Any refund an operator sends on a payment settles the owed one as far as it goes
 | After that refund went out               | Refused with `OWED_REFUND_ALREADY_SENT`; submit again only to send more |
 | Part of a credit restoration             | 409 `OWED_RESTORATION_WHOLE`                                            |
 
-Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are already spent, it says the rest must be refunded by hand. If Charlotte Brown's cancel stamped ₹590.00 (59,000 paise) and an operator sends ₹200.00 by hand, the marker drops to ₹390.00 and the next drive sends ₹390.00.
+Every drive carries the marker it read, so one cleared or reduced meanwhile moves nothing. The refund records what it settled (`metadata.settledOwed`) and the dialog shows it; if the marker's retries are spent, it says the rest must be refunded by hand. Example: ₹590.00 is owed and an operator sends ₹200.00, so the next drive sends ₹390.00.
 
 A hand refund that later **fails** gives back what it settled, in the transaction that moves it to `FAILED`, whoever writes it: a smaller marker grows back, a cleared one is stamped again under `<key>:restored:<refund id>`. The give-back is capped at the balance, and a re-stamped marker is due 15 minutes later. A late success takes it off again, once; if the marker has moved on by then, `OWED_REFUND_LATE_SUCCESS` tells an operator to check for a double refund. If another door's marker holds the payment then, a system error asks a person to refund by hand.
 
@@ -103,7 +103,7 @@ A void with a negative verdict settles only once that verdict is confirmed. A we
 
 ### Why the rounding remainder goes on the highest session number
 
-**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader.
+**Decided** 24 December 2026. **Enforced by** `sessionPrices()` in `lib/booking/class-series.ts`, used by every door, preview and reader. On a closed plan the last session its close kept carries it (`planSessionPaise()`).
 
 Refunding sessions one by one and together must return the same sum, and the last session is the last to be delivered, so while it is undelivered the undelivered sessions are worth exactly `amount − unit × delivered`. A refund already sent or stamped is a stored figure and is never re-priced; a session returned at the plain unit counts as returned, and its paise go with the seat's next one (`sessionOutstandingPaise`).
 
@@ -125,7 +125,7 @@ A cancel counts an ended session as delivered while its verdict is pending. If a
 
 **Decided** 25 September 2026. **Enforced by** the class-series routes under `app/api/admin/class-series/`, each writing one `OpsActionLog` row with a reason.
 
-A lock that never clears, a gateway outage or a learner who telephones must not need a hand-written `UPDATE`. Doors that move no money (cancel a session for the host, grant a make-up, flag or clear reliability, note) are staff's (`classSeries.support`); doors that move money (skip, cancel the series, settle one session, credit and cash refunds) are admin's (`classSeries.money`).
+A lock that never clears, a gateway outage or a learner who telephones must not need a hand-written `UPDATE`. Doors that send no money themselves (cancel a session for the host, grant a make-up, flag or clear reliability, note) are staff's (`classSeries.support`); the refund a cancelled session leads to counts toward [the staff limits](../70-operations/08-staff-refund-limits.md); doors that move money (skip, cancel the series, settle one session, credit and cash refunds) are admin's (`classSeries.money`).
 
 ## 3. A released seat's share
 
@@ -183,7 +183,7 @@ A refund of an **amount** on a plan must say what it is, with nothing preselecte
 
 ### Goodwill is the platform's own cost
 
-A goodwill refund takes nothing from the expert or the organisation on any rail, and the journal debits `PLATFORM_GOODWILL`. After goodwill and a close, the shares are exactly what the close would leave without it. Because refunds stop at what was paid, goodwill can use up money a later close owes; that part then counts as the money owed. `coverWithGoodwill` adds it to `Payment.goodwillCoveredPaise`, takes back the shares and moves it off `PLATFORM_GOODWILL` under `goodwill-covered:<close key>:<paymentId>`, once per close, whether or not the close sends anything; a goodwill refund still on its way counts as given. Every close follows this rule, a lost chargeback and a refund of everything left included. A goodwill refund the bank later refuses is owed again for the part that stood in (`goodwill-owed:<paymentId>`) and is sent as goodwill; a hand refund may not send more than that in one go (`GOODWILL_OWED_FIRST`). A payment whose earnings were never recorded and on which goodwill covered money owed is not healed: `sync-payment-earnings` reports it to a person. While another refund is owed on the payment, the re-owed goodwill is listed for a person to send by hand, marked as goodwill.
+A goodwill refund takes nothing from the expert or the organisation on any rail, and the journal debits `PLATFORM_GOODWILL`. After goodwill and a close, the shares are exactly what the close would leave without it. Goodwill can use up money a later close owes; that part then counts as the money owed. `coverWithGoodwill` adds it to `Payment.goodwillCoveredPaise`, takes back the shares and moves it off `PLATFORM_GOODWILL` under `goodwill-covered:<close key>:<paymentId>`, once per close, whether or not the close sends anything; a goodwill refund still on its way counts as given. For one session lost to a platform problem, pay already sent [stays with the expert](../../booking/30-pay-for-a-session-not-held.md#the-part-that-earlier-goodwill-covered). Every close follows this rule, a lost chargeback and a refund of everything left included. Goodwill of the whole price while a session is still to come is itself the close (`endPaidBackBooking`): the booking ends with the refund, whatever the plan's cancel terms, and the shares of the sessions held stay (₹1,200.00 below, with one held). A goodwill refund the bank later refuses is owed again for the part that stood in (`goodwill-owed:<paymentId>`) and is sent as goodwill; a hand refund may not send more than that in one go (`GOODWILL_OWED_FIRST`). A payment whose earnings were never recorded and on which goodwill covered money owed is not healed: `sync-payment-earnings` reports it to a person. While another refund is owed on the payment, the re-owed goodwill is listed for a person to send by hand, marked as goodwill.
 
 On a ₹6,000.00 plan of four sessions, the expert earning ₹1,200.00 a session (GST left out):
 
@@ -197,7 +197,7 @@ On a ₹6,000.00 plan of four sessions, the expert earning ₹1,200.00 a session
 
 **Decided** 22 December 2026 by the owner; the legal reading is ours and waits for counsel. **Enforced by** `quoteBookingRefund()` (`outageVoids`) and `lateOutageShortfall()` in `lib/booking/late-outage.ts`.
 
-A platform problem voids a session, which goes back into the plan. A learner who cancelled first was paid for it on the plan's terms, so a no-refund plan paid nothing for a session we ruined. So when a plan closes before that session is made up, it is refunded at its full share whatever the terms, and the other sessions follow the terms. The plan is taken to make an outage up last: unplaced sessions first, then the placed one that really runs last. It cannot pay twice, because it re-prices sessions already counted as undelivered and never adds one. A session refunded by name (an incident's cash, or a support case that names it) is not owed again; a removal naming another session leaves the ruined one owed. The quote, dialog, email, bell and receipt name the same figure, and the money goes back on the payer's own rail (credit is queued for a person).
+A platform problem voids a session, which goes back into the plan. A learner who cancelled first was paid for it on the plan's terms, so a no-refund plan paid nothing for a session we ruined. So when a plan closes before that session is made up, it is refunded at its full share whatever the terms, and the other sessions follow the terms. The plan is taken to make an outage up last: unplaced sessions first, then the placed one that really runs last. A session refunded by name (an incident's cash, or a support case that names it) is not owed again; a removal naming another session leaves the ruined one owed. The quote, dialog, email, bell and receipt name the same figure, and the money goes back on the payer's own rail (credit is queued for a person).
 
 An outage found after any close on a session that close counted as held pays its share in cash. An outage **named after the cancel** pays the difference: the cancel stored its quote, and it is asked again with the outage known, less everything since given back. A make-up of a ruined class session refunds in full until it starts. Webinars refund the whole seat already.
 

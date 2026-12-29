@@ -18,6 +18,7 @@ import {
 } from "@/lib/booking/misses";
 import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 
 /**
  * The expert Home's "Needs you" strip: only what is blocked
@@ -82,17 +83,24 @@ async function readRescheduleReplies(expertProfileId: string, now: Date) {
       // Propose → accept or decline is the whole flow; the only open status.
       status: "PENDING_REVIEW",
       ...answerableBy(now),
-      initiatorRole: "LEARNER",
+      initiatorRole: { in: ["LEARNER", "OPERATOR"] },
       appointment: personalOneToOne(expertProfileId),
     },
     orderBy: { createdAt: "asc" },
     take: LIST_TAKE,
-    select: { appointmentId: true, initiatedBy: { select: { name: true } } },
+    select: {
+      appointmentId: true,
+      initiatorRole: true,
+      initiatedBy: { select: { name: true } },
+    },
     relationLoadStrategy: "join",
   });
   return rows.map((r) => ({
     appointmentId: r.appointmentId,
-    counterpartName: r.initiatedBy?.name ?? "A learner",
+    counterpartName:
+      r.initiatorRole === "OPERATOR"
+        ? SUPPORT_NAME
+        : (r.initiatedBy?.name ?? "A learner"),
   }));
 }
 

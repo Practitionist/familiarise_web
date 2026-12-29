@@ -184,7 +184,7 @@ function reportRefundFailure(err: unknown, subsystem: string): void {
 
 /**
  * Which rows this cancel sweeps: a booking is one Appointment, so a cancel ends that wrapper's seats and sessions.
- * The slot sweep starts from the same scope and leaves out only a class's delivered sessions.
+ * The slot sweep starts from the same scope and leaves out only the sessions that wait for their verdict.
  */
 function cancelSweepScope(appointment: { id: string }) {
   return { appointmentId: appointment.id };
@@ -230,6 +230,8 @@ class CancelRefundQuoteError extends Error {
   constructor(
     readonly code: "REFUND_QUOTE_REQUIRED" | "REFUND_QUOTE_CHANGED",
     readonly quote: BookingRefundQuote,
+    /** Plan sessions the figure leaves out until their result. */
+    readonly sessionsAwaitingResult: number,
     paymentLanded = false,
   ) {
     super(cancelQuoteMessage(code, paymentLanded));
@@ -302,19 +304,25 @@ function assertQuoteMatchesClick(
   body: CancelBody,
   clickSawUnpaid: boolean,
   priceFree: boolean,
+  awaiting: number,
 ) {
   if (clickSawUnpaid) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, true);
+    throw new CancelRefundQuoteError(
+      "REFUND_QUOTE_CHANGED",
+      quote,
+      awaiting,
+      true,
+    );
   }
   if (body.expectedRefundPaise === undefined) {
     if (priceFree) return;
-    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote, awaiting);
   }
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
   if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote);
+    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, awaiting);
   }
 }
 
@@ -798,9 +806,8 @@ export async function POST(
         // this row's earliest slot is the wrong answer for a mentorship.
         occurrences: {
           where: LIVE_SLOT_WHERE,
-          take: 1,
           orderBy: { startsAt: "asc" },
-          select: { startsAt: true },
+          select: { startsAt: true, completionStatus: true },
         },
       },
     });
@@ -853,7 +860,11 @@ export async function POST(
     let learnerName: string | undefined;
     let planTitle: string | undefined;
     const appointmentType: string = appointment.appointmentType;
-    const dateTime = appointment.occurrences?.[0]?.startsAt?.toISOString();
+    // One session's time says nothing true about a whole mentorship or class.
+    const isPlan = !!appointment.mentorship || !!appointment.class;
+    const startsAt = isPlan
+      ? null
+      : (appointment.occurrences?.[0]?.startsAt ?? null);
 
     if (appointment.consultation) {
       expertUserId =
@@ -947,13 +958,6 @@ export async function POST(
 
     // One scope for both sweeps below, resolved before the transaction opens.
     const sweepScope = cancelSweepScope(appointment);
-    // A class seat keeps paying for a session that has ended, so that session stays and waits for its verdict.
-    const sessionScope = {
-      ...sweepScope,
-      ...(appointment.class && {
-        NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
-      }),
-    };
 
     // Cancellable from-states: never COMPLETED (history), never CANCELLED
     // (idempotency — a double-cancel must not re-run refunds), never
@@ -1027,6 +1031,16 @@ export async function POST(
               const bookingCtx = isExclusiveType
                 ? await resolveBookingRefundContext(bookingRef, undefined, tx)
                 : null;
+              // A class's or a plan's session that has ended is priced as held, so it stays and waits for its verdict.
+              const sessionScope = {
+                ...sweepScope,
+                ...(appointment.class && {
+                  NOT: deliveredUnjudgedWhere(cancellationData.cancelledAt),
+                }),
+                ...(appointment.mentorship && {
+                  id: { notIn: bookingCtx?.awaitingVerdictIds ?? [] },
+                }),
+              };
               // A session about to start, under way or already held is the
               // outcome machinery's to settle, never a cancel's.
               const windowRefusal = cancelWindowRefusal(
@@ -1077,6 +1091,7 @@ export async function POST(
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
                       outageVoids: bookingCtx.outageVoids,
+                      expertAbsentVoids: bookingCtx.expertAbsentVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
                       isMentorship: !!appointment.mentorship,
                       isExpertInitiated,
@@ -1104,6 +1119,7 @@ export async function POST(
                   validatedData,
                   captureLanded || validatedData.expectedPaid === false,
                   isPriceFreePayment(paidPayment),
+                  bookingCtx?.awaitingVerdictIds.length ?? 0,
                 );
 
               // An unpaid booking's live payment dies with it: a capture landing
@@ -1245,7 +1261,7 @@ export async function POST(
                 await recordPlanCancelQuote(tx, {
                   appointmentId,
                   paymentId: paidPayment.id,
-                  outageVoidIds: bookingCtx?.outageVoidIds ?? [],
+                  outageVoidIds: bookingCtx?.fullPriceVoidIds ?? [],
                   quote: quoteInput,
                 });
               }
@@ -1600,7 +1616,7 @@ export async function POST(
       learnerName,
       planTitle,
       appointmentType,
-      dateTime,
+      dateTime: startsAt?.toISOString(),
     };
 
     // #1003 — every paid attendee of a cancelled group event has to hear about
@@ -1689,9 +1705,27 @@ export async function POST(
               },
             }
           : undefined;
+      const now = Date.now();
+      const endedPlan = isPlan && {
+        plan: {
+          kind: appointment.class
+            ? ("class" as const)
+            : ("mentorship" as const),
+          title: bellPayload.planTitle,
+          // A released session has no time of its own to list.
+          sessions: (appointment.occurrences ?? [])
+            .filter(
+              (s) =>
+                s.completionStatus === "SCHEDULED" &&
+                s.startsAt.getTime() > now,
+            )
+            .map((s) => s.startsAt),
+        },
+      };
       const emailArgs = {
         appointmentId,
-        startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
+        startsAt,
+        ...endedPlan,
         cancelledBy: cancellerName(canceller, notificationMeta),
         reason: shownReason,
         dashboardUrl: listUrl,
@@ -1753,6 +1787,7 @@ export async function POST(
             ...emailArgs,
             userIds: group.userIds,
             attendeeUserIds: group.userIds,
+            onCalendar: true,
             refundText: group.refundText,
             refundUserIds: group.refundText ? group.userIds : [],
           }).catch(() => []),
@@ -1761,7 +1796,9 @@ export async function POST(
           appointmentId,
           userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
           attendeeUserIds: [learnerUserId],
-          startsAt: appointment.occurrences?.[0]?.startsAt ?? null,
+          startsAt,
+          ...endedPlan,
+          onCalendar: true,
           cancelledBy: cancellerName(canceller, notificationMeta),
           reason: shownReason,
           refundText: outageNote
@@ -1809,6 +1846,9 @@ export async function POST(
           refundPct: error.quote.refundPct,
           lessEarlierRefunds: error.quote.lessEarlierRefunds,
           creditRestoresInFull: error.quote.creditRestoresInFull,
+          sessionsAwaitingResult: error.sessionsAwaitingResult,
+          outageSessions: error.quote.outage.sessions,
+          outageRefundPaise: error.quote.outage.paise,
         },
         { status: error.httpStatus },
       );

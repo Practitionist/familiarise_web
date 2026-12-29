@@ -1,0 +1,15 @@
+{
+  "session": {
+    "token": "EXAMPLE-verify-email.EXAMPLEsignature0000000000000000000000000000%3D",
+    "expiresAt": "2027-01-26T12:00:00.000Z"
+  },
+  "user": {
+    "id": "019b5c1e-7a40-7c3e-9d52-3f6a1b8e0c11",
+    "name": "Lena Rao",
+    "email": "lena@example.com",
+    "image": null,
+    "onboardingCompleted": false,
+    "learnerProfileId": null,
+    "expertProfileId": null
+  }
+}

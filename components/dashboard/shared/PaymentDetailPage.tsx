@@ -15,10 +15,12 @@ import { PersonLink } from "@/components/dashboard/backoffice/PersonLink";
 import { ErrorState } from "@/components/dashboard/ErrorState";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import {
-  KeyValueList,
-  Section,
-  type KeyValueItem,
-} from "@/components/dashboard/Section";
+  Lines,
+  RecordLayout,
+  type Line,
+} from "@/components/dashboard/backoffice/record-parts";
+import { More } from "@/components/dashboard/form/parts";
+import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,86 +60,72 @@ async function fetchPaymentDetails(paymentId: string): Promise<PaymentDetail> {
 }
 
 /** The three ids an operator searches by, each with a copy button; the payment id opens Razorpay. */
-function paymentIdItems(payment: PaymentDetail): KeyValueItem[] {
-  const items: KeyValueItem[] = [
-    {
-      label: "Order id",
-      value: <CopyId value={payment.paymentIntent} label="order id" />,
-    },
+function paymentIdItems(payment: PaymentDetail): Line[] {
+  const items: Line[] = [
+    [
+      "Order id",
+      <CopyId key="o" value={payment.paymentIntent} label="order id" />,
+    ],
   ];
   if (payment.gatewayPaymentId) {
-    items.push({
-      label: "Payment id",
-      value: (
-        <CopyId
-          value={payment.gatewayPaymentId}
-          label="payment id"
-          href={razorpayPaymentUrl(payment.gatewayPaymentId) ?? undefined}
-          hrefLabel="Open in Razorpay"
-        />
-      ),
-    });
+    items.push([
+      "Payment id",
+      <CopyId
+        key="p"
+        value={payment.gatewayPaymentId}
+        label="payment id"
+        href={razorpayPaymentUrl(payment.gatewayPaymentId) ?? undefined}
+        hrefLabel="Open in Razorpay"
+      />,
+    ]);
   }
-  items.push({
-    label: "Record id",
-    value: <CopyId value={payment.id} label="record id" />,
-  });
+  items.push([
+    "Record id",
+    <CopyId key="r" value={payment.id} label="record id" />,
+  ]);
   return items;
 }
 
-function paymentFacts(payment: PaymentDetail): KeyValueItem[] {
+function paymentFacts(payment: PaymentDetail): Line[] {
   const discounts = paymentDiscountBreakdown({
     ...payment,
     hasDiscountCode: payment.discountCode !== null,
   });
   const money = (paise: number) =>
     formatCurrencyAmount(paise, payment.currency);
-  const items: KeyValueItem[] = [
-    {
-      label: "Amount",
-      value: (
-        <span className="text-lg font-semibold tabular-nums">
-          {money(payment.amountPaise)}
-        </span>
-      ),
-    },
-    {
-      label: "Status",
-      value: (
-        <span className="flex flex-wrap items-center gap-2">
-          <StatusBadge {...paymentStatusBadge(payment.paymentStatus)} />
-          {payment.isMockPayment && <StatusBadge label="Mock" tone="neutral" />}
-        </span>
-      ),
-    },
-    { label: "Created", value: <OperatorTime value={payment.createdAt} /> },
+  const items: Line[] = [
+    ["Amount", money(payment.amountPaise)],
+    [
+      "Status",
+      <span key="s" className="flex flex-wrap items-center justify-end gap-2">
+        <StatusBadge {...paymentStatusBadge(payment.paymentStatus)} />
+        {payment.isMockPayment && <StatusBadge label="Mock" tone="neutral" />}
+      </span>,
+    ],
+    ["Created", <OperatorTime key="c" value={payment.createdAt} />],
   ];
   if (payment.capturedAt) {
-    items.push({
-      label: "Captured",
-      value: <OperatorTime value={payment.capturedAt} />,
-    });
+    items.push([
+      "Captured",
+      <OperatorTime key="cap" value={payment.capturedAt} />,
+    ]);
   }
   if (payment.expiresAt) {
-    items.push({
-      label: "Expires",
-      value: <OperatorTime value={payment.expiresAt} />,
-    });
+    items.push(["Expires", <OperatorTime key="e" value={payment.expiresAt} />]);
   }
   if (payment.discountCode) {
-    items.push({
-      label: "Discount code",
-      value:
-        discounts.codeDiscountPaise > 0
-          ? `${payment.discountCode.code} · −${money(discounts.codeDiscountPaise)}`
-          : payment.discountCode.code,
-    });
+    items.push([
+      "Discount code",
+      discounts.codeDiscountPaise > 0
+        ? `${payment.discountCode.code} · −${money(discounts.codeDiscountPaise)}`
+        : payment.discountCode.code,
+    ]);
   }
   if (discounts.welcomeDiscountPaise > 0) {
-    items.push({
-      label: "Welcome discount",
-      value: `−${money(discounts.welcomeDiscountPaise)}`,
-    });
+    items.push([
+      "Welcome discount",
+      `−${money(discounts.welcomeDiscountPaise)}`,
+    ]);
   }
   return items;
 }
@@ -155,48 +143,45 @@ function peopleItems(
   payment: PaymentDetail,
   basePath: string,
   canOpenUsers: boolean,
-): KeyValueItem[] {
-  const items: KeyValueItem[] = [];
+): Line[] {
+  const items: Line[] = [];
   if (payment.booking) {
-    items.push({
-      label: "Booking",
-      value: <BookingCell booking={payment.booking} basePath={basePath} />,
-    });
+    items.push([
+      "Booking",
+      <BookingCell key="b" booking={payment.booking} basePath={basePath} />,
+    ]);
   }
   if (payment.digitalProductPurchase) {
-    items.push({
-      label: "Digital product",
-      value: payment.digitalProductPurchase.product.title,
-    });
+    items.push([
+      "Digital product",
+      payment.digitalProductPurchase.product.title,
+    ]);
   }
-  items.push({
-    label: "Payer",
-    value: (
-      <PersonLink
-        person={payment.user}
-        basePath={basePath}
-        canOpenUsers={canOpenUsers}
-      />
-    ),
-  });
+  items.push([
+    "Payer",
+    <PersonLink
+      key="p"
+      person={payment.user}
+      basePath={basePath}
+      canOpenUsers={canOpenUsers}
+    />,
+  ]);
   const experts = expertsOf(payment);
   if (experts.length > 0) {
-    items.push({
-      label: experts.length === 1 ? "Expert" : "Experts",
-      value: (
-        <ul className="space-y-2">
-          {experts.map((expert) => (
-            <li key={expert.id}>
-              <PersonLink
-                person={expert}
-                basePath={basePath}
-                canOpenUsers={canOpenUsers}
-              />
-            </li>
-          ))}
-        </ul>
-      ),
-    });
+    items.push([
+      experts.length === 1 ? "Expert" : "Experts",
+      <ul key="x" className="space-y-2">
+        {experts.map((expert) => (
+          <li key={expert.id}>
+            <PersonLink
+              person={expert}
+              basePath={basePath}
+              canOpenUsers={canOpenUsers}
+            />
+          </li>
+        ))}
+      </ul>,
+    ]);
   }
   return items;
 }
@@ -290,33 +275,46 @@ export function PaymentDetailPage({
   const payerCasesHref = `${basePath}/support?view=all&q=${encodeURIComponent(payment.user.email)}`;
   const canOpenUsers = can("users.read");
 
+  const amount = formatCurrencyAmount(payment.amountPaise, payment.currency);
   return (
-    <div className="space-y-6">
+    <div>
       <PageHeader
-        title="Payment"
+        title={`${amount} from ${payment.user.name || payment.user.email}`}
         breadcrumbs={recordCrumbs(
           "payment",
           basePath,
           payment.gatewayPaymentId ?? payment.paymentIntent,
         )}
-        actions={
+        meta={
           <>
-            <Button variant="outline" asChild>
-              <Link href={traceHref(basePath, "payment", payment.id)}>
-                Open in Trace
-              </Link>
-            </Button>
+            <StatusBadge {...paymentStatusBadge(payment.paymentStatus)} />
+            <OperatorTime value={payment.createdAt} />
+          </>
+        }
+        actions={
+          <div className="flex gap-2">
+            <More
+              items={[
+                {
+                  label: "Follow the money and events",
+                  href: traceHref(basePath, "payment", payment.id),
+                },
+              ]}
+            />
             {canRefund && (
-              <Button variant="outline" onClick={() => setRefundOpen(true)}>
+              <Button
+                className="min-h-10 flex-1"
+                onClick={() => setRefundOpen(true)}
+              >
                 Issue refund
               </Button>
             )}
             {refundThroughCase && (
-              <Button variant="outline" asChild>
+              <Button asChild className="min-h-10 flex-1">
                 <Link href={payerCasesHref}>Refund through a case</Link>
               </Button>
             )}
-          </>
+          </div>
         }
       />
       {refundOpen && canRefund && (
@@ -330,54 +328,53 @@ export function PaymentDetailPage({
         />
       )}
 
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div className="space-y-6">
-          <Section title="Payment" variant="card">
-            <KeyValueList items={paymentFacts(payment)} />
-          </Section>
-          <Section title="Ids" variant="card">
-            <KeyValueList items={paymentIdItems(payment)} />
-          </Section>
-        </div>
-        <div className="space-y-6">
-          <Section title="Who and what" variant="card">
-            <KeyValueList
-              items={peopleItems(payment, basePath, canOpenUsers)}
-            />
-          </Section>
-          {payment.digitalProductPurchase && (
-            <Section title="Downloads" variant="card">
-              <DownloadEvidence purchase={payment.digitalProductPurchase} />
-            </Section>
-          )}
-        </div>
-      </div>
+      <RecordLayout
+        side={
+          <>
+            <Panel title="Who and what">
+              <Lines items={peopleItems(payment, basePath, canOpenUsers)} />
+            </Panel>
+            <Panel title="Payment">
+              <Lines items={paymentFacts(payment)} />
+            </Panel>
+            <Panel title="Ids">
+              <Lines items={paymentIdItems(payment)} />
+            </Panel>
+          </>
+        }
+      >
+        <MoneyTrail
+          payment={payment}
+          captured={captured}
+          links={{
+            basePath,
+            canOpenUsers,
+            canOpenEarnings: can("payouts.manage"),
+            canOpenPayouts: can("payouts.read"),
+            canOpenRefunds: can("refunds.read"),
+          }}
+        />
 
-      <MoneyTrail
-        payment={payment}
-        captured={captured}
-        links={{
-          basePath,
-          canOpenUsers,
-          canOpenEarnings: can("payouts.manage"),
-          canOpenPayouts: can("payouts.read"),
-          canOpenRefunds: can("refunds.read"),
-        }}
-      />
+        {payment.disputes.length > 0 && (
+          <Panel title="Disputes" padded>
+            <div className="space-y-3">
+              {payment.disputes.map((dispute) => (
+                <DisputeLink
+                  key={dispute.id}
+                  dispute={dispute}
+                  basePath={basePath}
+                />
+              ))}
+            </div>
+          </Panel>
+        )}
 
-      {payment.disputes.length > 0 && (
-        <Section title="Disputes" variant="card">
-          <div className="space-y-3">
-            {payment.disputes.map((dispute) => (
-              <DisputeLink
-                key={dispute.id}
-                dispute={dispute}
-                basePath={basePath}
-              />
-            ))}
-          </div>
-        </Section>
-      )}
+        {payment.digitalProductPurchase && (
+          <Panel title="Downloads" padded>
+            <DownloadEvidence purchase={payment.digitalProductPurchase} />
+          </Panel>
+        )}
+      </RecordLayout>
     </div>
   );
 }

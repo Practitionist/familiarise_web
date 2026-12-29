@@ -1,26 +1,16 @@
 "use client";
 
 /**
- * Section: default landing organisation.
- *
- * Operator picks which of their OWNER orgs opens when the workspace
- * shell is reached without a specific orgId. Server validates the
- * selection against the caller's ACTIVE OWNER memberships.
+ * Which of the person's own organisations opens first. The server checks the
+ * pick against their ACTIVE OWNER memberships.
  */
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Loader2, Save } from "lucide-react";
+import { Loader2 } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
 import {
   Select,
   SelectContent,
@@ -70,71 +60,60 @@ export function DefaultLandingOrgSection({
   const dirty = (current ?? NO_PREFERENCE_VALUE) !== value;
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">
-          Default landing organisation
-        </CardTitle>
-        <CardDescription>
-          Open this org by default when you reach the workspace dashboard
-          without a specific org in the URL. You can always switch via the
-          organisation switcher in the top bar.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        <div className="space-y-1.5">
-          <Label htmlFor="default-landing-org">Organisation</Label>
-          <Select value={value} onValueChange={setValue}>
-            <SelectTrigger id="default-landing-org">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_PREFERENCE_VALUE}>
-                No preference — show the operator overview
+    <div className="space-y-3">
+      <div className="space-y-1.5 sm:max-w-sm">
+        <Label htmlFor="default-landing-org">Open this first</Label>
+        <Select value={value} onValueChange={setValue}>
+          <SelectTrigger id="default-landing-org" className="min-h-10">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_PREFERENCE_VALUE}>
+              All organisations
+            </SelectItem>
+            {candidates.map((org) => (
+              <SelectItem key={org.id} value={org.id}>
+                {org.name}
+                {org.status !== "ACTIVE"
+                  ? ` (${orgStatusLabel(org.status)})`
+                  : ""}
               </SelectItem>
-              {candidates.map((org) => (
-                <SelectItem key={org.id} value={org.id}>
-                  {org.name}
-                  {org.status !== "ACTIVE"
-                    ? ` (${orgStatusLabel(org.status)})`
-                    : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {candidates.length === 0 && (
-            <p className="text-xs text-zinc-500">
-              You don’t OWN any organisations yet. Create one from the workspace
-              home to enable this setting.
-            </p>
-          )}
-        </div>
-
-        {error && <p className="text-sm text-red-600">{error}</p>}
-        {savedAt && !dirty && !error && (
-          <p className="text-xs text-green-700">
-            Saved at {savedAt.toLocaleTimeString()}.
+            ))}
+          </SelectContent>
+        </Select>
+        {candidates.length === 0 && (
+          <p className="text-[13px] text-muted-foreground">
+            You can pick one once you own an organisation.
           </p>
         )}
+      </div>
 
-        <div className="flex justify-end">
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-3">
+        {dirty && (
           <Button
-            size="sm"
-            disabled={!dirty || saveMutation.isPending}
+            className="min-h-10"
+            disabled={saveMutation.isPending}
             onClick={() => saveMutation.mutate()}
           >
             {saveMutation.isPending ? (
               <>
-                <Loader2 className="h-4 w-4 animate-spin mr-1" /> Saving…
+                <Loader2 className="mr-1 h-4 w-4 animate-spin" aria-hidden />
+                Saving…
               </>
             ) : (
-              <>
-                <Save className="h-4 w-4 mr-1" /> Save
-              </>
+              "Save"
             )}
           </Button>
-        </div>
-      </CardContent>
-    </Card>
+        )}
+        <p role="status" className="text-sm text-muted-foreground">
+          {savedAt && !dirty && !error ? "Saved." : ""}
+        </p>
+      </div>
+    </div>
   );
 }

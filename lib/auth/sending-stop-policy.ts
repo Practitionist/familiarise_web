@@ -45,7 +45,7 @@ export async function codeRefusedLater(): Promise<() => boolean> {
  * The refusal while the account's sending is stopped, the same for every
  * address so it reveals no account; null when the mail can go.
  */
-async function sendingStoppedError(): Promise<APIError | null> {
+export async function sendingStoppedError(): Promise<APIError | null> {
   const stop = await readSendingStop(prisma);
   const now = new Date();
   if (!stop || !credentialMailBlocked(stop, now)) return null;
