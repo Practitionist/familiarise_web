@@ -1034,6 +1034,39 @@ describe("the expert sets times the learner's organisation has no room for", () 
     expect(await sessions()).toBe(0);
   });
 
+  it("is told the organisation's payment did not go through when its wallet is too low, with no amount", async () => {
+    const sold = await mentorship(1_200_000, 8);
+    const member = await seatMember(8, {
+      overageBehavior: "CHARGE_ORG",
+      overageSurchargeBps: 1_500,
+    });
+    // The wallet pays for the plan with its GST, and has nothing left for a session past the limit.
+    await prisma.billingAccount.updateMany({
+      where: { ownerOrgId: member.orgId },
+      data: { fundingSource: "WALLET", walletBalancePaise: 1_416_000 },
+    });
+    await book(member, sold.body);
+    await setUsed(member, { engagementsUsed: 8 });
+    const { id: eventId } = await prisma.mentorship.findFirstOrThrow({
+      where: { requestedById: member.learnerProfileId },
+      select: { id: true },
+    });
+    expect(
+      await allocate({ eventType: "mentorship", eventId, mode: "auto" }),
+    ).toMatchObject({
+      success: false,
+      errorCode: "ORGANISATION_PAYMENT_FAILED",
+      httpStatus: 402,
+      error:
+        "Nothing was saved. The payment for this session from the learner's organisation did not go through. Try again later, or ask the learner to contact their organisation.",
+    });
+    expect(
+      await prisma.appointmentOccurrence.count({
+        where: { appointment: { mentorshipId: eventId } },
+      }),
+    ).toBe(0);
+  });
+
   it("may still move a session that is already counted", async () => {
     const { member, sold } = await soldThenUsed(7);
     await place(member, sold, 1);

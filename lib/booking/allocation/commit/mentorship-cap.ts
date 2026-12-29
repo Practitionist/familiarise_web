@@ -18,6 +18,7 @@ import {
   recordBookingUtilization,
   reverseBookingUtilization,
 } from "@/lib/api/organizations/program-helpers";
+import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
 /**
@@ -27,8 +28,8 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
  * engagement is the call, and the wrapper is one row for the whole plan.
  *
- * Past the limit it throws the refusal the expert reads (`organisationLimitRefusal`), and the surrounding
- * transaction rolls back the new slots.
+ * Past the limit, or when the organisation's wallet cannot pay for it, it throws the refusal the expert reads,
+ * and the surrounding transaction rolls back the new slots.
  * Returns the member-due overage notice for the caller to send after commit.
  */
 export async function recordMentorshipAllocationCap(
@@ -131,6 +132,9 @@ export async function recordMentorshipAllocationCap(
       learnerUserId,
     });
   } catch (error) {
+    if (error instanceof WalletInsufficientFundsError) {
+      throw organisationPaymentRefusal();
+    }
     if (!isLimitReached(error)) throw error;
     // What is left of the limit itself, whatever the programme does past it.
     const fit = sessionsWithinLimit(
@@ -150,6 +154,14 @@ const isLimitReached = (error: unknown): boolean =>
   (error instanceof Error &&
     "code" in error &&
     error.code === "PROGRAM_CAP_EXHAUSTED");
+
+/** What the expert reads when the organisation's wallet cannot pay for a session past the limit. It names no amount. */
+const organisationPaymentRefusal = () =>
+  new BookingRuleError(
+    "ORGANISATION_PAYMENT_FAILED",
+    "Nothing was saved. The payment for this session from the learner's organisation did not go through. Try again later, or ask the learner to contact their organisation.",
+    402,
+  );
 
 /** What the expert reads. It names no amount or count, which are the organisation's. */
 function organisationLimitRefusal(
