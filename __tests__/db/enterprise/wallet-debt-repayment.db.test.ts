@@ -28,6 +28,7 @@ vi.mock("../../../lib/payments/core/razorpay", async () =>
   ).razorpayClientMock(),
 );
 import { POST } from "../../../app/api/admin/billing-accounts/[billingAccountId]/debt-repayments/route";
+import { POST as noteTransfer } from "../../../app/api/admin/organizations/[orgId]/invoices/[invoiceId]/payments/route";
 import { readOrgDetail } from "../../../lib/backoffice/org-detail";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
@@ -196,7 +197,58 @@ describe("a bank transfer for a lost top-up", () => {
   });
 });
 
+/** An organisation's invoice of ₹1,000 its bank took the payment back for, so it is owed again. */
+async function reopenedInvoice() {
+  const { org, invoice } = await paidInvoice(1_000);
+  await prisma.organizationInvoice.update({
+    where: { id: invoice.id },
+    data: { status: "ISSUED", paidAt: null },
+  });
+  await prisma.organizationInvoiceReceipt.updateMany({
+    where: { invoiceId: invoice.id },
+    data: { returnedPaise: BigInt(1_000 * RUPEE) },
+  });
+  return { payer: org, invoiceId: invoice.id };
+}
+
 describe("a bank reference pays once", () => {
+  it("not for a lost top-up and an invoice noted at the same moment", async () => {
+    const { payer, invoiceId } = await reopenedInvoice();
+    const org = await owingOrg();
+    const utr = reference().toUpperCase();
+    const onInvoice = async () => {
+      const res = await noteTransfer(
+        post({
+          utr,
+          amountPaise: 1_000 * RUPEE,
+          receivedOn: "2026-12-14",
+        }),
+        { params: Promise.resolve({ orgId: payer.orgId, invoiceId }) },
+      );
+      return res.status;
+    };
+    const { fulfilled } = settledValues(
+      await raceBehindLock(
+        Prisma.sql`SELECT i.id FROM "OrganizationInvoice" i, "BillingAccount" b WHERE i.id = ${invoiceId}::uuid AND b.id = ${org.billingAccountId}::uuid FOR UPDATE`,
+        [onInvoice, async () => (await record(org, utr)).status],
+      ),
+    );
+    expect(fulfilled.filter((status) => status < 300)).toHaveLength(1);
+    expect(fulfilled.filter((status) => status === 409)).toHaveLength(1);
+  });
+
+  it("is refused for an account id that is none", async () => {
+    const res = await POST(
+      post({
+        amountPaise: 1,
+        bankReference: reference(),
+        receivedOn: "2026-12-14",
+      }),
+      { params: Promise.resolve({ billingAccountId: "not-an-id" }) },
+    );
+    expect(res.status).toBe(400);
+  });
+
   it("not for another amount, and not for another organisation", async () => {
     const [org, other] = [await owingOrg(), await owingOrg()];
     const utr = reference();
@@ -211,20 +263,12 @@ describe("a bank reference pays once", () => {
   });
 
   it("not here and on an invoice too, whichever came first", async () => {
-    const { org: payer, invoice } = await paidInvoice(1_000);
-    await prisma.organizationInvoice.update({
-      where: { id: invoice.id },
-      data: { status: "ISSUED", paidAt: null },
-    });
-    await prisma.organizationInvoiceReceipt.updateMany({
-      where: { invoiceId: invoice.id },
-      data: { returnedPaise: BigInt(1_000 * RUPEE) },
-    });
+    const { payer, invoiceId } = await reopenedInvoice();
     const onInvoice = (utr: string) =>
       prisma.$transaction((tx) =>
         recordBankTransferReceipt(tx, {
           organizationId: payer.orgId,
-          invoiceId: invoice.id,
+          invoiceId,
           utr,
           amountPaise: 500 * RUPEE,
           receivedOn: new Date(),

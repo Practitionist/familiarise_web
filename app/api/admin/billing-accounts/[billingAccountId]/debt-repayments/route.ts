@@ -18,6 +18,7 @@ import {
 import { istDateKey } from "@/lib/compliance/ist-period";
 import { recordWalletDebtRepaymentTx } from "@/lib/payments/billing/wallet-debt-repayment";
 import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { idSchema } from "@/schemas/common/id";
 
 export const POST = withOpsAction(
   "payments.manage",
@@ -51,8 +52,12 @@ export const POST = withOpsAction(
           400,
         );
       }
+      const accountId = idSchema.safeParse(params.billingAccountId);
+      if (!accountId.success) {
+        throw new OpsRefusal("INVALID_ID", "Not a billing account id.", 400);
+      }
       const account = await tx.billingAccount.findUnique({
-        where: { id: params.billingAccountId },
+        where: { id: accountId.data },
         select: { id: true, ownerOrgId: true },
       });
       if (!account) {

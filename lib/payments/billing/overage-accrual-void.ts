@@ -104,14 +104,7 @@ export async function lowerOrgCharge(
   tx: Tx,
   charge: OrgCharge,
   paise: number,
-  {
-    credited,
-    borneBy = "PLATFORM_FEE",
-  }: {
-    credited?: { totalPaise: number; taxPaise: number };
-    /** Who bears the part: the fee, or goodwill. */
-    borneBy?: "PLATFORM_FEE" | "PLATFORM_GOODWILL";
-  } = {},
+  { credited }: { credited?: { totalPaise: number; taxPaise: number } } = {},
 ): Promise<void> {
   const { paymentId, organizationId, leftPaise } = charge;
   await tx.paymentLeg.upsert({
@@ -138,7 +131,7 @@ export async function lowerOrgCharge(
   };
   const debits: Posting[] = [
     {
-      account: { kind: borneBy },
+      account: { kind: "PLATFORM_FEE" },
       direction: "DEBIT",
       amountPaise: totalPaise - taxPaise,
     },

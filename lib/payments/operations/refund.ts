@@ -1718,7 +1718,17 @@ async function reverseSettledRefund(
   // Step 5: BookingUtilization reversal (proportional engagements).
   // -----------------------------------------------------------------------
   const isGoodwill = refundRow?.purpose === "GOODWILL";
-  const borneBy = isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE";
+  // Goodwill is the platform's gift to the payer: the shares and the organisation's own extra charges stay.
+  const onShares = refundRow
+    ? sharesAfterRefund(payment, refundRow, {
+        paise: input.amountPaise,
+        completes: completesFullRefund,
+      })
+    : {
+        beforePaise: Math.min(payment.amountPaise, takenBeforePaise),
+        reversedPaise: reversedAfterPaise,
+        coveredPaise: 0,
+      };
   // The organisation's extra charges this refund finished returning, whichever invoice bills them.
   let returnedCharges = new Set<string>();
   if (payment.bookingUtilization) {
@@ -1739,10 +1749,14 @@ async function reverseSettledRefund(
         tx,
         { id: payment.id, billingAccountId: payment.billingAccountId },
         share,
-        borneBy,
+        isGoodwill ? "PLATFORM_GOODWILL" : "PLATFORM_FEE",
       );
     }
-    returnedCharges = await returnOrgCharges(tx, payment.id, share, borneBy);
+    returnedCharges = await returnOrgCharges(tx, payment.id, {
+      refundId: input.refundId,
+      beforePaise: payment.amountPaise - onShares.beforePaise,
+      afterPaise: payment.amountPaise - onShares.reversedPaise,
+    });
     // The helper sizes both the engagements and the money-meter from the
     // refund's share of the payment's current sale.
     const { fullyReversed } = await reverseBookingUtilization(tx, {
@@ -1761,12 +1775,6 @@ async function reverseSettledRefund(
   // -----------------------------------------------------------------------
   // Steps 6 and 7: the experts' and the host organisations' shares. Goodwill takes none of them.
   // -----------------------------------------------------------------------
-  const onShares = refundRow
-    ? sharesAfterRefund(payment, refundRow, {
-        paise: input.amountPaise,
-        completes: completesFullRefund,
-      })
-    : { reversedPaise: reversedAfterPaise, coveredPaise: 0 };
   if (onShares.coveredPaise > 0) {
     await tx.payment.update({
       where: { id: payment.id },
@@ -2598,23 +2606,32 @@ async function creditBilledBases(
 /**
  * A refund of a booking returns its part of every extra charge the organisation pays on a line of its own: a note
  * with its GST where an issued invoice bills it, one per refund, else a smaller accrual for the next invoice.
- * Answers the charges with nothing left. What no note could take off is named for a person.
+ * Answers the charges with nothing left. What no note could take off, or has no refund to name, is named for a person.
  */
 async function returnOrgCharges(
   tx: Tx,
   paymentId: string,
-  share: BookingRefundShare,
-  borneBy: "PLATFORM_FEE" | "PLATFORM_GOODWILL" = "PLATFORM_FEE",
+  share: Omit<BookingRefundShare, "refundId"> & { refundId: string | null },
 ): Promise<Set<string>> {
   const returned = new Set<string>();
   const stillBilled: Parameters<typeof warnChargesStillBilled>[2] = [];
   for (const charge of await orgChargesOf(tx, paymentId)) {
-    const returnedPaise = refundedPartPaise(charge.leftPaise, share);
+    const returnedPaise =
+      share.afterPaise < share.beforePaise
+        ? refundedPartPaise(charge.leftPaise, share)
+        : 0;
     if (returnedPaise <= 0) continue;
     const invoiceId = charge.issuedInvoiceId;
     let offPaise = returnedPaise;
     if (!invoiceId) {
-      await lowerOrgCharge(tx, charge, returnedPaise, { borneBy });
+      await lowerOrgCharge(tx, charge, returnedPaise);
+    } else if (share.refundId === null) {
+      offPaise = 0;
+      stillBilled.push({
+        paymentId: charge.paymentId,
+        invoiceId,
+        paise: returnedPaise,
+      });
     } else {
       const note = await mintInvoiceRefundCreditNote(tx, {
         invoiceId,
@@ -2630,7 +2647,6 @@ async function returnOrgCharges(
       if (offPaise > 0) {
         await lowerOrgCharge(tx, charge, offPaise, {
           credited: { totalPaise, taxPaise },
-          borneBy,
         });
       }
       if (note.outcome === "FULLY_CREDITED") {
@@ -2648,6 +2664,34 @@ async function returnOrgCharges(
   }
   await warnChargesStillBilled(tx, paymentId, stillBilled);
   return returned;
+}
+
+/**
+ * Goodwill that turned out to cover money owed returns its part of the organisation's extra charges too. The note
+ * names a goodwill refund with no note yet.
+ */
+export async function returnCoveredOrgCharges(
+  tx: Tx,
+  paymentId: string,
+  { beforePaise, coveredPaise }: { beforePaise: number; coveredPaise: number },
+): Promise<void> {
+  const goodwill = await tx.refund.findFirst({
+    where: { paymentId, purpose: "GOODWILL", overageCreditNotes: { none: {} } },
+    orderBy: { createdAt: "asc" },
+    select: { id: true },
+  });
+  const returned = await returnOrgCharges(tx, paymentId, {
+    refundId: goodwill?.id ?? null,
+    beforePaise,
+    afterPaise: beforePaise - coveredPaise,
+  });
+  await transitionOverage(
+    tx,
+    { id: { in: [...returned] } },
+    "REVERSED",
+    { reversedAt: new Date() },
+    { fromIn: ["PENDING", "ACCRUED", "CHARGED"] },
+  );
 }
 
 /**

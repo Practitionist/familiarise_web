@@ -654,7 +654,7 @@ export async function reverseBookingUtilization(
      * partial refund still releases at least one engagement).
      */
     refundRatio?: { refundAmountPaise: number; paymentAmountPaise: number };
-    /** The refund already returned its part of the organisation's extra charges, so none is voided here. */
+    /** The refund decided what of the organisation's extra charges goes back, so none is voided here. */
     orgChargesReturned?: boolean;
   },
 ): Promise<{

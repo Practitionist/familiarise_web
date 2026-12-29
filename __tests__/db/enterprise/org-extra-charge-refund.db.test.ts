@@ -11,6 +11,7 @@ import {
   recordBankTransferReceipt,
 } from "../../../lib/payments/billing/org-invoice-settlement";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
+import { coverWithGoodwill } from "../../../lib/payments/operations/goodwill-cost";
 import { mintInvoiceRefundCreditNote } from "../../../lib/payments/operations/refund";
 import { reverseBookingUtilization } from "../../../lib/api/organizations/program-helpers";
 import prisma from "../../../lib/prisma";
@@ -133,6 +134,78 @@ const warnings = ({ parentId }: Pick<OrgChargedSeat, "parentId">) =>
   prisma.systemEvent.count({
     where: { message: { contains: parentId, startsWith: "OVERAGE_ACCRUAL" } },
   });
+
+describe("goodwill on the booking is a gift to its payer, so the organisation still pays its ₹11,800.00", () => {
+  const FULL = { owed: EXTRA_CHARGE, fee: EXTRA, gst: EXTRA_GST };
+  const GIFT = SEAT / 6;
+
+  it.each([
+    ["a sixth of the price", GIFT],
+    ["the whole price", SEAT],
+  ])("on an issued invoice, after goodwill of %s", async (_, gift) => {
+    const seat = await billedSeat("CARD");
+    await refund(seat, gift, "GOODWILL");
+    expect(await notesOn(seat.invoiceId)).toEqual([]);
+    expect(await booksOfCharge(seat)).toEqual(FULL);
+    expect((await standing(seat)).asks).toBe(EXTRA_CHARGE);
+    await payInvoice(seat);
+    expect((await standing(seat)).asks).toBe(0);
+    expect(await findingsOf(seat)).toEqual([]);
+  });
+
+  it("not billed yet: the next invoice bills all of it, even after goodwill of the whole price", async () => {
+    const seat = await seedSeat("CARD");
+    await refund(seat, SEAT, "GOODWILL");
+    expect((await bill(seat)).totalPaise).toBe(EXTRA_CHARGE);
+    expect(await booksOfCharge(seat)).toEqual(FULL);
+  });
+
+  it("a refund of half the price after it credits half, as it does without the goodwill", async () => {
+    const seat = await billedSeat("CARD");
+    await refund(seat, GIFT, "GOODWILL");
+    await refund(seat, SEAT / 2);
+    expect(await notesOn(seat.invoiceId)).toEqual([
+      expect.objectContaining(HALF),
+    ]);
+  });
+
+  it("a refund of the rest that leaves the goodwill as a gift: the charge keeps that part", async () => {
+    const seat = await billedSeat("CARD");
+    await refund(seat, GIFT, "GOODWILL");
+    await refund(seat, SEAT - GIFT);
+    expect((await standing(seat)).asks).toBe(Math.floor(EXTRA_CHARGE / 6));
+    expect(await warnings(seat)).toBe(0);
+    expect(await findingsOf(seat)).toEqual([]);
+  });
+
+  it.each(["before", "after"] as const)(
+    "goodwill that covers money a close owed gives its part back too, %s the close's own refund",
+    async (order) => {
+      const seat = await billedSeat("CARD");
+      await refund(seat, GIFT, "GOODWILL");
+      const cover = () =>
+        prisma.$transaction((tx) =>
+          coverWithGoodwill(tx, {
+            paymentId: seat.parentId,
+            owedPaise: SEAT,
+            sendsPaise: SEAT - GIFT,
+            goodwillPaise: GIFT,
+            key: "database-tier",
+            reason: "the learner left",
+          }),
+        );
+      if (order === "before") await cover();
+      await refund(seat, SEAT - GIFT);
+      if (order === "after") await cover();
+      const credited = await amountsOn(seat.invoiceId);
+      expect(credited).toHaveLength(2);
+      expect(credited.reduce((a, b) => a + b, 0)).toBe(EXTRA_CHARGE);
+      expect(await booksOfCharge(seat)).toEqual({ owed: 0, fee: 0, gst: 0 });
+      expect(await statusOf(seat)).toBe("REVERSED");
+      expect(await warnings(seat)).toBe(0);
+    },
+  );
+});
 
 describe("the extra ₹11,800.00 is on an issued invoice when the booking is refunded", () => {
   it.each(["LICENSE", "INVOICE_ACCRUAL"] as const)(

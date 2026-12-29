@@ -50,11 +50,16 @@ type Booking = Pick<CarvedSeat, "parentId">;
 type Payer = Pick<CarvedSeat, "orgId">;
 
 /** The learner leaves: the booking goes back, in full or by `amountPaise`. */
-export const refund = ({ parentId }: Booking, amountPaise?: number) =>
+export const refund = (
+  { parentId }: Booking,
+  amountPaise?: number,
+  purpose?: "GOODWILL",
+) =>
   refundBookingPayment({
     paymentId: parentId,
     amountPaise,
-    reason: "the learner left",
+    purpose,
+    reason: purpose ? "to say sorry" : "the learner left",
   });
 
 /** A refund of the booking that has started; the function it answers settles it, once however often it is told. */

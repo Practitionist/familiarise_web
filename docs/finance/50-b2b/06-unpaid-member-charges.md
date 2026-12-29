@@ -76,7 +76,7 @@ When the organisation and a member both pay for one booking, a bill or a refund 
 | In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`) |
 | Half                         | ₹1,200.00             | Nothing yet; only a full refund returns a member's charge              |
 
-**The wallet could not cover the ₹600.00, and the booking is refunded after that.** The refund returns its part of the ₹600.00 too: the organisation stops owing it, or its wallet gets it back where a top-up had already paid it (`returnWalletBaseDebt`, `overage-refund:<eventId>:<refundId>`). It never owes less than nothing.
+**The wallet could not cover the ₹600.00, and the booking is refunded after that.** The refund returns its part of the ₹600.00 too: the organisation stops owing it, or its wallet gets it back where a top-up had already paid it (`returnWalletBaseDebt`, `overage-refund:<eventId>:<refundId>`). It never owes less than nothing. The figures below are for a ₹600.00 no top-up has paid yet.
 
 | Refunded after the charge failed | Back in the wallet | Still owed of the ₹600.00 |
 | -------------------------------- | ------------------ | ------------------------- |
