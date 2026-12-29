@@ -223,6 +223,7 @@ export function FinanceOverview({
           dunningSuspended={billing.data.dunningSuspended}
           walletHeldPaise={billing.data.walletHeldPaise}
           disputePause={billing.data.disputePause}
+          fundingSource={billing.data.fundingSource}
           help={
             <Button
               asChild

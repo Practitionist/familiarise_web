@@ -177,6 +177,14 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
       return paise === null ? null : Math.abs(paise);
     },
   },
+  "wallet.record-repayment": {
+    label: "Bank transfer recorded for a lost top-up",
+    amount: (row) =>
+      difference(
+        paiseAt(row.before, "owedPaise"),
+        paiseAt(row.after, "owedPaise"),
+      ),
+  },
   "billing-account.update": {
     label: "Credit limit raised",
     amount: (row) =>

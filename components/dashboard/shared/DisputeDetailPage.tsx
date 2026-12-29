@@ -166,7 +166,7 @@ function receiptLines(
     dispute.walletOwedPaise > 0 && [
       "They still owe",
       inr(dispute.walletOwedPaise),
-      "Their next money added to the wallet pays it first",
+      "Money they add to their wallet pays it first. A bank transfer is recorded on their page",
     ],
     open && ["If we lose", IF_LOST[receipt.kind]],
   ];

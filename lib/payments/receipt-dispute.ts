@@ -82,7 +82,12 @@ const RECEIPT_DISPUTE_SELECT = {
   amountPaise: true,
   deductedAmountPaise: true,
   organizationId: true,
-  organization: { select: { name: true } },
+  organization: {
+    select: {
+      name: true,
+      billingAccount: { select: { fundingSource: true } },
+    },
+  },
   walletTopUp: {
     select: {
       id: true,

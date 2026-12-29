@@ -87,6 +87,8 @@ export const AUDIT_ACTIONS = {
     WALLET_DEBIT_FAILED: "WALLET_DEBIT_FAILED",
     // The bank took back a top-up on a lost dispute.
     WALLET_TOPUP_TAKEN_BACK: "WALLET_TOPUP_TAKEN_BACK",
+    // A platform admin recorded a bank transfer that pays for it.
+    WALLET_DEBT_REPAID: "WALLET_DEBT_REPAID",
   },
   INVOICE: {
     PURCHASE_ORDER_CREATED: "PURCHASE_ORDER_CREATED",

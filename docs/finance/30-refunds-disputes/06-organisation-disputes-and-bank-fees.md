@@ -32,7 +32,7 @@ flowchart TB
 
 - **Open.** Up to the disputed amount of a top-up is held from the whole wallet, except credit we granted ([wallet](../50-b2b/02-wallet-and-top-ups.md#when-the-bank-disputes-a-top-up)). An invoice stays paid, and new bookings go on. The organisation's owners and managers get a bell.
 - **Won, or closed with nothing taken.** The hold ends.
-- **Lost.** The wallet pays a top-up at once and the organisation owes only the rest; an invoice is due again. A bell says so, and an email when something is owed. New bookings on its money pause while it owes any. Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
+- **Lost.** The wallet pays a top-up at once and the organisation owes only the rest; an invoice is due again. A bell says so, and an email when something is owed. New bookings on its money pause while it owes any. An organisation without a wallet to add to pays by bank transfer, which [an admin records](../50-b2b/02-wallet-and-top-ups.md#operator-doors). Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
 - **Lost with no figure.** Nothing is booked and the hold stays until a figure arrives or an operator records it, as for a booking. New bookings pause from that moment, for a top-up and an invoice alike, and start again by themselves if the bank took nothing or once what it took is paid.
 
 | Considered                                       | Why not                                                     |

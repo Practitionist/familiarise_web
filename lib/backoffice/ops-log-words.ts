@@ -172,6 +172,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "verification.review": "Decided on an expert’s application",
   "videoConfig.update": "Changed call quality",
   "wallet.adjust": "Corrected an organisation’s wallet",
+  "wallet.record-repayment": "Noted a bank transfer for a lost top-up",
   "wallet.refund_remaining": "Paid back an organisation’s wallet",
   "wallet.unfreeze": "Unfroze an organisation’s wallet",
   "webhookEvent.requeue": "Tried a stuck message again",

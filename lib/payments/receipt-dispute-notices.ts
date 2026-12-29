@@ -38,6 +38,10 @@ const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 const PAUSED =
   "New bookings on your organisation’s account are paused until it’s paid. Sessions already booked still happen.";
 
+/** An organisation that moved off the wallet can add nothing to it, so it pays by bank transfer. */
+const paysFromWallet = ({ organization }: ReceiptDispute) =>
+  organization?.billingAccount?.fundingSource === "WALLET";
+
 /** The disputed payment, after "the": what it was for, never the bank's words. */
 function subjectOf(dispute: ReceiptDispute): string {
   const amount = inr(dispute.amountPaise);
@@ -94,7 +98,11 @@ export function receiptDisputeWords(
       : `None of it could come out of your wallet, so your organisation owes ${inr(notice.owedPaise)}.`;
   return {
     title: "Your bank took back a wallet top-up",
-    content: `${taken} ${left} Add money to your wallet to pay it. ${PAUSED}`,
+    content: `${taken} ${left} ${
+      paysFromWallet(dispute)
+        ? "Add money to your wallet to pay it."
+        : "Pay it by bank transfer, and ask us where to send it."
+    } ${PAUSED}`,
   };
 }
 
@@ -112,7 +120,9 @@ export async function stageReceiptDisputeNotice(
   const billing = `${getAppUrl()}/dashboard/organization/${organizationId}/billing`;
   const dashboardUrl = invoiceReceipt
     ? `${billing}/invoices/${invoiceReceipt.invoiceId}`
-    : `${billing}?tab=wallet`;
+    : paysFromWallet(dispute)
+      ? `${billing}?tab=wallet`
+      : billing;
   const { title, content } = receiptDisputeWords(dispute, notice);
   for (const userId of roster) {
     const bell = await stageBell(tx, {
@@ -131,6 +141,7 @@ export async function stageReceiptDisputeNotice(
       organizationId,
       orgName: organization.name,
       kind: invoiceReceipt ? "INVOICE_DUE_AGAIN" : "WALLET_TOPUP_TAKEN_BACK",
+      paysByTransfer: !invoiceReceipt && !paysFromWallet(dispute),
       amountPaise: notice.appliedPaise,
       owedPaise: notice.owedPaise,
       currency: SETTLEMENT_CURRENCY,
