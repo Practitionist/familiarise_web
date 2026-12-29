@@ -35,7 +35,12 @@ function world() {
   const events: Record<string, unknown>[] = [];
   const openCases: { id: string }[] = [{ id: "case-1" }];
   const payoutTable = {
-    findMany: vi.fn(async () => []),
+    findMany: vi.fn(
+      async ({ where }: { where: Where & { id: { in: string[] } } }) =>
+        [...payouts.values()].filter((p) =>
+          matchesWhere({ retryCount: 0, ...p }, where),
+        ),
+    ),
     updateMany: vi.fn(
       async ({
         where,

@@ -108,3 +108,20 @@ export async function lockPayoutsOf(
   }
   return { expert, org };
 }
+
+/** Whether the bank has, or may have, any of these payouts. Read them locked ({@link lockPayoutsOf}), so the answer stands. */
+export async function anyMayBeSent(
+  tx: Pick<Tx, "expertPayout" | "organizationPayout">,
+  { expert, org }: { expert: string[]; org: string[] },
+): Promise<boolean> {
+  const id = { id: true } as const;
+  const unsentExpert = await tx.expertPayout.findMany({
+    where: { id: { in: expert }, ...UNSENT_EXPERT_PAYOUT },
+    select: id,
+  });
+  const unsentOrg = await tx.organizationPayout.findMany({
+    where: { id: { in: org }, ...UNSENT_ORG_PAYOUT },
+    select: id,
+  });
+  return unsentExpert.length < expert.length || unsentOrg.length < org.length;
+}

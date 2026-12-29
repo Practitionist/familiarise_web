@@ -17,6 +17,10 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
 import { lockPaymentsTx } from "@/lib/payments/payouts/payment-hold";
 import {
+  anyMayBeSent,
+  lockPayoutsOf,
+} from "@/lib/payments/payouts/unsent-payout";
+import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
   placeEarningsHolds,
@@ -72,6 +76,12 @@ async function placeCaseHold(
   return { expertEarningIds: ids.expert, orgEarningIds: ids.org };
 }
 
+const payoutInFlight = () =>
+  new OpsRefusal(
+    "PAYOUT_IN_FLIGHT",
+    "This pay is in a payout that went to the bank, or may have. Review that payout before applying this hold.",
+  );
+
 /**
  * Freezes the payment's unpaid earnings for the case: a payout whose send has
  * not started, claimed or not, is cancelled first and its other earnings go with
@@ -82,6 +92,9 @@ export async function holdPaymentForCase(
   input: { caseId: string; paymentId: string; note: string },
 ): Promise<HeldEarnings & { cancelledPayoutIds: string[] }> {
   await lockPaymentsTx(tx, [input.paymentId]);
+  // Before anything is cancelled: a caller may record the refusal and commit.
+  if (await anyMayBeSent(tx, await lockPayoutsOf(tx, [input.paymentId])))
+    throw payoutInFlight();
   const cancelled = await cancelOpenPayoutsForPayment(
     tx,
     input.paymentId,
@@ -96,11 +109,7 @@ export async function holdPaymentForCase(
       where: { paymentId: input.paymentId, status: EarningStatus.BATCHED },
       select: { id: true },
     }));
-  if (stillBatched)
-    throw new OpsRefusal(
-      "PAYOUT_IN_FLIGHT",
-      "This pay is in a payout that went to the bank, or may have. Review that payout before applying this hold.",
-    );
+  if (stillBatched) throw payoutInFlight();
   const held = await placeCaseHold(
     tx,
     input.caseId,

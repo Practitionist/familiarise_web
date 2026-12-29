@@ -76,6 +76,7 @@ import {
   createPayoutBatch,
   mintTransientRetries,
 } from "../../../lib/payments/payouts/payout-service";
+import { stopPayoutsForRefundTx } from "../../../lib/payments/payouts/payment-hold";
 import { holdPaymentForCase } from "../../../lib/support/case-holds";
 import { seedOrgWithExpert } from "../enterprise/harness-org";
 
@@ -286,6 +287,23 @@ DOORS.push([
     }),
   ),
   "HELD",
+]);
+
+DOORS.push([
+  "a refund by hand reserving its money",
+  stamped(async (tx, paymentId) => {
+    await stopPayoutsForRefundTx(tx, paymentId);
+    await tx.refund.create({
+      data: {
+        paymentId,
+        amountPaise: 50_000,
+        status: "PENDING",
+        paymentGateway: "RAZORPAY",
+        refundId: `reserved_${paymentId}`,
+      },
+    });
+  }, Serializable),
+  "READY",
 ]);
 
 /** A refund sent by hand that has read the payment before the mint and reserves its money after it. */
