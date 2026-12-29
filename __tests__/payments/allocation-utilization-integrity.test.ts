@@ -338,6 +338,24 @@ describe("removed mentorship sessions return the engagement", () => {
     expect(recordBookingUtilization).not.toHaveBeenCalled();
   });
 
+  it("puts a replacement where the session it replaces stood, so each batch keeps its own sessions", async () => {
+    trackedThreeSessions();
+    wrapperAfterWrite([
+      occurrence("occ-old-2", 2),
+      occurrence("occ-old-3", 3),
+      occurrence("occ-new-1", 4),
+    ]);
+
+    const result = await allocateOneSession();
+
+    expect(result.error).toBeUndefined();
+    expect(mockTx.bookingUtilization.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { appointmentIds: ["occ-new-1", "occ-old-2", "occ-old-3"] },
+      }),
+    );
+  });
+
   it("reverses nothing when no tracked session went away", async () => {
     mockTx.programAssignment.findFirst.mockResolvedValue({ id: "assign-live" });
     mockTx.bookingUtilization.findUnique.mockResolvedValue({

@@ -14,11 +14,15 @@ import {
   renewApprovalLock,
   unlockApproval,
 } from "@/utils/appointmentlock";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
+import { coversSessions, readHeldTimes } from "@/lib/booking/held-times";
 import { transitionMentorshipRequest } from "@/lib/booking/transitions";
 import { flushBackupInterestNotices } from "@/lib/booking/backup-interest";
 import {
   APPROVAL_STATUSES_DETAIL_ONLY,
   approvalLockRefusal,
+  heldTimeTaken,
   refuseMalformedEventId,
   NOT_BEING_MOVED,
   assertNotBeingMoved,
@@ -368,8 +372,19 @@ export async function PATCH(
         // #1319 — re-grant the approval lock for this attempt; the retry loop
         // outlived the fixed grant.
         await renewApprovalLock(lock);
+        const held =
+          status === AppointmentStatus.APPROVED
+            ? await readHeldTimes({ mentorshipId })
+            : null;
         return prisma.$transaction(
           async (tx) => {
+            // A lapsed hold may be booked over, so an approval takes its time before it reads anything.
+            await lockHostTimeInTx(
+              tx,
+              held?.experts ?? [],
+              heldTimeTaken,
+              held?.learners,
+            );
             // Fetch current state inside transaction
             const currentMentorship = await tx.mentorship.findUnique({
               where: { id: mentorshipId },
@@ -394,6 +409,12 @@ export async function PATCH(
 
             if (!currentMentorship) {
               throw new Error("Mentorship not found");
+            }
+            const holding = currentMentorship.appointment?.occurrences.filter(
+              (o) => o.isTentative && !isDeadOccurrence(o),
+            );
+            if (held && !coversSessions(held, holding ?? [])) {
+              throw heldTimeTaken();
             }
 
             // IDEMPOTENCY: Check if already in target state or processing

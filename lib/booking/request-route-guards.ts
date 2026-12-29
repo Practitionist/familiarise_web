@@ -4,6 +4,7 @@ import type { PrismaLike, Tx } from "@/lib/prisma";
 import { forbiddenResponse } from "@/lib/auth-helpers";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { BookingRuleError } from "./booking-rule-error";
+import { HELD_TIME_TAKEN } from "./approve-recheck";
 import { BEING_MOVED } from "@/lib/data/needs-you";
 import {
   stageNoticesForAppointmentHolds,
@@ -65,6 +66,10 @@ export function approvalLockRefusal(error: unknown): NextResponse {
   if (!(error instanceof Error)) throw error;
   return NextResponse.json({ error: error.message }, { status: 409 });
 }
+
+/** The approval's slot-taken refusal: another booking has the time, or is taking it now. */
+export const heldTimeTaken = () =>
+  new BookingRuleError("SCHEDULE_CONFLICT", HELD_TIME_TAKEN);
 
 /**
  * 400 VALIDATION_ERROR for a path id that is not a UUID/CUID, so no read

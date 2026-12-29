@@ -13,10 +13,15 @@ import type { ConfigSkip } from "@/lib/cron/config-skip";
 import { getRazorpayClient } from "@/lib/payments/core/razorpay";
 import { listRazorpayDisputes } from "@/lib/payments/core/razorpay-disputes";
 import {
+  recordDisputeFee,
+  unbookedDisputeFees,
+} from "@/lib/payments/dispute-fee";
+import {
   isTerminalDisputeChange,
   mapDisputeStatus,
   recordedDeductionPaise,
 } from "@/lib/payments/dispute-status";
+import { heldReceiptCaptures } from "@/lib/payments/receipt-dispute";
 import {
   errorMessageOf,
   reportSentryMessage,
@@ -182,7 +187,16 @@ async function readPageRows(page: RazorpayListedDispute[]) {
           })
         ).map((row) => row.gatewayPaymentId),
   );
-  return { stored, unrecorded, heldCaptures };
+  // An organisation's top-up, its invoice payment and a held capture are read by the capture id too.
+  for (const id of await heldReceiptCaptures(unseen.map((d) => d.payment_id))) {
+    heldCaptures.add(id);
+  }
+  return {
+    stored,
+    unrecorded,
+    heldCaptures,
+    unbookedFees: await unbookedDisputeFees(page),
+  };
 }
 
 type RememberedDispute = Omit<DiscoveryState["deferred"][number], "id">;
@@ -209,6 +223,8 @@ interface ListedDispute {
   needsGatewayRead: boolean;
   /** True when the row holds the listed decided status with no deduction recorded, and the listing carries one to record. */
   fillsDeduction: boolean;
+  /** True when the listing carries a fee, or its return, that the books do not hold. */
+  bringsFee: boolean;
 }
 
 /** True when the dispute needs no hand-over in this run; counts and remembers why. */
@@ -226,11 +242,11 @@ function passOverDispute(pass: DisputePass, item: ListedDispute): boolean {
     !isTerminalDisputeChange(status, mapped, listed.phase)
   ) {
     run.alreadyKnown++;
-    if (!item.fillsDeduction) {
+    if (!item.fillsDeduction && !item.bringsFee) {
       remembered.delete(listed.id);
       return true;
     }
-    // Handed over below: the handler's replay path fills the missing figure and changes nothing else.
+    // Handed over below: the handler's replay path fills the missing figure or books the fee and changes nothing else.
   }
   // A re-open is adopted from its webhook or the poll of stored disputes, which reads that dispute fresh.
   if (status === "UNDER_REVIEW" && mapped === "NEEDS_RESPONSE") {
@@ -269,7 +285,7 @@ async function handOverDispute(
     if (status !== undefined) {
       const moved = await updateDispute(listed, status, mapped);
       if (moved) run.updated++;
-      else if (!item.fillsDeduction) run.notAdopted++;
+      else if (!item.fillsDeduction && !item.bringsFee) run.notAdopted++;
     } else if ((await importDispute(listed)) === "imported") {
       run.imported++;
     } else {
@@ -280,6 +296,7 @@ async function handOverDispute(
       }
       return;
     }
+    if (item.bringsFee) await recordDisputeFee(listed.id, listed.fee);
     remembered.delete(listed.id);
   } catch (error) {
     run.errors.push(`Dispute ${listed.id}: ${errorMessageOf(error)}`);
@@ -312,7 +329,7 @@ async function handleDisputePage(
     pass.run.errors.push(`Dispute lookup: ${errorMessageOf(error)}`);
     return "unread";
   }
-  const { stored, unrecorded, heldCaptures } = rows;
+  const { stored, unrecorded, heldCaptures, unbookedFees } = rows;
   for (const listed of page) {
     const status = stored.get(listed.id);
     const mapped = mapDisputeStatus(listed.status);
@@ -331,6 +348,7 @@ async function handleDisputePage(
           listed.amount,
           listed.amount_deducted ?? null,
         ) !== null,
+      bringsFee: unbookedFees.has(listed.id),
     };
     if (passOverDispute(pass, item)) continue;
     if (outOfTime()) return "cut";

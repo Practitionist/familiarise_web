@@ -2,7 +2,9 @@
  * @vitest-environment node
  */
 
+import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import "../fixtures/held-times-free";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 import {
   expectCaptureLockFirst,
@@ -95,7 +97,7 @@ interface MockDbShape {
   $transaction: Mock;
   __tx: Record<string, unknown>;
   payoutAccount: { updateMany: Mock; findFirst?: Mock };
-  organizationPayoutAccount: { updateMany: Mock };
+  organizationPayoutAccount: { updateMany: Mock; findFirst?: Mock };
   payment: Record<string, Mock>;
   organizationInvoice: Record<string, Mock>;
   orgAuditLog: Record<string, Mock>;
@@ -193,127 +195,59 @@ describe("Razorpay & RazorpayX Webhook Megafix Suite", () => {
   });
 
   describe("2. Reverse Penny Drop Webhook Handler", () => {
-    it("verifies an organisation's account, and looks only for an expert's account waiting on this validation", async () => {
-      const db = getMockDb();
-      const findFirst = vi.fn(async () => null);
-      db.payoutAccount = { updateMany: vi.fn(), findFirst };
-      db.organizationPayoutAccount = {
-        updateMany: vi.fn(async function () {
-          return { count: 1 };
-        }),
-      };
+    // What each answer writes on a real row is in payout-account-validation-waits.db.test.ts.
+    it.each([
+      ["completed", { id: "fa_456" }, { razorpayFundAccId: "fa_456" }],
+      ["failed", { id: "fa_456" }, { razorpayFundAccId: "fa_456" }],
+      ["failed", undefined, {}],
+    ] as const)(
+      "a %s validation is looked for only on the accounts of either rail that wait on it",
+      async (status, fund_account, named) => {
+        const db = getMockDb();
+        const nobodyWaits = vi.fn(async () => null);
+        const noOrgWaits = vi.fn(async () => null);
+        db.payoutAccount = { updateMany: vi.fn(), findFirst: nobodyWaits };
+        db.organizationPayoutAccount = {
+          updateMany: vi.fn(),
+          findFirst: noOrgWaits,
+        };
+        db.__tx.organizationPayoutAccount = db.organizationPayoutAccount;
 
-      await handleFundAccountValidationWebhook(
-        "fund_account.validation.completed",
-        {
-          id: "fav_123",
-          fund_account: { id: "fa_456" },
-          status: "completed",
-          results: { account_status: "active", registered_name: "Asha Rao" },
-        },
-      );
-
-      // The expert's side is scored against the PAN name on the database tier.
-      expect(findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            pendingValidationId: "fav_123",
-            nameCheck: null,
-            razorpayFundAccId: "fa_456",
-            expertProfile: { user: { erasedAt: null } },
+        await handleFundAccountValidationWebhook(
+          `fund_account.validation.${status}`,
+          {
+            id: "fav_123",
+            fund_account,
+            status,
+            ...(status === "completed"
+              ? { results: { account_status: "active" } }
+              : {}),
           },
-        }),
-      );
-      expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();
-      expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            status: { in: ["PENDING_VERIFICATION", "FAILED_VERIFICATION"] },
-            razorpayFundAccountId: "fa_456",
-          },
-          data: expect.objectContaining({ status: "VERIFIED" }),
-        }),
-      );
-    });
+        );
 
-    it("marks organization payout account FAILED_VERIFICATION when validation fails with fund_account.id, and looks for an expert's account waiting on it", async () => {
-      const db = getMockDb();
-      const findFirst = vi.fn(async () => null);
-      db.payoutAccount = {
-        updateMany: vi.fn(async function () {
-          return { count: 0 };
-        }),
-        findFirst,
-      };
-      db.organizationPayoutAccount = {
-        updateMany: vi.fn(async function () {
-          return { count: 1 };
-        }),
-      };
-
-      await handleFundAccountValidationWebhook(
-        "fund_account.validation.failed",
-        {
-          id: "fav_fail",
-          fund_account: { id: "fa_fail" },
-          status: "failed",
-        },
-      );
-
-      expect(findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: {
-            pendingValidationId: "fav_fail",
-            nameCheck: null,
-            razorpayFundAccId: "fa_fail",
-            expertProfile: { user: { erasedAt: null } },
-          },
-        }),
-      );
-      expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
-        where: {
-          status: "PENDING_VERIFICATION",
-          razorpayFundAccountId: "fa_fail",
-        },
-        data: {
-          status: "FAILED_VERIFICATION",
-        },
-      });
-    });
-
-    it("falls back to referenceId when fund_account is null on failed validation", async () => {
-      const db = getMockDb();
-      db.payoutAccount = {
-        updateMany: vi.fn(async function () {
-          return { count: 0 };
-        }),
-      };
-      db.organizationPayoutAccount = {
-        updateMany: vi.fn(async function () {
-          return { count: 1 };
-        }),
-      };
-
-      await handleFundAccountValidationWebhook(
-        "fund_account.validation.failed",
-        {
-          id: "fav_null_fa",
-          reference_id: "0190a000-0000-7000-8000-000000000002",
-          fund_account: undefined,
-          status: "failed",
-        },
-      );
-
-      expect(db.organizationPayoutAccount.updateMany).toHaveBeenCalledWith({
-        where: {
-          id: "0190a000-0000-7000-8000-000000000002",
-          status: "PENDING_VERIFICATION",
-        },
-        data: {
-          status: "FAILED_VERIFICATION",
-        },
-      });
-    });
+        expect(nobodyWaits).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              pendingValidationId: "fav_123",
+              nameCheck: null,
+              ...named,
+              expertProfile: { user: { erasedAt: null } },
+            },
+          }),
+        );
+        expect(noOrgWaits).toHaveBeenCalledWith(
+          expect.objectContaining({
+            where: {
+              pendingValidationId: "fav_123",
+              ...(fund_account ? { razorpayFundAccountId: "fa_456" } : {}),
+              NOT: { status: "SUSPENDED" },
+            },
+          }),
+        );
+        expect(db.payoutAccount.updateMany).not.toHaveBeenCalled();
+        expect(db.organizationPayoutAccount.updateMany).not.toHaveBeenCalled();
+      },
+    );
   });
 
   describe("3. Hold-Window Failure Protection & Fast-Path Idempotency", () => {

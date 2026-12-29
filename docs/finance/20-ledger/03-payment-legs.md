@@ -46,12 +46,13 @@ The `DISCOUNT` debit is not a leg. It is the gap between list price plus tax and
 
 A refund never edits an original leg. It adds or grows a negative sibling, one per source, so the originals still add up.
 
-| Rule                                                      | Enforcer (`prisma/migrations/0_baseline_05_payment_guards`)                 |
-| --------------------------------------------------------- | --------------------------------------------------------------------------- |
-| The sum identity                                          | deferred triggers `payment_legs_sum_to_amount` and `payment_amount_vs_legs` |
-| A reversal leg is negative and no larger than its sibling | the same triggers                                                           |
-| An original leg is not negative                           | check `payment_leg_nonreversal_nonnegative`                                 |
-| One leg per source                                        | the unique index on `PaymentLeg`                                            |
+| Rule                                                       | Enforcer (`prisma/migrations/0_baseline_05_payment_guards`)                                        |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| The sum identity                                           | deferred triggers `payment_legs_sum_to_amount` and `payment_amount_vs_legs`                        |
+| The amount is not lowered below refunds plus lost disputes | deferred trigger `payment_amount_vs_refunds` (migration `20261229110000_payment_amount_cut_guard`) |
+| A reversal leg is negative and no larger than its sibling  | the same triggers                                                                                  |
+| An original leg is not negative                            | check `payment_leg_nonreversal_nonnegative`                                                        |
+| One leg per source                                         | the unique index on `PaymentLeg`                                                                   |
 
 The database guarantees this, so no application code re-reads the legs to check them.
 

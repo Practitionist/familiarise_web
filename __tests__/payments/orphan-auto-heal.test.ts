@@ -39,7 +39,6 @@ const mockScheduleTrial = vi.hoisted(() => vi.fn());
 const mockTxPaymentFind = vi.hoisted(() => vi.fn());
 const mockSaleFind = vi.hoisted(() => vi.fn());
 const mockPark = vi.hoisted(() => vi.fn());
-const mockAppointmentFindMany = vi.hoisted(() => vi.fn());
 const mockWalletTopUpFindUnique = vi.hoisted(() => vi.fn());
 const mockSystemEventFindFirst = vi.hoisted(() => vi.fn());
 const mockConfirmExistingAppointment = vi.hoisted(() => vi.fn());
@@ -54,9 +53,7 @@ vi.mock("../../lib/prisma", () => ({
       findMany: (...a: unknown[]) => mockPaymentFindMany(...a),
       updateMany: (...a: unknown[]) => mockPaymentUpdateMany(...a),
     },
-    appointment: {
-      findMany: (...a: unknown[]) => mockAppointmentFindMany(...a),
-    },
+    appointmentOccurrence: { count: async () => 0 },
     walletTopUp: {
       findUnique: (...a: unknown[]) => mockWalletTopUpFindUnique(...a),
     },
@@ -115,7 +112,10 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
 }));
 
-import { reconcileOrphanedPayments } from "../../scripts/payments/reconcile-orphaned-confirmations";
+import {
+  reconcileOrphanedConfirmations,
+  reconcileOrphanedPayments,
+} from "../../scripts/payments/reconcile-orphaned-confirmations";
 
 const orphan = (o: Record<string, unknown> = {}) => ({
   id: "pay_orphan_1",
@@ -129,7 +129,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockPaymentFindMany.mockResolvedValue([]);
   mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
-  mockAppointmentFindMany.mockResolvedValue([]);
   mockWalletTopUpFindUnique.mockResolvedValue(null);
   mockSystemEventFindFirst.mockResolvedValue(null);
   mockTrialFindUnique.mockResolvedValue(null);
@@ -151,121 +150,7 @@ beforeEach(() => {
 });
 
 describe("orphan auto-heal", () => {
-  it("collapses a double-fire to a single link win", async () => {
-    mockPaymentFindMany.mockImplementation(
-      (args: { where?: { createdAt?: { lt?: Date } } }) => {
-        // Main cohort only; escrow cohort is empty.
-        if (args.where?.createdAt && "lt" in (args.where.createdAt ?? {})) {
-          const lt = (args.where.createdAt as { lt?: Date }).lt;
-          if (lt && Date.now() - lt.getTime() > 24 * 3_600_000) return [];
-        }
-        return [orphan()];
-      },
-    );
-    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
-    let claims = 0;
-    mockPaymentUpdateMany.mockImplementation(async () => {
-      claims += 1;
-      return { count: claims === 1 ? 1 : 0 };
-    });
-
-    const [first, second] = await Promise.all([
-      reconcileOrphanedPayments({ graceMinutes: 60, limit: 10 }),
-      reconcileOrphanedPayments({ graceMinutes: 60, limit: 10 }),
-    ]);
-
-    expect([first.linked, second.linked].sort()).toEqual([0, 1]);
-    expect(mockConfirmExistingAppointment).toHaveBeenCalledTimes(1);
-    expect(mockRefundBookingPayment).not.toHaveBeenCalled();
-  });
-
-  it("schedules the unpaid trial it confirmed, yielding to a live hold once its deadline passed", async () => {
-    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
-    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
-    mockTrialFindUnique.mockResolvedValue({
-      id: "trial_1",
-      status: "AWAITING_PAYMENT",
-      paymentDueAt: new Date(Date.now() - 60_000),
-    });
-
-    const r = await reconcileOrphanedPayments({ limit: 10 });
-
-    expect(mockConfirmExistingAppointment).toHaveBeenCalledWith(
-      expect.anything(),
-      "appt_1",
-      "user_1",
-      expect.objectContaining({ holdExpired: true }),
-    );
-    expect(mockScheduleTrial).toHaveBeenCalledWith(expect.anything(), {
-      trialId: "trial_1",
-      appointmentId: "appt_1",
-      paymentId: "pay_orphan_1",
-    });
-    expect(r.linked).toBe(1);
-  });
-
-  it("marks a payment for refund in the commit that refused its trial", async () => {
-    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
-    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
-    mockConfirmExistingAppointment.mockResolvedValueOnce({
-      capturedAfterTerminal: false,
-      doubleBookingBlocked: true,
-      trialClosed: { notice: null },
-    });
-
-    const r = await reconcileOrphanedPayments({ limit: 10 });
-
-    // A refusal is not a heal.
-    expect(r).toMatchObject({ linked: 0, refused: 1 });
-    expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({ id: "pay_orphan_1" }),
-        data: {
-          description:
-            "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
-        },
-      }),
-    );
-    // Its refund returns parked cash, so no revenue is reversed for a sale that never was.
-    expect(mockPark).toHaveBeenCalledTimes(1);
-    expect(mockPark).toHaveBeenCalledWith(expect.anything(), {
-      paymentId: "pay_orphan_1",
-      capturedPaise: 20_000,
-    });
-  });
-
-  it.each([
-    [
-      "already journalled as a sale",
-      () => mockSaleFind.mockResolvedValue({ id: "txn_1" }),
-    ],
-    [
-      "marked by another run",
-      () => mockTxPaymentUpdateMany.mockResolvedValue({ count: 0 }),
-    ],
-    [
-      "funded by an organisation",
-      () =>
-        mockTxPaymentFind.mockResolvedValue({
-          amountPaise: 20_000,
-          paymentIntent: "org_1",
-        }),
-    ],
-  ])("parks no cash for a refused trial's payment %s", async (_name, given) => {
-    given();
-    mockPaymentFindMany.mockResolvedValueOnce([orphan()]);
-    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
-    mockConfirmExistingAppointment.mockResolvedValueOnce({
-      capturedAfterTerminal: false,
-      doubleBookingBlocked: true,
-      trialClosed: { notice: null },
-    });
-    const r = await reconcileOrphanedPayments({ limit: 10 });
-    expect(r.refused).toBe(1);
-    expect(mockPark).not.toHaveBeenCalled();
-  });
-
-  it("refunds an unlinkable orphan once under a deterministic key", async () => {
+  it("refunds a payment with no booking once, under a deterministic key", async () => {
     mockPaymentFindMany.mockImplementation(
       (args: { where?: { createdAt?: unknown } }) =>
         args.where?.createdAt &&
@@ -275,7 +160,6 @@ describe("orphan auto-heal", () => {
           ? []
           : [orphan()],
     );
-    mockAppointmentFindMany.mockResolvedValue([]);
 
     const r = await reconcileOrphanedPayments({ limit: 10 });
 
@@ -305,14 +189,12 @@ describe("orphan auto-heal", () => {
             ? []
             : rows,
       );
-    mockAppointmentFindMany.mockResolvedValue([]);
 
     cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 4000 }] })]);
     expect((await reconcileOrphanedPayments({ limit: 10 })).refunded).toBe(1);
 
     vi.clearAllMocks();
     mockPaymentUpdateMany.mockResolvedValue({ count: 1 });
-    mockAppointmentFindMany.mockResolvedValue([]);
     cohort([orphan({ amountPaise: 10000, refunds: [{ amountPaise: 10000 }] })]);
     expect((await reconcileOrphanedPayments({ limit: 10 })).refunded).toBe(0);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
@@ -345,7 +227,6 @@ describe("orphan auto-heal", () => {
             ? []
             : [orphan({ paymentIntent: intent })],
       );
-      mockAppointmentFindMany.mockResolvedValue([]);
 
       const r = await reconcileOrphanedPayments({ limit: 10 });
 
@@ -366,7 +247,6 @@ describe("orphan auto-heal", () => {
           : [orphan()],
     );
     mockWalletTopUpFindUnique.mockResolvedValue({ id: "topup_1" });
-    mockAppointmentFindMany.mockResolvedValue([{ id: "appt_1" }]);
 
     const r = await reconcileOrphanedPayments({ limit: 10 });
 
@@ -412,5 +292,95 @@ describe("orphan auto-heal", () => {
     const second = await reconcileOrphanedPayments({ limit: 10 });
     expect(second.escrowed).toBe(0);
     expect(mockPaymentUpdateMany).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a paid booking whose confirmation never ran", () => {
+  it("schedules the unpaid trial it confirmed, yielding to a live hold once its deadline passed", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([
+      orphan({ appointmentId: "appt_1" }),
+    ]);
+    mockTrialFindUnique.mockResolvedValue({
+      id: "trial_1",
+      status: "AWAITING_PAYMENT",
+      paymentDueAt: new Date(Date.now() - 60_000),
+    });
+
+    const r = await reconcileOrphanedConfirmations({ limit: 10 });
+
+    expect(mockConfirmExistingAppointment).toHaveBeenCalledWith(
+      expect.anything(),
+      "appt_1",
+      "user_1",
+      expect.objectContaining({ holdExpired: true }),
+    );
+    expect(mockScheduleTrial).toHaveBeenCalledWith(expect.anything(), {
+      trialId: "trial_1",
+      appointmentId: "appt_1",
+      paymentId: "pay_orphan_1",
+    });
+    expect(r.confirmed).toBe(1);
+  });
+
+  it("marks a payment for refund in the commit that refused its trial", async () => {
+    mockPaymentFindMany.mockResolvedValueOnce([
+      orphan({ appointmentId: "appt_1" }),
+    ]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+
+    const r = await reconcileOrphanedConfirmations({ limit: 10 });
+
+    expect(r).toMatchObject({ confirmed: 0, stillBlocked: 1 });
+    expect(mockTxPaymentUpdateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ id: "pay_orphan_1" }),
+        data: {
+          description:
+            "Auto-refund pending: double-booking blocked at confirmation. Booking NOT confirmed.",
+        },
+      }),
+    );
+    // Its refund returns parked cash, so no revenue is reversed for a sale that never was.
+    expect(mockPark).toHaveBeenCalledTimes(1);
+    expect(mockPark).toHaveBeenCalledWith(expect.anything(), {
+      paymentId: "pay_orphan_1",
+      capturedPaise: 20_000,
+    });
+  });
+
+  it.each([
+    [
+      "already journalled as a sale",
+      () => mockSaleFind.mockResolvedValue({ id: "txn_1" }),
+    ],
+    [
+      "marked by another run",
+      () => mockTxPaymentUpdateMany.mockResolvedValue({ count: 0 }),
+    ],
+    [
+      "funded by an organisation",
+      () =>
+        mockTxPaymentFind.mockResolvedValue({
+          amountPaise: 20_000,
+          paymentIntent: "org_1",
+        }),
+    ],
+  ])("parks no cash for a refused trial's payment %s", async (_name, given) => {
+    given();
+    mockPaymentFindMany.mockResolvedValueOnce([
+      orphan({ appointmentId: "appt_1" }),
+    ]);
+    mockConfirmExistingAppointment.mockResolvedValueOnce({
+      capturedAfterTerminal: false,
+      doubleBookingBlocked: true,
+      trialClosed: { notice: null },
+    });
+    const r = await reconcileOrphanedConfirmations({ limit: 10 });
+    expect(r.stillBlocked).toBe(1);
+    expect(mockPark).not.toHaveBeenCalled();
   });
 });

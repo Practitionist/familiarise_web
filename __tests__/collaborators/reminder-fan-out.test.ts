@@ -4,6 +4,7 @@
 
 /** Reminder fanout, staged-email replay, and required lease admission. */
 
+import { freeLease } from "../fixtures/lock-mocks";
 import {
   afterEach,
   beforeEach,
@@ -165,7 +166,7 @@ beforeEach(() => {
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
   vi.mocked(withCronLock, { deep: true }).mockImplementation(
-    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+    (_name, _opts, fn) => fn(freeLease()),
   );
 });
 
@@ -278,7 +279,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
     (name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
-        : fn({ signal: new AbortController().signal }),
+        : fn(freeLease()),
   );
 
   const results = await Promise.allSettled([
@@ -294,7 +295,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
   vi.mocked(withCronLock, { deep: true }).mockImplementation(
-    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+    (_name, _opts, fn) => fn(freeLease()),
   );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,

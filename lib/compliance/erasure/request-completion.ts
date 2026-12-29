@@ -4,7 +4,7 @@ import type { RunReport } from "@/lib/email/send-report";
 import { OUTBOX_OWED } from "@/lib/outbox/status";
 import { sendNotice, stageCompletionNoticeTx } from "./notices";
 
-/** A request still open to processing; COMPLETED and REJECTED are terminal. */
+/** A request still open to processing; every other status is terminal. */
 export const OPEN_ERASURE_STATUSES: ErasureStatus[] = [
   "PENDING",
   "IN_PROGRESS",
@@ -94,7 +94,7 @@ export async function otherRequestOwes(
   return unsettled > 0;
 }
 
-/** The request a scrub was asked to process was rejected or completed before the scrub could claim it. */
+/** The request a scrub was asked to process was closed before the scrub could claim it. */
 export class ErasureRequestClosedError extends Error {}
 
 /**

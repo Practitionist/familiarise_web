@@ -28,8 +28,10 @@ import {
   EXPERT_ERASED,
   expertErasedRefusal,
   recordAccountValidation,
+  recordOrgAccountValidation,
   saveExpertPayoutAccount,
 } from "./payout-account-change";
+import type { ValidationAnswer } from "./payout-account-name-check";
 import { recordVendorStep } from "@/lib/compliance/erasure/vendor-step";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import {
@@ -362,21 +364,27 @@ function resolveValidationSummary(
   });
 }
 
+/** The validation a webhook answers, and what it says about whose account it was. */
+interface WebhookAnswer {
+  validationId: string;
+  /** Null on an event that names no fund account; the awaited validation names the account alone. */
+  fundAccountId: string | null;
+  referenceId: string | null;
+}
+
 /**
  * Writes the bank's answer to the expert account waiting on this very validation, of an expert not
  * erased; the typed holder name stays as typed. An answer redelivered after the wait ended writes nothing.
  */
 async function answerAwaitingExpertAccount(
-  validationId: string,
-  fundAccountId: string,
-  referenceId: string | null,
-  answer: { valid: boolean; registeredName: string | null },
+  { validationId, fundAccountId, referenceId }: WebhookAnswer,
+  answer: ValidationAnswer,
   extra: { upiId?: string } = {},
 ): Promise<void> {
   const unanswered: Prisma.PayoutAccountWhereInput = {
     pendingValidationId: validationId,
     nameCheck: null,
-    razorpayFundAccId: fundAccountId,
+    ...(fundAccountId ? { razorpayFundAccId: fundAccountId } : {}),
     expertProfile: { user: { erasedAt: null } },
   };
   const account = await prisma.payoutAccount.findFirst({
@@ -396,69 +404,19 @@ async function answerAwaitingExpertAccount(
   }
 }
 
-async function applyVerifiedFundAccountUpdate(params: {
-  validationId: string;
-  fundAccountId: string;
-  referenceId: string | null;
-  vpaAddress?: string;
-  registeredName: string | null;
-}): Promise<void> {
-  const {
-    validationId,
-    fundAccountId,
-    referenceId,
-    vpaAddress,
-    registeredName,
-  } = params;
-  await answerAwaitingExpertAccount(
-    validationId,
-    fundAccountId,
-    referenceId,
-    { valid: true, registeredName },
-    vpaAddress ? { upiId: vpaAddress } : {},
-  );
-
-  const orgWhere: Prisma.OrganizationPayoutAccountWhereInput = {
-    status: { in: ["PENDING_VERIFICATION", "FAILED_VERIFICATION"] },
-    razorpayFundAccountId: fundAccountId,
-    ...(referenceId ? { id: referenceId } : {}),
-  };
-
-  await prisma.organizationPayoutAccount.updateMany({
-    where: orgWhere,
-    data: {
-      status: "VERIFIED",
-      verifiedAt: new Date(),
-    },
-  });
-}
-
-async function applyFailedFundAccountUpdate(
-  fundAccountId: string | undefined,
-  referenceId: string | null,
+/** Writes the bank's answer to the organisation account waiting on this very validation. */
+async function answerAwaitingOrgAccount(
+  { validationId, fundAccountId, referenceId }: WebhookAnswer,
+  valid: boolean,
 ): Promise<void> {
-  let orgFailWhere: Prisma.OrganizationPayoutAccountWhereInput | null = null;
-  if (fundAccountId) {
-    orgFailWhere = {
-      status: "PENDING_VERIFICATION",
-      razorpayFundAccountId: fundAccountId,
+  await recordOrgAccountValidation(
+    {
+      pendingValidationId: validationId,
+      ...(fundAccountId ? { razorpayFundAccountId: fundAccountId } : {}),
       ...(referenceId ? { id: referenceId } : {}),
-    };
-  } else if (referenceId) {
-    orgFailWhere = {
-      id: referenceId,
-      status: "PENDING_VERIFICATION",
-    };
-  }
-
-  if (orgFailWhere) {
-    await prisma.organizationPayoutAccount.updateMany({
-      where: orgFailWhere,
-      data: {
-        status: "FAILED_VERIFICATION",
-      },
-    });
-  }
+    },
+    valid,
+  );
 }
 
 /** A completed reverse penny drop the webhook reports first: saved under the same lock a poll takes. */
@@ -503,24 +461,17 @@ export async function handleFundAccountValidationWebhook(
     reference === null || isId(reference) ? reference : NO_ROW_ID;
 
   const summary = resolveValidationSummary(eventType, entity);
-  const isCompletedAndActive =
+  const valid =
     eventType === "fund_account.validation.completed" &&
     summary.accountStatus === "valid";
+  const answered: WebhookAnswer = {
+    validationId: entity.id,
+    fundAccountId: fundAccountId ?? null,
+    referenceId,
+  };
 
-  if (isCompletedAndActive) {
-    if (fundAccountId) {
-      await applyVerifiedFundAccountUpdate({
-        validationId: entity.id,
-        fundAccountId,
-        referenceId,
-        vpaAddress,
-        registeredName: summary.registeredName,
-      });
-    } else if (
-      referenceId &&
-      summary.bankAccount &&
-      isRazorpayPayoutsConfigured()
-    ) {
+  if (valid && !fundAccountId) {
+    if (referenceId && summary.bankAccount && isRazorpayPayoutsConfigured()) {
       return settleFromWebhook(entity.id, referenceId, {
         ...summary,
         bankAccount: summary.bankAccount,
@@ -529,11 +480,16 @@ export async function handleFundAccountValidationWebhook(
     return;
   }
 
-  if (fundAccountId && summary.accountStatus === "invalid") {
-    await answerAwaitingExpertAccount(entity.id, fundAccountId, referenceId, {
-      valid: false,
-      registeredName: null,
-    });
+  // A completed validation with no account status says nothing about an expert's account, so it keeps waiting.
+  const saidNo =
+    eventType === "fund_account.validation.failed" ||
+    summary.accountStatus === "invalid";
+  if (valid || saidNo) {
+    await answerAwaitingExpertAccount(
+      answered,
+      { valid, registeredName: valid ? summary.registeredName : null },
+      valid && vpaAddress ? { upiId: vpaAddress } : {},
+    );
   }
-  await applyFailedFundAccountUpdate(fundAccountId, referenceId);
+  await answerAwaitingOrgAccount(answered, valid);
 }

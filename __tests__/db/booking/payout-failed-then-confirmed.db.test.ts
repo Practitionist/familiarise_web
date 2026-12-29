@@ -298,6 +298,7 @@ describe("an organisation payout", () => {
         orgSharePaise: BigInt(GROSS),
         expertSharePaise: BigInt(0),
         status: "BATCHED",
+        holdUntilAt: new Date(Date.now() - 60_000),
         orgPayoutId: payout.id,
       },
     });

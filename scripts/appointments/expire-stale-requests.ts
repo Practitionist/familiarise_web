@@ -1,7 +1,10 @@
 /** Stale-request expiry core, shared by the cleanup registry and admin recovery door. */
 
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
-import { nudgeUnplacedPlanWeeks } from "@/lib/booking/week-nudge";
+import {
+  hasWeekNoticeToSend,
+  nudgeUnplacedPlanWeeks,
+} from "@/lib/booking/week-nudge";
 import prisma from "../../lib/prisma";
 import type { PrismaLike } from "../../lib/prisma";
 import {
@@ -416,7 +419,9 @@ export async function hasStaleRequestWork(
   if (outOfTime()) return true;
   if (await hasLapsedEventWaitlist(db, now)) return true;
   if (outOfTime()) return true;
-  return unallocatedObligationsRemain(undefined, db);
+  if (await unallocatedObligationsRemain(undefined, db)) return true;
+  if (outOfTime()) return true;
+  return hasWeekNoticeToSend(db, now);
 }
 
 export interface ExpireStaleRequestsResult {

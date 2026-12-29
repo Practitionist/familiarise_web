@@ -204,6 +204,27 @@ describe("a sweep's bounded acquire", async () => {
     }).toEqual({ outcome: "AppointmentBusyError", cleanups: 0, bounded: true });
   });
 
+  it("starts no cleanup call when the deadline's timer fires before the clock reads the deadline", async () => {
+    vi.spyOn(client, "set").mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
+    const cleanup = vi.spyOn(client, "eval");
+    // The clock still reads short of the deadline when the timer cuts the SET.
+    const t0 = Date.now();
+    vi.spyOn(Date, "now").mockReturnValue(t0);
+
+    const outcome = await lockAppointment("appt-1", 60_000, {
+      ...SWEEP,
+      callTimeoutMs: 1_500,
+      deadlineAt: t0 + 50,
+    }).catch((e: unknown) => e);
+
+    expect({
+      outcome: (outcome as Error).name,
+      cleanups: cleanup.mock.calls.length,
+    }).toEqual({ outcome: "AppointmentBusyError", cleanups: 0 });
+  });
+
   it("stops retrying a contended key rather than wait past the deadline", async () => {
     await client.set(KEY, "someone-else", { px: 60_000 });
     const set = vi.spyOn(client, "set");

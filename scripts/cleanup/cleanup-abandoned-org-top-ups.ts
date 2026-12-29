@@ -20,7 +20,7 @@ import type { PrismaLike } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { confirmTopUp } from "@/lib/api/organizations/wallet";
-import { readRazorpayOrderHolding } from "@/lib/payments/core/razorpay";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 
 const DEFAULT_GRACE_HOURS = 48; // exceeds Razorpay 24h webhook exponential retry SLA
 
@@ -58,7 +58,7 @@ export interface AbandonedOrgTopUpCleanupResult {
   reaped: number;
   /** Captured at the gateway and credited by this run. */
   confirmed: number;
-  /** Left in place: a payment still live at the gateway, or a row that changed underneath. */
+  /** Left in place: a payment still live at the gateway, one parked as not in INR, or a row that changed underneath. */
   kept: number;
   graceHours: number;
   cutoff: string;
@@ -97,7 +97,7 @@ async function settleOne(c: {
   gatewayOrderId: string | null;
 }): Promise<Outcome> {
   if (!c.gatewayOrderId) return "kept";
-  const holding = await readRazorpayOrderHolding(c.gatewayOrderId);
+  const holding = await readHoldingParkingForeign(c.gatewayOrderId);
   if (holding.kind === "captured") {
     const { confirmed } = await confirmTopUp(prisma, {
       clientIdempotencyKey: c.clientIdempotencyKey,
@@ -106,7 +106,7 @@ async function settleOne(c: {
     });
     return confirmed ? "confirmed" : "kept";
   }
-  if (holding.kind === "live") return "kept";
+  if (holding.kind !== "empty") return "kept";
   // The predicate rides the write so a webhook confirming in between wins.
   const abandoned = await prisma.walletTopUp.updateMany({
     where: {

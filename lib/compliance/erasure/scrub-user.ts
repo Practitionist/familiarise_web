@@ -1555,6 +1555,7 @@ async function scrubAsRead(
         upiId: null,
         bankRegisteredName: null,
         pendingValidationId: null,
+        pendingValidationAt: null,
       },
     });
     // An administrator's free text may quote names; the decision, who made it and when stay as the money record.

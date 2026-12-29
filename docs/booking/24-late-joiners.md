@@ -61,7 +61,7 @@ flowchart TD
 
 For a class, "sale open" means enrolment is open (`classEnrolmentClosesAt`), where a webinar's means the start has not passed. "Event still ahead" means a `SCHEDULED` webinar not yet ended, or a class with a session ahead or in progress. A hold that had lapsed by the time it is processed also needs a place still free, and an erased buyer is refunded.
 
-Only a **signed capture event** says when the gateway took the money. A door that fetched the payment knows only when it started, so it writes nothing while the answer is unproven, and the reconcile pass or the recover door calls the capture late after 15 minutes without the event. The full rules for each door are in [capture and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md#captures-that-arrive-at-the-wrong-moment).
+Only a **signed capture event** says when the gateway took the money. A door that fetched the payment knows only when it started, so it writes nothing while the answer is unproven, and the reconcile pass calls the capture late after 15 minutes without the event. The full rules for each door are in [capture and webhooks](../finance/10-money-in/02-capture-confirmation-and-webhooks.md#captures-that-arrive-at-the-wrong-moment).
 
 ### A class paid for after its hold
 

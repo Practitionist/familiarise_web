@@ -49,10 +49,7 @@ vi.mock("../../../lib/cron/with-cron-lock", async () =>
   ).cronLockPassThroughMock(),
 );
 
-import {
-  reconcileOrphanedConfirmations,
-  reconcileOrphanedPayments,
-} from "../../../scripts/payments/reconcile-orphaned-confirmations";
+import { reconcileOrphanedConfirmations } from "../../../scripts/payments/reconcile-orphaned-confirmations";
 import { retryAutoRefunds } from "../../../scripts/payments/retry-auto-refunds";
 
 refundOnRowsEachTest();
@@ -191,22 +188,6 @@ describe("a re-driven confirmation the double-booking guard refuses", () => {
     expect((await read(held)).payment.description).toMatch(/^Auto-refunded:/);
   });
 
-  it("ends the same way when the orphaned-payment healer links the payment", async () => {
-    const held = await orphan();
-    await prisma.payment.update({
-      where: { id: held.paymentId },
-      data: {
-        appointmentId: null,
-        createdAt: new Date(Date.now() - 2 * HOUR_MS),
-      },
-    });
-
-    const result = await reconcileOrphanedPayments();
-
-    expect(await read(held)).toMatchObject(released);
-    expect(result.refused).toBeGreaterThanOrEqual(1);
-  });
-
   it.each([
     ["before", -30],
     ["after", 5],
@@ -276,16 +257,15 @@ describe("a re-driven confirmation the double-booking guard refuses", () => {
 
   it("ends the same way when only the database refuses the overlap", async () => {
     const held = await orphan(false);
-    // With no live seat on the rival, only the exclusion constraint sees it.
+    // The rival's booking has ended, but its session row still stands: only the exclusion constraint sees it.
     await seedOneToOne(
       "consultation",
       held.host,
       await seedLearner(),
       held.window,
       {
-        status: "APPROVED",
+        status: "COMPLETED",
         isTentative: false,
-        participantStatus: "CANCELLED",
       },
     );
 
@@ -311,9 +291,8 @@ describe("a re-driven confirmation the double-booking guard refuses", () => {
         endsAt: new Date(held.startsAt.getTime() + HOUR_MS),
       },
       {
-        status: "APPROVED",
+        status: "COMPLETED",
         isTentative: false,
-        participantStatus: "CANCELLED",
       },
     );
 
@@ -365,28 +344,6 @@ describe("a re-driven confirmation the double-booking guard refuses", () => {
       consultation: { status: "PENDING" },
       ledger: [],
     });
-  });
-
-  it("does not link a partly refunded payment to a booking", async () => {
-    const held = await orphan(false);
-    await refundOnRows({ paymentId: held.paymentId, amountPaise: 40_000 });
-    await prisma.payment.update({
-      where: { id: held.paymentId },
-      data: {
-        appointmentId: null,
-        createdAt: new Date(Date.now() - 2 * HOUR_MS),
-      },
-    });
-
-    await reconcileOrphanedPayments();
-
-    expect(
-      await prisma.payment.findUniqueOrThrow({
-        where: { id: held.paymentId },
-        select: { appointmentId: true },
-      }),
-    ).toEqual({ appointmentId: null });
-    expect(await read(held)).toMatchObject(untouched);
   });
 
   it("keeps a booking with a confirmed session whose further hold is taken", async () => {

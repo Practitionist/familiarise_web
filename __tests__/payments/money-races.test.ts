@@ -10,6 +10,7 @@
  * count-0 refusal that follows when it loses.
  */
 
+import "./harness-booking-disputes-only";
 import {
   afterEach,
   beforeEach,
@@ -527,6 +528,8 @@ describe("two concurrent wallet debits", () => {
             return billingTable.updateMany(args);
           },
         },
+        // No open dispute holds anything in the wallet.
+        dispute: { findMany: async () => [] },
       } as unknown as Tx;
     };
   }
