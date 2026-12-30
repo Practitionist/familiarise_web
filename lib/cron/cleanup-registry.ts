@@ -1616,9 +1616,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Purge unverified users",
       description:
-        "Delete accounts that never verified their email or never finished onboarding",
+        "Delete accounts that never verified their email or never finished onboarding, and erase, after notice, unfinished ones nobody uses",
       operatorDescription:
-        "Deletes accounts that never verified their email (after 7 days) or never finished setting up (after 30 days)",
+        "Deletes accounts nobody verified or finished setting up, and unfinished ones unused for 12 months after an email",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1639,6 +1639,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           purged: r.purged,
           failed: r.failed,
+          dormantAnnounced: r.dormantAnnounced,
+          dormantErased: r.dormantErased,
         }),
         failureMessage: "Failed to purge unverified users",
       }),

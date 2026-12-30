@@ -121,6 +121,22 @@ export async function takeIdentityCode(
   }
 }
 
+/** The link in a request's mail that stops it without a sign-in, until `expiresAt`. */
+export async function createKeepLinkTx(
+  tx: Tx,
+  input: { userId: string; requestId: string; expiresAt: Date },
+): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await tx.verification.create({
+    data: {
+      identifier: keepIdentifier(token),
+      value: `${input.userId}:${input.requestId}`,
+      expiresAt: input.expiresAt,
+    },
+  });
+  return linkTo("keep-account", token);
+}
+
 /** Opens an erasure request that no admin can process for 7 days, and tells the account's address. */
 export async function openErasureForPerson(
   tx: Tx,
@@ -147,18 +163,15 @@ export async function openErasureForPerson(
     },
     select: { id: true },
   });
-  const token = randomBytes(32).toString("base64url");
-  await tx.verification.create({
-    data: {
-      identifier: keepIdentifier(token),
-      value: `${userId}:${id}`,
-      expiresAt: processAfter,
-    },
+  const keepUrl = await createKeepLinkTx(tx, {
+    userId,
+    requestId: id,
+    expiresAt: processAfter,
   });
   const notice = await stageStaffOpenedNoticeTx(
     tx,
     { id, userId, email: user.email },
-    { processAfter, keepUrl: linkTo("keep-account", token) },
+    { processAfter, keepUrl },
   );
   return { id, processAfter, notice };
 }

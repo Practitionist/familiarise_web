@@ -116,6 +116,22 @@ export async function recordSessionStart(
   return live;
 }
 
+/** Keeps when the account was last signed in to. A failure is reported and never stops the sign-in. */
+export async function recordSignIn(userId: string): Promise<void> {
+  try {
+    await prisma.user.updateMany({
+      where: { id: userId, erasedAt: null },
+      data: { lastSignInAt: new Date() },
+    });
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "auth",
+      op: "record-sign-in",
+      level: "warning",
+    });
+  }
+}
+
 /** A session row as the log stores it; erasure stamps without the user link. */
 type LoggedSession = Omit<SessionSnapshot, "userId"> & {
   userId: string | null;

@@ -118,6 +118,8 @@ model User {
   // IT Act 5–7y obligations — the erasure is selective, not destructive.
   // JIT re-creation paths must return 410 Gone when erasedAt is set.
   erasedAt       DateTime? @db.Timestamptz(3)
+  /// When a session was last created; null for an account never signed in to, or not since this was recorded.
+  lastSignInAt   DateTime? @db.Timestamptz(3)
   // SHA-256(userId + salt) — opaque stable id used to rewrite audit-log
   // JSON references after scrub so historical investigations still trace
   // events back to a (deterministic) actor without exposing PII.

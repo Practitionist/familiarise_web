@@ -39,6 +39,7 @@ import {
   STATUTORY_ACK_HOURS,
   STATUTORY_RESOLUTION_DAYS,
 } from "@/lib/support/sla";
+import { readExpertExport } from "@/lib/compliance/privacy-expert-export";
 import { readFilesExport } from "@/lib/compliance/privacy-files-export";
 import { readSessionAccessLog } from "@/lib/auth/session-access-log";
 import {
@@ -285,6 +286,9 @@ export async function buildPrivacyExport(userId: string) {
   if (!user) {
     return null;
   }
+  const expertActivity = user.expertProfile
+    ? await readExpertExport(user.expertProfile.id)
+    : null;
 
   const collaborations = collaborationRows
     .slice(0, COLLABORATIONS_LISTED)
@@ -445,6 +449,7 @@ export async function buildPrivacyExport(userId: string) {
       },
       learnerProfile: user.learnerProfile,
       expertProfile: user.expertProfile,
+      expertActivity,
       professionalBackground: {
         workExperiences: user.workExperiences,
         education: user.educations,

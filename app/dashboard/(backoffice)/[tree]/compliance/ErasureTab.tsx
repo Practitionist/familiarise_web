@@ -45,6 +45,8 @@ export const erasureSchema = z.object({
   reason: z.string().nullable(),
   /** Set on a request support opened: it cannot start before this. */
   processAfter: z.string().nullable(),
+  /** By support for a person who cannot sign in, or by the clean-up of unused accounts. */
+  openedFor: z.enum(["locked-out", "unused"]).nullable(),
   /** Why an open request is still open, one line per step. */
   owedSteps: z.array(z.string()),
   /** The account holder deleted their own account; nothing waits on an admin. */
@@ -201,7 +203,8 @@ function ErasureActions({
   };
   // The door refuses it too: until then the account's owner can stop the request.
   const waiting =
-    !!erasure.processAfter && new Date(erasure.processAfter) > new Date();
+    erasure.openedFor === "unused" ||
+    (!!erasure.processAfter && new Date(erasure.processAfter) > new Date());
   const asksFor = {
     requireReason: { label: "Reason, without personal details" },
     requireTyped: TYPED_CONFIRM_WORDS.erase,
@@ -299,7 +302,9 @@ function ErasureRow({
           )}
           {open && erasure.processAfter && (
             <span className="block">
-              Opened by support; can start after{" "}
+              {erasure.openedFor === "unused"
+                ? "Nobody uses this account; it is erased by itself after"
+                : "Opened by support; can start after"}{" "}
               <OperatorTime value={erasure.processAfter} />
             </span>
           )}

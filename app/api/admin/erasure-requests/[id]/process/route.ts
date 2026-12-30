@@ -96,7 +96,12 @@ async function openRequestUserId(id: string): Promise<string> {
   const request = isId(id)
     ? await prisma.erasureRequest.findUnique({
         where: { id },
-        select: { status: true, userId: true, processAfter: true },
+        select: {
+          status: true,
+          userId: true,
+          processAfter: true,
+          openedById: true,
+        },
       })
     : null;
   if (!request) {
@@ -109,6 +114,12 @@ async function openRequestUserId(id: string): Promise<string> {
     throw new OpsRefusal(
       "ERASURE_ACCOUNT_REMOVED",
       "The account has already been removed. The retry sweep closes this request on its next run.",
+    );
+  }
+  if (request.processAfter && !request.openedById) {
+    throw new OpsRefusal(
+      "ERASURE_BY_CLEAN_UP",
+      "The daily clean-up opened this request for an unused account. It checks the account again and erases it by itself.",
     );
   }
   if (request.processAfter && request.processAfter > new Date()) {

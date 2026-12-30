@@ -56,6 +56,11 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => mockReport(...args),
 }));
 
+vi.mock("../../lib/auth/dormant-accounts", () => ({
+  announceDormantAccounts: async () => ({ announced: 0, failures: [] }),
+  eraseDueDormantAccount: async () => ({ erased: 0, failure: null }),
+}));
+
 import {
   purgeUnverifiedUsers,
   unfinishedUserPurgeWhere,
@@ -218,6 +223,8 @@ describe("purgeUnverifiedUsers", () => {
       scanned: 3,
       purged: 1,
       failed: 1,
+      dormantAnnounced: 0,
+      dormantErased: 0,
     });
     expect(mockReport).toHaveBeenCalledTimes(1);
     expect(mockRemoveSubscriber.mock.calls).toEqual([["u1"]]);
@@ -238,6 +245,8 @@ describe("purgeUnverifiedUsers", () => {
       scanned: 2,
       purged: 2,
       failed: 0,
+      dormantAnnounced: 0,
+      dormantErased: 0,
     });
     expect(mockReport).toHaveBeenCalledTimes(1);
     expect(mockReport.mock.calls[0][1].extra).toMatchObject({

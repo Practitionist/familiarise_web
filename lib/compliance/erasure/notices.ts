@@ -109,6 +109,29 @@ export function stageStaffOpenedNoticeTx(
   });
 }
 
+/** In the transaction in which the daily clean-up opens a request for an account nobody uses. */
+export function stageDormantNoticeTx(
+  tx: NoticeTx,
+  request: OwnRequest,
+  { processAfter, keepUrl }: { processAfter: Date; keepUrl: string },
+): Promise<StagedNotice> {
+  return stageAccountNoticeTx(
+    tx,
+    request,
+    ERASURE_RECEIVED_EMAIL,
+    notice(
+      request.email,
+      "We will soon delete your unused Familiarise account",
+      [
+        "You started a Familiarise account but never finished setting it up, and nobody has signed in to it for 12 months.",
+        `We will delete it, and end any membership it has, after ${formatOperatorInstant(processAfter)}.`,
+        `To keep it, sign in before then, or press the button on this page without signing in: <a href="${keepUrl}">${keepUrl}</a>`,
+        "If you no longer need it, you have nothing to do.",
+      ],
+    ),
+  );
+}
+
 /**
  * In the transaction that closes a request without an erasure: the mail that opened it, link and all,
  * loses its text, and one still waiting is not sent. An erasure clears it with the person's other mail.

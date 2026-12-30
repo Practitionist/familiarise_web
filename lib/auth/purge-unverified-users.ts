@@ -2,6 +2,10 @@ import type { Prisma } from "@prisma/client";
 import prisma, { type Tx } from "@/lib/prisma";
 import { verificationsOf } from "@/lib/auth/account-lifecycle";
 import {
+  announceDormantAccounts,
+  eraseDueDormantAccount,
+} from "@/lib/auth/dormant-accounts";
+import {
   detachSessionAccessLogs,
   endSessions,
   stampSessionEnds,
@@ -14,6 +18,7 @@ import { checkConsent, withdrawConsent } from "@/lib/compliance/dpdp";
 import { scrubMailFootprintTx } from "@/lib/compliance/erasure/mail-footprint";
 import { stageRemovedAccountFilesTx } from "@/lib/compliance/erasure/request-completion";
 import { derivePseudonym } from "@/lib/compliance/erasure/scrub-user";
+import { createRunReport } from "@/lib/email/send-report";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { removeSubscriber } from "@/lib/novu/subscriber";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -21,6 +26,7 @@ import { reportSentryMessage } from "@/lib/observability/report";
 export const DEFAULT_PURGE_LIMIT = 200;
 /** No new deletion starts after this; the rest waits for the next run. */
 const START_BUDGET_MS = 16_000;
+const DORMANT_NOTICES_PER_RUN = 50;
 
 const daysBefore = (now: Date, days: number) =>
   new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
@@ -181,12 +187,16 @@ export interface PurgeUnverifiedUsersResult {
   scanned: number;
   purged: number;
   failed: number;
+  /** Accounts unused for 12 months that were mailed their 14 days, and those erased after them. */
+  dormantAnnounced: number;
+  dormantErased: number;
 }
 
 /**
  * The `purge-unverified-users` registry job: frees addresses squatted by a
  * sign-up nobody verified, and removes accounts whose owner never finished
- * onboarding. Failures are reported once per run.
+ * onboarding, and erases, after notice, those something kept but nobody uses.
+ * Failures are reported once per run.
  */
 export async function purgeUnverifiedUsers(
   opts: { limit?: number; now?: Date } = {},
@@ -232,6 +242,23 @@ export async function purgeUnverifiedUsers(
         await removeSubscriber(id).catch(() => subscriberFailures.push(id));
       }
 
+      const report = createRunReport();
+      const announced = await announceDormantAccounts(now, {
+        limit: DORMANT_NOTICES_PER_RUN,
+        invited,
+        report,
+      });
+      // Last: one erasure can use the rest of the run.
+      const due =
+        Date.now() - startedAt < START_BUDGET_MS / 2
+          ? await eraseDueDormantAccount(now)
+          : { erased: 0, failure: null };
+      failures.push(
+        ...announced.failures,
+        ...(due.failure ? [due.failure] : []),
+      );
+      report.flush();
+
       if (failures.length > 0 || subscriberFailures.length > 0) {
         reportSentryMessage("UNVERIFIED_USER_PURGE_FAILURES", {
           subsystem: "auth",
@@ -249,6 +276,8 @@ export async function purgeUnverifiedUsers(
         scanned: candidates.length,
         purged,
         failed: failures.length,
+        dormantAnnounced: announced.announced,
+        dormantErased: due.erased,
       };
     },
   );

@@ -47,7 +47,7 @@ export async function GET(req: NextRequest) {
       skip,
       take: limit,
       // The pre-scrub address waits for the completion notice; nobody reads it.
-      omit: { noticeEmail: true, openedById: true },
+      omit: { noticeEmail: true },
       include: {
         user: { select: { id: true, name: true, email: true, erasedAt: true } },
         _count: {
@@ -63,9 +63,16 @@ export async function GET(req: NextRequest) {
       vendorErasureRetries,
       streamRevocationRetries,
       _count,
+      openedById,
       ...request
     }) => ({
       ...request,
+      // Who opened a request that has to wait.
+      openedFor: request.processAfter
+        ? openedById
+          ? "locked-out"
+          : "unused"
+        : null,
       // Only a deletion the account holder made stages the removal of the account row.
       selfService: _count.vendorErasureRetries > 0,
       // Why an open request is still open.

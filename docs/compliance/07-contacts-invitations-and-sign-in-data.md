@@ -17,6 +17,7 @@ This page answers one question: how long do we keep the details of people who wr
 | `Invitation`, expired or cancelled                  | 90 days after the link would have expired                               | `prune-system-job-executions`                         |
 | `Invitation`, accepted                              | As long as the organisation; the address goes when the person is erased | `scrubMailFootprintTx`                                |
 | An address in an organisation's audit log           | Stored masked, with a keyed hash; the row goes after 2 years            | `lib/enterprise/audit-address.ts`, `prune-audit-logs` |
+| An unfinished account nobody uses                   | 12 months without a sign-in, an email, then 14 days                     | `purge-unverified-users`                              |
 | The ID token of Google, LinkedIn or company sign-in | Never stored                                                            | `account` hooks in `lib/auth.ts`                      |
 
 **Example.** A school writes to us on 3 March 2027 and we mark the lead lost on 10 April 2027. The lead is deleted after 10 April 2028. An invitation sent on 1 June 2027 whose link ends on 8 June is deleted after 6 September 2027, also when it was cancelled on 2 June.
@@ -39,10 +40,40 @@ Every reader masks addresses too: the page, the activity feed, the CSV file and 
 
 A database trigger refuses every change to the log, so that nobody can rewrite what happened. Removing addresses later would need an exception to that rule.
 
+## Unfinished accounts nobody uses
+
+An account that never finishes onboarding is deleted 30 days after it was created when [nothing hangs off it](../authentication/sign-in-flows.md#an-account-that-never-verifies-or-never-finishes). One that something keeps, usually a membership, follows this rule. It runs in the daily `purge-unverified-users` job.
+
+```mermaid
+flowchart TD
+  accTitle: An unfinished account nobody uses
+  accDescr: After 12 months without a sign-in the account is mailed. A sign-in, the link in the mail or anything that keeps the account stops the erasure. After 14 days the memberships end and the account is erased.
+  A["12 months without a sign-in"] --> B["We email the address<br/>and open a request"]
+  B --> C{"In the next 14 days?"}
+  C -- "signs in, or presses the link" --> D["The account stays"]
+  C -- "something that keeps it appears" --> D
+  C -- "nothing" --> E["Memberships end,<br/>the account is erased"]
+```
+
+| Never touched                                                                                             | Why                                         |
+| --------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| A payment or invoice, a support case, a report they made or received, a privacy complaint, open or closed | They are records about money or a complaint |
+| An active owner of an organisation                                                                        | The organisation would lose its owner       |
+| A suspended account                                                                                       | The suspension must hold                    |
+| An invitation waiting for the address, or an open erasure request                                         | Something is already under way              |
+| Somebody who kept the account in the last 12 months                                                       | They answered                               |
+
+The rule is judged when the mail is sent and once more on the locked account, in the same transaction as the erasure. A booking or money still moving stops it as well: the request notes why, and the job tries again 7 days later. An admin sees these requests on the Compliance page and can refuse one, but cannot run it.
+
+`User.lastSignInAt` holds when a session was last created. Sessions and the access log are too short-lived to answer this.
+
+**Example.** Priya Anderson joins a school's organisation on 5 January 2027 and never finishes onboarding. Her last sign-in is that day. On 6 January 2028 we email her. If she does nothing, her membership ends and the account is erased after 20 January 2028.
+
 ## Where in code
 
 - `scripts/cleanup/prune-system-job-executions.ts` (`leadPruneWhere`, `invitationPruneWhere`), `lib/enterprise/mask-address.ts`, `lib/enterprise/audit-sanitize.ts`.
-- Tests: `__tests__/db/lead-and-invitation-retention.db.test.ts`, `__tests__/db/erasure-mail-footprint.db.test.ts`, `__tests__/enterprise/audit-address.test.ts`.
+- `lib/auth/dormant-accounts.ts`.
+- Tests: `__tests__/db/dormant-accounts.db.test.ts`, `__tests__/db/lead-and-invitation-retention.db.test.ts`, `__tests__/db/erasure-mail-footprint.db.test.ts`, `__tests__/enterprise/audit-address.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

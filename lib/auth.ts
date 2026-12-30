@@ -87,6 +87,7 @@ import {
   endReasonForPath,
   recordSessionEnds,
   recordSessionStart,
+  recordSignIn,
   sessionSnapshot,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
@@ -537,6 +538,7 @@ export const auth = betterAuth({
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
+          await recordSignIn(session.userId);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke

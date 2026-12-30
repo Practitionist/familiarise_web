@@ -65,6 +65,7 @@ const ERASURE = {
   completedAt: null,
   reason: "I no longer use the service",
   processAfter: null as string | null,
+  openedFor: null as "locked-out" | "unused" | null,
   owedSteps: [],
   selfService: false,
   user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
@@ -231,14 +232,27 @@ it("a request its owner took back says when and offers no decision", async () =>
 it("a request support opened can be refused, and erased only once its waiting days are over", async () => {
   const at = (days: number) =>
     new Date(Date.now() + days * 86_400_000).toISOString();
-  renderPage("", { ...ERASURE, processAfter: at(3) });
+  renderPage("", {
+    ...ERASURE,
+    processAfter: at(3),
+    openedFor: "locked-out",
+  });
   await screen.findByText(/Opened by support; can start after/);
   expect(screen.getByRole("button", { name: "Refuse" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
   cleanup();
 
-  renderPage("", { ...ERASURE, processAfter: at(-1) });
+  renderPage("", {
+    ...ERASURE,
+    processAfter: at(-1),
+    openedFor: "locked-out",
+  });
   expect(await screen.findByRole("button", { name: "Erase" })).toBeTruthy();
+  cleanup();
+
+  renderPage("", { ...ERASURE, processAfter: at(-1), openedFor: "unused" });
+  await screen.findByText(/it is erased by itself after/);
+  expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
 });
 
 describe("deciding an erasure request", () => {

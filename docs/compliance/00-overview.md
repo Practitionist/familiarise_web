@@ -14,6 +14,7 @@
 | Row-level security: on for every table, with no policy            | [RLS design memo](./04-rls-design-memo.md)                                                          |
 | Filing deadlines (DPDP rows and the statutory calendar)           | [India compliance calendar](./05-india-compliance-calendar.md)                                      |
 | How long leads, invitations and sign-in data are kept             | [Contacts, invitations and sign-in data](./07-contacts-invitations-and-sign-in-data.md)             |
+| A privacy request from somebody who cannot sign in                | [Requests from locked-out people](./08-requests-from-locked-out-people.md)                          |
 | Dark-pattern self-audit, findings and the displayed certificate   | [Dark-pattern self-audit](./06-dark-pattern-self-audit.md)                                          |
 | Tax model: principal supplier, Section 194-O, what we do not levy | [Tax explainer](../finance/60-tax/01-tax-explainer.md)                                              |
 | GST invoices, credit notes, place of supply, e-invoicing          | [GST invoices and credit notes](../finance/60-tax/02-gst-invoices-and-credit-notes.md)              |
