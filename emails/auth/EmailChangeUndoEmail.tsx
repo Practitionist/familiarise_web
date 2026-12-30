@@ -19,7 +19,7 @@ export const EmailChangeUndoEmail = ({ undoLink }: { undoLink: string }) => (
     <Text style={paragraph}>Hi there,</Text>
     <Text style={paragraph}>
       You asked to undo the change of your Familiarise account&apos;s email.
-      Open this link within 1 hour. It works once.
+      This link works once, until 7 days after the change.
     </Text>
     <Section style={buttonContainer}>
       <Button style={button} href={undoLink}>

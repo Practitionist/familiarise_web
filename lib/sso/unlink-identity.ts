@@ -18,7 +18,7 @@ export interface UnlinkedIdentity {
 
 /**
  * Deletes the person's one identity at `providerId`, so the identity their next sign-in there
- * brings can link. The support case must be open and come from an active owner of the provider's organisation.
+ * brings can link. The support case must be open and written by an active owner of the provider's organisation.
  */
 export async function unlinkSsoIdentity(
   tx: Tx,
@@ -52,15 +52,18 @@ export async function unlinkSsoIdentity(
       404,
     );
   }
+  const anOwner = {
+    orgMemberships: {
+      some: { organizationId, role: "OWNER", status: "ACTIVE" },
+    },
+  } as const;
   const askedBy = await tx.supportCase.findFirst({
     where: {
       referenceNumber: caseReference,
       ...CASE_OPEN_WHERE,
-      submitter: {
-        orgMemberships: {
-          some: { organizationId, role: "OWNER", status: "ACTIVE" },
-        },
-      },
+      submitter: anOwner,
+      // A case staff file for a customer names them as its submitter, but its first message is not theirs.
+      messages: { some: { seq: 1, sender: "USER", authorUser: anOwner } },
     },
     select: { id: true },
   });

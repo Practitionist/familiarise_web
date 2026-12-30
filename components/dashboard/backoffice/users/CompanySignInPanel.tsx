@@ -124,7 +124,7 @@ function RemoveCompanySignIn({
         {answer === "no" && (
           <p role="alert" className="text-sm">
             Then this can&apos;t be done: somebody else must not get into this
-            account. Its owner first changes their email or deletes the account.
+            account. Its own person deletes the account first.
           </p>
         )}
       </div>

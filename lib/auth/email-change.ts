@@ -17,7 +17,9 @@ import {
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
+import type { StagedSend } from "@/lib/email";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
+import { overRecipientCap } from "@/lib/email/recipient-cap";
 import {
   stagePreparedEmails,
   type PreparedRecipientEmails,
@@ -35,7 +37,6 @@ import { emailDomain } from "@/lib/sso/domains";
 const CODE_TTL_MINUTES = 10;
 const MAX_TRIES = 5;
 const UNDO_WINDOW_MS = 7 * 24 * 3_600_000;
-const UNDO_LINK_TTL_MS = 3_600_000;
 
 // Each row's value starts with `<user id>:`, so `verificationsOf` finds everything the account holds.
 const pendingIdentifier = (userId: string) =>
@@ -74,6 +75,27 @@ async function lockAccount(tx: Tx, userId: string) {
   });
 }
 type LockedAccount = NonNullable<Awaited<ReturnType<typeof lockAccount>>>;
+
+type EmailModule = typeof import("@/lib/email");
+
+/**
+ * Stages a code or link while the live account is locked, then sends it: an erasure either comes
+ * first and nothing is written, or finds the row and scrubs it. Nothing happens past the daily cap.
+ */
+async function mailSecret(
+  userId: string,
+  to: string,
+  emailType: "EMAIL_CHANGE_CODE" | "EMAIL_CHANGE_UNDO",
+  stage: (tx: Tx, email: EmailModule) => Promise<StagedSend | null>,
+): Promise<void> {
+  if (await overRecipientCap(to, emailType)) return;
+  // Loaded on send so the email stack stays out of the route's graph.
+  const email = await import("@/lib/email");
+  const staged = await prisma.$transaction(async (tx) =>
+    (await lockAccount(tx, userId)) ? stage(tx, email) : null,
+  );
+  await email.attemptStagedEmail(staged, EMAIL_BUDGET_MS.AUTH);
+}
 
 /** Judged from the account and the domains alone, before any look-up of the address, so it names no account. */
 async function changeRefusal(
@@ -126,14 +148,12 @@ export async function requestEmailChange(
       select: { emailVerified: true },
     });
     if (holder?.emailVerified) return;
-    // Loaded on send so the email stack stays out of the route's graph.
-    const { sendEmailChangeCodeEmail } = await import("@/lib/email");
-    await sendEmailChangeCodeEmail({
-      email,
-      code,
-      expiresInMinutes: CODE_TTL_MINUTES,
-      userId,
-    });
+    await mailSecret(userId, email, "EMAIL_CHANGE_CODE", (tx, senders) =>
+      senders.stageEmailChangeCodeEmail(
+        { email, code, expiresInMinutes: CODE_TTL_MINUTES, userId },
+        tx,
+      ),
+    );
   }, "auth:email-change-code");
   return null;
 }
@@ -267,7 +287,11 @@ export function confirmEmailChange(
   );
 }
 
-/** Mails a link when `oldEmail` was replaced in the last 7 days. It runs after the answer, which is always the same. */
+/**
+ * Mails a link when `oldEmail` was replaced in the last 7 days. It runs after the answer, which is
+ * always the same. The link lasts as long as the undo, so requests that use up the daily cap never
+ * leave the owner without one that works.
+ */
 export function requestEmailChangeUndo(oldEmail: string): void {
   void scheduleAfter(async () => {
     const change = await prisma.verification.findFirst({
@@ -280,15 +304,24 @@ export function requestEmailChangeUndo(oldEmail: string): void {
     if (!change) return;
     const [userId] = change.value.split(":");
     const token = randomBytes(32).toString("base64url");
-    await prisma.verification.create({
-      data: {
-        identifier: undoLinkIdentifier(token),
-        value: `${userId}:${change.id}`,
-        expiresAt: fromNow(UNDO_LINK_TTL_MS),
+    await mailSecret(
+      userId,
+      oldEmail,
+      "EMAIL_CHANGE_UNDO",
+      async (tx, senders) => {
+        await tx.verification.create({
+          data: {
+            identifier: undoLinkIdentifier(token),
+            value: `${userId}:${change.id}`,
+            expiresAt: change.expiresAt,
+          },
+        });
+        return senders.stageEmailChangeUndoEmail(
+          { email: oldEmail, token, userId },
+          tx,
+        );
       },
-    });
-    const { sendEmailChangeUndoEmail } = await import("@/lib/email");
-    await sendEmailChangeUndoEmail({ email: oldEmail, token, userId });
+    );
   }, "auth:email-change-undo");
 }
 

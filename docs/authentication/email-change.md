@@ -48,7 +48,7 @@ The password and connected sign-ins stay. Google and LinkedIn know the account b
 
 ## 2. The undo
 
-The notice links to `/auth/email-change/undo`. The person types the old address, gets a link there that works once for 1 hour, and presses a button on the page it opens. Then:
+The notice links to `/auth/email-change/undo`. The person types the old address, gets a link there that works once and as long as the undo itself, and presses a button on the page it opens. Then:
 
 - the old address is the account's email again, also after a second or third change;
 - later changes, their undo records and any request under way are deleted, while an earlier change can still be undone;
@@ -61,6 +61,10 @@ The undo is refused with `EMAIL_TAKEN` when another verified account has the old
 
 A notice must survive a failed send, so its whole text is stored and sent again later. A mail that carries a working link is stored without its text and is never sent again ([email](../email/README.md)). So the notice only points to the page, and the page mails the link. The second step also proves that the person still reads the old mailbox.
 
+### Why the link lasts as long as the undo
+
+Anybody who knows the old address can ask for links and use up its daily mail limit. A link that expired sooner could leave the owner with none.
+
 ### Why the old address can undo it for 7 days
 
 Whoever holds an open session and the password could otherwise move the account out of its owner's reach for good. The cost is that a person who gave up the old mailbox stays exposed to its next holder for those 7 days.
@@ -69,11 +73,11 @@ Whoever holds an open session and the password could otherwise move the account 
 
 There is no table of its own. The `Verification` rows below expire by themselves, and an erasure deletes them.
 
-| Row         | Found by                 | Holds                                                | Lives      |
-| ----------- | ------------------------ | ---------------------------------------------------- | ---------- |
-| Request     | Hash of the account's id | New address, keyed hash of the code, number of tries | 10 minutes |
-| Undo record | Hash of the old address  | Account id and old address                           | 7 days     |
-| Undo link   | Hash of the link's token | Account id and undo record                           | 1 hour     |
+| Row         | Found by                 | Holds                                                | Lives              |
+| ----------- | ------------------------ | ---------------------------------------------------- | ------------------ |
+| Request     | Hash of the account's id | New address, keyed hash of the code, number of tries | 10 minutes         |
+| Undo record | Hash of the old address  | Account id and old address                           | 7 days             |
+| Undo link   | Hash of the link's token | Account id and undo record                           | As the undo record |
 
 Every value starts with the account's id (`verificationsOf`). A password reset deletes reset links and codes but keeps the undo record, so changing the password does not take the undo away.
 

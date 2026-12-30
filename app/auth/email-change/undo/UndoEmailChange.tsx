@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useState, type FormEvent } from "react";
 
@@ -17,6 +16,7 @@ import {
   EMAIL_CHANGE_UNDO_PATH,
   EMAIL_CHANGE_UNDO_REQUEST_PATH,
 } from "@/lib/auth/email-change-contract";
+import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { UNREACHABLE } from "@/lib/labels/auth-errors";
 import { cn } from "@/utils/tailwind";
@@ -77,7 +77,8 @@ function AskForLink() {
         lead={
           <>
             If an account left <span className="font-bold">{sentTo}</span> in
-            the last 7 days, we’ve sent a link there. It works for 1 hour.
+            the last 7 days, we’ve sent a link there. It works once, until 7
+            days after the change.
           </>
         }
       />
@@ -144,12 +145,14 @@ function UseLink({
         title="Your email is back"
         lead="Every device is signed out. Choose a new password to get into your account."
       >
-        <Link
-          href="/auth/forgot-password"
+        <button
+          type="button"
           className={cn(AUTH_PRIMARY, "sm:w-auto")}
+          // The reset page turns away a visitor signed in to any account, so this browser signs out first.
+          onClick={() => void signOutEverywhere("/auth/forgot-password")}
         >
           Choose a new password
-        </Link>
+        </button>
       </AuthTaskPage>
     );
   }

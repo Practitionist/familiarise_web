@@ -65,11 +65,14 @@ vi.mock("../../lib/email", () => {
     sendWelcomeEmail: sender("welcome"),
     sendPasswordChangedEmail: sender("changed"),
     sendAccountLinkedEmail: sender("linked"),
-    sendEmailChangeCodeEmail: async (m: { email: string; code: string }) => {
+    attemptStagedEmail: async () => undefined,
+    stageEmailChangeCodeEmail: async (m: { email: string; code: string }) => {
       world.mail.push({ kind: "change-code", email: m.email, otp: m.code });
+      return null;
     },
-    sendEmailChangeUndoEmail: async (m: { email: string; token: string }) => {
+    stageEmailChangeUndoEmail: async (m: { email: string; token: string }) => {
       world.mail.push({ kind: "change-undo", email: m.email, otp: m.token });
+      return null;
     },
   };
 });

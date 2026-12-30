@@ -25,13 +25,13 @@ flowchart TD
   B -- no --> F["Refuse: the account belongs<br/>to somebody else"]
 ```
 
-| Step               | Rule                                                                                                                                                                                                            |
-| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The request        | An open support case from an active owner of that organisation; a resolved or closed one does not count. A maintainer's case, or one staff opened for them, is refused                                          |
-| The check          | `STAFF` or `ADMIN`, with a fresh sign-in, compares the account's name, last sign-in and number of bookings and payments with what the person says, answers "Is it the same person?" and writes how they checked |
-| A different person | The answer "no" is refused. The account's own person changes their email or deletes the account, then the new person gets an account                                                                            |
-| A staff account    | Never. Operators have no company sign-in                                                                                                                                                                        |
-| The record         | One row in `OpsActionLog` and one in the organisation's audit log. Neither holds an email address                                                                                                               |
+| Step               | Rule                                                                                                                                                                                                                                           |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| The request        | An open support case written by an active owner of that organisation; a resolved or closed one does not count. A maintainer's case, or one staff opened for them, is refused                                                                   |
+| The check          | `STAFF` or `ADMIN`, with a fresh sign-in, compares the account's name, last sign-in and number of bookings and payments with what the person says, answers "Is it the same person?" and writes how they checked                                |
+| A different person | The answer "no" is refused. The account's own person [deletes it](../compliance/02-dpdp-and-privacy.md) first. They cannot move it to another email, because [an address on a proven domain](./email-change.md#1-the-change) cannot be changed |
+| A staff account    | Never. Operators have no company sign-in                                                                                                                                                                                                       |
+| The record         | One row in `OpsActionLog` and one in the organisation's audit log. Neither holds an email address                                                                                                                                              |
 
 **Example.** On 4 January 2027 an owner of Acme writes that Priya Anderson's sign-in stopped after a clean-up in Entra. Support calls Priya, who names her last two sessions, and removes the old sign-in. Priya is signed out, signs in with Acme again and finds her bookings as they were.
 
@@ -51,3 +51,7 @@ The account may hold personal bookings and payments, and the company controls wh
 
 - `lib/sso/unlink-identity.ts`, `app/api/admin/users/[userId]/sso-identity/unlink/route.ts`, `lib/sso/company-sign-in.ts` (the facts shown), `components/dashboard/backoffice/users/CompanySignInPanel.tsx`.
 - Tests: "removing a stale identity" in `__tests__/db/enterprise/sso-sign-in.db.test.ts`.
+
+## Deprecated & Superseded Approaches
+
+- **Restoring the deleted person at the vendor** was the only way before this screen. It still works.

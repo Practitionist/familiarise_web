@@ -456,8 +456,8 @@ describe("an address that already has a password account", () => {
 });
 
 describe("removing a stale identity", () => {
-  /** A person whose first identity is linked, and a support case opened by a member with `role`. */
-  async function stale(role: "OWNER" | "MAINTAINER") {
+  /** A person whose first identity is linked, and a support case of a member with `role`. */
+  async function stale(role: "OWNER" | "MAINTAINER", filedByStaff = false) {
     const { organizationId, domain, providerId } = await sso.organisation();
     const { email } = sso.identify(`asha@${domain}`);
     await sso.signIn(providerId);
@@ -471,6 +471,15 @@ describe("removing a stale identity", () => {
         referenceNumber: caseReference,
         title: "Sign-in refused",
         description: "We re-created Asha's account",
+        category: "ACCOUNT",
+        messages: {
+          create: {
+            seq: 1,
+            sender: filedByStaff ? "AGENT" : "USER",
+            body: "We re-created Asha's account",
+            authorUserId: filedByStaff ? (await seedUser()).userId : askerId,
+          },
+        },
         requesterUserId: askerId,
         submitterUserId: askerId,
       },
@@ -529,6 +538,14 @@ describe("removing a stale identity", () => {
       expect((await person(email))?.accounts).toHaveLength(1);
     },
   );
+
+  it("changes nothing on a case staff filed in an owner's name", async () => {
+    const { email, unlink } = await stale("OWNER", true);
+    await expect(unlink()).rejects.toMatchObject({
+      code: "OWNER_REQUEST_REQUIRED",
+    });
+    expect((await person(email))?.accounts).toHaveLength(1);
+  });
 
   it("changes nothing without an owner's own case, or for staff", async () => {
     const asked = await stale("MAINTAINER");

@@ -13,6 +13,7 @@ const leave = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({ useSearchParams: () => searchParams }));
 vi.mock("../../lib/auth/sign-out", () => ({
   leaveEndedSession: (to: string) => leave(to),
+  signOutEverywhere: (to: string) => leave(to),
 }));
 
 import UndoPage, { metadata } from "../../app/auth/email-change/undo/page";
@@ -108,6 +109,9 @@ it("undoes nothing on open; the button sends the token and drops it from the add
   expect(await screen.findByText("Your email is back")).toBeVisible();
   expect(sent()).toEqual([["/api/user/email-change/undo", { token: "tok_1" }]]);
   expect(window.location.search).toBe("");
+  // Somebody signed in to another account here must reach the reset page too.
+  press("Choose a new password");
+  expect(leave).toHaveBeenCalledWith("/auth/forgot-password");
 });
 
 it("keeps the button after a limit, and offers a new link after a refusal", async () => {

@@ -2,8 +2,10 @@ import { z } from "zod";
 
 import { stampSessionEnds } from "@/lib/auth/session-access-log";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { unlinkSsoIdentity } from "@/lib/sso/unlink-identity";
+import { idSchema } from "@/schemas/common/id";
 
 /**
  * POST /api/admin/users/[userId]/sso-identity/unlink — an owner asked in a support case, and the
@@ -23,17 +25,21 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body }) => {
+      const userId = idSchema.safeParse(params.userId);
+      if (!userId.success) {
+        throw new OpsRefusal("INVALID_USER", "No such person.", 400);
+      }
       const { organizationId, caseId, ended, notices } =
         await unlinkSsoIdentity(tx, {
-          userId: params.userId,
+          userId: userId.data,
           providerId: body.providerId,
           caseReference: body.caseReference,
         });
       return {
-        target: { kind: "User", id: params.userId },
+        target: { kind: "User", id: userId.data },
         before: { providerId: body.providerId },
         after: { organizationId, caseId, samePerson: true },
-        correlationId: `user:${params.userId}`,
+        correlationId: `user:${userId.data}`,
         response: { unlinked: true },
         afterCommit: async () => {
           await stampSessionEnds(ended);

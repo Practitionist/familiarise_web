@@ -21,12 +21,15 @@ vi.mock("../../lib/api/after-safe", () => ({
   },
 }));
 vi.mock("../../lib/email", () => ({
-  sendEmailChangeCodeEmail: async (m: { email: string; code: string }) => {
+  stageEmailChangeCodeEmail: async (m: { email: string; code: string }) => {
     world.mail.push({ kind: "code", email: m.email, secret: m.code });
+    return null;
   },
-  sendEmailChangeUndoEmail: async (m: { email: string; token: string }) => {
+  stageEmailChangeUndoEmail: async (m: { email: string; token: string }) => {
     world.mail.push({ kind: "undo", email: m.email, secret: m.token });
+    return null;
   },
+  attemptStagedEmail: async () => undefined,
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyAccountSecurityNotice: async () => [],
@@ -46,6 +49,7 @@ import {
 import { scrubMailFootprintTx } from "../../lib/compliance/erasure/mail-footprint";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
+import { openDuringErasure } from "./erasure-harness";
 
 const DAY = 86_400_000;
 const address = (name: string) => `${name}-${randomUUID()}@example.com`;
@@ -336,6 +340,25 @@ describe("undoing", () => {
     expect(await emailOf(id)).toBe(email);
   });
 
+  it("keeps a link working as long as the undo, and mails no more past the daily limit", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const [record] = await prisma.verification.findMany({
+      where: { value: { startsWith: `${id}:` } },
+    });
+    for (let i = 0; i < 6; i++) requestEmailChangeUndo(email);
+    await runTasks();
+
+    const links = await prisma.verification.findMany({
+      where: { value: `${id}:${record.id}` },
+    });
+    expect(links).toHaveLength(5);
+    expect(links.map((l) => l.expiresAt)).toEqual(
+      Array(5).fill(record.expiresAt),
+    );
+    expect(await undoEmailChange(secret("undo", email))).toBeNull();
+  });
+
   it("uses a link once and only within the 7 days", async () => {
     const { id, email } = await account();
     await change(id, address("new"));
@@ -391,6 +414,29 @@ describe("erasure after a change", () => {
     ).toBe(0);
     expect(await undoAt(email)).toBe("UNDO_LINK_INVALID");
   });
+
+  it.each(["code", "undo"])(
+    "stops a %s that was about to be mailed",
+    async (kind) => {
+      const { id, email } = await account();
+      await change(id, address("new"));
+      await prisma.session.create({
+        data: {
+          userId: id,
+          token: randomUUID(),
+          expiresAt: new Date(Date.now() + DAY),
+        },
+      });
+      if (kind === "undo") requestEmailChangeUndo(email);
+      else await requestEmailChange(id, address("next"));
+      world.mail.length = 0;
+
+      await openDuringErasure(id, runTasks);
+
+      expect(world.mail).toEqual([]);
+      expect(await rowsOf(id)).toBe(0);
+    },
+  );
 
   it("scrubs mail an account sent to an address it never took", async () => {
     const { id, email } = await account();
