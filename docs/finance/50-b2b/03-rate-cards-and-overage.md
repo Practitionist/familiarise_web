@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Rate cards and overage
@@ -157,6 +157,26 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 
 The limit counts a booking only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). A ₹3,000.00 consultation on the member's own card uses none of the limit, is never refused or charged extra by it, and gives nothing back when it is cancelled. Checkout still writes its `BookingUtilization` row (`recordMemberPaidBooking`), without a ledger row, so the organisation's report keeps counting the session and a contract's own rate card still applies. A booking the organisation pays and the member tops up (`CHARGE_MEMBER`) counts in full.
 
+### What a refund gives back of the limit
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `reverseBookingUtilization` (`lib/api/organizations/program-helpers.ts`) and `usesKept` (`lib/payments/billing/kept-sessions.ts`).
+
+This is the limit the sponsor organisation (it pays for its members; a hybrid also hosts) sets on its programme. A refund of the whole price gives back every use. A refund of part of it gives back only the sessions it pays back whole, and never one that keeps its place: one that was held, one that waits for its verdict, or one the learner cancelled too late for a full refund. When a mentorship closes, every other session never held gives its use back, and a later ruling of our outage or of the expert's absence frees the one it names.
+
+| A mentorship of 4 sessions, ₹14,160.00              | Refunded   | Uses left |
+| --------------------------------------------------- | ---------- | --------- |
+| 2 set, 1 held, 1 dropped; the plan is cancelled     | ₹10,620.00 | 1         |
+| 2 set, 1 held, 1 cancelled an hour before its start | ₹7,080.00  | 2         |
+| 4 set, all ahead; one session's price as goodwill   | ₹3,540.00  | 3         |
+| 4 held; one session's price as goodwill             | ₹3,540.00  | 4         |
+| 4 set; four refunds of ₹1.00                        | ₹4.00      | 4         |
+| Any of these, then the rest is refunded             | ₹14,160.00 | 0         |
+
+- **A single session or a webinar seat** keeps its use until its whole price is back.
+- **A class seat** the learner leaves keeps the sessions held before the leave. When less than all the others was refunded, it also keeps those that start within 24 hours of it.
+- **A programme with a budget in rupees** follows the money: a refund of half gives back half, but a session that keeps its place keeps its price.
+- A booking that was never paid, or whose payment failed or expired, gives everything back.
+
 ### Mentorships
 
 A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing. The expert then reads that nothing was saved, that the payment from the learner's organisation did not go through, and to try again later or ask the learner to contact it (402, `ORGANISATION_PAYMENT_FAILED`), never an amount.
@@ -199,13 +219,13 @@ stateDiagram-v2
   PENDING --> FAILED: abandoned or timed out
   FAILED --> PENDING: member retries
   FAILED --> CHARGED: late capture
-  PENDING --> REVERSED: refund
+  PENDING --> REVERSED: refund,<br/>or never held at the close
   ACCRUED --> REVERSED: refund,<br/>or never held at the close
-  FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
-  CHARGED --> REVERSED: full refund
+  FAILED --> REVERSED: refund, settle to org,<br/>late payment returned,<br/>or never held at the close
+  CHARGED --> REVERSED: full refund,<br/>or never held at the close
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund of the payment that collected it, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; a refund of part of a member's payment leaves it `CHARGED`; corrections are otherwise new events.
 
 ### A member who never pays
 

@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Credit on a paid invoice
@@ -65,19 +65,19 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 
 **Example.** Four sessions on a limit of three, so one costs ₹3,354.00. The expert drops any of them and sets another: still four uses and one charge.
 
-| How it leaves                                                           | Its row                                        | Another may be set                 |
-| ----------------------------------------------------------------------- | ---------------------------------------------- | ---------------------------------- |
-| The expert drops it, or the learner gives it back                       | `CANCELLED`                                    | Yes                                |
-| The expert missed it, or our outage lost it                             | `VOIDED`                                       | Yes                                |
-| A move got no new time for 30 days, or its plan is under a bank dispute | `CANCELLED`                                    | Yes                                |
-| A move with its new time                                                | deleted when the new one is set                | It is replaced in the same step    |
-| The learner missed it, or it waits for a verdict                        | `COMPLETED` or `UNVERIFIED`: still on the plan | No                                 |
-| The plan is cancelled                                                   | `CANCELLED`                                    | No: the refund gives its uses back |
+| How it leaves                                                           | Its row                                        | Another may be set                                                                          |
+| ----------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| The expert drops it, or the learner gives it back                       | `CANCELLED`                                    | Yes                                                                                         |
+| The expert missed it, or our outage lost it                             | `VOIDED`                                       | Yes                                                                                         |
+| A move got no new time for 30 days, or its plan is under a bank dispute | `CANCELLED`                                    | Yes                                                                                         |
+| A move with its new time                                                | deleted when the new one is set                | It is replaced in the same step                                                             |
+| The learner missed it, or it waits for a verdict                        | `COMPLETED` or `UNVERIFIED`: still on the plan | No                                                                                          |
+| The plan is cancelled                                                   | `CANCELLED`                                    | No: [its use goes back](03-rate-cards-and-overage.md#what-a-refund-gives-back-of-the-limit) |
 
 - A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
 - Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close credits it](#an-extra-session-never-held-when-the-plan-closes).
 - The new session takes the use in the period that counted the old one, whenever it is set.
-- A use that a refund gave back is not taken again. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
+- A use that a refund gave back is not taken again. A session that was held never gives its use back that way. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
 
 ## An extra session never held when the plan closes
 
@@ -124,14 +124,22 @@ flowchart TD
 | 4       | 3     | 2    | The one extra, ₹3,354.00: the other was covered | None          |
 | 5       | 3     | 4    | One of the two extras, ₹3,354.00                | The other     |
 
+**Two extra sessions set one after the other are two charges**, and the plan's refund returns its share of both. In the last row the sponsor then pays less for the one that was held:
+
+| The two extras were set | A licence still pays | An invoice or a wallet still pays on top |
+| ----------------------- | -------------------- | ---------------------------------------- |
+| Together, one charge    | ₹3,354.00            | ₹354.00                                  |
+| One by one, two charges | ₹2,683.20            | ₹283.20                                  |
+
 **Where it runs.** In the refund's own transaction (`applyRefundCascade`), so it covers a cancel by the learner, the expert, the organisation or our staff, a ban, the plan's end, and the refund of a session ruled not held after the plan closed. A plan that closes with nothing to refund calls it in the transaction that closes it: the cancel route, the ban, the plan-end job and the job that completes a plan.
+
+**A charge the member pays** (`CHARGE_MEMBER`) is [returned to the member](06-unpaid-member-charges.md#a-session-never-held-when-its-mentorship-closes), or cancelled when they have not paid it.
 
 **What stays charged:**
 
 - A session the learner cancels too late for a full refund: the expert is paid for it, so the sponsor still pays the extra charge (decided 30 December 2026 by the owner). If it had been lost already, and is later ruled missed by the expert or lost to our outage, it is owed in full and is credited then.
 - A session that waits for its verdict. If it is ruled not held, that ruling's refund credits it.
 - Goodwill credits nothing by itself.
-- A charge the member pays (`CHARGE_MEMBER`), paid or not.
 
 **Only once.** A credited session leaves the booking's list of counted sessions (`BookingUtilization.appointmentIds`), and a charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A batch that keeps some extra sessions returns only the part of the others, as a `REVERSED` event of its own that its credit note names.
 
