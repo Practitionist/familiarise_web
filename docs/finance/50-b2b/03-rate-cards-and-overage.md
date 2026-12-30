@@ -157,26 +157,6 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 
 The limit counts a booking only when the organisation's own money paid for it, which its funding legs say (`WALLET`, `INVOICE_ACCRUAL` or `LICENSE`, `lib/payments/org-funded.ts`). A ₹3,000.00 consultation on the member's own card uses none of the limit, is never refused or charged extra by it, and gives nothing back when it is cancelled. Checkout still writes its `BookingUtilization` row (`recordMemberPaidBooking`), without a ledger row, so the organisation's report keeps counting the session and a contract's own rate card still applies. A booking the organisation pays and the member tops up (`CHARGE_MEMBER`) counts in full.
 
-### What a refund gives back of the limit
-
-**Decided** 30 December 2026 by the owner. **Enforced by** `reverseBookingUtilization` (`lib/api/organizations/program-helpers.ts`) and `usesKept` (`lib/payments/billing/kept-sessions.ts`).
-
-This is the limit the sponsor organisation (it pays for its members; a hybrid also hosts) sets on its programme. A refund of the whole price gives back every use. A refund of part of it gives back only the sessions it pays back whole, and never one that keeps its place: one that was held, one that waits for its verdict, or one the learner cancelled too late for a full refund. When a mentorship closes, every other session never held gives its use back, and a later ruling of our outage or of the expert's absence frees the one it names.
-
-| A mentorship of 4 sessions, ₹14,160.00              | Refunded   | Uses left |
-| --------------------------------------------------- | ---------- | --------- |
-| 2 set, 1 held, 1 dropped; the plan is cancelled     | ₹10,620.00 | 1         |
-| 2 set, 1 held, 1 cancelled an hour before its start | ₹7,080.00  | 2         |
-| 4 set, all ahead; one session's price as goodwill   | ₹3,540.00  | 3         |
-| 4 held; one session's price as goodwill             | ₹3,540.00  | 4         |
-| 4 set; four refunds of ₹1.00                        | ₹4.00      | 4         |
-| Any of these, then the rest is refunded             | ₹14,160.00 | 0         |
-
-- **A single session or a webinar seat** keeps its use until its whole price is back.
-- **A class seat** the learner leaves keeps the sessions held before the leave. When less than all the others was refunded, it also keeps those that start within 24 hours of it.
-- **A programme with a budget in rupees** follows the money: a refund of half gives back half, but a session that keeps its place keeps its price.
-- A booking that was never paid, or whose payment failed or expired, gives everything back.
-
 ### Mentorships
 
 A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing. The expert then reads that nothing was saved, that the payment from the learner's organisation did not go through, and to try again later or ask the learner to contact it (402, `ORGANISATION_PAYMENT_FAILED`), never an amount.
@@ -201,7 +181,7 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 - **A member's charge on a `LICENSE` booking books no GST on the base.** The base is a slice of the GST-inclusive price, and the capture credits it to `DISCOUNT`. A `CHARGE_ORG` child splits it: the example above credits `PLATFORM_FEE` 997,458 and `GST_PAYABLE` 179,542, of which 152,542 is the GST inside the base.
 - **A `LICENSE` mentorship's over-cap session carries no GST on its base.** The session is priced before GST and the licensed booking books none, so only the surcharge is taxed.
-- **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. This was found by reading the code, not by running it.
+- **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. Found by reading the code, not running it.
 
 ### The `OverageEvent` states
 
@@ -219,17 +199,17 @@ stateDiagram-v2
   PENDING --> FAILED: abandoned or timed out
   FAILED --> PENDING: member retries
   FAILED --> CHARGED: late capture
-  PENDING --> REVERSED: refund,<br/>or never held at the close
-  ACCRUED --> REVERSED: refund,<br/>or never held at the close
-  FAILED --> REVERSED: refund, settle to org,<br/>late payment returned,<br/>or never held at the close
-  CHARGED --> REVERSED: full refund,<br/>or never held at the close
+  PENDING --> REVERSED: refund or close
+  ACCRUED --> REVERSED: refund or close
+  FAILED --> REVERSED: refund, settle to org,<br/>late payment or close
+  CHARGED --> REVERSED: full refund or close
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund of the payment that collected it, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; a refund of part of a member's payment leaves it `CHARGED`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; a part refunded leaves it `CHARGED`; corrections are otherwise new events.
 
 ### A member who never pays
 
-The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of a failed charge, a refund, an invoice and a late payment, is on [unpaid member charges](06-unpaid-member-charges.md).
+The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of events, is on [unpaid member charges](06-unpaid-member-charges.md).
 
 ## Where in code
 

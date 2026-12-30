@@ -65,19 +65,39 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 
 **Example.** Four sessions on a limit of three, so one costs ₹3,354.00. The expert drops any of them and sets another: still four uses and one charge.
 
-| How it leaves                                                           | Its row                                        | Another may be set                                                                          |
-| ----------------------------------------------------------------------- | ---------------------------------------------- | ------------------------------------------------------------------------------------------- |
-| The expert drops it, or the learner gives it back                       | `CANCELLED`                                    | Yes                                                                                         |
-| The expert missed it, or our outage lost it                             | `VOIDED`                                       | Yes                                                                                         |
-| A move got no new time for 30 days, or its plan is under a bank dispute | `CANCELLED`                                    | Yes                                                                                         |
-| A move with its new time                                                | deleted when the new one is set                | It is replaced in the same step                                                             |
-| The learner missed it, or it waits for a verdict                        | `COMPLETED` or `UNVERIFIED`: still on the plan | No                                                                                          |
-| The plan is cancelled                                                   | `CANCELLED`                                    | No: [its use goes back](03-rate-cards-and-overage.md#what-a-refund-gives-back-of-the-limit) |
+| How it leaves                                                           | Its row                                        | Another may be set                                              |
+| ----------------------------------------------------------------------- | ---------------------------------------------- | --------------------------------------------------------------- |
+| The expert drops it, or the learner gives it back                       | `CANCELLED`                                    | Yes                                                             |
+| The expert missed it, or our outage lost it                             | `VOIDED`                                       | Yes                                                             |
+| A move got no new time for 30 days, or its plan is under a bank dispute | `CANCELLED`                                    | Yes                                                             |
+| A move with its new time                                                | deleted when the new one is set                | It is replaced in the same step                                 |
+| The learner missed it, or it waits for a verdict                        | `COMPLETED` or `UNVERIFIED`: still on the plan | No                                                              |
+| The plan is cancelled                                                   | `CANCELLED`                                    | No: [its use goes back](#what-a-refund-gives-back-of-the-limit) |
 
 - A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
 - Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close credits it](#an-extra-session-never-held-when-the-plan-closes).
 - The new session takes the use in the period that counted the old one, whenever it is set.
 - A use that a refund gave back is not taken again. A session that was held never gives its use back that way. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
+
+## What a refund gives back of the limit
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `reverseBookingUtilization` (`lib/api/organizations/program-helpers.ts`) and `usesKept` (`lib/payments/billing/kept-sessions.ts`).
+
+This is the limit the sponsor organisation (it pays for its members; a hybrid also hosts) sets on its programme. A refund of the whole price gives back every use. A refund of part of it gives back only the sessions it pays back whole, and never one that keeps its place: one that was held, one that waits for its verdict, or one the learner cancelled too late for a full refund. When a mentorship closes, every other session never held gives its use back, and a later ruling of our outage or of the expert's absence frees the one it names.
+
+| A mentorship of 4 sessions, ₹14,160.00              | Refunded   | Uses left |
+| --------------------------------------------------- | ---------- | --------- |
+| 2 set, 1 held, 1 dropped; the plan is cancelled     | ₹10,620.00 | 1         |
+| 2 set, 1 held, 1 cancelled an hour before its start | ₹7,080.00  | 2         |
+| 4 set, all ahead; one session's price as goodwill   | ₹3,540.00  | 3         |
+| 4 held; one session's price as goodwill             | ₹3,540.00  | 4         |
+| 4 set; four refunds of ₹1.00                        | ₹4.00      | 4         |
+| Any of these, then the rest is refunded             | ₹14,160.00 | 0         |
+
+- **A single session or a webinar seat** keeps its use until its whole price is back.
+- **A class seat** the learner leaves keeps the sessions held before the leave. When less than all the others was refunded, it also keeps those that start within 24 hours of it.
+- **A programme with a budget in rupees** follows the money: a refund of half gives back half, but a session that keeps its place keeps its price.
+- A booking that was never paid, or whose payment failed or expired, gives everything back.
 
 ## An extra session never held when the plan closes
 
