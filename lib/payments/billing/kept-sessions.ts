@@ -5,6 +5,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { isDelivered } from "@/lib/booking/class-series";
+import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
   isRuledOwedInFull,
   sessionsCancelledLate,
@@ -15,6 +16,7 @@ import {
   computeRefundPct,
   PLATFORM_DEFAULT_TERMS,
 } from "@/lib/payments/operations/cancellation-policy";
+import { returnedShares } from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
 
 const sessionSelect = {
@@ -51,7 +53,10 @@ const keptSelect = {
       id: true,
       amountPaise: true,
       originalAmountPaise: true,
+      taxAmountPaise: true,
       refundOwedKey: true,
+      organizationId: true,
+      legs: { select: { source: true } },
       appointment: {
         select: {
           id: true,
@@ -61,6 +66,7 @@ const keptSelect = {
             select: {
               status: true,
               sessionsTotal: true,
+              sessionsRefunded: true,
               mentorshipPlan: {
                 select: { totalSessions: true, pricePaise: true },
               },
@@ -99,32 +105,97 @@ export interface Kept {
 const notRefunded = (sharesBps: readonly number[]): number =>
   sharesBps.reduce((sum, bps) => sum + (10_000 - bps) / 10_000, 0);
 
-/**
- * The counted sessions of a mentorship that were never held, those owed in full first, how many of them keep their
- * place all the same, and what a refund of part of the price leaves of them all.
- */
-export async function unheldSessionsOf(
-  tx: Pick<Tx, "systemEvent">,
+/** How a session is read in place of its row: kept by the plan, given back on its terms, or owed in full. */
+export type SessionReading = "held" | "void" | "owed";
+
+/** The counted sessions of a mentorship that were never held, those owed in full first, and how many are. */
+export function unheldOf(
   { appointmentIds, payment: { appointment } }: MeteredBooking,
-): Promise<{ unheld: string[]; cancelledLate: number; kept: Kept }> {
+  readAs: ReadonlyMap<string, SessionReading> = new Map(),
+): { unheld: string[]; owedInFull: number; heldOfAll: number } {
   const sessions = appointment?.occurrences ?? [];
   const now = new Date();
-  const idsOf = (is: (session: Session) => boolean) =>
-    new Set(sessions.filter(is).map((s) => s.id));
-  const kept = idsOf((s) => heldOrUndecided(s, now));
-  const owedInFull = idsOf(isRuledOwedInFull);
+  const kept = new Set<string>();
+  const owed = new Set<string>();
+  for (const s of sessions) {
+    const reading = readAs.get(s.id);
+    if (reading ? reading === "held" : heldOrUndecided(s, now)) kept.add(s.id);
+    if (reading ? reading === "owed" : isRuledOwedInFull(s)) owed.add(s.id);
+  }
   const unheld = appointmentIds
     .filter((id) => !kept.has(id))
-    .sort((a, b) => Number(owedInFull.has(b)) - Number(owedInFull.has(a)));
-  const late =
-    appointment?.mentorship?.status === "CANCELLED"
-      ? await sessionsCancelledLate(tx, appointment.id, sessions, unheld)
-      : [];
-  const held = appointmentIds.length - unheld.length;
+    .sort((a, b) => Number(owed.has(b)) - Number(owed.has(a)));
   return {
     unheld,
-    cancelledLate: late.length,
+    owedInFull: unheld.filter((id) => owed.has(id)).length,
+    heldOfAll: kept.size,
+  };
+}
+
+/** The counted sessions a mentorship has given back, and what a refund of part of its price leaves of the rest. */
+export interface GivenBack {
+  /** The share of its price each got back, in basis points, the fullest first. */
+  returnedBps: number[];
+  kept: Kept;
+  /** Every session of the plan that was given back, counted or not, in sessions; null while it runs. */
+  soldReturned: number | null;
+}
+
+/** A closed mentorship gave back every session it did not hold, one cancelled too late only in part. */
+export async function givenBackAtClose(
+  tx: Pick<Tx, "systemEvent">,
+  booking: MeteredBooking,
+  readAs?: ReadonlyMap<string, SessionReading>,
+): Promise<GivenBack> {
+  const { appointment } = booking.payment;
+  const plan = appointment?.mentorship;
+  const { unheld, heldOfAll } = unheldOf(booking, readAs);
+  const late =
+    appointment && plan?.status === "CANCELLED"
+      ? await sessionsCancelledLate(
+          tx,
+          appointment.id,
+          appointment.occurrences,
+          unheld,
+          readAs,
+        )
+      : [];
+  const held = booking.appointmentIds.length - unheld.length;
+  return {
+    returnedBps: returnedShares(unheld.length - late.length, late),
     kept: { uses: held + late.length, paidFor: held + notRefunded(late) },
+    soldReturned: plan
+      ? sessionsTotalOf(plan) - heldOfAll - notRefunded(late)
+      : null,
+  };
+}
+
+/**
+ * A running mentorship gave back only the counted sessions a refund took off it for good: gone from the plan, with no
+ * room left to set another in their place. `takesOff` more are about to go.
+ */
+export function givenBackWhileRunning(
+  { appointmentIds, payment: { appointment } }: MeteredBooking,
+  takesOff = 0,
+  /** One that is about to be void. */
+  lostId?: string,
+): GivenBack {
+  const plan = appointment?.mentorship;
+  const standing = new Set(
+    (appointment?.occurrences ?? [])
+      .filter((s) => s.id !== lostId && holdsPlanWeek(s))
+      .map((s) => s.id),
+  );
+  const gone = appointmentIds.filter((id) => !standing.has(id)).length;
+  const room = plan
+    ? sessionsTotalOf(plan) - plan.sessionsRefunded - takesOff - standing.size
+    : gone;
+  const left = Math.min(gone, Math.max(0, gone - Math.max(0, room)));
+  const uses = appointmentIds.length - left;
+  return {
+    returnedBps: returnedShares(left, []),
+    kept: { uses, paidFor: uses },
+    soldReturned: null,
   };
 }
 
@@ -187,7 +258,7 @@ export async function usesKept(
   const appointment = booking?.payment.appointment;
   if (!booking || !appointment) return NOTHING_KEPT;
   if (appointment.mentorship) {
-    return (await unheldSessionsOf(tx, booking)).kept;
+    return (await givenBackAtClose(tx, booking)).kept;
   }
   if (appointment.classId) return classSessionsKept(tx, booking, refundedPaise);
   const now = new Date();

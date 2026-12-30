@@ -41,7 +41,7 @@ import {
   stageTrialCompletedNotices,
   type TrialCompletedParties,
 } from "@/lib/booking/trial-completed-notice";
-import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notifyAppointmentCompleted } from "../../lib/novu/service";
 import { notificationScope } from "../../lib/novu/workflows";
@@ -957,7 +957,7 @@ async function completeMentorships(
             to: AppointmentStatus.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           });
-          if (appointmentId) await settleUnheldSessions(tx, appointmentId);
+          if (appointmentId) await settleCloseWithoutRefund(tx, appointmentId);
           await email.stage(tx);
         }),
       );

@@ -9,7 +9,9 @@ import {
   soldTermsOf,
   mentorshipEntitlement,
   mentorshipIsOver,
+  sessionShareOf,
 } from "@/lib/booking/entitlement";
+import { planPricing } from "@/lib/payments/billing/plan-payers-read";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 
 export interface PlanRefundBasis {
@@ -103,6 +105,24 @@ export async function planRefundBasis(
       .filter((o) => o.completionStatus === "VOIDED" && !o.deletedAt)
       .map((o) => ({ id: o.id, startsAt: o.startsAt })),
   };
+}
+
+/** What refunding one session of the plan comes to, then two, up to all that can come off it: to its payment, and to a member who paid for an extra one. */
+export async function sessionCountShares(
+  tx: Tx,
+  payment: { id: string; amountPaise: number; organizationId: string | null },
+  { sessionsTotal, removable }: PlanRefundBasis,
+): Promise<{ paise: number; memberPaise: number }[]> {
+  const pricing = await planPricing(tx, payment);
+  return Array.from({ length: removable }, (_, i) => {
+    const beside = pricing.takingOff(i + 1);
+    return {
+      paise:
+        sessionShareOf(pricing.salePaise, i + 1, sessionsTotal) +
+        beside.adjustPaise,
+      memberPaise: beside.memberParts.reduce((sum, part) => sum + part, 0),
+    };
+  });
 }
 
 /** Of `occurrenceIds`, the sessions an approved support refund took off the plan: the ones it names, else the one its case is about. */

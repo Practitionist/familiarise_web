@@ -101,7 +101,7 @@ This is the limit the sponsor organisation (it pays for its members; a hybrid al
 
 ## An extra session never held when the plan closes
 
-**Decided** 29 December 2026 by the owner. **Enforced by** `settleUnheldSessions` (`lib/payments/billing/removed-sessions.ts`).
+**Decided** 29 December 2026 by the owner. **Enforced by** `settleGivenBackSessions` (`lib/payments/billing/removed-sessions.ts`).
 
 When a mentorship closes, the sponsor organisation (the one that pays for its members, `canSponsor`; a hybrid also hosts) gets back all it was charged for the sessions past its limit that were never held and never replaced, except one the learner cancelled too late for a full refund. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
 

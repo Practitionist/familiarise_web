@@ -125,7 +125,7 @@ A learner who cancels late gets a share of the price back. The member's own char
 
 ## A session never held when its mentorship closes
 
-**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleUnheldSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
+**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleGivenBackSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
 
 The mentorship closes, and the session the member is charged for was never held and never replaced. The member bears nothing of it, by itself:
 

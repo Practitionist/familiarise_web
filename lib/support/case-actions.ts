@@ -68,11 +68,11 @@ import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
 import {
   planRefundBasis,
   removePlanSessions,
+  sessionCountShares,
   takenOffByName,
   restorePlanSessions,
   type PlanSessionsChange,
 } from "@/lib/booking/plan-refund";
-import { sessionShareOf } from "@/lib/booking/entitlement";
 import { refundPurposeProblem } from "@/lib/booking/refund-purpose-choice";
 import {
   activeHolds,
@@ -229,7 +229,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
             deletedAt: null,
             ...(!subject ? { appointmentId: supportCase.appointmentId } : {}),
           },
-          select: { id: true, ...REFUND_DOOR_SELECT },
+          select: { id: true, organizationId: true, ...REFUND_DOOR_SELECT },
         })
       : null;
   if (!payment)
@@ -400,7 +400,12 @@ async function casePlanRefund(
   if (!linked) return null;
   const payment = await prisma.payment.findFirst({
     where: { AND: [linked, { appointment: { mentorshipId: { not: null } } }] },
-    select: { id: true, amountPaise: true, paymentIntent: true },
+    select: {
+      id: true,
+      amountPaise: true,
+      organizationId: true,
+      paymentIntent: true,
+    },
   });
   if (!payment || payment.paymentIntent.startsWith("free_")) return null;
   const basis = await planRefundBasis(prisma, payment.id);
@@ -415,8 +420,10 @@ async function casePlanRefund(
   );
   return {
     paymentId: payment.id,
-    amountPaise: Number(payment.amountPaise),
     refundablePaise: quote.refundablePaise,
+    shares: await prisma.$transaction((tx) =>
+      sessionCountShares(tx, payment, basis),
+    ),
     sessionsTotal: basis.sessionsTotal,
     sessionsRefunded: basis.sessionsRefunded,
     removable: basis.removable,
@@ -1527,7 +1534,12 @@ async function assertSessionsLost(
 async function assertSessionShare(
   tx: Tx,
   caseId: string,
-  payment: { id: string; amountPaise: number | bigint; paymentIntent: string },
+  payment: {
+    id: string;
+    amountPaise: number;
+    organizationId: string | null;
+    paymentIntent: string;
+  },
   amountPaise: number,
   sessions: number,
 ) {
@@ -1553,10 +1565,10 @@ async function assertSessionShare(
   const quote = await quoteCaseRefund(tx, caseId, {
     paymentId: payment.id,
   });
-  const share = Math.min(
-    sessionShareOf(Number(payment.amountPaise), sessions, basis.sessionsTotal),
-    quote.refundablePaise,
+  const [priced] = (await sessionCountShares(tx, payment, basis)).slice(
+    sessions - 1,
   );
+  const share = Math.min(priced.paise, quote.refundablePaise);
   if (amountPaise !== share)
     throw new CaseActionError(
       "PREVIEW_CHANGED",

@@ -23,8 +23,14 @@ import {
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { allocate } from "../../../lib/booking/allocation";
+import {
+  planRefundBasis,
+  removePlanSessions,
+  sessionCountShares,
+} from "../../../lib/booking/plan-refund";
 import { dropSessionToPlan } from "../../../lib/booking/session-drop";
 import { returnSessionToPlan } from "../../../lib/booking/session-return";
+import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { HOUR_MS } from "../booking/harness";
@@ -361,6 +367,29 @@ export async function endPlan(plan: Live) {
 
 /** The plan was sold on terms that refund nothing at any notice. */
 export const noRefundTerms = (plan: Live) => noRefundPolicy(plan.appointmentId);
+
+/** Our team refunds one session of the running plan by count, at the price its page shows, and takes it off the plan. */
+export async function takeOffPlan({ parentId }: Pick<Live, "parentId">) {
+  const share = await prisma.$transaction(async (tx) => {
+    const basis = await planRefundBasis(tx, parentId);
+    const payment = await tx.payment.findUniqueOrThrow({
+      where: { id: parentId },
+      select: { id: true, amountPaise: true, organizationId: true },
+    });
+    const [priced] = await sessionCountShares(tx, payment, basis!);
+    expect(await removePlanSessions(tx, parentId, 1)).toMatchObject({
+      ok: true,
+    });
+    return priced;
+  });
+  await refundBookingPayment({
+    paymentId: parentId,
+    amountPaise: share.paise,
+    dedupeKey: `case-recommendation:${randomUUID()}`,
+    reason: "one session taken off the plan",
+  });
+  return share;
+}
 
 /** What the organisation still bears of the plan: owed in the books, or gone from its wallet. */
 export const bears = async (plan: Live) =>

@@ -26,7 +26,6 @@ import {
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { sessionShareOf } from "@/lib/booking/entitlement";
 import { RefundPurposeField } from "@/components/dashboard/backoffice/RefundPurposeField";
 import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
 import {
@@ -57,13 +56,18 @@ function sessionRefundCopy(
   sessions: number,
   amountPaise: number,
 ) {
-  const each = inr(Math.floor(plan.amountPaise / plan.sessionsTotal));
+  const share = plan.shares[sessions - 1];
+  const each = inr(Math.floor(share.paise / sessions));
   const capped =
-    amountPaise < sessionShareOf(plan.amountPaise, sessions, plan.sessionsTotal)
+    amountPaise < share.paise
       ? ` (capped at the ${inr(plan.refundablePaise)} still refundable)`
       : "";
   const left = plan.sessionsTotal - plan.sessionsRefunded - sessions;
-  return `${sessions} of ${plan.sessionsTotal} sessions × about ${each} each = ${inr(amountPaise)}${capped}. These sessions come off the plan when the refund is approved; ${left} stay on it.`;
+  const member =
+    share.memberPaise > 0
+      ? ` The member also gets ${inr(share.memberPaise)} back for the extra charge they paid.`
+      : "";
+  return `${sessions} of ${plan.sessionsTotal} sessions × about ${each} each = ${inr(amountPaise)}${capped}.${member} These sessions come off the plan when the refund is approved; ${left} stay on it.`;
 }
 
 /** Mirrors the server's send grace: an approval this recent may still be sending its refund. */
@@ -447,10 +451,7 @@ function RecommendForm({
   const sessions = plan ? parseSessions(sessionsText, plan) : null;
   const sessionAmount =
     plan && sessions !== null
-      ? Math.min(
-          sessionShareOf(plan.amountPaise, sessions, plan.sessionsTotal),
-          plan.refundablePaise,
-        )
+      ? Math.min(plan.shares[sessions - 1].paise, plan.refundablePaise)
       : null;
   const bySessions = plan !== null && sessionsText.trim() !== "";
   const amountPaise = bySessions ? sessionAmount : rupeesToPaise(amount);

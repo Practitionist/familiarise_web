@@ -144,8 +144,8 @@ const CLOSES = {
   "the plan ends": endPlan,
 } as const;
 
-/** The sponsor paid for three sessions and the GST of the fourth, and a quarter of that came back. */
-const SPONSOR_LEFT = ((PRICE - BASE) * 3) / 4;
+/** What the sponsor bears: the three sessions held, whoever was to pay the fourth and whatever they did. */
+const SPONSOR_LEFT = 3 * SESSION;
 
 describe.each(["LICENSE", "INVOICE", "WALLET"] as const)(
   "%s: three of four held, the extra one dropped",
@@ -413,14 +413,13 @@ describe("a charge that lapsed, whose session's price went back to the sponsor",
   };
   const lapse = STATES.lapsed;
 
-  it("billed with its booking on an issued invoice: a note without GST credits the rest", async () => {
+  it("billed with its booking on an issued invoice: the refund's own note credits all of it", async () => {
     const c = await booked("INVOICE");
     await lapse(c);
     const { invoiceId } = await bill(c);
     await close(c);
     expect((await notesOn(invoiceId!)).map((n) => n.totalPaise)).toEqual([
       SESSION,
-      (BASE * 3) / 4,
     ]);
     expect(await bears(planOf(c))).toBe(SPONSOR_LEFT);
     expect(await allFindingsOf(c)).toEqual([]);
@@ -598,7 +597,7 @@ describe.each(["LICENSE", "INVOICE", "WALLET"] as const)(
 describe.each(["LICENSE", "INVOICE", "WALLET"] as const)(
   "%s: two extra sessions of five, one never held and the other ruled missed later",
   (funding) => {
-    it("everything comes off in two steps, and the sponsor bears no part of either session's charge", async () => {
+    it("everything comes off in two steps, and the sponsor bears the three sessions held", async () => {
       const sponsor: number[] = [];
       for (const state of ["paid", "unpaid", "lapsed", "billed"] as const) {
         const c = await booked(funding, { sessions: 5 });
@@ -623,10 +622,8 @@ describe.each(["LICENSE", "INVOICE", "WALLET"] as const)(
         expect(await allFindingsOf(c)).toEqual([]);
         sponsor.push(await borne(c));
       }
-      // A second refund is worked out on what the booking costs by then, which a lapsed charge had made lower.
-      const lapsed = funding === "LICENSE" ? 0 : 695_185;
-      const paid = funding === "LICENSE" ? 0 : 702_000;
-      expect(sponsor).toEqual([paid, paid, lapsed, lapsed]);
+      const three = funding === "LICENSE" ? 0 : 3 * SESSION;
+      expect(sponsor).toEqual([three, three, three, three]);
     });
   },
 );

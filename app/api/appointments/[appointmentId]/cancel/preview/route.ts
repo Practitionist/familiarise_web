@@ -185,6 +185,7 @@ async function quoteIndividualBooking(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    payers: ctx.payers,
     outageVoids: ctx.outageVoids,
     expertAbsentVoids: ctx.expertAbsentVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
@@ -214,6 +215,9 @@ async function quoteIndividualBooking(
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
     outageRefundPaise: quote.outage.paise,
+    // What a member paid for a session past their programme's limit, returned beside the booking's own refund.
+    memberRefundPaise: quote.member.refundPaise,
+    memberCancelledPaise: quote.member.cancelledPaise,
     // Ended and not judged yet: the cancel leaves them, and their verdict settles them.
     sessionsAwaitingResult: ctx.awaitingVerdictIds.length,
     // #1500 — the dialog must say "your credit comes back in full" rather than show

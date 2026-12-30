@@ -104,7 +104,7 @@ export async function returnMemberCharge(
   // A refund of the booking has already returned its share of a base the organisation bears.
   if (charge.chargeStatus === "FAILED" && cause === "NEVER_HELD") {
     await returnRestoredBase(tx, charge, {
-      partPaise: removed.whole ? null : removed.basePaise,
+      partPaise: removed.basePaise,
       removal: removed.overageEventId,
       credit: (billed) =>
         creditInvoicedBase(tx, parentPaymentId, removed, billed),
@@ -182,7 +182,7 @@ async function creditInvoicedBase(
     overageEventId,
     supplyPaymentId,
     untaxedPaise: paise,
-    reason: "Session past the limit, never held before its plan closed",
+    reason: "Session past the limit, given back by its plan",
   });
   if (totalPaise < paise && outcome !== "FULLY_CREDITED") {
     await warnChargesStillBilled(tx, parentPaymentId, [

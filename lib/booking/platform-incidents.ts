@@ -4,6 +4,7 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
+import { planPricing } from "@/lib/payments/billing/plan-payers-read";
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
@@ -443,6 +444,7 @@ async function stampSettledPlanRefunds(
     select: {
       id: true,
       userId: true,
+      organizationId: true,
       amountPaise: true,
       createdAt: true,
       paymentIntent: true,
@@ -497,20 +499,17 @@ async function stampSettledPlanRefunds(
   if (held.some(({ payment }) => isFreeCreditIntent(payment.paymentIntent))) {
     return null;
   }
-  const owedOf = ({ payment }: Held) =>
-    Math.min(
-      Math.floor(payment.amountPaise / sessionsTotalOf(plan)),
-      owedBalancePaise(payment.amountPaise, payment),
-    );
   const close = await closeOf(tx, occ);
   /** Money the closed plan already gave back towards this session comes off its price. */
   const stillOwedOf = async (h: Held) => {
     if (!close) {
-      const unit = owedOf(h);
-      const share = sessionShareOf(
-        h.payment.amountPaise,
-        1,
-        sessionsTotalOf(plan),
+      const pricing = await planPricing(tx, h.payment);
+      const share =
+        sessionShareOf(pricing.salePaise, 1, sessionsTotalOf(plan)) +
+        pricing.takingOff(1, occ.id).adjustPaise;
+      const unit = Math.min(
+        share,
+        owedBalancePaise(h.payment.amountPaise, h.payment),
       );
       await coverWithGoodwill(tx, {
         paymentId: h.payment.id,

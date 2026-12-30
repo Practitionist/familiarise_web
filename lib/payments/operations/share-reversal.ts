@@ -32,6 +32,7 @@ import {
   sharesGivenBackApart,
   type TakenSessionPay,
 } from "@/lib/payments/payouts/session-pay";
+import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { prorate } from "@/lib/payments/utils/money";
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
@@ -59,7 +60,7 @@ type SharedPayment = Pick<
     { include: typeof PAYMENT_SHARES_INCLUDE },
     "findUniqueOrThrow"
   >,
-  "id" | "amountPaise" | "earnings" | "organizationEarnings"
+  "id" | "amountPaise" | "organizationId" | "earnings" | "organizationEarnings"
 >;
 
 /** What takes the shares back, as the reversal rows, the tax and the clawback journals name it. */
@@ -324,7 +325,8 @@ export async function splitShares(
 
 /**
  * Brings every share of the payment to its floored part of a sale reversed up to `reversedPaise` in all, less what it
- * already gave back or the platform already bears for it, so split reversals round as one.
+ * already gave back or the platform already bears for it, so split reversals round as one. A plan with extra sessions
+ * others paid for is measured by its sessions (`saleByValue`).
  */
 export async function reverseShares(
   tx: Tx,
@@ -332,8 +334,11 @@ export async function reverseShares(
   reversedPaise: number,
   by: ShareReversalBy,
 ) {
+  const byValue = await saleByValue(tx, payment);
+  const salePaise = byValue?.salePaise ?? payment.amountPaise;
+  const salesReversed = byValue?.valueOf(reversedPaise) ?? reversedPaise;
   const shareReversal = (total: number, reversed: number): number =>
-    Math.max(0, prorate(total, reversedPaise, payment.amountPaise) - reversed);
+    Math.max(0, prorate(total, salesReversed, salePaise) - reversed);
 
   // -----------------------------------------------------------------------
   // Step 6: ExpertEarnings reversal.

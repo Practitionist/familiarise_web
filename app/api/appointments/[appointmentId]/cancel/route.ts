@@ -2,7 +2,7 @@ import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
-import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -1091,6 +1091,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      payers: bookingCtx.payers,
                       outageVoids: bookingCtx.outageVoids,
                       expertAbsentVoids: bookingCtx.expertAbsentVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
@@ -1423,7 +1424,7 @@ export async function POST(
                 appointment.mentorship &&
                 appointment.organizationId
               ) {
-                await settleUnheldSessions(tx, appointmentId);
+                await settleCloseWithoutRefund(tx, appointmentId);
               }
               // Every participant of the cancelled engagement; an event keeps
               // the client seats this commit released, so it revokes only those.

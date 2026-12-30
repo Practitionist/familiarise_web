@@ -535,8 +535,11 @@ describe("a plan payment's refund priced in sessions", () => {
     recommendations: [],
     planRefund: {
       paymentId: "pay_1",
-      amountPaise: 1_560_000,
       refundablePaise: 1_560_000,
+      shares: Array.from({ length: 60 }, (_, i) => ({
+        paise: (i + 1) * 20_000,
+        memberPaise: 0,
+      })),
       sessionsTotal: 78,
       sessionsRefunded: 0,
       removable: 60,
@@ -590,8 +593,8 @@ describe("a plan payment's refund priced in sessions", () => {
         ...planCase,
         planRefund: {
           paymentId: "pay_1",
-          amountPaise: 1_560_000,
           refundablePaise: 1_560_000,
+          shares: [],
           sessionsTotal: 78,
           sessionsRefunded: 18,
           removable: 0,

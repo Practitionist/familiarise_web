@@ -194,7 +194,7 @@ function organisationLimitRefusal(
  * A new session takes the use of a counted one that no longer stands on the plan, with no debit and no charge: its row
  * was deleted by a move, or the session went back to the plan (dropped, returned, missed or lost), which is when the
  * allocator lets another be placed (`holdsPlanWeek`). A use a refund gave back is not taken again. One nothing
- * replaces keeps its use and its charge until the plan closes (`settleUnheldSessions`). Returns the ids to debit.
+ * replaces keeps its use and its charge until the plan closes (`settleGivenBackSessions`). Returns the ids to debit.
  */
 async function substituteReplacedSessions(
   tx: Tx,

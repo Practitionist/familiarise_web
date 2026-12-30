@@ -17,7 +17,7 @@
  * interleave with a learner's cancel or an expert's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
-import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
 import { STAFF_CANCEL_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
@@ -585,6 +585,7 @@ async function quoteModerationRefund(
     scheduledStarts: bookingCtx.scheduledStarts,
     nowMs: bookingCtx.quotedAtMs,
     alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+    payers: bookingCtx.payers,
     outageVoids: bookingCtx.outageVoids,
     expertAbsentVoids: bookingCtx.expertAbsentVoids,
     isMentorship: kind === "mentorship",
@@ -756,7 +757,7 @@ async function casCancelExclusiveEngagement(
         audit,
       );
       if (kind === "mentorship" && appointmentId && !refund?.owed) {
-        await settleUnheldSessions(tx, appointmentId);
+        await settleCloseWithoutRefund(tx, appointmentId);
       }
       // #1846 SM-B14 — an open proposal on a cancelled booking would keep its
       // reservation and let the expiry sweep act on a dead booking.

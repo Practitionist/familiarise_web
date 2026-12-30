@@ -46,7 +46,9 @@ export const goodwillPaise = (
     .reduce((sum, r) => sum + Number(r.amountPaise), 0);
 
 /** What one refund gave back beyond the obligation its key or its record names, unless it was goodwill or took a session off the plan. */
-export function moneyOnlyPaise(refund: PlanRefund): number {
+export function moneyOnlyPaise(
+  refund: Omit<PlanRefund, "createdAt" | "status">,
+): number {
   if (refund.purpose === "GOODWILL") return 0;
   const support = refund.supportRecommendation;
   if (

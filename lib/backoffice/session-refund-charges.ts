@@ -5,6 +5,11 @@
  * Each figure is the settling job's own price (`settle-cancelled-sessions.ts`, the no-show claim, the released-seat
  * share). What a job leaves for a person is not a refund here. Read only.
  */
+import {
+  type MemberReturn,
+  planPricing,
+  type PlanPricing,
+} from "@/lib/payments/billing/plan-payers-read";
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -17,13 +22,15 @@ import {
   missedAt,
   isSettleableVoidVerdict,
 } from "@/lib/booking/misses";
-import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
+import {
+  lateNoShowRefundPaise,
+  lateSessionShare,
+} from "@/lib/booking/plan-late-no-show-refund";
 import {
   isOwedInFull,
-  lateOutagePaise,
+  lateOutageRefunds,
   readPlanClose,
 } from "@/lib/booking/late-outage";
-import { planSessionPaise } from "@/lib/booking/plan-session-price";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -73,6 +80,7 @@ type SessionRow = Prisma.AppointmentOccurrenceGetPayload<{
 const PAYMENT_SELECT = {
   id: true,
   userId: true,
+  organizationId: true,
   createdAt: true,
   amountPaise: true,
   paymentIntent: true,
@@ -226,8 +234,15 @@ function planEndPaise(
   payment: PricedPayment,
   voids: number,
   total: number,
+  { salePaise, lostAtEnd }: PlanPricing,
+  lostId?: string,
 ): number {
-  return planEndMarker(planId, payment, voids, total)?.amountPaise ?? 0;
+  return (
+    planEndMarker(planId, payment, voids, total, {
+      salePaise,
+      adjustPaise: lostAtEnd(voids, lostId).adjustPaise,
+    })?.amountPaise ?? 0
+  );
 }
 
 /** What earlier decisions committed on one payment and no job has sent, leaving out the session being decided. */
@@ -257,7 +272,13 @@ async function unsentOn(
       owedPaise:
         markerPaise +
         creditPaise +
-        planEndPaise(mentorship.id, payment, voids, total),
+        planEndPaise(
+          mentorship.id,
+          payment,
+          voids,
+          total,
+          await planPricing(db, payment),
+        ),
     };
   }
   if (!parent || parent.status === "CANCELLED") {
@@ -388,7 +409,12 @@ export function chargeOn(
   };
 }
 
-type Share = { paymentId: string; newPaise: number };
+/** `member` is the member's own payment for an extra session, which no decision on the booking's payments commits. */
+type Share = {
+  paymentId: string;
+  newPaise: number;
+  member?: readonly MemberReturn[];
+};
 
 /** An expert absent from a consultation or a paid trial refunds the whole booking at once, unless an earlier ruling already did. */
 async function absentExpertShares(
@@ -427,11 +453,11 @@ async function restOfShare(
   );
   if (!close?.cancel) return [];
   const { paymentId, quote } = close.cancel;
-  const newPaise = await lateOutagePaise(db, session, close, {
+  const { paise, member } = await lateOutageRefunds(db, session, close, {
     paymentId,
     sessionsTotal: quote.sessionsTotal,
   });
-  return [{ paymentId, newPaise }];
+  return [{ paymentId, newPaise: paise, member }];
 }
 
 /** What voiding one session of a plan sends: at its end while it runs, or at once on a plan that closed counting it as held. */
@@ -463,28 +489,40 @@ async function planShares(
       );
   const shares: Share[] = [];
   for (const payment of money.payments) {
-    const priced = async () => {
+    const priced = async (): Promise<Omit<Share, "paymentId">> => {
       if (isCredit(payment)) {
         // Credit comes back whole when nothing of the plan stands; any part of it is a person's to return.
         const whole = settlesAtEnd ? standing === 0 : total === 1;
-        return whole ? wholeReturnPaise(db, payment) : 0;
+        return { newPaise: whole ? await wholeReturnPaise(db, payment) : 0 };
       }
-      return settlesAtEnd
-        ? planEndPaise(plan.id, payment, voids + 1, total) -
-            planEndPaise(plan.id, payment, voids, total)
-        : lateNoShowRefundPaise(
-            payment,
-            session.id,
-            planSessionPaise({
-              amountPaise: payment.amountPaise,
-              sessionsTotal: total,
-              sessionId: session.id,
-              sessions: money.sessions,
-              closedAt: close?.at ?? null,
-            }),
-          );
+      if (settlesAtEnd) {
+        const pricing = await planPricing(db, payment);
+        const endPaise = (lost: number) =>
+          planEndPaise(plan.id, payment, lost, total, pricing, session.id);
+        return {
+          newPaise: endPaise(voids + 1) - endPaise(voids),
+          member: pricing.memberReturns(
+            pricing
+              .lostAtEnd(voids + 1, session.id)
+              .memberParts.map(
+                (paise, i) =>
+                  paise - pricing.lostAtEnd(voids, session.id).memberParts[i],
+              ),
+          ),
+        };
+      }
+      const { sharePaise, member } = await lateSessionShare(db, payment, {
+        sessionsTotal: total,
+        sessionId: session.id,
+        sessions: money.sessions,
+        closedAt: close?.at ?? null,
+      });
+      return {
+        newPaise: lateNoShowRefundPaise(payment, session.id, sharePaise),
+        member,
+      };
     };
-    shares.push({ paymentId: payment.id, newPaise: await priced() });
+    shares.push({ paymentId: payment.id, ...(await priced()) });
   }
   return shares;
 }
@@ -543,14 +581,22 @@ export async function sessionRefundCharges(
   if (!session) return [];
   const money = await readBookingMoney(db, session.appointmentId);
   const shares = await sharesOf(db, money, session, decision);
-  if (!shares.some((share) => share.newPaise > 0)) return [];
+  const members = shares.flatMap((share) => share.member ?? []);
+  if (!members.length && !shares.some((share) => share.newPaise > 0)) return [];
   const committed = await committedOn(db, money, { except: session });
-  return shares.flatMap(({ paymentId, newPaise }) => {
-    const on = committed.get(paymentId);
-    return on && newPaise > 0
-      ? [chargeOn(paymentId, on, newPaise, "none")]
-      : [];
-  });
+  return [
+    ...shares.flatMap(({ paymentId, newPaise }) => {
+      const on = committed.get(paymentId);
+      return on && newPaise > 0
+        ? [chargeOn(paymentId, on, newPaise, "none")]
+        : [];
+    }),
+    ...members.map(({ paymentId, paise }) => ({
+      paymentId,
+      newPaise: paise,
+      priorPaise: 0,
+    })),
+  ];
 }
 
 /**

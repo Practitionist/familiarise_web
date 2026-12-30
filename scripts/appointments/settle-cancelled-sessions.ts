@@ -25,7 +25,8 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
-import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
+import { planPricing } from "@/lib/payments/billing/plan-payers-read";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { HOST_CANCELLED_SESSION_REASON } from "@/lib/booking/class-sessions";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
@@ -1391,6 +1392,7 @@ async function settlePlanPayments(
     },
     select: {
       id: true,
+      organizationId: true,
       amountPaise: true,
       paymentIntent: true,
       goodwillCoveredPaise: true,
@@ -1400,11 +1402,17 @@ async function settlePlanPayments(
   });
   const markers: RefundOwedMarker[] = [];
   for (const payment of payments) {
+    const pricing = await planPricing(tx, payment);
+    const price = {
+      salePaise: pricing.salePaise,
+      adjustPaise: (await pricing.atClose()).adjustPaise,
+    };
     const settlement = planEndSettlement(
       args.planId,
       payment,
       args.unused,
       args.total,
+      price,
     );
     // A plan with no referral credit still consumed (a 100% discount, or
     // credit already returned) has nothing for a human to return.
@@ -1435,7 +1443,7 @@ async function settlePlanPayments(
     const marker = settlement && !settlement.review ? settlement.marker : null;
     await coverWithGoodwill(tx, {
       paymentId: payment.id,
-      owedPaise: undeliveredDuePaise(payment, args.unused, args.total),
+      owedPaise: undeliveredDuePaise(payment, args.unused, args.total, price),
       sendsPaise: marker?.amountPaise ?? 0,
       goodwillPaise: goodwillRoomPaise(payment),
       key: planEndRefundKey(args.planId, payment.id),
@@ -1449,7 +1457,8 @@ async function settlePlanPayments(
     markers.push(marker);
   }
   // With a refund owed, its own cascade does this after returning its share.
-  if (markers.length === 0) await settleUnheldSessions(tx, args.appointmentId);
+  if (markers.length === 0)
+    await settleCloseWithoutRefund(tx, args.appointmentId);
   return markers;
 }
 
@@ -1522,6 +1531,7 @@ export function planEndSettlement(
   payment: Parameters<typeof planEndMarker>[1] & { paymentIntent: string },
   unused: number,
   total: number,
+  price?: Parameters<typeof undeliveredDuePaise>[3],
 ): { marker: RefundOwedMarker; review?: never } | { review: true } | null {
   if (unused <= 0 || total <= 0) return null;
   if (payment.amountPaise === 0 && isFreeCreditIntent(payment.paymentIntent)) {
@@ -1535,7 +1545,7 @@ export function planEndSettlement(
       },
     };
   }
-  const marker = planEndMarker(mentorshipId, payment, unused, total);
+  const marker = planEndMarker(mentorshipId, payment, unused, total, price);
   return marker ? { marker } : null;
 }
 
@@ -1561,9 +1571,10 @@ export function planEndMarker(
   payment: PlanEndPayment,
   unused: number,
   total: number,
+  price?: Parameters<typeof undeliveredDuePaise>[3],
 ): RefundOwedMarker | null {
   const amountPaise = Math.min(
-    undeliveredDuePaise(payment, unused, total),
+    undeliveredDuePaise(payment, unused, total, price),
     owedBalancePaise(payment.amountPaise, payment),
   );
   if (amountPaise <= 0) return null;

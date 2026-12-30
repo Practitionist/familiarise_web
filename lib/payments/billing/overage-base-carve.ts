@@ -277,12 +277,10 @@ export const GIVEN_BACK_KEY_PREFIX = "removed:";
 const lastSplitOf = (
   tx: Pick<Tx, "overageEvent">,
   overageEventId: string,
-  besides?: string,
 ): Promise<{ id: string } | null> =>
   tx.overageEvent.findFirst({
     where: {
       batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${overageEventId}:` },
-      id: { not: besides },
     },
     orderBy: { id: "desc" },
     select: { id: true },
@@ -331,6 +329,13 @@ async function owedBasePaise(
 ): Promise<{ owedPaise: number; bookingRefunded: boolean }> {
   const leftPaise = await unreturnedPaise(tx, parentPaymentId);
   const cut = await lastBaseCut(tx, event, parentPaymentId);
+  // A mentorship refunds sessions, each with its own payers, so no refund of the booking takes a share of this one.
+  const ofMentorship = await tx.payment.count({
+    where: {
+      id: parentPaymentId,
+      appointment: { mentorshipId: { not: null } },
+    },
+  });
   const { amountPaise, sincePaise } = await returnedSince(
     tx,
     parentPaymentId,
@@ -338,7 +343,7 @@ async function owedBasePaise(
   );
   return {
     owedPaise:
-      sincePaise > 0
+      sincePaise > 0 && (ofMentorship === 0 || leftPaise === 0)
         ? prorate(cut.paise, leftPaise, leftPaise + sincePaise)
         : cut.paise,
     bookingRefunded: leftPaise < amountPaise,
@@ -1282,16 +1287,45 @@ export interface InvoicedPart {
 }
 
 /**
- * Takes back off the organisation the base of a charge its member never paid, for sessions never held before the plan
- * closed: all it still bears, or `partPaise` of it less what the booking's refunds already returned. A licence never
- * took the base. Answers what an issued invoice bills of it, already off the payment that bears it once
- * `credit` says how much its note took.
+ * The part of a member's charge that is not on its booking's own payment: all of its base while the member is to pay
+ * it, and once they did not, what the organisation is billed on another line or owes. `onDiscountPaise` is what the
+ * booking's journal still funds from the discount of that.
+ */
+export async function baseOffBooking(
+  tx: Tx,
+  event: { id: string; basePaise: number; chargeStatus: string },
+  booking: { id: string; legs: { source: string }[] },
+): Promise<{ offPaise: number; onDiscountPaise: number }> {
+  const { basePaise } = event;
+  const paidFrom = (source: string) =>
+    booking.legs.some((leg) => leg.source === source);
+  if (basePaise <= 0 || paidFrom("LICENSE")) {
+    return { offPaise: 0, onDiscountPaise: 0 };
+  }
+  if (event.chargeStatus !== "FAILED") {
+    return { offPaise: basePaise, onDiscountPaise: basePaise };
+  }
+  if (paidFrom("WALLET")) {
+    const { legPaise } = await restoredOnWallet(tx, event, booking.id);
+    return { offPaise: basePaise - legPaise, onDiscountPaise: 0 };
+  }
+  const offPaise = (await baseAccrualOf(tx, event.id, booking.id))
+    ? basePaise
+    : 0;
+  return { offPaise, onDiscountPaise: offPaise };
+}
+
+/**
+ * Takes back off the organisation `partPaise` of the base of a charge its member never paid, for sessions given back:
+ * what it is billed on a line of its own, or what its wallet still owes. What went back onto the booking itself
+ * returns with the booking's refund, and a licence never took it. `credit` answers how much a note took off an
+ * issued invoice.
  */
 export async function returnRestoredBase(
   tx: Tx,
   event: { id: string; basePaise: number },
   args: {
-    partPaise: number | null;
+    partPaise: number;
     /** Names this return among the others of the same charge. */
     removal: string;
     credit: (billed: InvoicedPart) => Promise<number>;
@@ -1300,68 +1334,39 @@ export async function returnRestoredBase(
   const ctx = await loadCarveContext(tx, { overageEventId: event.id });
   if (!ctx || event.basePaise <= 0) return;
   const { parent } = ctx;
-  const dueOf = (leftPaise: number) =>
-    args.partPaise === null
-      ? leftPaise
-      : Math.max(0, args.partPaise - (event.basePaise - leftPaise));
-  const legs = await tx.paymentLeg.findMany({
-    where: { paymentId: parent.id },
-    select: { source: true },
+  const partOf = (leftPaise: number) =>
+    prorate(leftPaise, args.partPaise, event.basePaise);
+  const wallet = await tx.paymentLeg.count({
+    where: { paymentId: parent.id, source: "WALLET" },
   });
-  if (legs.some((leg) => leg.source === "LICENSE")) return;
-  const split = await lastSplitOf(tx, event.id, args.removal);
-  const leftOf = async (paise: number, restoreId?: string) => {
-    const sinceId = split?.id ?? restoreId;
-    const unreturned = await unreturnedPaise(tx, parent.id);
-    const whole = sinceId
-      ? unreturned + (await returnedSince(tx, parent.id, sinceId)).sincePaise
-      : parent.amountPaise;
-    return whole > 0 ? prorate(paise, unreturned, whole) : 0;
-  };
-  if (legs.some((leg) => leg.source === "WALLET")) {
-    const back = await restoredOnWallet(tx, event, parent.id);
-    const legPaise = await leftOf(back.legPaise, back.id);
-    const duePaise = dueOf(legPaise + back.receivablePaise);
-    const debtPaise = Math.min(duePaise, back.receivablePaise);
-    const description = `Member overage ${event.id}: base of sessions never held, no longer the organisation's`;
-    if (duePaise > debtPaise) {
-      await takeWalletBaseOff(
-        tx,
-        parent,
-        { legPaise: duePaise - debtPaise, receivablePaise: 0 },
-        {
-          idempotencyKey: `overage-never-held:${event.id}:${args.removal}`,
-          description,
-        },
-      );
-    }
-    if (debtPaise > 0) {
-      await takeWalletBaseOff(
-        tx,
-        parent,
-        { legPaise: 0, receivablePaise: debtPaise },
-        { idempotencyKey: debtRefundKey(event.id, args.removal), description },
-      );
-    }
+  if (wallet > 0) {
+    const { receivablePaise } = await restoredOnWallet(tx, event, parent.id);
+    const debtPaise = partOf(receivablePaise);
+    if (debtPaise <= 0) return;
+    await takeWalletBaseOff(
+      tx,
+      parent,
+      { legPaise: 0, receivablePaise: debtPaise },
+      {
+        idempotencyKey: debtRefundKey(event.id, args.removal),
+        description: `Member overage ${event.id}: base of sessions given back, no longer the organisation's`,
+      },
+    );
     return;
   }
   const accrual = await baseAccrualOf(tx, event.id, parent.id);
-  const holder = accrual ?? parent;
-  const duePaise = dueOf(
-    accrual ? accrual.amountPaise : await leftOf(event.basePaise),
-  );
-  if (duePaise <= 0) return;
+  const duePaise = accrual ? partOf(accrual.amountPaise) : 0;
+  if (!accrual || duePaise <= 0) return;
   let offPaise = duePaise;
-  const invoiceId = holder.billableToOrgInvoiceId;
-  if ((await takeBaseOff(tx, holder, duePaise)) === "invoiced" && invoiceId) {
-    const billed = { invoiceId, supplyPaymentId: holder.id };
+  const invoiceId = accrual.billableToOrgInvoiceId;
+  if ((await takeBaseOff(tx, accrual, duePaise)) === "invoiced" && invoiceId) {
+    const billed = { invoiceId, supplyPaymentId: accrual.id };
     offPaise = await args.credit({ ...billed, paise: duePaise });
     if (offPaise > 0) await takeCreditedBaseOff(tx, billed, offPaise);
   }
-  const journalled = accrual || (await hasBookingJournal(tx, holder.id));
-  if (offPaise <= 0 || !parent.organizationId || !journalled) return;
+  if (offPaise <= 0 || !parent.organizationId) return;
   await journalBaseAccrual(tx, {
-    paymentId: holder.id,
+    paymentId: accrual.id,
     organizationId: parent.organizationId,
     idempotencyKey: `overage-never-held:${event.id}:${args.removal}`,
     paise: offPaise,

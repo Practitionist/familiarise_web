@@ -7,11 +7,21 @@
 import type { AppointmentStatus, Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import type { SessionReading } from "@/lib/payments/billing/kept-sessions";
+import {
+  type MemberReturn,
+  planPricing,
+} from "@/lib/payments/billing/plan-payers-read";
+import {
+  payersShare,
+  planPayersSchema,
+} from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
+  lateShares,
   quoteBookingRefund,
   requoteWithLateOutages,
   sessionsRefundedShort,
@@ -71,6 +81,7 @@ const planCancelQuoteSchema = z.object({
     outageVoids: count,
     expertAbsentVoids: count.optional(),
     nowMs: z.number(),
+    payers: planPayersSchema.optional(),
   }) satisfies z.ZodType<BookingRefundQuoteInput>,
 });
 type PlanCancelQuote = z.infer<typeof planCancelQuoteSchema>;
@@ -126,27 +137,29 @@ export async function sessionsCancelledLate(
   appointmentId: string,
   sessions: readonly PricedSession[],
   unheld: readonly string[],
+  readAs?: ReadonlyMap<string, SessionReading>,
 ): Promise<number[]> {
   const cancel = await readPlanCancelQuote(tx, appointmentId);
   if (!cancel) return [];
   const { quote } = cancel;
   const close = { at: new Date(quote.nowMs), cancel };
-  const owedInFull = sessions.filter(isRuledOwedInFull);
-  const { placedBps, unplacedBps } = sessionsRefundedShort({
+  const owedInFull = sessions.filter((o) =>
+    readAs?.has(o.id) ? readAs.get(o.id) === "owed" : isRuledOwedInFull(o),
+  );
+  const refundedShort = sessionsRefundedShort({
     ...quote,
     outageVoids:
       quote.outageVoids +
       owedInFull.filter((o) => pricedAs(o, close) === "void").length,
   });
-  const withoutTime =
-    unheld.length -
-    quote.scheduledStarts.length -
-    owedInFull.filter((o) => unheld.includes(o.id)).length;
-  const unplaced = unplacedBps < 10_000 ? Math.max(0, withoutTime) : 0;
-  return [
-    ...placedBps,
-    ...Array.from({ length: unplaced }, () => unplacedBps),
-  ].slice(0, unheld.length);
+  return lateShares(
+    {
+      unheld: unheld.length,
+      owedInFull: owedInFull.filter((o) => unheld.includes(o.id)).length,
+      scheduled: quote.scheduledStarts.length,
+    },
+    refundedShort,
+  );
 }
 
 const RUINED_SELECT = {
@@ -244,6 +257,8 @@ type PricedOutage =
       /** What of it the payment's balance can still send. */
       amountPaise: number;
       goodwillPaise: number;
+      /** What goes back to the member's own card beside it. */
+      member: MemberReturn[];
     };
 
 /** {@link lateOutageShortfall}'s price, read only. */
@@ -259,6 +274,7 @@ async function priceLateOutage(
     select: {
       id: true,
       userId: true,
+      organizationId: true,
       amountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
@@ -297,10 +313,32 @@ async function priceLateOutage(
   const credit =
     Number(payment.amountPaise) === 0 &&
     isFreeCreditIntent(payment.paymentIntent);
+  // A cancel that priced the plan by its payment alone is topped up on the same price.
+  const pricing = await planPricing(tx, {
+    ...payment,
+    organizationId:
+      close.cancel && !close.cancel.quote.payers
+        ? null
+        : payment.organizationId,
+  });
   // A credit plan has no cash price; a notional one says whether the session was left short.
-  const grossPaise = credit
-    ? plan.sessionsTotal * 10_000
-    : Number(payment.amountPaise);
+  const grossPaise = credit ? plan.sessionsTotal * 10_000 : pricing.salePaise;
+  /** What the payers get back with `ruined` owed in full, and the other late rulings read as the close had. */
+  const payersWith = (ruined: readonly RuinedSession[]) =>
+    pricing.atClose(
+      new Map(
+        [...others, occ].map((o) => [
+          o.id,
+          ruined.includes(o) ? "owed" : (pricedAs(o, close) ?? "owed"),
+        ]),
+      ),
+    );
+  const without = await payersWith(others);
+  const withThis = await payersWith([...others, occ]);
+  // What the close already counted: a cancel's own quote names it, and any other close had held every one of them.
+  const countedPaise = close.cancel
+    ? payersShare(close.cancel.quote.payers?.charges ?? [], []).settledPaise
+    : (await payersWith([])).adjustPaise;
   /** What the plan owed at its close, on top of what the close knew, with `sessions` ruined; before anything given back. */
   const owing = (ruined: readonly RuinedSession[]) => {
     const as = (kind: ReturnType<typeof pricedAs>) =>
@@ -313,6 +351,7 @@ async function priceLateOutage(
             grossPaise,
             refundablePaise: grossPaise,
             alreadyRefundedPaise: 0,
+            payers: undefined,
           },
           as("void").length,
         ).refundPaise
@@ -330,7 +369,9 @@ async function priceLateOutage(
       requoted,
     );
   };
-  const adds = owing([...others, occ]) - owing(others);
+  const owingAll =
+    owing([...others, occ]) + withThis.adjustPaise - countedPaise;
+  const adds = owingAll - owing(others) - without.adjustPaise + countedPaise;
   if (credit) {
     if (adds <= 0 || (await creditStillUsedPaise(tx, payment.id)) <= 0) {
       return { kind: "whole" };
@@ -352,7 +393,7 @@ async function priceLateOutage(
     ? quoteBookingRefund(close.cancel.quote).refundPaise
     : 0;
   const left =
-    owing([...others, occ]) -
+    owingAll -
     byCancel -
     (close.cancel ? Number(payment.goodwillCoveredPaise) : 0) -
     // The learner's cancel had netted every advance; its quote is asked again before them, so they all come off here.
@@ -371,15 +412,18 @@ async function priceLateOutage(
     duePaise,
     amountPaise: Math.min(duePaise, balance),
     goodwillPaise: goodwillRoomPaise(payment),
+    member: pricing.memberReturns(withThis.memberParts),
   };
 }
 
-/** What ruling `occ` owed in full would send of one payment now, writing nothing; 0 when a person returns it as credit. */
-export async function lateOutagePaise(
+/** What ruling `occ` owed in full would send of one payment now, and to its member beside it, writing nothing; 0 when a person returns it as credit. */
+export async function lateOutageRefunds(
   ...args: Parameters<typeof priceLateOutage>
-): Promise<number> {
+): Promise<{ paise: number; member: MemberReturn[] }> {
   const priced = await priceLateOutage(...args);
-  return priced.kind === "cash" ? Math.max(0, priced.amountPaise) : 0;
+  return priced.kind === "cash"
+    ? { paise: Math.max(0, priced.amountPaise), member: priced.member }
+    : { paise: 0, member: [] };
 }
 
 /**

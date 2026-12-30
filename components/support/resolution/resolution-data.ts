@@ -118,8 +118,11 @@ const Resolution = z.object({
     planRefund: z
       .object({
         paymentId: z.string(),
-        amountPaise: z.number(),
         refundablePaise: z.number(),
+        /** What refunding one session comes to, then two, up to `removable`: the booking's payment, and the member's own. */
+        shares: z.array(
+          z.object({ paise: z.number(), memberPaise: z.number() }),
+        ),
         sessionsTotal: z.number(),
         sessionsRefunded: z.number(),
         removable: z.number(),
