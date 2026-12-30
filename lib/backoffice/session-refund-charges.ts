@@ -361,6 +361,8 @@ export interface CommittedRefund {
   owedPaise: number;
   /** What those two give back beside them on a member's own payments for sessions past the limit. */
   member: { missed: MemberReturn[]; owed: MemberReturn[] };
+  /** A member paid for a session past the limit here, so a refund can give money back beside it. */
+  hasPaidCharges: boolean;
 }
 
 /** Unsent money is read first, so a refund a job sends meanwhile is counted twice for a moment, never missed. */
@@ -386,6 +388,7 @@ async function committedOn(
         ...unsent[i],
         paidPaise: payment.amountPaise,
         returnedPaise: returned.get(payment.id) ?? 0,
+        hasPaidCharges: money.withPaidCharges.has(payment.id),
       },
     ]),
   );
@@ -422,6 +425,7 @@ export async function readCommittedRefunds(
     missedPaise: 0,
     owedPaise: payment ? unsentMarkerPaise(payment) : 0,
     member: NO_MEMBER,
+    hasPaidCharges: false,
   };
 }
 

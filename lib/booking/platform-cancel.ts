@@ -15,7 +15,6 @@ import {
 } from "@/lib/booking/cancellation-scope";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
-import { paymentsWithPaidCharges } from "@/lib/payments/billing/member-charge-return";
 import {
   type MemberReturn,
   planPricing,
@@ -157,18 +156,11 @@ export async function platformCancelCharges(
   const committed = await prisma.$transaction((tx) =>
     readBookingCommittedRefunds(tx, appointmentId),
   );
-  const withPaidCharges = await paymentsWithPaidCharges(
-    prisma,
-    await prisma.payment.findMany({
-      where: { id: { in: returns.map((r) => r.paymentId) } },
-      select: { id: true, organizationId: true },
-    }),
-  );
   const charges: RefundCharge[] = [];
   for (const { paymentId, newPaise } of returns) {
     const on = committed.get(paymentId);
     if (!on) charges.push({ paymentId, newPaise, priorPaise: 0 });
-    else if (!withPaidCharges.has(paymentId)) {
+    else if (!on.hasPaidCharges) {
       charges.push(chargeOn(paymentId, on, newPaise, "all"));
     } else {
       charges.push(
