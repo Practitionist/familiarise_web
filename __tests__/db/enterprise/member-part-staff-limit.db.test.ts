@@ -18,6 +18,7 @@ import {
   decideWithinStaffLimit,
   previewSessionDecision,
 } from "../../../lib/backoffice/session-refund-limit";
+import { shownQuoteBody } from "../../../lib/appointments/cancel-requote";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import prisma from "../../../lib/prisma";
@@ -101,7 +102,7 @@ async function plan(of: Side, cap = 3): Promise<Charge> {
 }
 
 /** A booking of which the sponsor paid ₹1,000.00 a session, and its member the rest with a 10% surcharge. */
-async function booked(body: CheckoutBody) {
+async function booked(body: CheckoutBody, paid = true) {
   const member = await poolMember({
     overageBehavior: "CHARGE_MEMBER",
     creditBudgetPaise: 5_000_000,
@@ -116,7 +117,7 @@ async function booked(body: CheckoutBody) {
       parentPayment: { select: { id: true, appointmentId: true } },
     },
   });
-  await pay({ sideId: id });
+  if (paid) await pay({ sideId: id });
   return {
     ...member,
     sideId: id,
@@ -146,6 +147,8 @@ const sent = ({ parentId }: Paid) =>
 async function recommended(
   c: Paid,
   remedy: { amountPaise: number; sessions?: number },
+  /** Runs once the approval is claimed, before its refund is sent. */
+  onClaimed?: () => Promise<void>,
 ) {
   const { id: caseId } = await seedCase(c.userId, {
     category: "PAYMENT_ISSUE",
@@ -178,16 +181,28 @@ async function recommended(
           approve: true,
         }),
       ),
-    approve: async () =>
-      performCaseAction(caseId, operator, {
-        action: "REVIEW_REFUND",
-        clientActionId: randomUUID(),
-        expectedUpdatedAt: await caseVersion(caseId),
-        recommendationId,
-        approve: true,
-        reason: "Checked with both sides",
-        expectedRefundablePaise: (await quote()).refundablePaise,
-      }),
+    /** Approves what the page shows now, or showed as `preview`. */
+    approve: async (preview?: Awaited<ReturnType<typeof quote>>) => {
+      const { refundablePaise, memberCharges } = preview ?? (await quote());
+      return performCaseAction(
+        caseId,
+        operator,
+        {
+          action: "REVIEW_REFUND",
+          clientActionId: randomUUID(),
+          expectedUpdatedAt: await caseVersion(caseId),
+          recommendationId,
+          approve: true,
+          reason: "Checked with both sides",
+          expectedRefundablePaise: refundablePaise,
+          expectedMemberPaise: memberCharges.reduce(
+            (sum, charge) => sum + charge.newPaise,
+            0,
+          ),
+        },
+        onClaimed,
+      );
+    },
   };
 }
 
@@ -309,7 +324,11 @@ async function platformCancel(appointmentId: string): Promise<number> {
   let reserved = 0;
   const { release } = await runPlatformCancel(
     appointmentId,
-    { reason: "OTHER", expectedRefundPaise: quote.estimatedRefundPaise },
+    {
+      reason: "OTHER",
+      expectedRefundPaise: quote.estimatedRefundPaise,
+      ...shownQuoteBody(quote),
+    },
     {
       actor: operator,
       opsActionId: randomUUID(),
@@ -426,4 +445,45 @@ it("what the case page shows names the member's part, on what their payment gave
   expect(memberCharges).toEqual([
     { paymentId: c.sideId, newPaise: expect.any(Number), priorPaise: 0 },
   ]);
+});
+
+describe("the member pays after the reviewer opened the refund", () => {
+  const half = async (onClaimed?: (c: Paid) => Promise<unknown>) => {
+    const c = await booked(await consultation(300_000), false);
+    const { amountPaise } = await prisma.payment.findUniqueOrThrow({
+      where: { id: c.parentId },
+      select: { amountPaise: true },
+    });
+    const review = await recommended(
+      c,
+      { amountPaise: amountPaise / 2 },
+      async () => void (await onClaimed?.(c)),
+    );
+    return { c, ...review };
+  };
+
+  it("before the approval: it is refused until they see what goes back to the member", async () => {
+    const { c, quote, approve } = await half();
+    const opened = await quote();
+    expect(opened.memberCharges).toEqual([]);
+    await pay(c);
+    await expect(approve(opened)).rejects.toMatchObject({
+      code: "PREVIEW_CHANGED",
+    });
+    expect(await sent(c)).toBe(0);
+    const [{ newPaise }] = (await quote()).memberCharges;
+    await approve();
+    expect(await back(c)).toBe(newPaise);
+  });
+
+  it("between the approval and its refund: nothing is sent, and approving again shows it", async () => {
+    const { c, quote, approve } = await half(async (charge) => {
+      if ((await side(charge)).status !== "SUCCEEDED") await pay(charge);
+    });
+    await expect(approve()).rejects.toMatchObject({ code: "PREVIEW_CHANGED" });
+    expect(await sent(c)).toBe(0);
+    const [{ newPaise }] = (await quote()).memberCharges;
+    await approve();
+    expect(await back(c)).toBe(newPaise);
+  });
 });

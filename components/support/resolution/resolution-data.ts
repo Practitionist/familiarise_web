@@ -229,6 +229,7 @@ export type CaseActionPayload =
       approve: boolean;
       reason: string;
       expectedRefundablePaise?: number;
+      expectedMemberPaise?: number;
     }
   | { action: "APPLY_HOLD"; paymentId: string; reason: string }
   | { action: "RELEASE_HOLD"; holdId: string; reason: string }

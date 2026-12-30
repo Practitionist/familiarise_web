@@ -53,7 +53,7 @@ A refund of a booking that a sponsor organisation (it pays for its members) pays
 | takes two off, both past the limit and on one member payment    | ₹1,080.00    | ₹6,708.00   | `ADMIN_REQUIRED` |
 | rules one missed, after ₹1,677.00 went back on the same payment | ₹540.00      | ₹3,354.00   | `ADMIN_REQUIRED` |
 
-In the last row ₹1,677.00 and ₹3,354.00 come to ₹5,031.00. The refund review dialog names the member's part and says why it cannot be sent.
+In the last row ₹1,677.00 and ₹3,354.00 come to ₹5,031.00. The refund review dialog names the member's part and says why it cannot be sent. The approval confirms that part too: once the member's figure moved it answers `PREVIEW_CHANGED`, and the count takes what the approval accepted.
 
 ## The price is checked again before it is written
 

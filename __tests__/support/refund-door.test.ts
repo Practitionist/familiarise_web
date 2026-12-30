@@ -65,12 +65,19 @@ const mockState: {
   caseExists: boolean;
   recommendationCaseId: string;
   recommendationAmount: number;
+  /** What the door reserved, what the claim then accepted, and how the send ended. */
+  reserved: { paise: number; memberPaise: number };
+  claimed: { paise: number; memberPaise: number } | null;
+  moved: number | "unknown";
 } = vi.hoisted(() => ({
   role: "ADMIN",
   stale: false,
   caseExists: true,
   recommendationCaseId: "case_1",
   recommendationAmount: 5_000_000,
+  reserved: { paise: 0, memberPaise: 0 },
+  claimed: null,
+  moved: 0,
 }));
 const mockRefundReviews = vi.hoisted(() => vi.fn());
 const mockScopeReads = vi.hoisted(() => vi.fn());
@@ -114,11 +121,22 @@ vi.mock("../../lib/support/case-actions", async () => {
       if (!body.approve) return nothing;
       if (actor.role === "STAFF" && mockState.recommendationAmount > 500_000)
         throw new OpsRefusal("ADMIN_REQUIRED", "Needs an admin.", 403);
-      return nothing;
+      return mockState.reserved;
     },
-    performCaseAction: async (...args: unknown[]) => {
-      mockRefundReviews(...args);
-      return { ok: true };
+    performCaseAction: async (
+      caseId: string,
+      actor: unknown,
+      body: unknown,
+      onClaimed: (accepted: unknown) => Promise<void>,
+    ) => {
+      mockRefundReviews(caseId, actor, body);
+      if (mockState.claimed) await onClaimed(mockState.claimed);
+      if (mockState.moved === "unknown") throw new Error("the bank hung up");
+      return {
+        paymentId: "pay_1",
+        amountPaise: 100_000,
+        movedPaise: mockState.moved,
+      };
     },
   };
 });
@@ -145,13 +163,17 @@ vi.mock("../../lib/prisma", () => {
     },
     supportFinancialRecommendation: {
       findFirst: async () => ({
-        payment: { id: "pay_1", appointmentId: "appt_1" },
+        payment: { id: "pay_1", appointmentId: `appt_${mockViewer}` },
       }),
     },
     opsActionLog: {
       create: async ({ data }: { data: Record<string, unknown> }) => {
         mockAuditRows(data);
         return { id: "log" };
+      },
+      updateMany: async ({ data }: { data: Record<string, unknown> }) => {
+        mockAuditRows(data);
+        return { count: 1 };
       },
     },
     $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
@@ -189,6 +211,9 @@ beforeEach(() => {
   mockState.caseExists = true;
   mockState.recommendationCaseId = "case_1";
   mockState.recommendationAmount = 5_000_000;
+  mockState.reserved = { paise: 0, memberPaise: 0 };
+  mockState.claimed = null;
+  mockState.moved = 0;
   mockViewer = "admin_a";
   mockRefundReviews.mockReset();
   mockScopeReads.mockClear();
@@ -292,5 +317,28 @@ describe("case refund review shares the admin money policy", () => {
     const response = await reviewSupportRefund();
     expect(response.status).toBe(429);
     expect(mockRefundReviews).not.toHaveBeenCalled();
+  });
+});
+
+describe("a staff approval counts what its claim accepted, not what was reserved before it", () => {
+  const sponsor = { paise: 100_000, memberPaise: 0 };
+  const both = { paise: 100_000, memberPaise: 50_000 };
+  const none = { paise: 0, memberPaise: 0 };
+  const cases = [
+    ["the member paid meanwhile and it was sent", sponsor, both, 100_000],
+    ["the member paid meanwhile and nobody knows", sponsor, both, "unknown"],
+    ["another request had sent it", both, none, 0],
+    ["it never got to the claim", both, null, "unknown"],
+  ] as const;
+  it.each(cases)("%s", async (name, reserved, claimed, moved) => {
+    mockState.role = "STAFF";
+    // An unknown send keeps its locks, so each has a staff member and a booking of its own.
+    mockViewer = `staff_${name}`;
+    mockState.recommendationAmount = 100_000;
+    Object.assign(mockState, { reserved, claimed, moved });
+    await reviewSupportRefund();
+    const { after } = mockAuditRows.mock.lastCall?.[0] ?? {};
+    const counted = Math.max(after.reservedPaise, after.movedPaise ?? 0);
+    expect(counted).toBe(claimed === none ? 0 : 150_000);
   });
 });

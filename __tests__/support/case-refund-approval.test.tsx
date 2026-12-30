@@ -378,7 +378,11 @@ it("shows what the refund is for where it is approved: the purpose, or the sessi
   expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
 });
 
-it("retries a FAILED refund through a fresh preview", async () => {
+it("retries a FAILED refund through a fresh preview, and confirms both of its amounts", async () => {
+  preview.memberCharges = [
+    { newPaise: 335_400, priorPaise: 0 },
+    { newPaise: 100, priorPaise: 0 },
+  ];
   const client = renderPanel({
     ...base,
     recommendations: [
@@ -407,6 +411,7 @@ it("retries a FAILED refund through a fresh preview", async () => {
     recommendationId: "rec_1",
     approve: true,
     expectedRefundablePaise: 300_000,
+    expectedMemberPaise: 335_500,
   });
   client.clear();
 });
