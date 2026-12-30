@@ -131,7 +131,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 | `CHARGE_MEMBER`, `INVOICE`/`WALLET` | 416,000; a wallet gets the other 1,000,000 back                                     | The member's card, 1,177,000                     |
 | `CHARGE_MEMBER`, `LICENSE`          | Unchanged                                                                           | The member's card, 1,177,000                     |
 
-A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a wallet surcharge after it writes `overage-accrual:<eventId>`.
+A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a surcharge on the wallet or the unbilled booking after it writes `overage-accrual:<eventId>`.
 
 A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
@@ -148,6 +148,7 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 | Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
+- When a mentorship closes, [an extra session never held goes back in full](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
 - Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
 - A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](07-credit-on-a-paid-invoice.md). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
@@ -158,7 +159,7 @@ The limit counts a booking only when the organisation's own money paid for it, w
 
 ### Mentorships
 
-A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing.
+A mentorship the organisation pays for is metered as the expert places sessions (`recordMentorshipAllocationCap`), against the member's covering seat today. A session is priced at the booking's `originalAmountPaise`, before GST, divided by the plan's sessions. Under `CHARGE_ORG` a `WALLET` mentorship takes the surcharge from the wallet then, so a short wallet can stop the placing. The expert then reads that nothing was saved, that the payment from the learner's organisation did not go through, and to try again later or ask the learner to contact it (402, `ORGANISATION_PAYMENT_FAILED`), never an amount.
 
 **On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 
@@ -172,7 +173,7 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **Checkout reserves nothing.** Other bookings can use the four sessions first, and placing a session past the limit is still refused (402, `PROGRAM_CAP_EXHAUSTED`) until the limit is renewed or raised. The expert is told why and when the period ends, never the organisation's figures.
 
-**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more.
+**A session counts on the day its time is set**, not the day it takes place. With December used up, an expert who picks a January time on 28 December is refused until January. Moving a counted session uses nothing more, and [neither does replacing one that went back to the plan](07-credit-on-a-paid-invoice.md#a-session-that-goes-back-to-the-plan). One past the limit that is never held or replaced is credited in full when the plan closes.
 
 **A mentorship the member paid for is never counted, blocked or charged again**: not by card, not partly by referral credit, and not at ₹0, because no money of the organisation is in it. Nothing was counted, so a cancel, a refund or a re-planned session gives nothing back. **Example.** A member with a used-up seat pays ₹12,000.00 for four sessions by card. Nobody pays more. A consultation, webinar or class paid by card is not counted either ([who paid decides](#who-paid-decides-what-counts)).
 
@@ -199,12 +200,12 @@ stateDiagram-v2
   FAILED --> PENDING: member retries
   FAILED --> CHARGED: late capture
   PENDING --> REVERSED: refund
-  ACCRUED --> REVERSED: refund
+  ACCRUED --> REVERSED: refund,<br/>or never held at the close
   FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
   CHARGED --> REVERSED: full refund
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
 
 ### A member who never pays
 

@@ -2,6 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { expect } from "vitest";
 
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { withSerializableRetry } from "../../../lib/db/serializable-retry";
 import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import {
@@ -133,6 +134,54 @@ export const credit = (invoiceId: string, amountPaise: number) =>
       reason: "agreed with the organisation",
     }),
   );
+/** An active owner of the organisation, who hears about its money. */
+export async function ownerOf({ orgId }: Pick<Seat, "orgId">) {
+  const { id: userId } = await prisma.user.create({
+    data: {
+      name: "Owner",
+      email: `o-${randomUUID()}@example.test`,
+      emailVerified: true,
+    },
+  });
+  await prisma.orgMembership.create({
+    data: { organizationId: orgId, userId, role: "OWNER", status: "ACTIVE" },
+  });
+  return userId;
+}
+
+/** What a person's bells say, oldest first. */
+export const bellsOf = async (userId: string) =>
+  (
+    await prisma.notificationOutbox.findMany({
+      where: { recipients: { has: userId } },
+      orderBy: { createdAt: "asc" },
+      select: { payload: true },
+    })
+  ).map(({ payload }) => payload as { title?: string; content?: string });
+
+/** The subjects of the emails staged for a person; this tier renders no body. */
+export const emailsOf = (userId: string) =>
+  prisma.emailOutbox.findMany({
+    where: { deliveryUserId: userId },
+    orderBy: { createdAt: "asc" },
+    select: { subject: true },
+  });
+
+/** The gateway tells us it refunded `paise` of a payment; answers what repeats the same delivery. */
+export async function gatewayRefunds(gatewayPaymentId: string, paise: number) {
+  const refundId = gatewayId("rfnd");
+  const deliver = () =>
+    handleRefundCreated(
+      refundId,
+      `order_${randomUUID()}`,
+      paise,
+      "INR",
+      "processed",
+      gatewayPaymentId,
+    );
+  await deliver();
+  return deliver;
+}
 export const lose = async (gatewayPaymentId: string, paise: number) => {
   const { disputeId } = await opened(gatewayPaymentId, paise / 100);
   await verdict(disputeId, "lost", paise);

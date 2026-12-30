@@ -278,6 +278,7 @@ const SECTION_CASES: {
           amountPaise: 500_000,
         },
       ],
+      creditSent: [],
       currency: "INR",
       issuedAt: AT.toISOString(),
       dueDate: AT.toISOString(),

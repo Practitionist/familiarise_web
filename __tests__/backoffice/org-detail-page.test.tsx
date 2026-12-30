@@ -166,6 +166,7 @@ const SECTIONS: Record<string, unknown> = {
         totalPaise: 1_800_000,
         outstandingPaise: 1_800_000,
         creditTaken: [],
+        creditSent: [],
         currency: "INR",
         issuedAt: LATE.toISOString(),
         dueDate: LATE.toISOString(),

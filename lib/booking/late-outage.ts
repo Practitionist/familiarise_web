@@ -14,6 +14,7 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import {
   quoteBookingRefund,
   requoteWithLateOutages,
+  sessionsRefundedShort,
   type BookingRefundQuoteInput,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
@@ -111,6 +112,31 @@ async function readPlanCancelQuote(
   return row ? planCancelQuoteSchema.parse(row.context) : null;
 }
 
+/**
+ * How many sessions the learner cancelled too late for a full refund; 0 for a plan closed any other way. A session
+ * ruled since then as one that is owed in full is not one of them.
+ */
+export async function sessionsCancelledLate(
+  tx: Pick<Tx, "systemEvent">,
+  appointmentId: string,
+  sessions: readonly PricedSession[],
+): Promise<number> {
+  const cancel = await readPlanCancelQuote(tx, appointmentId);
+  if (!cancel) return 0;
+  const close = { at: new Date(cancel.quote.nowMs), cancel };
+  const owedSince = sessions.filter(
+    (o) =>
+      o.outcome !== null &&
+      isOwedInFull(o.outcome) &&
+      isSettleableVoidVerdict(o) &&
+      pricedAs(o, close) === "void",
+  ).length;
+  return sessionsRefundedShort({
+    ...cancel.quote,
+    outageVoids: cancel.quote.outageVoids + owedSince,
+  });
+}
+
 const RUINED_SELECT = {
   id: true,
   startsAt: true,
@@ -124,6 +150,11 @@ const RUINED_SELECT = {
 type RuinedSession = Prisma.AppointmentOccurrenceGetPayload<{
   select: typeof RUINED_SELECT;
 }>;
+
+type PricedSession = Pick<
+  RuinedSession,
+  "id" | "completionStatus" | "voidedAt" | "outcome" | "outcomeConfirmedAt"
+>;
 
 /** When the plan closed, and the learner's cancel quote when that is what closed it. */
 export interface PlanClose {
@@ -161,7 +192,7 @@ export async function readPlanClose(
  * full share.
  */
 function pricedAs(
-  occ: RuinedSession,
+  occ: PricedSession,
   close: PlanClose,
 ): "void" | "held" | null {
   const { cancel } = close;

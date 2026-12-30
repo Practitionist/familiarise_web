@@ -5,8 +5,8 @@
 import { randomUUID } from "node:crypto";
 import { vi } from "vitest";
 
-const signedIn = vi.hoisted(() => ({ userId: "" }));
-/** The member the charge page sees. */
+const signedIn = vi.hoisted(() => ({ userId: "", adminId: "operator" }));
+/** The member the charge page sees, and the admin our own doors see. */
 export const payer = signedIn;
 
 vi.unmock("../../../lib/payments/operations/booking-refund");
@@ -36,6 +36,9 @@ vi.mock("../../../lib/auth-helpers", () => ({
     org: { id: organizationId, status: "ACTIVE" },
   }),
   requireBackofficeSurface: async () => ({
-    session: { user: { id: "operator", role: "ADMIN" } },
+    session: {
+      user: { id: signedIn.adminId, role: "ADMIN" },
+      session: { createdAt: new Date() },
+    },
   }),
 }));

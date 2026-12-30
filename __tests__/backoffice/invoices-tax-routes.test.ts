@@ -36,6 +36,7 @@ vi.mock("../../lib/payments/billing/invoice-balance", () => ({
       },
     ],
     given: [],
+    sent: [],
   }),
   outstandingPaiseByInvoice: (...args: unknown[]) => mockOutstanding(...args),
 }));

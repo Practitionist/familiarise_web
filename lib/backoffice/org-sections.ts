@@ -106,6 +106,7 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
       totalPaise: Number(row.totalPaise),
       outstandingPaise: owed.get(row.id) ?? 0,
       creditTaken: creditOf(row.id).taken,
+      creditSent: creditOf(row.id).sent,
       currency: SETTLEMENT_CURRENCY,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       dueDate: row.dueDate.toISOString(),

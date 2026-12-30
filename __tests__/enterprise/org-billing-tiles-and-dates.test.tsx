@@ -290,11 +290,11 @@ describe("credit of an earlier invoice on the invoice's page", () => {
     const lines = await openInvoice({
       creditTaken: [use("ACME-0001", 1_180_000)],
     });
-    const total = lines.indexOf("Total₹50,000");
+    const total = lines.indexOf("Total₹50,000.00");
     expect(lines.slice(total, total + 3)).toEqual([
-      "Total₹50,000",
-      "Credit from earlier invoices−₹11,800 from invoice ACME-0001",
-      "To pay₹38,200",
+      "Total₹50,000.00",
+      "Credit from earlier invoices−₹11,800.00 from invoice ACME-0001",
+      "To pay₹38,200.00",
     ]);
     expect(
       screen.getByRole("link", { name: "invoice ACME-0001" }),
@@ -306,8 +306,23 @@ describe("credit of an earlier invoice on the invoice's page", () => {
       outstandingPaise: 6_180_000,
       creditGiven: [use("ACME-0009", 1_180_000)],
     });
-    expect(lines).toContain("Credit already used+₹11,800 on invoice ACME-0009");
-    expect(lines).toContain("To pay₹61,800");
+    expect(lines).toContain(
+      "Credit already used+₹11,800.00 on invoice ACME-0009",
+    );
+    expect(lines).toContain("To pay₹61,800.00");
+  });
+
+  it("says when it was sent back by bank transfer, on a paid invoice too", async () => {
+    const lines = await openInvoice({
+      status: "PAID",
+      creditSent: [
+        { amountPaise: 180_000, reference: "UTR123456", sentOn: "2026-12-28" },
+        { amountPaise: 500_000, reference: "UTR123457", sentOn: "2026-12-29" },
+      ],
+    });
+    expect(lines).toContain(
+      "Credit sent back by bank transfer₹1,800.00 on 28 December 2026, reference UTR123456₹5,000.00 on 29 December 2026, reference UTR123457",
+    );
   });
 });
 

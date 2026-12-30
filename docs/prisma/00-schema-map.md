@@ -1641,7 +1641,7 @@ erDiagram
     Organization ||--o{ CreditNote : "credit notes (Sec 34)"
     PurchaseOrder ||--o{ OrganizationInvoice : "covers invoice"
     OrganizationInvoice ||--o{ CreditNote : "adjusted by"
-    OrganizationInvoice ||--o{ InvoiceCreditUse : "credit used by a later invoice"
+    OrganizationInvoice ||--o{ InvoiceCreditUse : "credit used by a later invoice or sent back"
     Organization ||--o{ OrganizationEarnings : "earns (canHost)"
     Organization ||--o{ OrganizationPayout : "batch payouts"
     Organization ||--o| OrganizationPayoutAccount : "bank account"

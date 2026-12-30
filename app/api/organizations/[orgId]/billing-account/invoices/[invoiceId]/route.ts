@@ -115,9 +115,10 @@ export async function GET(
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
       payment: invoice.payment && withSettlementCurrency(invoice.payment),
       outstandingPaise,
-      // Earlier invoices' credit that paid part of it, and its own credit that paid later ones.
+      // Earlier invoices' credit that paid part of it, its own credit that paid later ones, and what of it was sent back.
       creditTaken: credit.taken,
       creditGiven: credit.given,
+      creditSent: credit.sent,
       lineGroups,
       contractTerm: term,
     },

@@ -30,6 +30,7 @@ import { POST as share } from "@/app/api/admin/refunds/unrecorded-share/route";
 import { POST as closeShare } from "@/app/api/admin/refunds/unrecorded-share/close/route";
 import { POST as liftHold } from "@/app/api/admin/earnings/top-up-hold/route";
 import { POST as feeSent } from "@/app/api/admin/dispute-fee-credits/route";
+import { POST as creditSent } from "@/app/api/admin/invoice-credits/route";
 import { POST as settleReceivable } from "@/app/api/admin/gateway-receivables/route";
 import { POST as deduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
 
@@ -400,6 +401,35 @@ describe("the refunds left for a person", () => {
       rail: "EXPERT",
       payeeId: ROW,
       amountPaise: 354_000,
+      bankReference: "HDFC0001234567",
+      sentOn: "2026-12-02",
+    });
+  });
+
+  it("records the transfer of an organisation's unused credit through its own door", async () => {
+    openNeeds(
+      [
+        need("org-credit", {
+          paymentId: null,
+          orgCredit: {
+            organizationId: ROW,
+            name: "Wipro",
+            amountPaise: 680_000,
+          },
+        }),
+      ],
+      { "POST /api/admin/invoice-credits": {} },
+    );
+    await waitFor(() => expect(screen.getByText("Wipro")).toBeInTheDocument());
+    press("I sent it");
+    type("Bank reference (UTR)", "HDFC0001234567");
+    type("Date you sent it", "2026-12-02");
+    type("Reason", "sent from our bank account");
+    await confirm("I sent ₹6,800.00");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(creditSent).parse(sent()[0].body)).toMatchObject({
+      organizationId: ROW,
+      amountPaise: 680_000,
       bankReference: "HDFC0001234567",
       sentOn: "2026-12-02",
     });

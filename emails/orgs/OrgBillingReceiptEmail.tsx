@@ -13,7 +13,9 @@ export type OrgBillingReceiptKind =
   | "INVOICE_PAID"
   | "WALLET_TOPUP_CONFIRMED"
   | "INVOICE_DUE_AGAIN"
-  | "WALLET_TOPUP_TAKEN_BACK";
+  | "WALLET_TOPUP_TAKEN_BACK"
+  | "INVOICE_REFUNDED_TWICE"
+  | "CREDIT_SENT_BACK";
 
 export interface OrgBillingReceiptEmailProps {
   kind: OrgBillingReceiptKind;
@@ -34,6 +36,9 @@ export interface OrgBillingReceiptEmailProps {
   /** Paid with no money and no earlier credit: its own credit came back from an invoice that was cancelled. */
   creditCameBack?: boolean;
   paysByTransfer?: boolean;
+  /** Where the money of a refund made twice had already gone, after "had already". */
+  refundedAfter?: string;
+  bankReference?: string;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -55,6 +60,10 @@ function billingTitle(
   if (kind === "WALLET_TOPUP_TAKEN_BACK") {
     return "Your bank took back a wallet top-up";
   }
+  if (kind === "INVOICE_REFUNDED_TWICE") {
+    return `We refunded part of invoice${invLabel} twice`;
+  }
+  if (kind === "CREDIT_SENT_BACK") return "We sent your credit back";
   return `Wallet top-up confirmed for ${orgName}`;
 }
 
@@ -64,6 +73,8 @@ const BILLING_CTA_LABELS: Record<OrgBillingReceiptKind, string> = {
   WALLET_TOPUP_CONFIRMED: "View wallet balance",
   INVOICE_DUE_AGAIN: "Pay invoice",
   WALLET_TOPUP_TAKEN_BACK: "Add money",
+  INVOICE_REFUNDED_TWICE: "View invoice",
+  CREDIT_SENT_BACK: "Open your dashboard",
 };
 
 function OrgBillingBody(props: {
@@ -80,6 +91,8 @@ function OrgBillingBody(props: {
   creditPaidAll?: boolean;
   creditCameBack?: boolean;
   paysByTransfer?: boolean;
+  refundedAfter?: string;
+  bankReference?: string;
 }) {
   const credit = `Credit from earlier invoices (${props.creditFrom})`;
   if (props.kind === "INVOICE_ISSUED") {
@@ -139,6 +152,37 @@ function OrgBillingBody(props: {
             {credit} paid the other <strong>{props.creditText}</strong>.
           </>
         ) : null}
+      </Text>
+    );
+  }
+  if (props.kind === "INVOICE_REFUNDED_TWICE") {
+    return (
+      <Text style={paragraph}>
+        By mistake, we refunded <strong>{props.amountText}</strong> that{" "}
+        <strong>{props.orgName}</strong> had paid for invoice
+        {props.invLabel ? <strong>{props.invLabel}</strong> : null}, after that
+        money had already {props.refundedAfter}.
+        {props.owedText ? (
+          <>
+            {" "}
+            So the invoice is due again, and <strong>
+              {props.owedText}
+            </strong>{" "}
+            is left to pay.
+          </>
+        ) : (
+          " Your organisation’s other credit covers it, so you owe nothing."
+        )}
+      </Text>
+    );
+  }
+  if (props.kind === "CREDIT_SENT_BACK") {
+    return (
+      <Text style={paragraph}>
+        We sent <strong>{props.orgName}</strong>{" "}
+        <strong>{props.amountText}</strong> by bank transfer, reference{" "}
+        <strong>{props.bankReference}</strong>. It is credit from its invoices
+        that no next invoice will use.
       </Text>
     );
   }
@@ -203,12 +247,17 @@ export const OrgBillingReceiptEmail = ({
   creditPaidAll = false,
   creditCameBack = false,
   paysByTransfer = false,
+  refundedAfter,
+  bankReference,
   dashboardUrl,
   unsubscribeUrl,
 }: OrgBillingReceiptEmailProps) => {
   const invLabel = invoiceNumber ? ` ${invoiceNumber}` : "";
-  const title = billingTitle(kind, invLabel, orgName);
-  let ctaLabel = BILLING_CTA_LABELS[kind];
+  // Money refunded twice makes the invoice due again, unless other credit covered it.
+  const shownAs =
+    kind === "INVOICE_REFUNDED_TWICE" && owedText ? "INVOICE_DUE_AGAIN" : kind;
+  const title = billingTitle(shownAs, invLabel, orgName);
+  let ctaLabel = BILLING_CTA_LABELS[shownAs];
   if (paysByTransfer) ctaLabel = "See what you owe";
   else if (kind === "INVOICE_ISSUED" && creditPaidAll) {
     ctaLabel = "View invoice";
@@ -232,6 +281,8 @@ export const OrgBillingReceiptEmail = ({
         creditPaidAll={creditPaidAll}
         creditCameBack={creditCameBack}
         paysByTransfer={paysByTransfer}
+        refundedAfter={refundedAfter}
+        bankReference={bankReference}
       />
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>

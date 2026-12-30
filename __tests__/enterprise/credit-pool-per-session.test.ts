@@ -293,6 +293,8 @@ function world(program: Program, parentLeg: "WALLET" | "LICENSE") {
       ),
     },
     overageEvent: {
+      findMany: vi.fn(async () => []),
+      count: vi.fn(async () => 0),
       aggregate: vi.fn(async function () {
         return {
           _sum: {
@@ -413,7 +415,7 @@ describe("a CREDIT_POOL mentorship meters each batch per session", () => {
     ]);
   });
 
-  it("returns exactly the removed sessions' credit on a re-allocation", async () => {
+  it("three gone and one set: it takes over one use, and the other two stay counted until the plan closes", async () => {
     const w = world(
       {
         type: "CREDIT_POOL",
@@ -424,16 +426,11 @@ describe("a CREDIT_POOL mentorship meters each batch per session", () => {
     );
 
     await w.allocate(["occ-1", "occ-2", "occ-3"]);
-    // Three sessions re-placed as one: one is substituted, two are removed.
     await w.allocate(["occ-9"], true);
 
     expect(w.s.meter).toMatchObject({
-      engagementsUsed: 1,
-      consumedPaise: 100_000,
-    });
-    expect(w.s.ledger.at(-1)).toMatchObject({
-      engagementsConsumed: -2,
-      priceAtBookingPaise: -200_000,
+      engagementsUsed: 3,
+      consumedPaise: 300_000,
     });
   });
 });

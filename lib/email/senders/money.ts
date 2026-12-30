@@ -718,6 +718,10 @@ export interface OrgBillingEmailArgs {
   creditTaken?: { invoiceNumber: string; amountPaise: number }[];
   /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
   paysByTransfer?: boolean;
+  /** Where the money of a refund made twice had already gone, after "had already". */
+  refundedAfter?: string;
+  /** The bank's reference of a transfer we made. */
+  bankReference?: string;
   dashboardUrl: string;
 }
 
@@ -737,6 +741,10 @@ function orgBillingSubject(
       return `Invoice${invLabel} is due again for ${orgName}`;
     case "WALLET_TOPUP_TAKEN_BACK":
       return `Your bank took back a wallet top-up for ${orgName}`;
+    case "INVOICE_REFUNDED_TWICE":
+      return `We refunded part of invoice${invLabel} twice for ${orgName}`;
+    case "CREDIT_SENT_BACK":
+      return `We sent ${orgName} its credit back`;
   }
 }
 
@@ -749,7 +757,13 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
   const { receivedPaise } = args;
   const amountText = money(receivedPaise || args.amountPaise, args.currency);
   const invLabel = args.invoiceNumber ? ` ${args.invoiceNumber}` : "";
-  const subject = orgBillingSubject(args.kind, invLabel, args.orgName);
+  const subject = orgBillingSubject(
+    args.kind === "INVOICE_REFUNDED_TWICE" && args.owedPaise
+      ? "INVOICE_DUE_AGAIN"
+      : args.kind,
+    invLabel,
+    args.orgName,
+  );
   const entityRef = args.invoiceId
     ? `orgInvoice:${args.invoiceId}`
     : `org:${args.organizationId}`;
@@ -792,6 +806,8 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
             (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
           creditCameBack: creditPaise === 0 && receivedPaise === 0,
           paysByTransfer: args.paysByTransfer,
+          refundedAfter: args.refundedAfter,
+          bankReference: args.bankReference,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

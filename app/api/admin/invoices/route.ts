@@ -36,7 +36,7 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import {
   readCreditUses,
-  type CreditUse,
+  type CreditOfInvoice,
   outstandingPaiseByInvoice,
 } from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -155,7 +155,7 @@ function orgInvoicePdfUrl(inv: OrgInvoiceRow): string | null {
 function toOrgInvoiceItem(
   inv: OrgInvoiceRow,
   outstandingPaise: number,
-  creditTaken: CreditUse[],
+  credit: Pick<CreditOfInvoice, "taken" | "sent">,
 ): OrgInvoiceListItem {
   return {
     id: inv.id,
@@ -173,7 +173,8 @@ function toOrgInvoiceItem(
     igstPaise: Number(inv.igstPaise),
     totalPaise: Number(inv.totalPaise),
     outstandingPaise,
-    creditTaken,
+    creditTaken: credit.taken,
+    creditSent: credit.sent,
     currency: SETTLEMENT_CURRENCY,
     pdfUrl: orgInvoicePdfUrl(inv),
   };
@@ -189,7 +190,7 @@ async function toOrgInvoiceItems(
     rows.map((inv) => inv.id),
   );
   return rows.map((inv) =>
-    toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0, creditOf(inv.id).taken),
+    toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0, creditOf(inv.id)),
   );
 }
 

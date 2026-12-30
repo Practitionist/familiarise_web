@@ -140,14 +140,17 @@ async function stageOverdueNotices(
   if (owedPaise === 0) return { bells: [], emails: [] };
   const daysLate = daysBetween(inv.dueDate, now);
   const payUrl = overduePayUrl(inv);
-  // Each time the bank takes a payment back the invoice starts over from its first notice, under keys of its own.
+  // Each time a payment goes back the invoice can start over from its first notice, under keys of its own.
   const losses = await tx.dispute.count({
     where: {
       invoiceReceipt: { invoiceId: inv.id },
       deductedAmountPaise: { gt: 0 },
     },
   });
-  const round = losses > 0 ? `:again${losses}` : "";
+  const refunds = await tx.ledgerTransaction.count({
+    where: { invoiceId: inv.id, kind: "INVOICE_REFUND" },
+  });
+  const round = losses + refunds > 0 ? `:again${losses + refunds}` : "";
   const bells = await notifyOrgInvoiceOverdue(
     inv.organizationId,
     {

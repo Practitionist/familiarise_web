@@ -158,6 +158,32 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
   );
 });
 
+it("org money refunded twice, and credit sent back: why, how much, and no word of a pause", async () => {
+  const twice = {
+    kind: "INVOICE_REFUNDED_TWICE",
+    amountText: "₹11,800.00",
+    refundedAfter: "lowered invoice ACME-2026-0009",
+  } as const;
+  const due = await billingWords({ ...twice, owedText: "₹11,800.00" });
+  expect(due).toContain("Invoice ACME-2026-0007 is due again");
+  expect(due).toContain(
+    "By mistake, we refunded ₹11,800.00 that Acme had paid for invoice ACME-2026-0007, after that money had already lowered invoice ACME-2026-0009. So the invoice is due again, and ₹11,800.00 is left to pay.",
+  );
+  expect(due).not.toMatch(/paused/i);
+  expect(await billingWords({ ...twice, owedText: null })).toContain(
+    "Your organisation’s other credit covers it, so you owe nothing.",
+  );
+  expect(
+    await billingWords({
+      kind: "CREDIT_SENT_BACK",
+      amountText: "₹6,800.00",
+      bankReference: "UTR123456",
+    }),
+  ).toContain(
+    "We sent Acme ₹6,800.00 by bank transfer, reference UTR123456. It is credit from its invoices that no next invoice will use.",
+  );
+});
+
 it("org invoice overdue: invoice, amount, reminder number and the pay CTA", async () => {
   const { html, text } = await renderEmail(
     <OrgInvoiceOverdueEmail

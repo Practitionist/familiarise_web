@@ -16,6 +16,7 @@ const mockTx = vi.hoisted(() => ({
   organizationInvoice: { updateMany: vi.fn() },
   // The bank took no payment back.
   dispute: { count: vi.fn(async () => 0) },
+  ledgerTransaction: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};

@@ -22,7 +22,11 @@ import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { walletCredit, walletDebit } from "@/lib/api/organizations/wallet";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
-import { postLedgerTxn, type AccountRef } from "@/lib/payments/ledger/post";
+import {
+  postLedgerTxn,
+  type AccountRef,
+  type Posting,
+} from "@/lib/payments/ledger/post";
 import { overageAccrualKey } from "@/lib/payments/billing/overage-accrual-void";
 import {
   hasBookingJournal,
@@ -824,7 +828,7 @@ async function recordOrgOverageCharge(
       },
     });
   }
-  await tx.overageEvent.create({
+  const { id: overageEventId } = await tx.overageEvent.create({
     data: {
       programAssignmentId,
       bookingUtilizationId: ctx.bookingUtilizationId,
@@ -836,6 +840,15 @@ async function recordOrgOverageCharge(
       chargeStatus: "PENDING",
       // paymentId / invoiceLineItemId / settledAt stamped by the rollup.
     },
+    select: { id: true },
+  });
+  await journalChargeOnBooking(tx, {
+    paymentId,
+    overageEventId,
+    account: { kind: "ORG_RECEIVABLE", organizationId: input.organizationId },
+    surchargePaise,
+    taxPaise,
+    uncarvedPaise: basePaise - carved,
   });
   return null;
 }
@@ -1050,38 +1063,67 @@ async function recordWalletCollectedOrgOverage(
     },
   });
 
-  if (walletOwnerOrgId && (await hasBookingJournal(tx, args.paymentId))) {
-    await postLedgerTxn(tx, {
-      idempotencyKey: `overage-accrual:${overageEvent.id}`,
-      kind: "BOOKING",
+  if (walletOwnerOrgId) {
+    await journalChargeOnBooking(tx, {
       paymentId: args.paymentId,
-      description: "CHARGE_ORG wallet overage surcharge and output GST",
-      postings: [
-        {
-          account: { kind: "WALLET", organizationId: walletOwnerOrgId },
-          direction: "DEBIT",
-          amountPaise: totalSurchargePaise,
-        },
-        {
-          account: { kind: "PLATFORM_FEE" },
-          direction: "CREDIT",
-          amountPaise: args.surchargePaise,
-        },
-        ...(taxPaise > 0
-          ? [
-              {
-                account: { kind: "GST_PAYABLE" as const },
-                direction: "CREDIT" as const,
-                amountPaise: taxPaise,
-              },
-            ]
-          : []),
-      ],
+      overageEventId: overageEvent.id,
+      account: { kind: "WALLET", organizationId: walletOwnerOrgId },
+      surchargePaise: args.surchargePaise,
+      taxPaise,
     });
   }
 
   // Nothing is owed by anyone, so there is no bell to ring.
   return null;
+}
+
+/**
+ * What an extra charge adds to a booking whose journal has posted: the surcharge, its GST, and any part of the price
+ * the booking's own leg no longer held. A booking with no journal yet tallies its legs itself.
+ */
+async function journalChargeOnBooking(
+  tx: Tx,
+  charge: {
+    paymentId: string;
+    overageEventId: string;
+    account: AccountRef;
+    surchargePaise: number;
+    taxPaise: number;
+    uncarvedPaise?: number;
+  },
+): Promise<void> {
+  const { account, surchargePaise, taxPaise, uncarvedPaise = 0 } = charge;
+  const amountPaise = surchargePaise + taxPaise + uncarvedPaise;
+  if (amountPaise <= 0 || !(await hasBookingJournal(tx, charge.paymentId))) {
+    return;
+  }
+  const credits: Posting[] = [
+    {
+      account: { kind: "PLATFORM_FEE" },
+      direction: "CREDIT",
+      amountPaise: surchargePaise,
+    },
+    {
+      account: { kind: "GST_PAYABLE" },
+      direction: "CREDIT",
+      amountPaise: taxPaise,
+    },
+    {
+      account: { kind: "DISCOUNT" },
+      direction: "CREDIT",
+      amountPaise: uncarvedPaise,
+    },
+  ];
+  await postLedgerTxn(tx, {
+    idempotencyKey: `overage-accrual:${charge.overageEventId}`,
+    kind: "BOOKING",
+    paymentId: charge.paymentId,
+    description: "CHARGE_ORG overage surcharge and output GST",
+    postings: [
+      { account, direction: "DEBIT", amountPaise },
+      ...credits.filter((c) => c.amountPaise > 0),
+    ],
+  });
 }
 
 /**

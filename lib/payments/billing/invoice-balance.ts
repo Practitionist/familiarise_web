@@ -1,14 +1,17 @@
 /**
- * Where an organisation's invoices stand: what each still owes, what credit it has left, and which invoices that
- * credit paid. Reads only, so a page can ask without loading what settles an invoice.
+ * Where an organisation's invoices stand: what each still owes, what credit it has left, and where that credit went.
+ * Reads only, so a page can ask without loading what settles an invoice.
  */
+import type { Prisma } from "@prisma/client";
+
+import { INVOICED_FUNDING_SOURCES } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import type { PrismaLike } from "@/lib/prisma";
 
 /**
  * The one place that says where an invoice stands. Per invoice: its total, less issued credit notes, what is left of
- * its receipts and the credit it took from other invoices, plus its own credit that others used. Above zero is still
- * owed; below zero is credit nothing has used yet.
+ * its receipts and the credit it took from other invoices, plus its own credit that others used or a transfer sent
+ * back. Above zero is still owed; below zero is credit nothing has used yet.
  */
 async function readInvoiceBalances(
   db: PrismaLike,
@@ -30,6 +33,19 @@ async function readInvoiceBalances(
     _sum: { totalPaise: true },
   });
   for (const n of notes) add(n.invoiceId, -sumPaise(n._sum.totalPaise));
+  // A gateway refund sent back the GST its commercial note could not reverse, so the invoice asks for none of it.
+  const refundedGst = await db.creditNote.groupBy({
+    by: ["invoiceId"],
+    where: {
+      invoiceId: { in: ids },
+      status: "ISSUED",
+      gatewayRefundId: { not: null },
+    },
+    _sum: { unreversedTaxPaise: true },
+  });
+  for (const n of refundedGst) {
+    add(n.invoiceId, -sumPaise(n._sum.unreversedTaxPaise));
+  }
   const receipts = await db.organizationInvoiceReceipt.groupBy({
     by: ["invoiceId"],
     where: { invoiceId: { in: ids } },
@@ -116,17 +132,76 @@ export const readUnusedCreditPaise = async (
     0,
   );
 
+/** An organisation no next invoice will be made for: it is closed, or its account does not pay by invoice. */
+export const NO_NEXT_INVOICE = {
+  OR: [
+    { status: "DEACTIVATED" },
+    { deletedAt: { not: null } },
+    { billingAccountId: null },
+    { billingAccount: { fundingSource: { notIn: INVOICED_FUNDING_SOURCES } } },
+  ],
+} satisfies Prisma.OrganizationWhereInput;
+
+/** What the organisation still owes on its issued invoices, the earliest due first. */
+export async function readOpenInvoices(
+  db: PrismaLike,
+  organizationId: string,
+): Promise<{ id: string; owedPaise: number }[]> {
+  const open = await db.organizationInvoice.findMany({
+    where: { organizationId, status: { in: ["ISSUED", "OVERDUE"] } },
+    orderBy: [{ dueDate: "asc" }, { id: "asc" }],
+    select: { id: true, totalPaise: true },
+  });
+  const owed = await outstandingPaiseByInvoice(db, open);
+  return open.map(({ id }) => ({ id, owedPaise: owed.get(id) ?? 0 }));
+}
+
+/**
+ * The credit staff send back to an organisation no next invoice will be made for: what is left once its credit has
+ * paid the invoices it still owes.
+ */
+export async function readCreditToSend(
+  db: PrismaLike,
+  organizationId: string,
+): Promise<{ creditPaise: number; owedPaise: number; toSendPaise: number }> {
+  const creditPaise = await readUnusedCreditPaise(db, organizationId);
+  const open = await readOpenInvoices(db, organizationId);
+  const owedPaise = open.reduce((sum, inv) => sum + inv.owedPaise, 0);
+  return {
+    creditPaise,
+    owedPaise,
+    toSendPaise: Math.max(0, creditPaise - owedPaise),
+  };
+}
+
 export interface CreditUse {
   invoiceId: string;
   invoiceNumber: string;
   amountPaise: number;
 }
 
-/** For each invoice: the credit that paid part of it, and its own credit that paid others, oldest first. */
+/** Credit of an invoice that staff sent back by bank transfer. */
+export interface CreditSent {
+  amountPaise: number;
+  reference: string;
+  /** The day staff sent it, `YYYY-MM-DD`. */
+  sentOn: string;
+}
+
+export interface CreditOfInvoice {
+  /** Earlier invoices' credit that paid part of it. */
+  taken: CreditUse[];
+  /** Its own credit that paid others. */
+  given: CreditUse[];
+  /** Its own credit that went back by bank transfer. */
+  sent: CreditSent[];
+}
+
+/** For each invoice: the credit that paid part of it, and where its own credit went, oldest first. */
 export async function readCreditUses(
   db: PrismaLike,
   invoiceIds: string[],
-): Promise<(invoiceId: string) => { taken: CreditUse[]; given: CreditUse[] }> {
+): Promise<(invoiceId: string) => CreditOfInvoice> {
   const named = { select: { id: true, invoiceNumber: true } };
   const uses =
     invoiceIds.length === 0
@@ -144,6 +219,8 @@ export async function readCreditUses(
             amountPaise: true,
             sourceInvoice: named,
             targetInvoice: named,
+            transferReference: true,
+            transferredOn: true,
           },
         });
   // Two uses between the same two invoices read as one line.
@@ -157,16 +234,30 @@ export async function readCreditUses(
     }
     return [...lines.values()];
   };
-  return (invoiceId) => ({
-    taken: perInvoice(
-      uses
-        .filter((u) => u.targetInvoice.id === invoiceId)
-        .map((u) => [u.sourceInvoice, u.amountPaise]),
-    ),
-    given: perInvoice(
-      uses
-        .filter((u) => u.sourceInvoice.id === invoiceId)
-        .map((u) => [u.targetInvoice, u.amountPaise]),
-    ),
-  });
+  return (invoiceId) => {
+    const own = uses.filter((u) => u.sourceInvoice.id === invoiceId);
+    return {
+      taken: perInvoice(
+        uses
+          .filter((u) => u.targetInvoice?.id === invoiceId)
+          .map((u) => [u.sourceInvoice, u.amountPaise]),
+      ),
+      given: perInvoice(
+        own.flatMap((u) =>
+          u.targetInvoice ? [[u.targetInvoice, u.amountPaise]] : [],
+        ),
+      ),
+      sent: own.flatMap(({ amountPaise, transferReference, transferredOn }) =>
+        transferReference && transferredOn
+          ? [
+              {
+                amountPaise,
+                reference: transferReference,
+                sentOn: transferredOn.toISOString().slice(0, 10),
+              },
+            ]
+          : [],
+      ),
+    };
+  };
 }

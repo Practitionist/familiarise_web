@@ -119,11 +119,15 @@ export const AUDIT_ACTIONS = {
     INVOICE_RECEIPT_RECORDED: "INVOICE_RECEIPT_RECORDED",
     // Unused credit of earlier invoices paid part or all of a new one.
     INVOICE_CREDIT_USED: "INVOICE_CREDIT_USED",
+    // Staff sent credit no next invoice will use back by bank transfer.
+    INVOICE_CREDIT_SENT: "INVOICE_CREDIT_SENT",
     INVOICE_CANCELLED: "INVOICE_CANCELLED",
     INVOICE_VOIDED: "INVOICE_VOIDED",
     INVOICE_REFUNDED: "INVOICE_REFUNDED",
     // The bank took back an invoice payment on a lost dispute, so it is due again.
     INVOICE_PAYMENT_TAKEN_BACK: "INVOICE_PAYMENT_TAKEN_BACK",
+    // A gateway refund returned money that had already gone back as credit, so it is due again.
+    INVOICE_REFUNDED_TWICE: "INVOICE_REFUNDED_TWICE",
     REFUND_DENIED: "REFUND_DENIED",
     // Emitted by the consolidated-invoice rollup cron when a parent org
     // rolls up its child orgs' unpaid invoices into a single parent

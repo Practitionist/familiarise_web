@@ -1232,6 +1232,22 @@ Nothing is renamed. `outstandingPaise` keeps its name and now also leaves out wh
 
 In the database, `InvoiceCreditUse` is new.
 
+### 6.48 Credit sent back, and money refunded twice (`claude/credit-follow-ups`)
+
+Nothing is renamed. A `creditSent` entry is `{ amountPaise, reference, sentOn }`, with `sentOn` as `YYYY-MM-DD`.
+
+| Route                                                                 | Dir  | Old                                                                           | New                                                                                                                                         |
+| --------------------------------------------------------------------- | ---- | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `PATCH /api/bookings/mentorships/[mentorshipId]/allocate`             | res  | 500 when the organisation's wallet could not pay for a session past its limit | 402 `ORGANISATION_PAYMENT_FAILED` with a sentence for the expert                                                                            |
+| `GET /api/organizations/[orgId]/billing-account/invoices/[invoiceId]` | res  | absent                                                                        | `creditSent`: its own credit that went back by bank transfer                                                                                |
+| `GET /api/admin/invoices?scope=b2b`                                   | res  | absent                                                                        | `creditSent` on each row                                                                                                                    |
+| `GET /api/admin/organizations/[orgId]/sections/invoices`              | res  | absent                                                                        | `creditSent` on each row                                                                                                                    |
+| `GET /api/admin/refunds/needs-human`                                  | res  | absent                                                                        | kind `org-credit`, with `orgCredit: { organizationId, name, amountPaise }`                                                                  |
+| `POST /api/admin/invoice-credits`                                     | both | absent                                                                        | new: records the transfer; answers `{ status, amountPaise, toSendPaise }`, or 409 `NOTHING_TO_SEND`, `EXCEEDS_CREDIT` or `REFERENCE_REUSED` |
+| `GET /api/organizations/[orgId]/billing`                              | res  | `disputePause` named any invoice due again after money went back              | only one whose payment the bank took back                                                                                                   |
+
+In the database, `InvoiceCreditUse.targetInvoiceId` is nullable, and `transferReference` and `transferredOn` are new. A row has exactly one of the two.
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

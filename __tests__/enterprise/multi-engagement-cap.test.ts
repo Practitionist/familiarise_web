@@ -52,6 +52,7 @@ type MockTx = {
     findMany: Mock;
   };
   overageEvent: {
+    count: Mock;
     findMany: Mock;
     updateMany: Mock;
   };
@@ -106,6 +107,7 @@ function makeTx(opts: {
       findMany: vi.fn().mockResolvedValue([]),
     },
     overageEvent: {
+      count: vi.fn().mockResolvedValue(0),
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
@@ -354,7 +356,7 @@ function withLedger(
 }
 
 describe("reverseBookingUtilization — refund cap reversal (full + partial)", () => {
-  it("default (no engagementsToReverse) reverses the full count + stamps reversedAt", async () => {
+  it("with no refund share it reverses the full count + stamps reversedAt", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
     tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
@@ -409,7 +411,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     withLedger(tx, { engagements: 8, pricePaise: 200_000 });
     const result = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-class-partial",
-      engagementsToReverse: 4, // caller computed Math.round(8 * 0.5)
+      refundRatio: { refundAmountPaise: 100_000, paymentAmountPaise: 200_000 },
       reason: "Partial refund (100000/200000)",
     });
     expect(result).toEqual({
@@ -453,7 +455,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     // Caller wants to reverse 5 more (the remaining 62.5%)
     const result = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-class-2nd-partial",
-      engagementsToReverse: 5,
+      refundRatio: { refundAmountPaise: 125_000, paymentAmountPaise: 200_000 },
     });
     expect(result).toEqual({
       reversed: true,
@@ -467,7 +469,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     );
   });
 
-  it("partial reversal clamps to remaining: caller asks for 10, only 2 remain → reverses 2", async () => {
+  it("partial reversal clamps to remaining: a refund of 6 of 8, only 2 remain → reverses 2", async () => {
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
     tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
@@ -482,7 +484,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     ]);
     const result = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-clamp",
-      engagementsToReverse: 10, // caller over-asks; helper clamps
+      refundRatio: { refundAmountPaise: 150_000, paymentAmountPaise: 200_000 },
     });
     expect(result.engagementsReversed).toBe(2);
     expect(result.fullyReversed).toBe(true);
@@ -520,26 +522,6 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     });
     expect(result.reversed).toBe(false);
     expect(result.fullyReversed).toBe(false);
-  });
-
-  it("zero / negative engagementsToReverse: no-op, no DB writes", async () => {
-    const tx = makeTx({ cap: 10, behavior: "BLOCK" });
-    tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
-      programAssignmentId: "asg-1",
-      engagementsConsumed: 8,
-      priceAtBookingPaise: 200_000,
-      wasOverage: false,
-      reversedAt: null,
-      programAssignment: { orgMembershipId: "mem-1" },
-    });
-    withLedger(tx, { engagements: 8, pricePaise: 200_000 });
-    const result = await reverseBookingUtilization(tx as never, {
-      paymentId: "pay-zero",
-      engagementsToReverse: 0,
-    });
-    expect(result.reversed).toBe(false);
-    expect(tx.programAssignment.updateMany).not.toHaveBeenCalled();
-    expect(tx.usageLedgerEntry.create).not.toHaveBeenCalled();
   });
 
   // #1372 — every case above meters ENGAGEMENTS. A CREDIT_POOL program meters
@@ -625,7 +607,6 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
 
     const result = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-refund-ratio",
-      engagementsToReverse: 1,
       refundRatio: { refundAmountPaise: 75_000, paymentAmountPaise: 200_000 },
       reason: "Partial refund",
     });
@@ -664,7 +645,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     // First partial: 4 of 8 — overageCount should NOT decrement
     const partial = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-overage",
-      engagementsToReverse: 4,
+      refundRatio: { refundAmountPaise: 100_000, paymentAmountPaise: 200_000 },
     });
     expect(partial.fullyReversed).toBe(false);
     expect(tx.programAssignment.updateMany).toHaveBeenLastCalledWith(
@@ -680,7 +661,7 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     ]);
     const final = await reverseBookingUtilization(tx as never, {
       paymentId: "pay-overage",
-      engagementsToReverse: 4,
+      refundRatio: { refundAmountPaise: 100_000, paymentAmountPaise: 200_000 },
     });
     expect(final.fullyReversed).toBe(true);
     expect(tx.programAssignment.updateMany).toHaveBeenLastCalledWith(
