@@ -373,6 +373,8 @@ export interface PlanPricing {
   takingOff: (sessions: number, lostId?: string) => PriceBeside;
   /** What `voids` lost sessions of a running plan add at its end, beside those already gone from it; `lostId` is not counted. */
   lostAtEnd: (voids: number, lostId?: string) => PriceBeside;
+  /** All that goes back to members once `sessions` more are off a running plan for good, or once it has closed. */
+  memberOnceOff: (sessions: number) => Promise<MemberReturn[]>;
   /** Each member payment that gets money back, and how much. */
   memberReturns: (parts: readonly number[]) => MemberReturn[];
 }
@@ -410,6 +412,7 @@ export async function planPricing(
       atClose: async () => NO_EXTRAS,
       takingOff: none,
       lostAtEnd: none,
+      memberOnceOff: async () => [],
       memberReturns: () => [],
     };
   }
@@ -421,8 +424,23 @@ export async function planPricing(
         .filter((s) => s.id !== exceptId && holdsPlanWeek(s))
         .map((s) => s.id),
     );
+  const memberReturns = (parts: readonly number[]) =>
+    payers.charges.flatMap(({ charge }, i) =>
+      charge.paymentId && parts[i] > 0
+        ? [{ paymentId: charge.paymentId, paise: parts[i] }]
+        : [],
+    );
+  const runs = LIVE_MENTORSHIP_STATUSES.some(
+    (status) => status === booking.payment.appointment?.mentorship?.status,
+  );
   return {
     salePaise: payers.salePaise,
+    memberOnceOff: async (sessions) => {
+      const { returnedBps } = runs
+        ? givenBackWhileRunning(booking, sessions)
+        : await givenBackAtClose(tx, booking);
+      return memberReturns(shareOf(returnedBps).memberParts);
+    },
     atClose: async (readAs) =>
       shareOf((await givenBackAtClose(tx, booking, readAs)).returnedBps),
     takingOff: (sessions, lostId) =>
@@ -439,12 +457,7 @@ export async function planPricing(
         shareOf(returnedShares(other, [])),
       );
     },
-    memberReturns: (parts) =>
-      payers.charges.flatMap(({ charge }, i) =>
-        charge.paymentId && parts[i] > 0
-          ? [{ paymentId: charge.paymentId, paise: parts[i] }]
-          : [],
-      ),
+    memberReturns,
   };
 }
 

@@ -37,11 +37,23 @@ The doors, and what each one counts:
 
 ## What is already committed on a payment
 
-Every door asks one reader (`readCommittedRefunds` in the same file): live refunds and approved support remedies, plus what is decided but not sent, which is an owed refund, the shares of missed sessions the 14-day job still sends, and a plan's end share. `chargeOn` then adds the new refund without counting money twice: a support refund that is not goodwill pays what is owed first, a platform cancel or a seat removal pays everything still due itself, and no sum passes what was paid. For example, on a ₹16,000 class of eight sessions a staff member cancels sessions 3 and 4 (₹2,000 each); a third would take that payment to ₹6,000 and answers `ADMIN_REQUIRED`. What a member paid for a session past their sponsor organisation's limit is a payment of its own, judged the same way: with ₹1,677.00 of it returned already, ₹3,354.00 more comes to ₹5,031.00, so an admin decides.
+Every door asks one reader (`readCommittedRefunds` in the same file): live refunds and approved support remedies, plus what is decided but not sent, which is an owed refund, the shares of missed sessions the 14-day job still sends, and a plan's end share. `chargeOn` then adds the new refund without counting money twice: a support refund that is not goodwill pays what is owed first, a platform cancel or a seat removal pays everything still due itself, and no sum passes what was paid. For example, on a ₹16,000 class of eight sessions a staff member cancels sessions 3 and 4 (₹2,000 each); a third would take that payment to ₹6,000 and answers `ADMIN_REQUIRED`.
 
 One session is refunded once, so all of a member's decisions on it count as one, at the largest figure: repeating a decision, or changing a cut-short session to expert absent, adds nothing. Turning a void back to held does not give the room back. The refusal comes before anything is written: no outcome, no booking change and no notice. `GET /api/admin/sessions/[occurrenceId]/refund?decision=…` gives the dialogs the amount and the refusal beforehand.
 
 A credit restoration counts at its credit value. A credit-funded payment (one paid with referral credit and no card money) has no cash to refund, so a refund of it restores the credit instead. For the per-payment limit and the rolling limit, the remedy is counted at the credit still in use on that payment (`remedyValuePaise` in `lib/support/case-actions.ts`, using `creditStillUsedPaise`), not at the cash amount, which is nothing on a payment that carried no card money. For example, a staff approval that restores ₹6,000 (600,000 paise) of referral credit is over the ₹5,000 per-payment limit and answers `ADMIN_REQUIRED`.
+
+## A member's own payment for a session past the limit
+
+A refund of a booking that a sponsor organisation (it pays for its members) pays for can also give money back on the card of a member who paid for a session past the limit. That is a payment of its own, so every door above judges it by itself (`chargesWithMembers`): what it already gave back, what is owed on it, and the new part. The sponsor's payment keeps its own count. The rolling limit takes both amounts.
+
+| A staff member                                                  | Sponsor gets | Member gets | Answer           |
+| --------------------------------------------------------------- | ------------ | ----------- | ---------------- |
+| takes one unheld session off a mentorship                       | ₹540.00      | ₹3,354.00   | Sent             |
+| takes two off, both past the limit and on one member payment    | ₹1,080.00    | ₹6,708.00   | `ADMIN_REQUIRED` |
+| rules one missed, after ₹1,677.00 went back on the same payment | ₹540.00      | ₹3,354.00   | `ADMIN_REQUIRED` |
+
+In the last row ₹1,677.00 and ₹3,354.00 come to ₹5,031.00. The refund review dialog names the member's part and says why it cannot be sent.
 
 ## The price is checked again before it is written
 
@@ -67,7 +79,7 @@ An admin is not capped, and may execute a remedy they recommended themselves. Fo
 - `lib/backoffice/session-refund-charges.ts`: what a session decision can refund, and what is committed on a payment.
 - `lib/backoffice/session-refund-limit.ts`, `staff-refund-reservation.ts` and `seat-removal-limit.ts`: the lock, the check and the reservation around each door.
 - `lib/booking/platform-cancel.ts`: what a platform cancel gives back, per payment.
-- Tests: `__tests__/db/backoffice/staff-session-refund-limit.db.test.ts`, `__tests__/db/backoffice/staff-platform-cancel-limit.db.test.ts`, `__tests__/db/backoffice/staff-refund-one-payment.db.test.ts`, `__tests__/db/booking/staff-seat-removal-limit.db.test.ts`, `__tests__/backoffice/support-money-doors.test.ts`.
+- Tests: `__tests__/db/enterprise/member-part-staff-limit.db.test.ts`, `__tests__/db/backoffice/staff-session-refund-limit.db.test.ts`, `__tests__/db/backoffice/staff-platform-cancel-limit.db.test.ts`, `__tests__/db/backoffice/staff-refund-one-payment.db.test.ts`, `__tests__/db/booking/staff-seat-removal-limit.db.test.ts`, `__tests__/backoffice/support-money-doors.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

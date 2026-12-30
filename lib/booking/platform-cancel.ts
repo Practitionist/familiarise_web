@@ -7,7 +7,7 @@
 
 import { NextResponse } from "next/server";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   resolveBookingRefundContext,
@@ -15,6 +15,11 @@ import {
 } from "@/lib/booking/cancellation-scope";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
+import { paymentsWithPaidCharges } from "@/lib/payments/billing/member-charge-return";
+import {
+  type MemberReturn,
+  planPricing,
+} from "@/lib/payments/billing/plan-payers-read";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   classSeriesLedgers,
@@ -23,6 +28,7 @@ import {
 import {
   chargeOn,
   readBookingCommittedRefunds,
+  refundCharges,
 } from "@/lib/backoffice/session-refund-charges";
 import type { RefundCharge } from "@/lib/support/money-policy";
 
@@ -151,10 +157,43 @@ export async function platformCancelCharges(
   const committed = await prisma.$transaction((tx) =>
     readBookingCommittedRefunds(tx, appointmentId),
   );
-  return returns.map(({ paymentId, newPaise }) => {
+  const withPaidCharges = await paymentsWithPaidCharges(
+    prisma,
+    await prisma.payment.findMany({
+      where: { id: { in: returns.map((r) => r.paymentId) } },
+      select: { id: true, organizationId: true },
+    }),
+  );
+  const charges: RefundCharge[] = [];
+  for (const { paymentId, newPaise } of returns) {
     const on = committed.get(paymentId);
-    return on
-      ? chargeOn(paymentId, on, newPaise, "all")
-      : { paymentId, newPaise, priorPaise: 0 };
+    if (!on) charges.push({ paymentId, newPaise, priorPaise: 0 });
+    else if (!withPaidCharges.has(paymentId)) {
+      charges.push(chargeOn(paymentId, on, newPaise, "all"));
+    } else {
+      charges.push(
+        ...(await prisma.$transaction(async (tx) =>
+          refundCharges(
+            tx,
+            { paymentId, newPaise, pays: "all" },
+            { on, member: await planMembersPart(tx, paymentId) },
+          ),
+        )),
+      );
+    }
+  }
+  return charges;
+}
+
+/** What our cancel of a running mentorship gives its members back for the sessions past the limit it leaves unheld; none on any other booking. */
+async function planMembersPart(
+  tx: Tx,
+  paymentId: string,
+): Promise<MemberReturn[]> {
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { id: true, amountPaise: true, organizationId: true },
   });
+  const pricing = await planPricing(tx, payment);
+  return pricing.memberReturns((await pricing.atClose()).memberParts);
 }

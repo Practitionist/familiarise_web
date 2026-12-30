@@ -34,6 +34,7 @@ import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import {
   chargeOn,
   readCommittedRefunds,
+  refundCharges,
 } from "@/lib/backoffice/session-refund-charges";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
 import {
@@ -60,12 +61,17 @@ import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-retu
 import { isUniqueViolation } from "@/lib/db/pg-errors";
 import {
   assertBoundedRefund,
+  type RefundCharge,
   SUPPORT_REFUND_SEND_GRACE_MS,
 } from "./money-policy";
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
 import { deliveringPartiesByAppointment } from "./evidence-parties";
 import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
-import { sessionCountShares } from "@/lib/payments/billing/plan-payers-read";
+import {
+  planPricing,
+  sessionCountShares,
+} from "@/lib/payments/billing/plan-payers-read";
+import { refundTotalPaise } from "@/lib/backoffice/staff-refund-reservation";
 import {
   planRefundBasis,
   removePlanSessions,
@@ -619,18 +625,14 @@ export async function quoteCaseRefund(
     paymentId: string;
     amountPaise?: number | bigint;
     purpose?: RefundPurpose | null;
+    sessionsRemoved?: number | null;
+    isApproved?: boolean | null;
   },
 ) {
   const payment = await linkedPayment(tx, caseId, recommendation.paymentId);
   // A refund that is not goodwill pays what the payment owes first, so that part is not added again.
-  const { priorPaise: committedPaise } = chargeOn(
-    payment.id,
-    await readCommittedRefunds(tx, payment.id, {
-      excludeRecommendationId: recommendation.id,
-    }),
-    Number(recommendation.amountPaise ?? 0),
-    recommendation.purpose === "GOODWILL" ? "none" : "owed",
-  );
+  const [{ priorPaise: committedPaise }, ...memberCharges] =
+    await caseRefundCharges(tx, payment, recommendation);
   const others = await tx.supportFinancialRecommendation.findMany({
     where: {
       paymentId: recommendation.paymentId,
@@ -660,11 +662,42 @@ export async function quoteCaseRefund(
         unrefundedPaise,
     ),
     committedPaise,
+    /** What it also gives back on a member's own payments for sessions past the limit. */
+    memberCharges,
     rail: fundingRailForIntent(payment.paymentIntent),
     blocked,
     note:
       !blocked && isDiscountFreeBooking(payment) ? DISCOUNT_FREE_NOTE : null,
   };
+}
+
+/** What a remedy gives back in cash, on its booking's payment first and then on each payment of a member's beside it. */
+async function caseRefundCharges(
+  tx: Tx,
+  payment: { id: string; amountPaise: number; organizationId: string | null },
+  recommendation: Parameters<typeof quoteCaseRefund>[2],
+): Promise<RefundCharge[]> {
+  const { sessionsRemoved, isApproved, purpose } = recommendation;
+  const on = await readCommittedRefunds(tx, payment.id, {
+    excludeRecommendationId: recommendation.id,
+  });
+  const newPaise = Number(recommendation.amountPaise ?? 0);
+  const isGoodwill = purpose === "GOODWILL";
+  const pays = isGoodwill ? "none" : "owed";
+  if (!payment.organizationId || newPaise <= 0) {
+    return [chargeOn(payment.id, on, newPaise, pays)];
+  }
+  // An approval took its sessions off the plan already, so a retry returns what is off it now.
+  const member = sessionsRemoved
+    ? await (
+        await planPricing(tx, payment)
+      ).memberOnceOff(isApproved ? 0 : sessionsRemoved)
+    : [];
+  return refundCharges(
+    tx,
+    { paymentId: payment.id, newPaise, pays },
+    { on, isGoodwill, member },
+  );
 }
 
 /**
@@ -694,6 +727,8 @@ async function assertRefundExecutable(
     paymentId: string;
     amountPaise: number | bigint;
     purpose: RefundPurpose | null;
+    sessionsRemoved: number | null;
+    isApproved: boolean | null;
     proposedById: string;
   },
   input: { expectedRefundablePaise?: number; confirm?: string },
@@ -728,19 +763,21 @@ async function assertRefundExecutable(
       newPaise: await remedyValuePaise(tx, quote.rail, recommendation),
       priorPaise: quote.committedPaise,
     },
+    ...quote.memberCharges,
   ]);
 }
 
 /**
  * The refund door's precheck and reservation: an unknown or already decided recommendation,
- * a blocked payment or a staff limit refuses here; otherwise the paise an approval would move (0 for none).
+ * a blocked payment or a staff limit refuses here; otherwise the paise an approval would move (0 for none), and what
+ * it gives a member back beside them.
  */
 export async function assertCaseRefundReviewable(
   tx: Tx,
   caseId: string,
   actor: CaseActor,
   input: { recommendationId: string; approve: boolean },
-): Promise<number> {
+): Promise<{ paise: number; memberPaise: number }> {
   const recommendation = await tx.supportFinancialRecommendation.findFirst({
     where: { id: input.recommendationId, caseId },
     include: { refund: { select: { status: true } } },
@@ -755,7 +792,9 @@ export async function assertCaseRefundReviewable(
       "ALREADY_DECIDED",
       "This recommendation already has a decision.",
     );
-  if (!input.approve || isLiveRefund(recommendation.refund)) return 0;
+  if (!input.approve || isLiveRefund(recommendation.refund)) {
+    return { paise: 0, memberPaise: 0 };
+  }
   const quote = await quoteCaseRefund(tx, caseId, recommendation);
   if (quote.blocked)
     throw new CaseActionError(quote.blocked.code, `${quote.blocked.reason}.`);
@@ -766,8 +805,12 @@ export async function assertCaseRefundReviewable(
       newPaise,
       priorPaise: quote.committedPaise,
     },
+    ...quote.memberCharges,
   ]);
-  return newPaise;
+  return {
+    paise: newPaise,
+    memberPaise: refundTotalPaise(quote.memberCharges),
+  };
 }
 
 type ActionInput<Action extends CaseAction["action"]> = Extract<
@@ -1800,6 +1843,8 @@ async function claimRefundRetry(
     paymentId: string;
     amountPaise: number | bigint;
     purpose: RefundPurpose | null;
+    sessionsRemoved: number | null;
+    isApproved: boolean | null;
     proposedById: string;
   },
   input: ActionInput<"REVIEW_REFUND">,

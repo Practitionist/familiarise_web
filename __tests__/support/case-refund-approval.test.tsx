@@ -76,6 +76,7 @@ let preview = {
   blockedReason: null as string | null,
   note: null as string | null,
   committedPaise: 0,
+  memberCharges: [] as { newPaise: number; priorPaise: number }[],
   roomLeftPaise: null as number | null,
   purpose: null as string | null,
   sessionsRemoved: null as number | null,
@@ -104,6 +105,7 @@ beforeEach(() => {
     blockedReason: null,
     note: null,
     committedPaise: 0,
+    memberCharges: [],
     roomLeftPaise: null,
     purpose: null,
     sessionsRemoved: null,
@@ -211,6 +213,27 @@ it("explains a 100% discount booking's ₹0 ending and lets it be confirmed", as
   expect(
     screen.getByRole("button", { name: "Confirm refund review" }),
   ).toBeEnabled();
+  client.clear();
+});
+
+it("names what goes back to the member's own card, and blocks staff when that payment passes the limit", async () => {
+  preview.amountPaise = 54_000;
+  preview.memberCharges = [{ newPaise: 335_400, priorPaise: 167_700 }];
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  await screen.findByRole("alertdialog", {
+    name: "Review refund to Meera Iyer",
+  });
+  expect(
+    screen.getByText(/₹3,354\.00 the learner paid .* goes back to their card/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/past your ₹5,000(\.00)? limit/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeDisabled();
   client.clear();
 });
 

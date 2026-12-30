@@ -7,8 +7,12 @@ import {
 import { SEAT_REMOVAL_ACTION } from "@/lib/support/staff-refund-limits";
 import { recordOpsAction, type OpsActor } from "./ops-action-log";
 import { NO_REASON_GIVEN } from "./ops-reason";
-import { chargeOn, readCommittedRefunds } from "./session-refund-charges";
-import { inDecisionWords, moneyActorOf } from "./staff-refund-reservation";
+import { readCommittedRefunds, refundCharges } from "./session-refund-charges";
+import {
+  inDecisionWords,
+  moneyActorOf,
+  refundTotalPaise,
+} from "./staff-refund-reservation";
 
 type AuthorizeRefund = NonNullable<
   Parameters<typeof leaveEventSeat>[0]["authorizeRefund"]
@@ -36,9 +40,12 @@ export async function removeWithinStaffLimit<T>(
     return await remove(async (tx, refund) => {
       const { paymentId, participantId, amountPaise } = refund;
       const committed = await readCommittedRefunds(tx, paymentId);
-      await assertBoundedRefund(tx, staff, [
-        chargeOn(paymentId, committed, amountPaise, "all"),
-      ]).catch((error: unknown) => {
+      const charges = await refundCharges(
+        tx,
+        { paymentId, newPaise: amountPaise, pays: "all" },
+        { on: committed },
+      );
+      await assertBoundedRefund(tx, staff, charges).catch((error: unknown) => {
         throw inDecisionWords(error);
       });
       await recordOpsAction(tx, {
@@ -49,7 +56,7 @@ export async function removeWithinStaffLimit<T>(
         targetKind: "AppointmentParticipant",
         targetId: participantId,
         reason: NO_REASON_GIVEN,
-        after: { paymentId, reservedPaise: amountPaise },
+        after: { paymentId, reservedPaise: refundTotalPaise(charges) },
       });
     });
   } finally {

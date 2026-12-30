@@ -33,6 +33,7 @@ import {
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import type { MemberReturn } from "@/lib/payments/billing/plan-payers-read";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -170,12 +171,17 @@ export async function quoteMemberPart(
 }
 
 /** What {@link returnMemberShares}, or the refund of everything, would give back of the member's charges, writing nothing. */
-async function quoteMemberShares(
+export async function quoteMemberShares(
   tx: Pick<Tx, "overageEvent">,
   parentPaymentId: string,
   refund: { beforePaise: number; afterPaise: number },
-): Promise<MemberPart> {
-  const quote = { refundPaise: 0, cancelledPaise: 0 };
+): Promise<MemberPart & { returns: MemberReturn[] }> {
+  const quote = {
+    refundPaise: 0,
+    cancelledPaise: 0,
+    /** {@link refundPaise}, by the member's payment it goes back on. */
+    returns: [] as MemberReturn[],
+  };
   if (refund.afterPaise >= refund.beforePaise) return quote;
   const charges = await tx.overageEvent.findMany({
     relationLoadStrategy: "join",
@@ -185,7 +191,9 @@ async function quoteMemberShares(
       surchargePaise: true,
       marginalPaise: true,
       chargeStatus: true,
-      payment: { select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT } },
+      payment: {
+        select: { id: true, amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+      },
     },
   });
   for (const { payment, ...charge } of charges) {
@@ -197,7 +205,7 @@ async function quoteMemberShares(
     ].reduce((sum, paise) => sum + refundedPartPaise(paise, refund), 0);
     if (charge.chargeStatus !== "CHARGED") quote.cancelledPaise += part;
     else if (payment) {
-      quote.refundPaise += Math.max(
+      const paise = Math.max(
         0,
         Math.min(
           part,
@@ -205,9 +213,29 @@ async function quoteMemberShares(
             (marginalPaise - part),
         ),
       );
+      quote.refundPaise += paise;
+      if (paise > 0) quote.returns.push({ paymentId: payment.id, paise });
     }
   }
   return quote;
+}
+
+/** Those of a booking's payments whose member paid for a session past the limit, so that a refund can give money back beside them. */
+export async function paymentsWithPaidCharges(
+  tx: Pick<Tx, "overageEvent">,
+  payments: readonly { id: string; organizationId: string | null }[],
+): Promise<ReadonlySet<string>> {
+  const ids = payments.flatMap((p) => (p.organizationId ? [p.id] : []));
+  if (ids.length === 0) return new Set();
+  const charges = await tx.overageEvent.findMany({
+    where: {
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: "CHARGED",
+      bookingUtilization: { paymentId: { in: ids } },
+    },
+    select: { bookingUtilization: { select: { paymentId: true } } },
+  });
+  return new Set(charges.map((c) => c.bookingUtilization.paymentId));
 }
 
 /** A member's charges that still stand on a booking, paid or not. */

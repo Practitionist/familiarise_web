@@ -110,9 +110,11 @@ vi.mock("../../lib/support/case-actions", async () => {
           "Recommendation not found.",
           404,
         );
-      if (!body.approve) return;
+      const nothing = { paise: 0, memberPaise: 0 };
+      if (!body.approve) return nothing;
       if (actor.role === "STAFF" && mockState.recommendationAmount > 500_000)
         throw new OpsRefusal("ADMIN_REQUIRED", "Needs an admin.", 403);
+      return nothing;
     },
     performCaseAction: async (...args: unknown[]) => {
       mockRefundReviews(...args);

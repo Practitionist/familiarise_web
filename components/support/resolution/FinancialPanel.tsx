@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { refundDetailLines } from "@/lib/appointments/payment-display";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
 import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
@@ -82,6 +83,10 @@ const Preview = z.object({
     /** Plain copy for a remedy that moves no money, e.g. a 100% discount booking. */
     note: z.string().nullable(),
     committedPaise: z.number(),
+    /** What it also gives back on each payment a member made for a session past the limit. */
+    memberCharges: z.array(
+      z.object({ newPaise: z.number(), priorPaise: z.number() }),
+    ),
     /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
     roomLeftPaise: z.number().nullable(),
     /** What a money-only refund on a plan is for; null on any other. */
@@ -286,16 +291,22 @@ function ReviewDialog({
     preview.blockedReason === null &&
     (preview.rail === "CREDITS" ||
       preview.amountPaise >= preview.refundablePaise);
+  const memberCharges = preview?.memberCharges ?? [];
+  const memberPaise = memberCharges.reduce((sum, c) => sum + c.newPaise, 0);
+  // Each payment is held to the limit by itself.
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
-    preview.committedPaise + preview.amountPaise > limitPaise;
-  // The cash amount against the staff rolling room; the approval refuses above it.
+    [
+      preview.committedPaise + preview.amountPaise,
+      ...memberCharges.map((c) => c.priorPaise + c.newPaise),
+    ].some((paise) => paise > limitPaise);
+  // All the cash it sends against the staff rolling room; the approval refuses above it.
   const roomLeftPaise = preview?.roomLeftPaise ?? null;
   const overRoom =
     preview !== null &&
     roomLeftPaise !== null &&
-    preview.amountPaise > roomLeftPaise;
+    preview.amountPaise + memberPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
@@ -330,6 +341,14 @@ function ReviewDialog({
             This gives back everything left, so it ends what they booked: a 1:1,
             mentorship or trial with sessions still to come is cancelled, and a
             class or webinar place is taken away.
+          </p>
+        )}
+        {memberPaise > 0 && (
+          <p className="text-sm">
+            {refundDetailLines({
+              currency: "INR",
+              memberRefundPaise: memberPaise,
+            }).trim()}
           </p>
         )}
         {preview !== null && preview.committedPaise > 0 && (
