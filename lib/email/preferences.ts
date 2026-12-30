@@ -116,7 +116,7 @@ async function fetchUsers(ids: string[], db: UserReader): Promise<UserRow[]> {
   });
 }
 
-const mailZone = (userTimezone: string | null | undefined): string =>
+export const mailZone = (userTimezone: string | null | undefined): string =>
   resolveViewerZone({
     userTimezone,
     fallbackZone: DEFAULT_NOTIFICATION_TIMEZONE,

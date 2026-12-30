@@ -180,6 +180,11 @@ export const singleUseTokensOf = (user: { id: string; email: string }) => ({
   ],
 });
 
+/** Every verification row that belongs to the account; those with more than its id start with it. */
+export const verificationsOf = (userId: string) => ({
+  OR: [{ value: userId }, { value: { startsWith: `${userId}:` } }],
+});
+
 /**
  * After a reset or change: every outstanding single-use token bound to the
  * user (other reset links, pending 2FA challenges, emailed codes) dies, and

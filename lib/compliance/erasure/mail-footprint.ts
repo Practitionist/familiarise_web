@@ -91,7 +91,12 @@ export async function scrubMailFootprintTx(
   const email = normaliseEmail(input.email);
   const sameAddress = equalsIgnoringCase(email);
   const theirs = {
-    OR: [{ deliveryUserId: input.userId }, { recipient: sameAddress }],
+    OR: [
+      { deliveryUserId: input.userId },
+      { recipient: sameAddress },
+      // Direct mail about the account, some of it sent to an address it has left or never took.
+      { deliveryUserId: null, entityRef: `user:${input.userId}` },
+    ],
   };
 
   const newsletter = input.keepNewsletter

@@ -82,6 +82,8 @@ Declared with `makeLimiter` in `lib/rate-limit.ts`, each with its budget and Red
 | `POST /api/admin/team/members` and `.../setup-link` | 20 / hour per admin         | Handler |
 | `POST /api/user/reauthenticate`                     | 5 / 15 min per user         | Handler |
 | `POST /api/auth/two-factor-recovery/request`        | 3 / 24 h per account        | Plugin  |
+| `POST /api/user/email-change`                       | 5 / hour per user           | Handler |
+| `/api/user/email-change/undo*`                      | 10 / 15 min per IP and door | Handler |
 | `GET /api/referrals/code/check/[code]`              | 10 / min per IP             | Handler |
 
 The app's doors under `/api/mobile/v1` have budgets of their own, listed in [the app's API](../api/mobile-v1.md#4-limits-and-maintenance).
@@ -142,7 +144,7 @@ flowchart TB
 
 ### The mail cap
 
-`deliver()` refuses a send when the address already got 5 mails of that type in 24 hours, for the types a stranger can aim: `EMAIL_VERIFICATION`, `PASSWORD_RESET`, `EXISTING_ACCOUNT_SIGN_UP` and `GRIEVANCE_RECEIPT`, plus `STAFF_INVITE` and `TWO_FACTOR_RECOVERY` in buckets of their own, so a reset flood cannot spend an invitation's budget (`lib/email/recipient-cap.ts`). It fails open. Auth mail leaves after the response, so the pages state the limit instead of saying whether one was dropped. A contact-form receipt is staged inside a transaction, so `POST /api/contact` asks `overRecipientCap()` first and skips only the receipt ([email](../email/README.md)).
+`deliver()` refuses a send when the address already got 5 mails of that type in 24 hours, for the types a stranger can aim: `EMAIL_VERIFICATION`, `PASSWORD_RESET`, `EXISTING_ACCOUNT_SIGN_UP` and `GRIEVANCE_RECEIPT`, plus `STAFF_INVITE`, `TWO_FACTOR_RECOVERY`, `EMAIL_CHANGE_CODE` and `EMAIL_CHANGE_UNDO` in buckets of their own, so a reset flood cannot spend an invitation's budget (`lib/email/recipient-cap.ts`). It fails open. Auth mail leaves after the response, so the pages state the limit instead of saying whether one was dropped. A contact-form receipt is staged inside a transaction, so `POST /api/contact` asks `overRecipientCap()` first and skips only the receipt ([email](../email/README.md)).
 
 ### Why the responses reveal no account
 

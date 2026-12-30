@@ -166,6 +166,7 @@ export async function POST(
     permission: "billing.manage",
     canSponsor: true,
     requireActive: true,
+    onboarded: true,
   });
   if (access.error) return access.error;
 
