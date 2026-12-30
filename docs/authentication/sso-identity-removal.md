@@ -27,7 +27,7 @@ flowchart TD
 
 | Step               | Rule                                                                                                                                                                                                            |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| The request        | A support case opened by an active owner of that organisation. A maintainer's case, or one staff opened for them, is refused                                                                                    |
+| The request        | An open support case from an active owner of that organisation; a resolved or closed one does not count. A maintainer's case, or one staff opened for them, is refused                                          |
 | The check          | `STAFF` or `ADMIN`, with a fresh sign-in, compares the account's name, last sign-in and number of bookings and payments with what the person says, answers "Is it the same person?" and writes how they checked |
 | A different person | The answer "no" is refused. The account's own person changes their email or deletes the account, then the new person gets an account                                                                            |
 | A staff account    | Never. Operators have no company sign-in                                                                                                                                                                        |

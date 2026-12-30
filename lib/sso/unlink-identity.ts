@@ -7,6 +7,7 @@ import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { Tx } from "@/lib/prisma";
+import { CASE_OPEN_WHERE } from "@/lib/support/inbox-query";
 
 export interface UnlinkedIdentity {
   organizationId: string;
@@ -17,7 +18,7 @@ export interface UnlinkedIdentity {
 
 /**
  * Deletes the person's one identity at `providerId`, so the identity their next sign-in there
- * brings can link. The support case must come from an active owner of the provider's organisation.
+ * brings can link. The support case must be open and come from an active owner of the provider's organisation.
  */
 export async function unlinkSsoIdentity(
   tx: Tx,
@@ -54,7 +55,7 @@ export async function unlinkSsoIdentity(
   const askedBy = await tx.supportCase.findFirst({
     where: {
       referenceNumber: caseReference,
-      deletedAt: null,
+      ...CASE_OPEN_WHERE,
       submitter: {
         orgMemberships: {
           some: { organizationId, role: "OWNER", status: "ACTIVE" },
@@ -66,7 +67,7 @@ export async function unlinkSsoIdentity(
   if (!askedBy) {
     throw new OpsRefusal(
       "OWNER_REQUEST_REQUIRED",
-      "That support case was not opened by an owner of this organisation. Ask an owner to open one from their own account.",
+      "That is not an open support case from an owner of this organisation. Ask an owner to open one from their own account.",
     );
   }
 

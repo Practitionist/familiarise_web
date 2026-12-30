@@ -357,6 +357,16 @@ describe("undoing", () => {
     expect(await undoAt(late.email)).toBe("UNDO_LINK_INVALID");
   });
 
+  it("takes the old address back from a sign-up nobody verified", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const squatter = await account({ email, emailVerified: false });
+
+    expect(await undoAt(email)).toBeNull();
+    expect(await emailOf(id)).toBe(email);
+    expect(await prisma.user.count({ where: { id: squatter.id } })).toBe(0);
+  });
+
   it("changes nothing when another account has the old address", async () => {
     const { id, email } = await account();
     const next = address("new");

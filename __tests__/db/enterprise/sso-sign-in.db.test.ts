@@ -480,7 +480,14 @@ describe("removing a stale identity", () => {
       prisma.$transaction((tx) =>
         unlinkSsoIdentity(tx, { userId, providerId, caseReference, ...over }),
       );
-    return { organizationId, email, providerId, userId, unlink };
+    return {
+      organizationId,
+      email,
+      providerId,
+      userId,
+      caseReference,
+      unlink,
+    };
   }
 
   it("lets the person's new identity link, and leaves a record with the organisation", async () => {
@@ -507,6 +514,21 @@ describe("removing a stale identity", () => {
       accounts: [{ providerId, accountId: sub }],
     });
   });
+
+  it.each(["RESOLVED", "CLOSED"] as const)(
+    "changes nothing on an owner's %s case",
+    async (status) => {
+      const { email, caseReference, unlink } = await stale("OWNER");
+      await prisma.supportCase.update({
+        where: { referenceNumber: caseReference },
+        data: { status },
+      });
+      await expect(unlink()).rejects.toMatchObject({
+        code: "OWNER_REQUEST_REQUIRED",
+      });
+      expect((await person(email))?.accounts).toHaveLength(1);
+    },
+  );
 
   it("changes nothing without an owner's own case, or for staff", async () => {
     const asked = await stale("MAINTAINER");
