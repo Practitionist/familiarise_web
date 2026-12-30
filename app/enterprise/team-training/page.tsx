@@ -10,6 +10,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { SeatGrid } from "./_components/SeatGrid";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/team-training" },
   title: "Team Training | Familiarise for Business",
   description:
     "Give each person on your team a seat. They choose an expert outside the company and talk one-to-one, and you decide who’s covered.",

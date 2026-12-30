@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 
 import { AuthHeader } from "@/components/auth/AuthPage";
@@ -7,6 +8,8 @@ import {
   TwoFactorSettings,
 } from "@/components/auth/TwoFactorSettings";
 import { requireOperatorAwaitingTwoFactor } from "@/lib/auth-guard";
+
+export const metadata: Metadata = { title: "Set up two-factor sign-in" };
 
 /**
  * First sign-in for a new operator: enrol an authenticator before anything

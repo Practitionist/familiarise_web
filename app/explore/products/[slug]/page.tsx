@@ -258,6 +258,7 @@ export async function generateMetadata({
     description:
       product.subtitle ??
       descriptionPlainText(product.description).slice(0, 155),
+    alternates: { canonical: `/explore/products/${slug}` },
   };
 }
 

@@ -43,12 +43,16 @@ type Params = Promise<{ orgSlug: string }>;
 export async function generateMetadata({
   params,
 }: Readonly<{ params: Params }>): Promise<Metadata> {
-  const org = await fetchOrgBySlug((await params).orgSlug);
+  const { orgSlug } = await params;
+  const org = await fetchOrgBySlug(orgSlug);
   if (!org) return { title: "Organisation not found" };
   return {
     title: `${org.name} | Familiarise`,
     description:
       org.description ?? `See what you can book at ${org.name} on Familiarise.`,
+    alternates: {
+      canonical: `/explore/enterprise/organisations/${orgSlug}`,
+    },
     // A page with nothing to book has nothing for a search result to offer.
     ...(org.offers.length === 0 && { robots: { index: false } }),
   };

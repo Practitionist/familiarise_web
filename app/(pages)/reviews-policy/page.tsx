@@ -10,6 +10,7 @@ import { PolicyPage } from "../_policy/PolicyPage";
 import { PolicySection } from "../_policy/sections";
 
 export const metadata = {
+  alternates: { canonical: "/reviews-policy" },
   title: `How Reviews & Ratings Work | ${COMPANY_INFO.name}`,
   description:
     "Who can review, what counts toward a score, how reviews are shown, and how they are reported and removed.",

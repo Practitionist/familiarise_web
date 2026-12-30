@@ -9,6 +9,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { CreditPool } from "./_components/CreditPool";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/corporate-mentorship" },
   title: "Corporate Mentorship | Familiarise for Business",
   description:
     "One shared budget your people draw on. Each of them chooses the expert outside the company who fits, and you set the limit.",

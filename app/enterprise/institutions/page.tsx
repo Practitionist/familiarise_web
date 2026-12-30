@@ -9,6 +9,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { TermPlanner } from "./_components/TermPlanner";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/institutions" },
   title: "For Colleges and Institutions | Familiarise for Business",
   description:
     "Give a batch of students someone to call before the interview. They choose an expert and talk one-to-one, and your college decides who’s covered.",
