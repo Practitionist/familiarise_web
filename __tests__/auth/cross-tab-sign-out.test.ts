@@ -71,6 +71,16 @@ it("marks this tab as signing out before anything asynchronous runs", () => {
   expect(isSigningOut()).toBe(true);
 });
 
+it("stops claiming the tab once the browser brings the page back from its history", () => {
+  void signOutEverywhere("/");
+  const restored = new Event("pageshow");
+  Object.defineProperty(restored, "persisted", { value: true });
+
+  window.dispatchEvent(restored);
+
+  expect(isSigningOut()).toBe(false);
+});
+
 describe("cross-tab sign-out", () => {
   it("posts exactly one signed-out message, after the server confirmed", async () => {
     const received = vi.fn();
@@ -89,10 +99,7 @@ describe("cross-tab sign-out", () => {
   });
 
   it("does not broadcast when the server sign-out failed", async () => {
-    mockSignOut.mockImplementation(
-      ({ fetchOptions }: { fetchOptions: { onError: () => void } }) =>
-        fetchOptions.onError(),
-    );
+    mockSignOut.mockResolvedValue({ error: { status: 500 } });
     await signOutEverywhere("/auth/signin");
     expect(posted).toEqual([]);
   });
