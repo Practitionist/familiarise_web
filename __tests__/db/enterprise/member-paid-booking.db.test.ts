@@ -10,9 +10,12 @@ import {
   KINDS,
   PAY,
   PRICE,
+  type Rail,
   refundRows,
   stateOf,
+  WALLET,
 } from "./harness-member-paid";
+import { walletOf } from "./harness-extra-session";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 vi.mock("../../../lib/backoffice/money-limit", async () =>
   (
@@ -64,19 +67,25 @@ const ROWS: Row[] = [
   ["the expert is banned", "class", WHOLE],
 ];
 
+const TERMS: [paid: boolean, rail: Rail][] = [
+  [true, "INVOICE"],
+  [false, "INVOICE"],
+  [true, "WALLET"],
+];
 const cases = ROWS.flatMap((row) =>
-  [true, false].map((paid) => ({
-    name: `${row[0]}, a ${row[1]}, ${paid ? "paid" : "not paid"}`,
+  TERMS.map(([paid, rail]) => ({
+    name: `${row[0]}, a ${row[1]}, ${paid ? "paid" : "not paid"}, ${rail}`,
     row,
     paid,
+    rail,
   })),
 );
 
 it.each(cases)(
   "$name: every side gets the same share",
-  async ({ row: [door, kind, share, keepsUse], paid }) => {
+  async ({ row: [door, kind, share, keepsUse], paid, rail }) => {
     const sessions = kind === "class" ? 4 : 1;
-    const c = await KINDS[kind](paid);
+    const c = await KINDS[kind](paid, rail);
     expect(c).toMatchObject({ parentPaise: 0, chargePaise: CHARGE * sessions });
 
     const shown = await DOORS[door](c);
@@ -94,6 +103,7 @@ it.each(cases)(
       owed: null,
       findings: [],
     });
+    if (rail === "WALLET") expect(await walletOf(c)).toBe(WALLET);
     // A webinar or a class shows its host one total for every seat: the money that goes back.
     if (shown) {
       expect(shown).toEqual(

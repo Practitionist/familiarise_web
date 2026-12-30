@@ -254,7 +254,7 @@ describe("a person refunds it", () => {
   it.each(["under", "over"] as const)(
     "₹5,000.00 is a staff member's limit on what the member gets back: %s it",
     async (of) => {
-      const c = await KINDS.webinar(true, priced[of]);
+      const c = await KINDS.webinar(true, "INVOICE", priced[of]);
       const { approve } = await recommended(c, c.chargePaise);
       const cancel = () => platformCancel(c, operator.role);
       const remove = () =>

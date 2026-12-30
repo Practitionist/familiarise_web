@@ -1,5 +1,5 @@
 /**
- * Import first in a suite about a booking its member pays whole: an organisation that pays by invoice has no session left
+ * Import first in a suite about a booking its member pays whole: an organisation that pays by invoice or wallet has none left
  * in its limit, so its own payment is ₹0 and the member is charged the price, a 10% surcharge and the GST on it. One
  * consultation, one webinar seat, or one class seat of 4 sessions; ₹1,000 a session before GST.
  */
@@ -42,6 +42,7 @@ import { seatCheckoutInput, seedWebinar } from "../booking/harness-seats";
 import { sessionUser } from "../booking/harness-session";
 import { seedUser } from "../seed";
 import { addressedOrg, allFindingsOf, pay } from "./harness-member-charge";
+import { topUp } from "./harness-extra-session";
 import { asked, side } from "./harness-member-plan";
 
 /** One session's price with its GST, and what the member is charged for it. */
@@ -52,13 +53,19 @@ export const PAY = 80_000;
 
 const DAY_MS = 24 * HOUR_MS;
 
-async function bookedBy(body: CheckoutBody, paid: boolean) {
+/** How the sponsor pays, which it does for none of these bookings. */
+export type Rail = "INVOICE" | "WALLET";
+/** What a wallet sponsor's wallet holds before the booking. */
+export const WALLET = 1_000_000;
+
+async function bookedBy(body: CheckoutBody, paid: boolean, rail: Rail) {
   const member = await seatMember(0, { overageBehavior: "CHARGE_MEMBER" });
   await addressedOrg(member);
   await prisma.billingAccount.updateMany({
     where: { ownerOrgId: member.orgId },
-    data: { fundingSource: "INVOICE", walletBalancePaise: null },
+    data: { fundingSource: rail, walletBalancePaise: null },
   });
+  if (rail === "WALLET") await topUp(member, WALLET);
   await prisma.orgDomainClaim.create({
     data: {
       organizationId: member.orgId,
@@ -95,19 +102,19 @@ async function bookedBy(body: CheckoutBody, paid: boolean) {
 
 const key = () => `member-paid-${randomUUID()}`;
 export const KINDS = {
-  async consultation(paid: boolean) {
+  async consultation(paid: boolean, rail: Rail = "INVOICE") {
     const host = await seedHost();
     await publishEveryHour(host);
     const { id } = await seedConsultationPlan(host, "Career call");
     const body = consultationCheckout(id, futureAt(6, 10), key());
     return {
-      ...(await bookedBy(body, paid)),
+      ...(await bookedBy(body, paid, rail)),
       host,
       kind: "consultation" as const,
       eventId: "",
     };
   },
-  async webinar(paid: boolean, price = 100_000) {
+  async webinar(paid: boolean, rail: Rail = "INVOICE", price = 100_000) {
     const event = await seedWebinar({
       capacity: 20,
       price,
@@ -123,13 +130,13 @@ export const KINDS = {
     const { id: expertProfileId, userId } = webinarPlan.expertProfile!;
     const body = seatCheckoutInput(event, key()) as CheckoutBody;
     return {
-      ...(await bookedBy(body, paid)),
+      ...(await bookedBy(body, paid, rail)),
       host: { userId, expertProfileId },
       kind: "webinar" as const,
       eventId: event.webinarId,
     };
   },
-  async class(paid: boolean) {
+  async class(paid: boolean, rail: Rail = "INVOICE") {
     const host = await seedHost();
     await prisma.expertProfile.update({
       where: { id: host.expertProfileId },
@@ -146,7 +153,7 @@ export const KINDS = {
     });
     const body = await classCheckoutInput({ ...cls, classPlanId }, key());
     return {
-      ...(await bookedBy(body as CheckoutBody, paid)),
+      ...(await bookedBy(body as CheckoutBody, paid, rail)),
       host,
       kind: "class" as const,
       eventId: cls.classId,

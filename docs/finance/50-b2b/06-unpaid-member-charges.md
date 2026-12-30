@@ -127,7 +127,7 @@ A learner who cancels late gets a share of the price back. The member's own char
 
 **Decided** 30 December 2026 by the owner. **Enforced by** `refundPaidByMember` (`lib/payments/operations/member-paid-refund.ts`).
 
-A sponsor that pays by invoice has no session left in its limit. The booking then costs it ₹0.00, and the member is charged all of it: ₹1,319.24 for a ₹1,000.00 session (₹1,180.00 with GST, a 10% surcharge and its GST). A consultation, a webinar seat or a class seat can be one; a mentorship never is, as its sponsor always pays the GST.
+A sponsor that pays by invoice or from its wallet has no session left in its limit. The booking then costs it ₹0.00, and the member is charged all of it: ₹1,319.24 for a ₹1,000.00 session (₹1,180.00 with GST, a 10% surcharge and its GST). A consultation, a webinar seat or a class seat can be one; a mentorship never is, as its sponsor always pays the GST.
 
 Every door still sizes its refund, on the price of ₹1,180.00 (`atSessionPrice`), and marks it owed on the booking's own payment in its own commit. One settlement gives that share back to everyone, in one transaction:
 
