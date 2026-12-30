@@ -17,6 +17,7 @@ import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-fil
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
+import { ERASURE_TARGET_DAYS } from "@/lib/backoffice/queue-predicates";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { Tone } from "@/lib/ui/tone";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
@@ -264,14 +265,27 @@ function ErasureActions({
   );
 }
 
+/** When we want an open request settled; our own target, so the row never calls it a deadline. */
+function ErasureTarget({ requestedAt }: Readonly<{ requestedAt: string }>) {
+  const target = new Date(
+    Date.parse(requestedAt) + ERASURE_TARGET_DAYS * 86_400_000,
+  );
+  return (
+    <span className="block">
+      {target.getTime() < Date.now()
+        ? "Past our own target of"
+        : "Our own target:"}{" "}
+      <OperatorTime value={target.toISOString()} />
+    </span>
+  );
+}
+
 /** One request: who asked, when and why, and what an open one still waits on. */
 function ErasureRow({
   erasure,
   onDone,
 }: Readonly<{ erasure: Erasure; onDone: () => void }>) {
   const open = isOpen(erasure);
-  // No response deadline for an erasure request is defined in code, so the row
-  // shows when it was asked and how long ago, and no due date.
   const who = erasure.user?.name || erasure.user?.email;
   let title = who ? `${who} wants their data erased` : "Account removed";
   if (erasure.selfService) {
@@ -293,6 +307,7 @@ function ErasureRow({
             Asked <OperatorTime value={erasure.requestedAt} />,{" "}
             {ago(erasure.requestedAt)}
           </span>
+          {open && <ErasureTarget requestedAt={erasure.requestedAt} />}
           {erasure.reason && <span className="block">“{erasure.reason}”</span>}
           {erasure.status === "WITHDRAWN" && erasure.completedAt && (
             <span className="block">

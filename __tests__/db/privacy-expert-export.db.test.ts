@@ -36,6 +36,7 @@ it("holds what an expert offers and is paid by, their numbers cut to four, and n
     await prisma.payoutAccount.create({
       data: {
         expertProfileId,
+        provider: "RAZORPAY",
         accountType: "BANK_ACCOUNT",
         accountHolderName: mine ? "Asha Rao" : "Ravi Iyer",
         accountNumberLast4: "4321",
@@ -67,9 +68,10 @@ it("says when a list is cut", async () => {
     })),
   });
   const file = await buildPrivacyExport(userId);
-  const activity = file?.personalDataSummary.expertActivity;
-  expect(activity?.achievements).toHaveLength(200);
-  expect(activity?.achievementsTruncated).toBe(true);
+  expect(file?.personalDataSummary.expertActivity).toMatchObject({
+    achievements: { length: 200 },
+    achievementsTruncated: true,
+  });
 });
 
 it("leaves the part out for somebody who is no expert", async () => {

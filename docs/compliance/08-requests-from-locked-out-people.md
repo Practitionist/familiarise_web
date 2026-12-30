@@ -37,6 +37,10 @@ flowchart TD
 
 **Example.** On 4 January 2027 Priya Anderson writes that she lost her phone and wants her account deleted. She can read her email, so the admin sends a code and she reads it back. The request opens on 4 January and can be carried out from 11 January. On 6 January she finds her phone, presses the link in our email and the account stays.
 
+## Our own target: 30 days
+
+Every open erasure request in Compliance › Erasure shows a target 30 days after it was opened. The 7-day wait counts towards it: a request opened on 4 January has 3 February as its target. It is our own goal, not a deadline set by law, so we do not promise it on public pages. The number is `ERASURE_TARGET_DAYS` in `lib/backoffice/queue-predicates.ts`.
+
 ## The code
 
 - Six digits, valid for 30 minutes and five tries. A new code replaces the old one.
@@ -67,7 +71,7 @@ The same waiting request is used for [unfinished accounts nobody uses](./07-cont
 
 ## Privacy complaints
 
-A complaint about how we handle data is a support case, not one of these requests. The **Privacy** view of the Support inbox lists the open ones, the nearest deadline first. An erasure request shows no deadline, because the code sets none.
+A complaint about how we handle data is a support case, not one of these requests. The **Privacy** view of the Support inbox lists the open ones, the nearest deadline first.
 
 ## Where in code
 

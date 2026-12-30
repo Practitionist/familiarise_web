@@ -159,7 +159,7 @@ describe("tabs", () => {
 });
 
 describe("erasure requests", () => {
-  it("list who asked, when, why and the status, with no invented due date", async () => {
+  it("list who asked, when, why and the status, with our own target and no legal deadline", async () => {
     renderPage();
     const row = within(
       (await screen.findByText("Olivia Rao wants their data erased")).closest(
@@ -174,7 +174,11 @@ describe("erasure requests", () => {
         .getByRole("link", { name: "olivia@example.test" })
         .getAttribute("href"),
     ).toBe(`/dashboard/admin/users/${USER_ID}`);
-    expect(document.body.textContent).not.toMatch(/due by/i);
+    // The 30 days are our own decision; no law sets a date, so the row must not claim one.
+    expect(row.getByText(/our own target/i)).toHaveTextContent(
+      "31 Dec 2026, 2:10 pm IST",
+    );
+    expect(document.body.textContent).not.toMatch(/due by|deadline/i);
     // The existing actions are still on an open request.
     expect(row.getByRole("button", { name: "Erase" })).toBeTruthy();
     expect(row.getByRole("button", { name: "Refuse" })).toBeTruthy();
@@ -226,6 +230,7 @@ it("a request its owner took back says when and offers no decision", async () =>
   expect(row.getByText(/Taken back by the account holder/)).toHaveTextContent(
     "2 Dec 2026, 2:10 pm IST",
   );
+  expect(row.queryByText(/our own target/i)).toBeNull();
   expect(row.queryByRole("button")).toBeNull();
 });
 
@@ -238,6 +243,10 @@ it("a request support opened can be refused, and erased only once its waiting da
     openedFor: "locked-out",
   });
   await screen.findByText(/Opened by support; can start after/);
+  // The waiting days are part of the 30, which count from the opening day.
+  expect(screen.getByText(/our own target/i)).toHaveTextContent(
+    "31 Dec 2026, 2:10 pm IST",
+  );
   expect(screen.getByRole("button", { name: "Refuse" })).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
   cleanup();
