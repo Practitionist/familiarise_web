@@ -273,7 +273,7 @@ export function ProfileSection({
             ] as const
           ).map(([name, label, placeholder, site]) => {
             const value = formData[name];
-            const refused = site && value.trim() && !siteLink(site, value);
+            const refused = site && value && !siteLink(site, value);
             return (
               <SettingsField
                 key={name}
