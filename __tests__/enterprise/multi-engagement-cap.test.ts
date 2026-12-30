@@ -589,8 +589,8 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
   });
 
   it("#1372 refundRatio: reverses price in proportion to the money refunded", async () => {
-    // The docblock's own example: a ₹750 refund of a 2 × ₹1,000 booking releases
-    // one seat but reverses ₹750 of price, not the ₹1,000 the seat count implies.
+    // A ₹750 refund of a 2 × ₹1,000 booking pays back no session whole, so it
+    // releases none, but a budget in rupees gets the ₹750 back.
     const tx = makeTx({ cap: 10, behavior: "BLOCK" });
     tx.bookingUtilization.findUnique = vi.fn().mockResolvedValue({
       programAssignmentId: "asg-1",
@@ -611,11 +611,11 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
       reason: "Partial refund",
     });
 
-    expect(result.engagementsReversed).toBe(1);
+    expect(result.engagementsReversed).toBe(0);
     expect(tx.programAssignment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          engagementsUsed: { decrement: 1 },
+          engagementsUsed: undefined,
           consumedPaise: { decrement: 75_000 },
         }),
       }),
@@ -624,7 +624,6 @@ describe("reverseBookingUtilization — refund cap reversal (full + partial)", (
     expect(tx.usageLedgerEntry.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
-          engagementsConsumed: -1,
           priceAtBookingPaise: -75_000,
         }),
       }),

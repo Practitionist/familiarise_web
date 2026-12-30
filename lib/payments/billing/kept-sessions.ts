@@ -110,9 +110,6 @@ export async function unheldSessionsOf(
   return { unheld, cancelledLate };
 }
 
-/** Notice, in hours, that refunds a class session in full. */
-const FULL_NOTICE_HOURS = PLATFORM_DEFAULT_TIERS[0].hoursBefore;
-
 /** The sessions of a class seat that keep their place: on a seat the learner left, those too near the leave count too, unless all it had not had was refunded. */
 async function classSessionsKept(
   tx: Pick<Tx, "appointmentParticipant" | "bookingStatusHistory">,
@@ -137,7 +134,10 @@ async function classSessionsKept(
     Math.floor((payment.amountPaise * notHad) / seat.sessionsSold.length) <=
     refundedPaise + seat.sessionsSold.length;
   if (!leftAt || allReturned) return kept.size;
-  const fullNoticeAt = new Date(at.getTime() + FULL_NOTICE_HOURS * 3_600_000);
+  // The first tier is the notice that refunds a class session in full.
+  const fullNoticeAt = new Date(
+    at.getTime() + PLATFORM_DEFAULT_TIERS[0].hoursBefore * 3_600_000,
+  );
   const tooNear = numbers(
     (s) =>
       s.deletedAt === null &&
