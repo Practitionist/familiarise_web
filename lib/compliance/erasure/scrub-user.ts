@@ -1491,7 +1491,7 @@ async function scrubAsRead(
   let endedSessions: EndedSessions[] = [];
   await prisma.$transaction(async (tx) => {
     if (onlyIf) {
-      // Whatever would spare the account references its row, so a writer has committed or waits.
+      // All but an invitation that would spare the account references its row, so a writer has committed or waits.
       await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
       if (!(await onlyIf(tx))) throw new ErasureNoLongerAppliesError();
     }

@@ -223,6 +223,12 @@ const KEEPS: [string, (id: string) => Promise<unknown>][] = [
     "an invitation waiting for the address",
     async (id) => {
       const { email } = await prisma.user.findUniqueOrThrow({ where: { id } });
+      // The same job deletes an unverified account after 7 days, and its invitations with it.
+      const { userId: inviterId } = await seedUser();
+      await prisma.user.update({
+        where: { id: inviterId },
+        data: { emailVerified: true, onboardingCompleted: true },
+      });
       return prisma.invitation.create({
         data: {
           organizationId,
@@ -230,7 +236,7 @@ const KEEPS: [string, (id: string) => Promise<unknown>][] = [
           role: "MANAGER",
           status: "PENDING",
           expiresAt: later(60),
-          inviterId: (await seedUser()).userId,
+          inviterId,
         },
       });
     },

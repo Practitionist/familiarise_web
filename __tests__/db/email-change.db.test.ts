@@ -12,6 +12,7 @@ const world = vi.hoisted(() => {
   return {
     tasks: [] as (() => unknown)[],
     mail: [] as { kind: string; email: string; secret: string }[],
+    notices: [] as { userId: string; event: SecurityEvent }[],
   };
 });
 vi.mock("../../lib/api/after-safe", () => ({
@@ -31,6 +32,17 @@ vi.mock("../../lib/email", () => ({
   },
   attemptStagedEmail: async () => undefined,
 }));
+vi.mock("../../lib/auth/stage-security-event", async () => {
+  const { stageSecurityEvent } = await vi.importActual<
+    typeof import("../../lib/auth/stage-security-event")
+  >("../../lib/auth/stage-security-event");
+  return {
+    stageSecurityEvent: (tx: Tx, userId: string, event: SecurityEvent) => {
+      world.notices.push({ userId, event });
+      return stageSecurityEvent(tx, userId, event);
+    },
+  };
+});
 vi.mock("../../lib/novu/service", () => ({
   notifyAccountSecurityNotice: async () => [],
 }));
@@ -39,6 +51,8 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 }));
 
 import type { Prisma } from "@prisma/client";
+import type { SecurityEvent } from "../../lib/auth/security-email";
+import type { Tx } from "../../lib/prisma";
 import "../fixtures/erasure-vendors-succeed";
 import {
   confirmEmailChange,
@@ -111,6 +125,7 @@ async function undoAt(email: string) {
 beforeEach(() => {
   world.tasks.length = 0;
   world.mail.length = 0;
+  world.notices.length = 0;
 });
 
 describe("asking for a change", () => {
@@ -506,12 +521,8 @@ describe("links mailed for a privacy request", () => {
 });
 
 describe("an erasure request when the change is undone", () => {
-  const noticeTo = async (email: string) =>
-    (
-      await prisma.emailOutbox.findFirstOrThrow({
-        where: { recipient: email, emailType: "SECURITY_EVENT" },
-      })
-    ).htmlBody;
+  const toldOwner = (id: string) =>
+    world.notices.findLast((n) => n.userId === id)?.event;
   const open = async (id: string) => {
     const { id: openedById } = await account({ role: "ADMIN" });
     return prisma.$transaction((tx) =>
@@ -534,7 +545,10 @@ describe("an erasure request when the change is undone", () => {
     });
     expect(opening.status).toBe("DEAD_LETTER");
     expect(JSON.stringify(opening)).not.toContain("keep-account");
-    expect(await noticeTo(email)).toContain("We stopped that request");
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "stopped",
+    });
   });
 
   it("stays when it was opened before the change", async () => {
@@ -545,7 +559,10 @@ describe("an erasure request when the change is undone", () => {
     expect(await undoAt(email)).toBeNull();
 
     expect(await requests(id)).toMatchObject([{ status: "PENDING" }]);
-    expect(await noticeTo(email)).not.toContain("We stopped that request");
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "none",
+    });
   });
 
   it("cannot be stopped once started, and the undo says so", async () => {
@@ -561,6 +578,9 @@ describe("an erasure request when the change is undone", () => {
 
     expect(await emailOf(id)).toBe(email);
     expect(await requests(id)).toMatchObject([{ status: "IN_PROGRESS" }]);
-    expect(await noticeTo(email)).toContain("has already started");
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "under-way",
+    });
   });
 });
