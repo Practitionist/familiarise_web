@@ -252,6 +252,17 @@ async function classSessionLeftPaise(
   return share.outstandingPaise;
 }
 
+/** A booking its member pays whole has no session of its own payment to refund. */
+async function assertNotPaidByMember(
+  payment: Parameters<typeof readPaidByMember>[1][number],
+): Promise<void> {
+  if ((await readPaidByMember(prisma, [payment])).size === 0) return;
+  throw new OpsRefusal(
+    "MEMBER_PAID_SEAT",
+    "The learner paid for this place themselves. Refund an amount of what they paid, without naming a session.",
+  );
+}
+
 /** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
 async function assertSessionOnPayment(
   paymentId: string,
@@ -310,12 +321,7 @@ async function assertSessionOnPayment(
   ) {
     seat = await seatOf(false);
   }
-  if (payment && (await readPaidByMember(prisma, [payment])).size > 0) {
-    throw new OpsRefusal(
-      "MEMBER_PAID_SEAT",
-      "The learner paid for this place themselves. Refund an amount of what they paid, without naming a session.",
-    );
-  }
+  if (payment) await assertNotPaidByMember(payment);
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
       "SESSION_NOT_ON_PAYMENT",

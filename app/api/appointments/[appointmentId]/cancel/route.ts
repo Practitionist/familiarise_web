@@ -1,4 +1,5 @@
 import {
+  type PaidByMember,
   readPaidByMember,
   shownRefundPaise,
 } from "@/lib/payments/billing/paid-by-member";
@@ -604,6 +605,20 @@ async function hasConfirmedSeat(
   return paid > 0;
 }
 
+/** Where a paid seat's money goes back to; a member who has not paid their own price gets none. */
+function railOf(
+  paymentIntent: string,
+  byMember: PaidByMember | undefined,
+): "gateway" | "credits" | "internal" | "unpaid" {
+  if (byMember) {
+    return byMember.charges.some((charge) => charge.paid)
+      ? "gateway"
+      : "unpaid";
+  }
+  if (isFreeCreditIntent(paymentIntent)) return "credits";
+  return isInternalFundedIntent(paymentIntent) ? "internal" : "gateway";
+}
+
 /**
  * Every attendee of a group event, sorted by how their seat was
  * funded: a paid seat by its payment's rail, a seat with no payment as free.
@@ -653,14 +668,7 @@ async function eventAttendeesByRail(
       continue;
     paid.add(p.userId);
     out.payerOf.set(p.id, p.userId);
-    const byMember = paidByMember.get(p.id);
-    if (byMember) {
-      const hasPaid = byMember.charges.some((charge) => charge.paid);
-      (hasPaid ? out.gateway : out.unpaid).push(p.userId);
-    } else if (isFreeCreditIntent(p.paymentIntent)) out.credits.push(p.userId);
-    else if (isInternalFundedIntent(p.paymentIntent))
-      out.internal.push(p.userId);
-    else out.gateway.push(p.userId);
+    out[railOf(p.paymentIntent, paidByMember.get(p.id))].push(p.userId);
   }
   for (const seat of seats) {
     if (!paid.has(seat.userId)) out.free.push(seat.userId);
