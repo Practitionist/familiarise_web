@@ -456,6 +456,8 @@ export function CancelConfirmationDialog({
     if (!preview || preview.paid === false) return undefined;
     return {
       estimatedRefundPaise: preview.estimatedRefundPaise,
+      memberRefundPaise: preview.memberRefundPaise,
+      memberCancelledPaise: preview.memberCancelledPaise,
       creditRestoresInFull: preview.creditRestoresInFull,
       expectedPaid: preview.expectedPaid,
       freeBooking: preview.freeBooking,

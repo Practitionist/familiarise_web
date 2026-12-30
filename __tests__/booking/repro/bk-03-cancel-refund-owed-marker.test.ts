@@ -184,6 +184,7 @@ vi.mock("../../../lib/payments/operations/cancellation-policy", () => ({
     refundPaise: 50_000,
     creditRestoresInFull: false,
     outage: { sessions: 0, paise: 0 },
+    member: { refundPaise: 0, cancelledPaise: 0 },
   }),
 }));
 const refundBookingPayment = vi.hoisted(() => vi.fn());

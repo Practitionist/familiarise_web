@@ -281,6 +281,8 @@ export function OrgActorDetail({
         ...shownQuoteBody(
           quote && {
             estimatedRefundPaise: quote.estimatedRefundPaise,
+            memberRefundPaise: quote.memberRefundPaise,
+            memberCancelledPaise: quote.memberCancelledPaise,
             creditRestoresInFull: quote.creditRestoresInFull,
             expectedPaid: quote.expectedPaid,
           },

@@ -3,6 +3,7 @@
  * too late, on real Postgres: what every door shows is what it sends to each of them, and the expert's pay, the
  * platform's fee and the GST follow the sessions, whoever paid for them.
  */
+import { NextRequest } from "next/server";
 import { describe, expect, it } from "vitest";
 
 import {
@@ -24,6 +25,7 @@ import {
   standing,
   takeOffPlan,
 } from "./harness-extra-session";
+import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { settleFailedMemberOverageAsOrg } from "../../../lib/payments/billing/overage-settlement";
 import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { recordPlanCancelQuote } from "../../../lib/booking/plan-cancel-quote";
@@ -32,7 +34,10 @@ import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { HOUR_MS } from "../booking/harness";
 import { banLearner, sweepOwed } from "../booking/harness-ban";
-import { previewedCancel } from "../booking/harness-cancel-quote";
+import {
+  previewedCancel,
+  shownCancelBody,
+} from "../booking/harness-cancel-quote";
 import { declareOver } from "../booking/harness-incident";
 import { sessionUser } from "../booking/harness-session";
 import {
@@ -536,5 +541,78 @@ describe("a plan priced before each payer was", () => {
     });
     expect((await kept(c)).pay).toBe(3 * PAY);
     expect(await allFindingsOf(c)).toEqual([]);
+  });
+});
+
+describe("a cancel confirms what goes back to the member too", () => {
+  const post = async (c: Charge, body: object) => {
+    const res = await cancelRoute(
+      new NextRequest("http://localhost/api/cancel", {
+        method: "POST",
+        body: JSON.stringify({ reason: "SCHEDULE_CONFLICT", ...body }),
+      }),
+      { params: Promise.resolve({ appointmentId: c.appointmentId }) },
+    );
+    return { status: res.status, body: await res.json() };
+  };
+  /** Three held and the extra one ahead, of which the sponsor already got more than its half back by hand. */
+  const ahead = async (paid: boolean) => {
+    const c = await booked("INVOICE");
+    if (paid) await pay(c, EXTRA);
+    await refund(c, 100_000);
+    await held(planOf(c), 3);
+    sessionUser.current = {
+      id: c.userId,
+      role: "USER",
+      learnerProfileId: c.learnerProfileId,
+      expertProfileId: null,
+    };
+    return c;
+  };
+  const inHours = async (c: Charge, hours: number) => {
+    const startsAt = new Date(Date.now() + hours * HOUR_MS + 60_000);
+    await prisma.appointmentOccurrence.update({
+      where: { id: (await standing(planOf(c)))[0].id },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    });
+  };
+
+  it.each([
+    ["paid", true],
+    ["not paid", false],
+  ])(
+    "%s: a click on the half shown before is refused once nothing goes back, though the sponsor's ₹0 is the same",
+    async (_, paid) => {
+      const c = await ahead(paid);
+      await inHours(c, 10);
+      const shown = await shownCancelBody(c.appointmentId);
+      expect(shown).toMatchObject({
+        expectedRefundPaise: 0,
+        expectedMemberRefundPaise: paid ? EXTRA / 2 : 0,
+        expectedMemberCancelledPaise: paid ? 0 : EXTRA / 2,
+      });
+      await inHours(c, 1);
+      expect(await post(c, shown)).toMatchObject({
+        status: 409,
+        body: {
+          code: "REFUND_QUOTE_CHANGED",
+          memberRefundPaise: 0,
+          memberCancelledPaise: 0,
+        },
+      });
+      // A click that names no member's part is taken while there is none.
+      expect(await post(c, { expectedRefundPaise: 0 })).toMatchObject({
+        status: 200,
+      });
+    },
+  );
+
+  it("a click that names no member's part is refused while there is one", async () => {
+    const c = await ahead(true);
+    await inHours(c, 10);
+    expect(await post(c, { expectedRefundPaise: 0 })).toMatchObject({
+      status: 409,
+      body: { code: "REFUND_QUOTE_CHANGED", memberRefundPaise: EXTRA / 2 },
+    });
   });
 });

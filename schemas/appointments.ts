@@ -7,6 +7,9 @@ export const CancelAppointmentSchema = z.object({
   notes: z.string().optional(),
   /** The refund the dialog showed; a different server quote answers 409, as does its absence on a paid 1:1 booking or plan. */
   expectedRefundPaise: z.number().int().nonnegative().optional(),
+  /** What the dialog said goes back to the member for an extra session, and what they are no longer asked for one; none is nothing. */
+  expectedMemberRefundPaise: z.number().int().nonnegative().optional(),
+  expectedMemberCancelledPaise: z.number().int().nonnegative().optional(),
   /** The credits rail's all-or-nothing answer the dialog showed. */
   expectedCreditRestoresInFull: z.boolean().optional(),
   /** False when the dialog showed an unpaid booking; a capture since then answers 409. */

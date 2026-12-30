@@ -299,38 +299,39 @@ class VoidSettledElsewhereError extends Error {
 /**
  * The refund charged is the refund the dialog showed. A click made on an
  * unpaid screen (or under a capture that landed mid-cancel) never cancels a
- * paid booking, and one that names no figure cancels only a price-free one.
+ * paid booking, and one that names no figure cancels only a price-free one. What
+ * a member gets back or no longer owes is confirmed beside it; a click that names
+ * neither is one that showed none.
  */
-async function assertQuoteMatchesClick(
+function assertQuoteMatchesClick(
   quote: BookingRefundQuote,
   body: CancelBody,
   click: {
     sawUnpaid: boolean;
     priceFree: boolean;
     awaiting: number;
-    /** What a member gets back beside the refund, asked only for the quote a refusal shows. */
-    member: () => Promise<BookingRefundQuote["member"]>;
   },
 ) {
-  const refuse = async (code: CancelRefundQuoteError["code"]) => {
-    const shown = { ...quote, member: await click.member() };
-    return new CancelRefundQuoteError(
-      code,
-      shown,
-      click.awaiting,
-      click.sawUnpaid,
-    );
-  };
-  if (click.sawUnpaid) throw await refuse("REFUND_QUOTE_CHANGED");
+  const refuse = (code: CancelRefundQuoteError["code"]) =>
+    new CancelRefundQuoteError(code, quote, click.awaiting, click.sawUnpaid);
+  if (click.sawUnpaid) throw refuse("REFUND_QUOTE_CHANGED");
   if (body.expectedRefundPaise === undefined) {
     if (click.priceFree) return;
-    throw await refuse("REFUND_QUOTE_REQUIRED");
+    throw refuse("REFUND_QUOTE_REQUIRED");
   }
+  const { refundPaise, cancelledPaise } = quote.member;
+  const memberMismatch =
+    (body.expectedMemberRefundPaise ?? 0) !== refundPaise ||
+    (body.expectedMemberCancelledPaise ?? 0) !== cancelledPaise;
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
-  if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw await refuse("REFUND_QUOTE_CHANGED");
+  if (
+    body.expectedRefundPaise !== quote.refundPaise ||
+    memberMismatch ||
+    creditMismatch
+  ) {
+    throw refuse("REFUND_QUOTE_CHANGED");
   }
 }
 
@@ -1122,15 +1123,20 @@ export async function POST(
                 (await creditStillUsedPaise(tx, paidPayment.id)) <= 0
                   ? { ...quoted, creditReturnNeedsReview: false }
                   : quoted;
-              if (quote && paidPayment)
-                await assertQuoteMatchesClick(quote, validatedData, {
+              if (quote && paidPayment) {
+                const member = await quoteMemberPart(
+                  tx,
+                  appointment,
+                  paidPayment,
+                  quote,
+                );
+                assertQuoteMatchesClick({ ...quote, member }, validatedData, {
                   sawUnpaid:
                     captureLanded || validatedData.expectedPaid === false,
                   priceFree: isPriceFreePayment(paidPayment),
                   awaiting: bookingCtx?.awaitingVerdictIds.length ?? 0,
-                  member: () =>
-                    quoteMemberPart(tx, appointment, paidPayment, quote),
                 });
+              }
 
               // An unpaid booking's live payment dies with it: a capture landing
               // later finds EXPIRED and is parked + refunded. Expired before the
