@@ -71,10 +71,10 @@ When the organisation and a member both pay for one booking, a bill or a refund 
 
 **The organisation is billed ₹3,000.00, then the member pays the ₹600.00 late.** The organisation gets a ₹600.00 credit note, and the same transaction takes ₹600.00 off the booking's payment and leg. From then on the booking is worth ₹2,400.00 to every refund door, whether the invoice is paid or not:
 
-| Refund after the credit note | The organisation gets | The member gets                                                                                                    |
-| ---------------------------- | --------------------- | ------------------------------------------------------------------------------------------------------------------ |
-| In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`)                                             |
-| Half                         | ₹1,200.00             | Nothing yet: a full refund returns it, or [a session never held](#a-session-never-held-when-its-mentorship-closes) |
+| Refund after the credit note | The organisation gets | The member gets                                                                                                                                           |
+| ---------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`)                                                                                    |
+| Half                         | ₹1,200.00             | Half of it, ₹300.00 ([the same share](#a-booking-refunded-in-part)). A mentorship waits for [its close](#a-session-never-held-when-its-mentorship-closes) |
 
 **The wallet could not cover the ₹600.00, and the booking is refunded after that.** The refund returns its part of the ₹600.00 too: the organisation stops owing it, or its wallet gets it back where a top-up had already paid it (`returnWalletBaseDebt`, `overage-refund:<eventId>:<refundId>`). It never owes less than nothing. The figures below are for a ₹600.00 no top-up has paid yet.
 
@@ -105,6 +105,23 @@ An issued invoice is never changed, and a draft's lines cannot be edited, so the
 - An invoice voided to re-bill, the booking's or the base's, returns both to the next rollup. What a member paid came off when it was credited.
 - A refund after an issued invoice billed the base credits its part there in its own transaction, one note for each refund (`CreditNote.overageEventId` with `overageRefundId`). The notes never pass the base, and the accrual falls by exactly what they credit. Like the base, they carry no GST, and one past the [cut-off](../60-tax/02-gst-invoices-and-credit-notes.md) says so. Example: ₹600.00 on December's invoice and the booking refunded in January is a ₹600.00 note at once.
 - A booking of one session that is refunded by half still stands, so the organisation is credited half of the ₹600.00 and bears the other ₹300.00.
+
+## A booking refunded in part
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberShares` (`lib/payments/billing/member-charge-return.ts`), in the refund's own transaction.
+
+A learner who cancels late gets a share of the price back. The member's own charge follows the same share, with its surcharge and GST. The ₹3,000.00 session again, refunded by half, so the sponsor gets ₹1,200.00 back:
+
+| The member's ₹600.00 | What happens to it                                                   |
+| -------------------- | -------------------------------------------------------------------- |
+| Paid                 | ₹300.00 goes back to their card                                      |
+| Not paid             | ₹300.00 is asked. An order already open for ₹600.00 is replaced      |
+| Failed or lapsed     | The sponsor bears ₹1,500.00 in all; the member may still pay ₹300.00 |
+| Nothing was refunded | It stays ₹600.00                                                     |
+
+- This covers a single session, a webinar seat and a class seat. A mentorship returns whole sessions, when it closes.
+- Goodwill never touches a charge.
+- The member gets a bell when an unpaid charge falls, and also when a refund in full cancels it. A paid one is told by its own refund.
 
 ## A session never held when its mentorship closes
 

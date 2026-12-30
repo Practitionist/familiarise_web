@@ -96,7 +96,7 @@ This is the limit the sponsor organisation (it pays for its members; a hybrid al
 
 - **A single session or a webinar seat** keeps its use until its whole price is back.
 - **A class seat** the learner leaves keeps the sessions held before the leave. When less than all the others was refunded, it also keeps those that start within 24 hours of it.
-- **A programme with a budget in rupees** follows the money: a refund of half gives back half, but a session that keeps its place keeps its price.
+- **A programme with a budget in rupees** follows the money. A ₹3,000.00 session cancelled late and refunded by half gives ₹1,500.00 back, and stays used. One that was held keeps its whole price.
 - A booking that was never paid, or whose payment failed or expired, gives everything back.
 
 ## An extra session never held when the plan closes
