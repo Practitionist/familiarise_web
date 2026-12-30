@@ -1,19 +1,23 @@
 /**
- * Sessions of a closed mentorship past the organisation's limit that were never held. All the organisation was charged
- * for them goes back to it; a charge the member pays is left as it is.
+ * Sessions of a closed mentorship past the organisation's limit that were never held. All that was charged for them
+ * goes back to whoever was charged: the organisation, or its member.
  */
 import type { Prisma } from "@prisma/client";
 
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { mentorshipSessionPrice } from "@/lib/booking/allocation/commit/mentorship-cap";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
+import { NEVER_HELD_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
 import {
   chargeOnBooking,
-  NEVER_HELD_KEY_PREFIX,
   type OrgCharge,
   orgChargesOf,
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
+import {
+  type RemovedPart,
+  returnMemberCharge,
+} from "@/lib/payments/billing/member-charge-return";
 import {
   readMeteredBooking,
   unheldSessionsOf,
@@ -168,7 +172,16 @@ async function creditRemovedSessions(
   const charges = await tx.overageEvent.findMany({
     where: {
       bookingUtilizationId: plan.bookingUtilizationId,
-      chargeStatus: { not: "REVERSED" },
+      OR: [
+        { chargeStatus: { not: "REVERSED" } },
+        // One a member was refunded by hand still answers for its session.
+        {
+          overageBehavior: "CHARGE_MEMBER",
+          chargeStatus: "REVERSED",
+          chargeFailureReason: null,
+          payment: { paymentStatus: "SUCCEEDED", refunds: { some: {} } },
+        },
+      ],
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: chargeSelect,
@@ -193,8 +206,18 @@ async function creditRemovedSessions(
     if (removedPaise <= 0) break;
     toRemove -= Math.ceil(removedPaise / sessionPaise);
     removablePaise -= removedPaise;
-    // A charge the member pays stays as it is, and answers for its own removed session.
-    if (charge.overageBehavior !== "CHARGE_ORG") continue;
+    if (charge.overageBehavior === "CHARGE_MEMBER") {
+      const removed = await recordRemoval(
+        tx,
+        charge,
+        removedPaise < pricePaise
+          ? (paise) => prorate(paise, removedPaise, pricePaise)
+          : null,
+        true,
+      );
+      await returnMemberCharge(tx, plan.bookingPaymentId, charge, removed);
+      continue;
+    }
     const left = await returnPart(tx, plan, charge, {
       removedPaise,
       pricePaise,
@@ -220,7 +243,7 @@ async function returnPart(
     ? await chargeOnBooking(tx, bookingPaymentId, charge)
     : ((await orgChargesOf(tx, bookingPaymentId, { id: charge.id }))[0] ??
       null);
-  const overageEventId = await recordRemoval(
+  const { overageEventId } = await recordRemoval(
     tx,
     charge,
     whole ? null : partOf,
@@ -266,8 +289,9 @@ async function recordRemoval(
   tx: Tx,
   charge: Charge,
   partOf: ((paise: number) => number) | null,
-  ofBooking: boolean,
-): Promise<string> {
+  /** Its charge has no payment of its own to name, or keeps it for what the member still pays. */
+  unnamedPayment: boolean,
+): Promise<RemovedPart> {
   const now = new Date();
   const asRead = {
     id: charge.id,
@@ -277,17 +301,23 @@ async function recordRemoval(
   const changed = () =>
     new Error(`Overage ${charge.id} changed while its sessions were credited`);
   if (!partOf) {
-    const moved = await transitionOverage(tx, { id: charge.id }, "REVERSED", {
-      reversedAt: now,
-      chargeFailureReason: SESSIONS_REMOVED,
-    });
+    const removal = { reversedAt: now, chargeFailureReason: SESSIONS_REMOVED };
+    const moved =
+      charge.chargeStatus === "REVERSED"
+        ? (
+            await tx.overageEvent.updateMany({
+              where: { ...asRead, chargeFailureReason: null },
+              data: removal,
+            })
+          ).count
+        : await transitionOverage(tx, { id: charge.id }, "REVERSED", removal);
     if (moved !== 1) throw changed();
     const off = await tx.programAssignment.updateMany({
       where: { id: charge.programAssignmentId, overageCount: { gte: 1 } },
       data: { overageCount: { decrement: 1 } },
     });
     if (off.count !== 1) throw changed();
-    return charge.id;
+    return { ...charge, overageEventId: charge.id, whole: true };
   }
   const basePaise = partOf(charge.basePaise);
   const surchargePaise = partOf(charge.surchargePaise);
@@ -314,12 +344,18 @@ async function recordRemoval(
       surchargePaise,
       marginalPaise,
       chargeStatus: "REVERSED",
-      paymentId: ofBooking ? null : charge.paymentId,
+      paymentId: unnamedPayment ? null : charge.paymentId,
       invoiceLineItemId: charge.invoiceLineItemId,
       settledAt: charge.settledAt,
       reversedAt: now,
     },
     select: { id: true },
   });
-  return split.id;
+  return {
+    overageEventId: split.id,
+    whole: false,
+    basePaise,
+    surchargePaise,
+    marginalPaise,
+  };
 }

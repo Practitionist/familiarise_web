@@ -53,6 +53,13 @@ const LATE_STARTED_SESSION =
 export const lateStartedSessionReason = (ordinal: number): string =>
   `class session ${ordinal} had started before the payment`;
 
+/** The reason of a refund of the member's charge for a session past their programme's limit that was never held. */
+export const EXTRA_NEVER_HELD_REFUND_REASON =
+  "extra session past the limit never held before its plan closed";
+
+const EXTRA_NEVER_HELD_NOTE =
+  "This is your extra charge for a session past your programme's limit. The session was never held, so we returned it.";
+
 const NO_BOOKING_PREFIX = "no booking linked: ";
 
 /** The reason of a refund whose payment has no booking: every door that sends one builds it here, so the payer is told why. */
@@ -73,6 +80,7 @@ export function refundNote(
   bookingOver = false,
 ): string | undefined {
   if (reason?.startsWith(NO_BOOKING_PREFIX)) return NO_BOOKING_NOTE;
+  if (reason === EXTRA_NEVER_HELD_REFUND_REASON) return EXTRA_NEVER_HELD_NOTE;
   const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
   const what = session
     ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`

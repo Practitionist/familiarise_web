@@ -26,7 +26,6 @@ import {
   standing,
   walletOf,
 } from "./harness-extra-session";
-import { ofOrg } from "./harness-mentorship-limit";
 import { readUnusedCreditPaise } from "../../../lib/payments/billing/invoice-balance";
 import { settleOrgInvoicePaid } from "../../../lib/payments/billing/org-invoice-settlement";
 import prisma from "../../../lib/prisma";
@@ -40,7 +39,6 @@ import {
   amountsOn,
   bill,
   notesOn,
-  pay,
   refund,
 } from "./harness-member-charge";
 
@@ -448,34 +446,6 @@ it("goodwill on an open plan returns nothing of the charge", async () => {
   await drop(plan);
   await refund(plan, SESSION, "GOODWILL");
   expect(await amountsOn(invoiceId!)).toEqual([]);
-});
-
-it("a charge the member paid stays as it is", async () => {
-  const plan = await scheduled("LICENSE", {
-    cap: 3,
-    terms: { overageBehavior: "CHARGE_MEMBER" },
-  });
-  const event = await prisma.overageEvent.findFirstOrThrow({
-    where: { programAssignment: ofOrg(plan.orgId) },
-    select: { id: true, paymentId: true },
-  });
-  await pay({ sideId: event.paymentId! }, EXTRA);
-  await held(plan, 3);
-  await drop(plan);
-  await cancelPlan(plan, "learner");
-  expect(
-    await prisma.overageEvent.findUniqueOrThrow({
-      where: { id: event.id },
-      select: {
-        chargeStatus: true,
-        payment: { select: { paymentStatus: true, refundOwedKey: true } },
-      },
-    }),
-  ).toMatchObject({
-    chargeStatus: "CHARGED",
-    payment: { paymentStatus: "SUCCEEDED", refundOwedKey: null },
-  });
-  expect(await meters(plan)).toEqual({ used: 3, past: 1 });
 });
 
 it("a wallet plan refunded in part with its extra session standing is quiet in the daily check", async () => {

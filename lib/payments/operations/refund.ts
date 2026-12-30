@@ -38,6 +38,7 @@
  */
 
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
+import { overageCreditBackOwed } from "@/lib/payments/billing/member-charge-return";
 import { usesKept } from "@/lib/payments/billing/kept-sessions";
 import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { casMiss } from "@/lib/cron/run-counters";
@@ -95,6 +96,7 @@ import {
   refundedPartPaise,
   returnWalletBaseDebt,
   type BookingRefundShare,
+  NEVER_HELD_KEY_PREFIX,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
   lowerOrgCharge,
@@ -177,7 +179,6 @@ import {
   failRefund,
   stampOwedOrHeld,
   type OwedMarkerInput,
-  type RefundOwedMarker,
 } from "./refund-owed";
 import { reservedRefundRequest } from "./refund-request";
 import { goodwillCostPaise, sharesAfterRefund } from "./goodwill-cost";
@@ -1257,20 +1258,6 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   };
 }
 
-/** The refund a fully-refunded booking owes on one CHARGE_MEMBER side-payment. */
-function overageCreditBackOwed(
-  parentPaymentId: string,
-  sidePaymentId: string,
-): RefundOwedMarker {
-  return {
-    paymentId: sidePaymentId,
-    amountPaise: null,
-    key: `overage-credit-back:${parentPaymentId}:${sidePaymentId}`,
-    reason: `overage credit-back — parent booking ${parentPaymentId} refunded`,
-    attempts: 0,
-  };
-}
-
 // ============================================================================
 // Inner cascade: shared by app + webhook flows
 // ============================================================================
@@ -1913,7 +1900,11 @@ async function reverseSettledRefund(
         // Another door's owed refund keeps the side-payment (first writer wins) and is recorded.
         await stampOwedOrHeld(
           tx,
-          overageCreditBackOwed(payment.id, charged.paymentId),
+          overageCreditBackOwed(
+            payment.id,
+            charged.paymentId,
+            `overage credit-back — parent booking ${payment.id} refunded`,
+          ),
         );
       }
     }
@@ -1923,8 +1914,8 @@ async function reverseSettledRefund(
   // above or a direct refund) flips its own event. Keyed by paymentId —
   // side-charges carry no bookingUtilization, so the branch above misses them.
   // Scoped to side-charges (parentPaymentId set) so normal booking refunds skip
-  // this write entirely.
-  if (payment.parentPaymentId) {
+  // this write entirely. A refund of part of it leaves the charge standing.
+  if (payment.parentPaymentId && completesFullRefund) {
     await transitionOverage(
       tx,
       { paymentId: payment.id, overageBehavior: "CHARGE_MEMBER" },
@@ -2361,6 +2352,17 @@ async function bookingCreditRoom(
     },
     select: { sourceRef: true },
   });
+  const billedApart = ownLines.flatMap((l) => l.sourceRef ?? []);
+  // The part of one that was never held keeps the line of the charge it came from.
+  const splitOff = await tx.overageEvent.findMany({
+    where: {
+      OR: billedApart.map((id) => ({
+        batchKey: { startsWith: `${NEVER_HELD_KEY_PREFIX}${id}:` },
+      })),
+    },
+    select: { id: true },
+  });
+  const onOwnLine = [...billedApart, ...splitOff.map((e) => e.id)];
   const supply = await roomAfterNotes(
     tx,
     {
@@ -2376,8 +2378,8 @@ async function bookingCreditRoom(
           // An organisation's extra charge under the booking has a line, and a room, of its own.
           overageEvent: {
             overageBehavior: "CHARGE_MEMBER",
-            id: { notIn: ownLines.flatMap((l) => l.sourceRef ?? []) },
-            payment: { parentPaymentId: paymentId },
+            id: { notIn: onOwnLine },
+            bookingUtilization: { paymentId },
           },
         },
         {

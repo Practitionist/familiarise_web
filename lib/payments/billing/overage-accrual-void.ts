@@ -13,6 +13,7 @@ import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { ORG_CHARGE_OFF_BOOKING_KEY_PREFIX } from "@/lib/labels/money-labels";
 import {
   hasBookingJournal,
+  NEVER_HELD_KEY_PREFIX,
   unreturnedPaise,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
@@ -26,8 +27,6 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const overageAccrualKey = (childPaymentId: string) =>
   `overage-accrual:${childPaymentId}`;
-/** The event of sessions never held, split off the charge whose id comes next in the key. */
-export const NEVER_HELD_KEY_PREFIX = "removed:";
 /** What is left before a cut only ever falls, so it names the cut. */
 const overageAccrualOffKey = (childPaymentId: string, leftPaise: number) =>
   `overage-accrual-off:${childPaymentId}:${leftPaise}`;

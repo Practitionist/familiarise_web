@@ -25,7 +25,7 @@ const currentOrder = async (seat: Pick<CarvedSeat, "sideId">) =>
   ).paymentIntent;
 
 /** The gateway says the current order failed. */
-export const fail = async (seat: CarvedSeat) =>
+export const fail = async (seat: Pick<CarvedSeat, "sideId">) =>
   handleOverageMemberFailure(await currentOrder(seat));
 
 /** The member pays the current order, once however often it is told. */
@@ -40,7 +40,7 @@ export const pay = async (
   );
 
 /** The member tries again from the charge page, which opens a new order. */
-export async function retry(seat: CarvedSeat) {
+export async function retry(seat: Pick<CarvedSeat, "userId" | "eventId">) {
   payer.userId = seat.userId;
   const res = await payOverage(
     new NextRequest("http://x/api/overage/e/order", { method: "POST" }),

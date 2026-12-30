@@ -7,6 +7,7 @@ import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
+import { NEVER_HELD_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
 import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
 import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
@@ -1210,6 +1211,8 @@ function inspectOverageEventLedgerState(
   ev: MemberOverageEventRow,
   txnKeys: Set<string>,
   recarveReversalAmounts: Map<string, number>,
+  /** What each paid charge gave back for sessions never held, on events of their own. */
+  returnedParts: Map<string, number>,
   creditNoteByOverageEventId: Map<
     string,
     { id: string; subtotalPaise: number | bigint }
@@ -1244,7 +1247,10 @@ function inspectOverageEventLedgerState(
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
+    } else if (
+      ev.payment.amountPaise !==
+      ev.marginalPaise + (returnedParts.get(ev.id) ?? 0)
+    ) {
       flag("Side-payment amount diverges from the event's marginalPaise.");
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
@@ -1325,6 +1331,34 @@ async function loadRecarveCreditNotes(
   return creditNoteByOverageEventId;
 }
 
+/** The parts of paid charges that were given back for sessions never held; read only for a charge below its payment. */
+async function partsNeverHeldOf(
+  db: SnapshotTx,
+  events: MemberOverageEventRow[],
+): Promise<Map<string, number>> {
+  const returned = new Map<string, number>();
+  const lowered = events.filter(
+    (e) =>
+      e.chargeStatus === "CHARGED" &&
+      e.payment &&
+      e.payment.amountPaise > e.marginalPaise,
+  );
+  if (lowered.length === 0) return returned;
+  const parts = await db.overageEvent.findMany({
+    where: {
+      OR: lowered.map((e) => ({
+        batchKey: { startsWith: `${NEVER_HELD_KEY_PREFIX}${e.id}:` },
+      })),
+    },
+    select: { batchKey: true, marginalPaise: true },
+  });
+  for (const { batchKey, marginalPaise } of parts) {
+    const id = batchKey?.split(":")[1] ?? "";
+    returned.set(id, (returned.get(id) ?? 0) + marginalPaise);
+  }
+  return returned;
+}
+
 // --- (Q) #775/#782/#1900 — CHARGE_MEMBER overage settlement coherence ---
 async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
   const memberEvents = await ctx.db.overageEvent.findMany({
@@ -1401,11 +1435,13 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
     ctx.db,
     recarveReversalAmounts,
   );
+  const returnedParts = await partsNeverHeldOf(ctx.db, memberEvents);
   for (const ev of memberEvents) {
     inspectOverageEventLedgerState(
       ev,
       txnKeys,
       recarveReversalAmounts,
+      returnedParts,
       creditNoteByOverageEventId,
       ctx.findings,
     );
