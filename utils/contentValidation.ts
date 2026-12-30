@@ -203,12 +203,16 @@ export function validateTagName(name: string): {
     return { valid: false, error: "Skill name is too short" };
   }
   if (trimmed.length > TAG_MAX_LENGTH) {
-    return { valid: false, error: "Skill name is too long (max 60 characters)" };
+    return {
+      valid: false,
+      error: "Skill name is too long (max 60 characters)",
+    };
   }
   if (!TAG_NAME_PATTERN.test(trimmed)) {
     return {
       valid: false,
-      error: "Skill name can only contain letters, numbers, and common symbols (. + # - & /)",
+      error:
+        "Skill name can only contain letters, numbers, and common symbols (. + # - & /)",
     };
   }
   if (!isMeaningfulText(trimmed)) {

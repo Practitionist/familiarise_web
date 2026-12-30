@@ -15,7 +15,9 @@ export function useMediaQuery(query: string, defaultValue = false): boolean {
   };
 
   const getSnapshot = () =>
-    typeof window === "undefined" ? defaultValue : window.matchMedia(query).matches;
+    typeof window === "undefined"
+      ? defaultValue
+      : window.matchMedia(query).matches;
 
   const getServerSnapshot = () => defaultValue;
 
@@ -25,4 +27,5 @@ export function useMediaQuery(query: string, defaultValue = false): boolean {
 /** Tailwind breakpoint helpers (min-width). Default to desktop on the server. */
 export const useIsDesktop = () => useMediaQuery("(min-width: 640px)", true); // sm+
 export const useIsTablet = () => useMediaQuery("(min-width: 768px)", true); // md+
-export const useIsLargeScreen = () => useMediaQuery("(min-width: 1024px)", true); // lg+
+export const useIsLargeScreen = () =>
+  useMediaQuery("(min-width: 1024px)", true); // lg+

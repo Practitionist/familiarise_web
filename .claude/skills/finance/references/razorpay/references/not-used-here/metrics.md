@@ -19,8 +19,8 @@ Calculate key SaaS metrics from your Razorpay subscription and payment data. Inc
 import { db } from "@/lib/db";
 
 interface MRRResult {
-  mrr: number;          // in paise
-  mrrDisplay: string;   // formatted in rupees
+  mrr: number; // in paise
+  mrrDisplay: string; // formatted in rupees
   activeCount: number;
   breakdown: { planKey: string; count: number; mrr: number }[];
 }
@@ -31,8 +31,8 @@ export async function calculateMRR(): Promise<MRRResult> {
     where: { status: "active" },
     select: {
       planKey: true,
-      amount: true,       // amount in paise
-      period: true,        // "monthly" | "yearly"
+      amount: true, // amount in paise
+      period: true, // "monthly" | "yearly"
     },
   });
 
@@ -41,9 +41,8 @@ export async function calculateMRR(): Promise<MRRResult> {
 
   for (const sub of subscriptions) {
     // Convert yearly to monthly contribution
-    const monthlyAmount = sub.period === "yearly"
-      ? Math.round(sub.amount / 12)
-      : sub.amount;
+    const monthlyAmount =
+      sub.period === "yearly" ? Math.round(sub.amount / 12) : sub.amount;
 
     totalMRR += monthlyAmount;
 
@@ -125,14 +124,16 @@ export async function calculateMRRFromAPI(): Promise<number> {
 import { db } from "@/lib/db";
 
 interface ChurnResult {
-  churnRate: number;             // percentage
+  churnRate: number; // percentage
   cancelledCount: number;
   activeAtStart: number;
-  voluntary: number;             // user-initiated cancellation
-  involuntary: number;           // payment failed / halted
+  voluntary: number; // user-initiated cancellation
+  involuntary: number; // payment failed / halted
 }
 
-export async function calculateChurnRate(days: number = 30): Promise<ChurnResult> {
+export async function calculateChurnRate(
+  days: number = 30,
+): Promise<ChurnResult> {
   const periodStart = new Date();
   periodStart.setDate(periodStart.getDate() - days);
 
@@ -149,7 +150,7 @@ export async function calculateChurnRate(days: number = 30): Promise<ChurnResult
     },
     select: {
       status: true,
-      cancelReason: true,  // store this when processing cancel/halt webhooks
+      cancelReason: true, // store this when processing cancel/halt webhooks
     },
   });
 
@@ -160,13 +161,12 @@ export async function calculateChurnRate(days: number = 30): Promise<ChurnResult
   // "halted" status = payment failure (involuntary)
   // "cancelled" with user action = voluntary
   const involuntary = cancelledInPeriod.filter(
-    (s) => s.status === "halted" || s.cancelReason === "payment_failed"
+    (s) => s.status === "halted" || s.cancelReason === "payment_failed",
   ).length;
   const voluntary = cancelledCount - involuntary;
 
-  const churnRate = activeAtStart > 0
-    ? (cancelledCount / activeAtStart) * 100
-    : 0;
+  const churnRate =
+    activeAtStart > 0 ? (cancelledCount / activeAtStart) * 100 : 0;
 
   return {
     churnRate: Math.round(churnRate * 100) / 100,
@@ -187,9 +187,9 @@ export async function calculateChurnRate(days: number = 30): Promise<ChurnResult
 import { db } from "@/lib/db";
 
 interface ARPUResult {
-  arpu: number;            // in paise
-  arpuDisplay: string;     // formatted in rupees
-  totalRevenue: number;    // in paise
+  arpu: number; // in paise
+  arpuDisplay: string; // formatted in rupees
+  totalRevenue: number; // in paise
   payingUsers: number;
 }
 
@@ -201,7 +201,7 @@ export async function calculateARPU(days: number = 30): Promise<ARPUResult> {
   const payments = await db.payment.aggregate({
     where: {
       status: "captured",
-      refundStatus: { not: "full" },  // exclude fully refunded
+      refundStatus: { not: "full" }, // exclude fully refunded
       createdAt: { gte: since },
     },
     _sum: { amount: true },
@@ -289,37 +289,38 @@ export async function GET(request: Request) {
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   // Run all queries in parallel
-  const [mrr, churn, arpu, newSubs, cancelledSubs, totalRevenue] = await Promise.all([
-    calculateMRR(),
-    calculateChurnRate(30),
-    calculateARPU(30),
+  const [mrr, churn, arpu, newSubs, cancelledSubs, totalRevenue] =
+    await Promise.all([
+      calculateMRR(),
+      calculateChurnRate(30),
+      calculateARPU(30),
 
-    // New subscribers in last 30 days
-    db.subscription.count({
-      where: {
-        status: "active",
-        createdAt: { gte: thirtyDaysAgo },
-      },
-    }),
+      // New subscribers in last 30 days
+      db.subscription.count({
+        where: {
+          status: "active",
+          createdAt: { gte: thirtyDaysAgo },
+        },
+      }),
 
-    // Cancelled in last 30 days
-    db.subscription.count({
-      where: {
-        status: { in: ["cancelled", "halted"] },
-        cancelledAt: { gte: thirtyDaysAgo },
-      },
-    }),
+      // Cancelled in last 30 days
+      db.subscription.count({
+        where: {
+          status: { in: ["cancelled", "halted"] },
+          cancelledAt: { gte: thirtyDaysAgo },
+        },
+      }),
 
-    // Total captured revenue in last 30 days (paise)
-    db.payment.aggregate({
-      where: {
-        status: "captured",
-        refundStatus: { not: "full" },
-        createdAt: { gte: thirtyDaysAgo },
-      },
-      _sum: { amount: true },
-    }),
-  ]);
+      // Total captured revenue in last 30 days (paise)
+      db.payment.aggregate({
+        where: {
+          status: "captured",
+          refundStatus: { not: "full" },
+          createdAt: { gte: thirtyDaysAgo },
+        },
+        _sum: { amount: true },
+      }),
+    ]);
 
   const revenue = totalRevenue._sum.amount || 0;
 
@@ -351,12 +352,13 @@ export async function GET(request: Request) {
       cancelled30d: cancelledSubs,
     },
     // LTV estimate: ARPU / monthly churn rate
-    ltv: churn.churnRate > 0
-      ? {
-          amount: Math.round(arpu.arpu / (churn.churnRate / 100)),
-          display: `₹${(Math.round(arpu.arpu / (churn.churnRate / 100)) / 100).toLocaleString("en-IN")}`,
-        }
-      : { amount: null, display: "N/A (no churn)" },
+    ltv:
+      churn.churnRate > 0
+        ? {
+            amount: Math.round(arpu.arpu / (churn.churnRate / 100)),
+            display: `₹${(Math.round(arpu.arpu / (churn.churnRate / 100)) / 100).toLocaleString("en-IN")}`,
+          }
+        : { amount: null, display: "N/A (no churn)" },
     generatedAt: new Date().toISOString(),
   });
 }
@@ -392,7 +394,8 @@ export async function GET(request: Request) {
   const cancelledRecent = allSubs.filter(
     (s) =>
       ["cancelled", "halted"].includes(s.status) &&
-      s.ended_at && s.ended_at >= thirtyDaysAgo
+      s.ended_at &&
+      s.ended_at >= thirtyDaysAgo,
   );
 
   // Fetch plans for MRR calculation
@@ -416,7 +419,11 @@ export async function GET(request: Request) {
   let payerEmails = new Set<string>();
   skip = 0;
   while (true) {
-    const res = await razorpay.payments.all({ count: 100, skip, from: thirtyDaysAgo });
+    const res = await razorpay.payments.all({
+      count: 100,
+      skip,
+      from: thirtyDaysAgo,
+    });
     for (const p of res.items) {
       if (p.status === "captured" && p.amount_refunded === 0) {
         totalRevenue += p.amount;
@@ -427,20 +434,24 @@ export async function GET(request: Request) {
     skip += 100;
   }
 
-  const churnRate = (active.length + cancelledRecent.length) > 0
-    ? (cancelledRecent.length / (active.length + cancelledRecent.length)) * 100
-    : 0;
+  const churnRate =
+    active.length + cancelledRecent.length > 0
+      ? (cancelledRecent.length / (active.length + cancelledRecent.length)) *
+        100
+      : 0;
 
-  const arpu = payerEmails.size > 0
-    ? Math.round(totalRevenue / payerEmails.size)
-    : 0;
+  const arpu =
+    payerEmails.size > 0 ? Math.round(totalRevenue / payerEmails.size) : 0;
 
   return Response.json({
     mrr: { amount: mrr, display: `₹${(mrr / 100).toLocaleString("en-IN")}` },
     activeSubscribers: active.length,
     churnRate: Math.round(churnRate * 100) / 100,
     cancelledLast30d: cancelledRecent.length,
-    revenue30d: { amount: totalRevenue, display: `₹${(totalRevenue / 100).toLocaleString("en-IN")}` },
+    revenue30d: {
+      amount: totalRevenue,
+      display: `₹${(totalRevenue / 100).toLocaleString("en-IN")}`,
+    },
     arpu: { amount: arpu, display: `₹${(arpu / 100).toLocaleString("en-IN")}` },
     payingUsers: payerEmails.size,
     generatedAt: new Date().toISOString(),
@@ -460,9 +471,9 @@ import { db } from "@/lib/db";
 interface PlanRevenue {
   planKey: string;
   activeCount: number;
-  mrr: number;             // monthly contribution in paise
+  mrr: number; // monthly contribution in paise
   mrrDisplay: string;
-  revenueShare: number;    // percentage of total MRR
+  revenueShare: number; // percentage of total MRR
 }
 
 export async function revenueByPlan(): Promise<PlanRevenue[]> {
@@ -478,9 +489,8 @@ export async function revenueByPlan(): Promise<PlanRevenue[]> {
   const planMap = new Map<string, { count: number; mrr: number }>();
 
   for (const sub of subscriptions) {
-    const monthlyAmount = sub.period === "yearly"
-      ? Math.round(sub.amount / 12)
-      : sub.amount;
+    const monthlyAmount =
+      sub.period === "yearly" ? Math.round(sub.amount / 12) : sub.amount;
 
     const existing = planMap.get(sub.planKey) || { count: 0, mrr: 0 };
     planMap.set(sub.planKey, {
@@ -489,7 +499,10 @@ export async function revenueByPlan(): Promise<PlanRevenue[]> {
     });
   }
 
-  const totalMRR = Array.from(planMap.values()).reduce((sum, p) => sum + p.mrr, 0);
+  const totalMRR = Array.from(planMap.values()).reduce(
+    (sum, p) => sum + p.mrr,
+    0,
+  );
 
   return Array.from(planMap.entries())
     .map(([planKey, data]) => ({
@@ -497,9 +510,8 @@ export async function revenueByPlan(): Promise<PlanRevenue[]> {
       activeCount: data.count,
       mrr: data.mrr,
       mrrDisplay: `₹${(data.mrr / 100).toLocaleString("en-IN")}`,
-      revenueShare: totalMRR > 0
-        ? Math.round((data.mrr / totalMRR) * 10000) / 100
-        : 0,
+      revenueShare:
+        totalMRR > 0 ? Math.round((data.mrr / totalMRR) * 10000) / 100 : 0,
     }))
     .sort((a, b) => b.mrr - a.mrr);
 }
