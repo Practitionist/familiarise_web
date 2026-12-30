@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { verificationsOf } from "@/lib/auth/account-lifecycle";
 import {
   detachSessionAccessLogs,
   endSessions,
@@ -73,6 +74,21 @@ export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
   };
 }
 
+/** Frees an address held only by a sign-up nobody verified; an account with anything attached stays. */
+export async function freeUnverifiedAddress(
+  tx: Tx,
+  email: string,
+): Promise<void> {
+  await tx.user.deleteMany({
+    where: {
+      ...NOTHING_ATTACHED,
+      email,
+      emailVerified: false,
+      accounts: { every: { providerId: "credential" } },
+    },
+  });
+}
+
 /**
  * A verified account, whatever its sign-in method, that did not finish onboarding
  * within 30 days of creation. A date of birth refused as under 18 is never stored,
@@ -142,6 +158,7 @@ async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
         data: { subjectPseudonymousId: derivePseudonym(id) },
       });
     }
+    await tx.verification.deleteMany({ where: verificationsOf(id) });
     const sessions = await endSessions(tx, { userId: id }, "REVOKED");
     const { count } = await tx.user.deleteMany({ where });
     // Rolls the consent and session writes back with it.

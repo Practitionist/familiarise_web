@@ -26,6 +26,7 @@ vi.mock("../../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
 }));
 
 import prisma from "../../../lib/prisma";
+import { unlinkSsoIdentity } from "../../../lib/sso/unlink-identity";
 import { seedUser } from "../seed";
 import {
   cookieHeader,
@@ -451,6 +452,82 @@ describe("an address that already has a password account", () => {
       accounts: [{ providerId, accountId: sub }],
       sessions: [{ id: expect.any(String) }],
     });
+  });
+});
+
+describe("removing a stale identity", () => {
+  /** A person whose first identity is linked, and a support case opened by a member with `role`. */
+  async function stale(role: "OWNER" | "MAINTAINER") {
+    const { organizationId, domain, providerId } = await sso.organisation();
+    const { email } = sso.identify(`asha@${domain}`);
+    await sso.signIn(providerId);
+    const { userId: askerId } = await seedUser();
+    await prisma.orgMembership.create({
+      data: { userId: askerId, organizationId, role, status: "ACTIVE" },
+    });
+    const caseReference = randomUUID().slice(0, 20);
+    await prisma.supportCase.create({
+      data: {
+        referenceNumber: caseReference,
+        title: "Sign-in refused",
+        description: "We re-created Asha's account",
+        requesterUserId: askerId,
+        submitterUserId: askerId,
+      },
+    });
+    const userId = (await person(email))!.id;
+    const unlink = (over = {}) =>
+      prisma.$transaction((tx) =>
+        unlinkSsoIdentity(tx, { userId, providerId, caseReference, ...over }),
+      );
+    return { organizationId, email, providerId, userId, unlink };
+  }
+
+  it("lets the person's new identity link, and leaves a record with the organisation", async () => {
+    const { organizationId, email, providerId, userId, unlink } =
+      await stale("OWNER");
+    await unlink();
+
+    expect(await person(email)).toMatchObject({ accounts: [], sessions: [] });
+    const [row] = await prisma.orgAuditLog.findMany({
+      where: { organizationId, action: "SSO_IDENTITY_UNLINKED" },
+    });
+    expect(row.targetOrgMembershipId).not.toBeNull();
+    expect(JSON.stringify(row)).not.toContain(email);
+    expect(
+      await prisma.emailOutbox.count({
+        where: { entityRef: `user:${userId}`, emailType: "SECURITY_EVENT" },
+      }),
+    ).toBe(1);
+
+    const { sub } = sso.identify(email);
+    expect(signedIn(await sso.signIn(providerId))).toBe(true);
+    expect(await person(email)).toMatchObject({
+      id: userId,
+      accounts: [{ providerId, accountId: sub }],
+    });
+  });
+
+  it("changes nothing without an owner's own case, or for staff", async () => {
+    const asked = await stale("MAINTAINER");
+    await expect(asked.unlink()).rejects.toMatchObject({
+      code: "OWNER_REQUEST_REQUIRED",
+    });
+    const owned = await stale("OWNER");
+    await expect(
+      owned.unlink({ caseReference: "NO-SUCH-CASE" }),
+    ).rejects.toMatchObject({ code: "OWNER_REQUEST_REQUIRED" });
+    await prisma.user.update({
+      where: { id: owned.userId },
+      data: { role: "STAFF" },
+    });
+    await expect(owned.unlink()).rejects.toMatchObject({
+      code: "STAFF_ACCOUNT",
+    });
+    for (const { email } of [asked, owned]) {
+      expect((await person(email))?.accounts).toHaveLength(1);
+      expect((await person(email))?.sessions).toHaveLength(1);
+    }
   });
 });
 

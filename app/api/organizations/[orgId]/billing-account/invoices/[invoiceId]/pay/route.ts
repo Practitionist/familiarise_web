@@ -62,6 +62,7 @@ export async function POST(
   const access = await requireOrgAccess(orgId, {
     permission: "billing.manage",
     canSponsor: true,
+    onboarded: true,
   });
   if (access.error) return access.error;
   if (access.org.status === "SUSPENDED") {

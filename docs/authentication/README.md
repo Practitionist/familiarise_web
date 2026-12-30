@@ -52,9 +52,11 @@ There is no captcha on sign-in, no email or SMS second factor, no permanent pass
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |
 | [Architecture](./architecture.md)                         | Before touching auth code: hooks, plugins, lifetimes, sessions, tables |
 | [Sign-in flows](./sign-in-flows.md)                       | Changing a way in, a code, 2FA, passkeys, step-up or password reset    |
+| [Changing an email](./email-change.md)                    | Changing how an account moves to another address, or undoes it         |
 | [Redirects and navigation](./redirects-and-navigation.md) | Changing redirects, sign-out or multi-tab behaviour                    |
 | [Staff onboarding](./staff-onboarding.md)                 | Adding, suspending or recovering an operator                           |
 | [Single sign-on](./sso.md)                                | Organisation OIDC: approval, proof, enforcement, joining               |
+| [Removing an old company sign-in](./sso-identity-removal.md) | A company re-created a person and their sign-in is refused |
 | [Rate limiting and abuse](./rate-limiting-and-abuse.md)   | Budgets, Turnstile, the sign-in wait, the mail cap                     |
 | [Errors](./errors.md)                                     | Adding or changing what a customer is told                             |
 | [Failure modes](./failure-modes.md)                       | On call: what breaks when a dependency fails                           |

@@ -23,7 +23,10 @@ export type SecurityEvent =
       ip: string | null;
     }
   | { kind: "two-factor-locked"; lockedUntil: Date }
-  | { kind: "payout-account-changed"; freezeUrl: string };
+  | { kind: "payout-account-changed"; freezeUrl: string }
+  | { kind: "sso-identity-unlinked" }
+  | { kind: "email-changed" }
+  | { kind: "email-change-undone" };
 
 export interface SecurityEventEmailProps {
   recipientName: string;
@@ -60,6 +63,12 @@ export function securityEventSubject(event: SecurityEvent): string {
       return "Two-factor sign-in is locked on your Familiarise account";
     case "payout-account-changed":
       return "Your payout account details were added or changed";
+    case "sso-identity-unlinked":
+      return "Your company sign-in was removed from your Familiarise account";
+    case "email-changed":
+      return "This is now the email of your Familiarise account";
+    case "email-change-undone":
+      return "The change of your Familiarise email was undone";
   }
 }
 
@@ -131,6 +140,20 @@ function eventLines(
     case "payout-account-changed":
       return [
         `Your payout account details were added or changed on ${when}. If this wasn't you, freeze payouts.`,
+      ];
+    case "sso-identity-unlinked":
+      return [
+        `Our support team removed your old company sign-in from your account on ${when}, because your organisation asked for it. Every device was signed out.`,
+        "Sign in with your company again to connect the new one.",
+      ];
+    case "email-changed":
+      return [
+        `Your account's email was changed to this address on ${when}, and every device was signed out. Sign in with this address from now on.`,
+      ];
+    case "email-change-undone":
+      return [
+        `This address became your account's email again on ${when}. Every device was signed out, and the password and connected sign-ins were removed.`,
+        'Choose a new password with "Forgot password?" on the sign-in page.',
       ];
   }
 }

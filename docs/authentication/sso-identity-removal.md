@@ -1,0 +1,45 @@
+---
+title: Removing an old company sign-in
+type: explanation
+audience: support staff and engineers working on single sign-on
+status: live
+last-reviewed: 2026-12-30
+---
+
+# Removing an old company sign-in
+
+This page answers one question: a company deleted a person in Okta or Entra and made them again, and now their sign-in is refused with `SSO_ACCOUNT_ALREADY_LINKED`. What do we do?
+
+An account holds one identity per company sign-in. The re-created person has a new id, so it does not match. How sign-in works otherwise is in [SSO](./sso.md).
+
+## Who does what
+
+```mermaid
+flowchart TD
+  accTitle: Deciding on an old company sign-in
+  accDescr: An owner opens a support case. Support checks whether it is the same person. The same person has the old identity removed and signs in again. A different person is refused.
+  A["An owner opens a support case<br/>from their own account"] --> B{"Same person?"}
+  B -- yes --> C["Support removes the old sign-in<br/>on the person's page, Sign-ins"]
+  C --> D["Every device is signed out,<br/>and the person is told by email"]
+  D --> E["Their next company sign-in<br/>connects the new identity"]
+  B -- no --> F["Refuse: the account belongs<br/>to somebody else"]
+```
+
+| Step                | Rule                                                                                                                       |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| The request         | A support case opened by an active owner of that organisation. A maintainer's case, or one staff opened for them, is refused |
+| The check           | `STAFF` or `ADMIN`, with a fresh sign-in, compares the account's name, last sign-in and number of bookings and payments with what the person says, answers "Is it the same person?" and writes how they checked                   |
+| A different person  | The answer "no" is refused. The account's own person changes their email or deletes the account, then the new person gets an account          |
+| A staff account     | Never. Operators have no company sign-in                                                                                   |
+| The record          | One row in `OpsActionLog` and one in the organisation's audit log. Neither holds an email address                         |
+
+**Example.** On 4 January 2027 an owner of Acme writes that Priya Anderson's sign-in stopped after a clean-up in Entra. Support calls Priya, who names her last two sessions, and removes the old sign-in. Priya is signed out, signs in with Acme again and finds her bookings as they were.
+
+### Why the owner cannot do it alone
+
+The account may hold personal bookings and payments, and the company controls who gets an address. A new employee with a reused address would get into the earlier person's account. So the company asks, and we check who it is.
+
+## Where in code
+
+- `lib/sso/unlink-identity.ts`, `app/api/admin/users/[userId]/sso-identity/unlink/route.ts`, `lib/sso/company-sign-in.ts` (the facts shown), `components/dashboard/backoffice/users/CompanySignInPanel.tsx`.
+- Tests: "removing a stale identity" in `__tests__/db/enterprise/sso-sign-in.db.test.ts`.

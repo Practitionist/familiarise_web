@@ -171,6 +171,8 @@ export const AUDIT_ACTIONS = {
     // A sign-in refused for SSO_REQUIRED or SSO_EMAIL_DOMAIN_MISMATCH; at most
     // one row per email, code and hour.
     SSO_SIGN_IN_REFUSED: "SSO_SIGN_IN_REFUSED",
+    // Support removed one person's stale identity at the provider, at an owner's request.
+    SSO_IDENTITY_UNLINKED: "SSO_IDENTITY_UNLINKED",
     DOMAIN_CLAIMED: "DOMAIN_CLAIMED",
     // Emitted by POST /organizations/[orgId]/domain-claims/[domain]/verify
     // after the DNS TXT record at `_familiarise-verify.<domain>` matches

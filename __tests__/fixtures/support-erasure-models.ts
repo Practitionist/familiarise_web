@@ -37,6 +37,7 @@ export function supportScrubModels() {
     achievement: { deleteMany: none() },
     onboardingDraft: { deleteMany: none() },
     twoFactor: { deleteMany: none() },
+    verification: { deleteMany: none() },
     expertProfileVerification: { updateMany: none() },
     platformFeedback: { updateMany: none() },
     staffProfile: { updateMany: none() },

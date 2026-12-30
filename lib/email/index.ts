@@ -7,6 +7,8 @@ import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { EmailChangeCodeEmail } from "@/emails/auth/EmailChangeCodeEmail";
+import { EmailChangeUndoEmail } from "@/emails/auth/EmailChangeUndoEmail";
 import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
@@ -235,6 +237,40 @@ export const sendTwoFactorRecoveryEmail = defineDirectEmailSender<{
     from: SENDERS.security,
     to: email,
     subject: "Reset your Familiarise two-factor sign-in",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+/** To the address an account asks to move to, before it is proven, so it names nobody. */
+export const sendEmailChangeCodeEmail = defineDirectEmailSender<{
+  email: string;
+  code: string;
+  expiresInMinutes: number;
+  userId: string;
+}>(({ email, code, expiresInMinutes, userId }) => ({
+  emailType: "EMAIL_CHANGE_CODE",
+  element: EmailChangeCodeEmail({ code, expiresInMinutes }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Confirm your new Familiarise email",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+export const sendEmailChangeUndoEmail = defineDirectEmailSender<{
+  email: string;
+  token: string;
+  userId: string;
+}>(({ email, token, userId }) => ({
+  emailType: "EMAIL_CHANGE_UNDO",
+  element: EmailChangeUndoEmail({
+    undoLink: `${getAppUrl()}/auth/email-change/undo?token=${encodeURIComponent(token)}`,
+  }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Undo the change of your Familiarise email",
   },
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));

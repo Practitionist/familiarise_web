@@ -209,7 +209,7 @@ The sign-in limits are generous because enforcement signs out a whole office beh
 | Existing account, address not confirmed | `account not linked`           | **Forgot password** confirms it. Also the answer when the provider does not cover the domain  |
 | No ID token                             | `SSO_ID_TOKEN_MISSING`         | Check the app registration's scopes and response type                                         |
 | Email outside the covered domains       | `SSO_EMAIL_DOMAIN_MISMATCH`    | The IdP asserted another domain, or the organisation lost the claim                           |
-| Second identity from one IdP            | `SSO_ACCOUNT_ALREADY_LINKED`   | One identity per provider per user                                                            |
+| Second identity from one IdP            | `SSO_ACCOUNT_ALREADY_LINKED`   | One identity per provider per user. [Remove the old one](./sso-identity-removal.md) |
 | Organisation suspended or deactivated   | `SSO_ORGANIZATION_INACTIVE`    | Members still use a password (or **Forgot password**) or Google                               |
 | Turning enforcement on answers 409      | `SSO_NOT_PROVEN`               | An owner signs in once through the approved provider                                          |
 | Provider settings cannot be read        | `SSO_PROVIDER_MISCONFIGURED`   | If the key is missing, restore it. Otherwise delete the provider and register it again        |
@@ -221,7 +221,7 @@ The sentence a customer reads for each code is in [errors](./errors.md). The ven
 
 ## Where in code
 
-- `lib/sso/plugin-options.ts`, `jit-membership.ts`, `account-claims.ts`, `account-domain.ts`, `idp-claims.ts`, `userinfo-claim.ts`, `enforce-session.ts`, `session-sweeps.ts`, `provider-proof.ts`, `provider-coverage.ts`, `provider-schemas.ts`, `oidc-discovery.ts`, `derive-urls.ts`, `secret-crypto.ts`, `refusal-audit.ts`, `redact-oidc-config.ts`, `domains.ts`.
+- `lib/sso/plugin-options.ts`, `jit-membership.ts`, `account-claims.ts`, `account-domain.ts`, `idp-claims.ts`, `userinfo-claim.ts`, `enforce-session.ts`, `session-sweeps.ts`, `provider-proof.ts`, `provider-coverage.ts`, `provider-schemas.ts`, `oidc-discovery.ts`, `derive-urls.ts`, `secret-crypto.ts`, `refusal-audit.ts`, `unlink-identity.ts`, `redact-oidc-config.ts`, `domains.ts`.
 - `app/api/organizations/[orgId]/sso/route.ts`, `app/api/organizations/[orgId]/sso/providers/`, `app/api/organizations/[orgId]/domain-claims/`, `app/api/auth/sso/domain-check/route.ts`.
 - `app/api/admin/organizations/[orgId]/sso-enforcement/route.ts` and `app/api/admin/organizations/[orgId]/sso-providers/[providerId]/approval/route.ts`.
 

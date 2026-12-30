@@ -56,6 +56,8 @@ export type BackofficeSurface =
   | "users.read"
   | "users.verify"
   | "users.moderate"
+  // Removing a stale company sign-in from an account when an organisation's owner asks.
+  | "users.unlinkSso"
   // Articles experts submit for the blog: read, decide, mark published.
   | "blog.review"
   // Operator roster: split from users.read because 2FA state and live sessions
@@ -149,6 +151,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "users.read": OPERATORS,
   "users.verify": OPERATORS,
   "users.moderate": ADMIN_ONLY,
+  // Support checks that it is the same person; the door also needs an owner's own case.
+  "users.unlinkSso": OPERATORS,
   // The doors keep approving a sensitive article, and clearing that flag, for admin.
   "blog.review": OPERATORS,
   // The roster is readable by operators, mutated by admin only
