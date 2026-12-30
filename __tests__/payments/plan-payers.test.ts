@@ -210,9 +210,20 @@ it("the dialog names each payer's part, to the learner and to anyone else", () =
   };
   const toLearner = refundRailLine("INTERNAL", quote);
   expect(toLearner).toContain(
-    "₹3,354.00 you paid for a session past your programme's limit also goes back to your card.",
+    "₹3,354.00 you paid for a session past your programme's limit goes back to your card.",
   );
   expect(toLearner).not.toContain("nothing was charged to you");
+  // Earlier refunds may leave the organisation nothing more, and the member's part still goes back.
+  for (const lessEarlierRefunds of [true, false]) {
+    const line = refundRailLine("INTERNAL", {
+      ...quote,
+      estimatedRefundPaise: 0,
+      lessEarlierRefunds,
+    });
+    expect(line).toMatch(/^Nothing (more )?goes back to your organisation/);
+    expect(line).toContain("₹3,354.00 you paid");
+    expect(line).not.toContain("Nothing more can be refunded");
+  }
   expect(
     refundDetailLines({ currency: "INR", memberCancelledPaise: 335_400 }),
   ).toBe(

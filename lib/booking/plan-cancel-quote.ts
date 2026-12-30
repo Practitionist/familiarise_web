@@ -13,7 +13,7 @@ import {
 } from "@/lib/payments/operations/cancellation-policy";
 import { planPayersSchema } from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
-import { isSettleableVoidVerdict } from "./misses";
+import { isSettleableVoidVerdict, voidFinalAt } from "./misses";
 import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
 
 /** How a session is read in place of its row: kept by the plan, given back on its terms, or owed in full. */
@@ -172,13 +172,9 @@ export function pricedAs(
 ): "void" | "held" | null {
   const { cancel } = close;
   if (occ.completionStatus === "CANCELLED") return null;
-  if (
-    !occ.voidedAt ||
-    occ.voidedAt > close.at ||
-    !isSettleableVoidVerdict(occ)
-  ) {
-    return "held";
-  }
+  // A verdict confirmed only after the close was still waiting when it priced the session.
+  const finalAt = voidFinalAt(occ);
+  if (!finalAt || finalAt > close.at) return "held";
   return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
 }
 

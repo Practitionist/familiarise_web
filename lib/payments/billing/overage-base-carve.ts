@@ -48,6 +48,9 @@ export type RestoreOutcome =
   "restored" | "none" | "receivable" | "next-invoice";
 export type RecarveOutcome = "recarved" | "none" | "invoiced";
 
+/** Reads a base's charge, the payments that hold it and their books. */
+type BaseReader = Pick<Tx, "overageEvent" | "payment" | "ledgerTransaction">;
+
 type CarveRef = { overageEventId: string } | { sidePaymentId: string };
 
 /** A member overage still owed: PENDING, or FAILED on a LICENSE parent, whose base was never restored to the org. */
@@ -323,7 +326,7 @@ async function lastBaseCut(
  * those since the last cut count, on what that cut took. Locks the booking's row.
  */
 async function owedBasePaise(
-  tx: Pick<Tx, "overageEvent" | "payment" | "ledgerTransaction">,
+  tx: BaseReader,
   event: { id: string; basePaise: number },
   parentPaymentId: string,
 ): Promise<{ owedPaise: number; bookingRefunded: boolean }> {
@@ -541,7 +544,7 @@ async function lowerBaseAccrual(
 
 /** The bases of a booking that an invoice bills on their own line, for a refund to credit. */
 export async function billedBasesOf(
-  tx: Pick<Tx, "overageEvent" | "payment" | "ledgerTransaction">,
+  tx: BaseReader,
   parentPaymentId: string,
 ): Promise<BilledBase[]> {
   const bases: BilledBase[] = [];
@@ -877,11 +880,12 @@ async function takeBaseOff(
     await carveAccrualLeg(tx, holder.id, paise);
     return "recarved";
   }
-  if (!holder.billableToOrgInvoiceId) return "invoiced";
+  // Read again: a rollup may have billed it since the holder was read.
+  const invoiceId = await invoiceBilling(tx, holder.id);
   // A no-op write on the draft: a concurrent issue either committed first, so
   // nothing matches, or conflicts on this row and re-reads the bookings.
   const draft = await tx.organizationInvoice.updateMany({
-    where: { id: holder.billableToOrgInvoiceId, status: "DRAFT" },
+    where: { id: invoiceId, status: "DRAFT" },
     data: { totalPaise: { increment: 0 } },
   });
   if (draft.count === 0) return "invoiced";
@@ -891,6 +895,23 @@ async function takeBaseOff(
   });
   await carveAccrualLeg(tx, holder.id, paise);
   return "recarved";
+}
+
+/** The invoice that bills a payment no longer waiting for one. */
+async function invoiceBilling(
+  tx: Pick<Tx, "payment">,
+  paymentId: string,
+): Promise<string> {
+  const { billableToOrgInvoiceId } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { billableToOrgInvoiceId: true },
+  });
+  if (!billableToOrgInvoiceId) {
+    throw new Error(
+      `Payment ${paymentId} changed while its base was taken off`,
+    );
+  }
+  return billableToOrgInvoiceId;
 }
 
 /**
@@ -1359,9 +1380,11 @@ export async function returnRestoredBase(
   const duePaise = accrual ? partOf(accrual.amountPaise) : 0;
   if (!accrual || duePaise <= 0) return;
   let offPaise = duePaise;
-  const invoiceId = accrual.billableToOrgInvoiceId;
-  if ((await takeBaseOff(tx, accrual, duePaise)) === "invoiced" && invoiceId) {
-    const billed = { invoiceId, supplyPaymentId: accrual.id };
+  if ((await takeBaseOff(tx, accrual, duePaise)) === "invoiced") {
+    const billed = {
+      invoiceId: await invoiceBilling(tx, accrual.id),
+      supplyPaymentId: accrual.id,
+    };
     offPaise = await args.credit({ ...billed, paise: duePaise });
     if (offPaise > 0) await takeCreditedBaseOff(tx, billed, offPaise);
   }
@@ -1411,7 +1434,7 @@ export async function recarveOverageBase(
  * the booking it went back onto. `journalled` is false while no journal carries it yet.
  */
 export async function invoicedBaseOf(
-  tx: Pick<Tx, "overageEvent" | "payment" | "ledgerTransaction">,
+  tx: BaseReader,
   ref: CarveRef,
 ): Promise<{
   basePaise: number;

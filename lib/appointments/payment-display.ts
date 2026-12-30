@@ -304,7 +304,7 @@ export function refundDetailLines(
   const { memberRefundPaise = 0, memberCancelledPaise = 0, currency } = quote;
   const paidBack =
     memberRefundPaise > 0
-      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} ${payer.paid} ${forSession} also goes back to ${payer.card}.`
+      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} ${payer.paid} ${forSession} goes back to ${payer.card}.`
       : "";
   const cancelled =
     memberCancelledPaise > 0
@@ -395,12 +395,8 @@ export function refundRailLine(
       ? "You paid with referral credits — they'll be restored to your balance."
       : "You paid with referral credits, and this cancellation falls in a partial-refund window — restoration is reviewed manually rather than returned automatically.";
   }
-  if (amounts.estimatedRefundPaise <= 0 && amounts.lessEarlierRefunds) {
-    return "Nothing more can be refunded: earlier refunds and disputes on this payment take up all that this cancellation would return.";
-  }
-  if (amounts.estimatedRefundPaise <= 0) {
-    return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
-  }
+  const details = refundDetailLines(amounts, true);
+  if (amounts.estimatedRefundPaise <= 0) return noRefundLine(amounts, details);
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
   const base = amounts.prorated
     ? " of the price of the sessions not held yet"
@@ -408,9 +404,32 @@ export function refundRailLine(
   const terms = amounts.lessEarlierRefunds
     ? LESS_EARLIER_REFUNDS
     : `(${amounts.refundPct}%${base})`;
-  return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${amounts.memberRefundPaise ? "" : "; nothing was charged to you"}.${refundDetailLines(amounts, true)}`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${refundDetailLines(amounts, true)}`;
+  if (fundingRail !== "INTERNAL") {
+    return `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${details}`;
+  }
+  const charged = amounts.memberRefundPaise
+    ? ""
+    : "; nothing was charged to you";
+  return `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${charged}.${details}`;
+}
+
+const TAKEN_UP =
+  "earlier refunds and disputes on this payment take up all that this cancellation would return.";
+
+/** Nothing goes back to the booking's payer, though a member's own extra charge still may (`details`). */
+function noRefundLine(
+  { lessEarlierRefunds }: Pick<RefundRailAmounts, "lessEarlierRefunds">,
+  details: string,
+): string {
+  if (details) {
+    const sponsor = lessEarlierRefunds
+      ? `Nothing more goes back to your organisation: ${TAKEN_UP}`
+      : "Nothing goes back to your organisation at this notice.";
+    return `${sponsor}${details}`;
+  }
+  return lessEarlierRefunds
+    ? `Nothing more can be refunded: ${TAKEN_UP}`
+    : "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
 }
 
 /**

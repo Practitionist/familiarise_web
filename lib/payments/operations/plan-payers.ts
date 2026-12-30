@@ -14,9 +14,9 @@ const partSchema = z.object({
   left: z.array(paise),
 });
 const extraChargeSchema = z.object({
-  /** What each extra session it covers costs past the limit, before GST. */
+  /** Each extra session it covers: its part of the price they cost past the limit, or of the surcharge where that is all it charges. */
   slots: z.array(paise),
-  /** How much of that has gone back already. */
+  /** How much of that has gone back already, to the paisa. */
   returnedPaise: paise,
   /** The part of the booking's own price that its member pays, or the organisation on another line. */
   offBooking: partSchema,

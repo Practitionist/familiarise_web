@@ -5,6 +5,7 @@
  */
 
 import { planPricing } from "@/lib/payments/billing/plan-payers-read";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
@@ -65,7 +66,10 @@ import { isSettleableVoidVerdict } from "./misses";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
 import { lockPlanTranches, redateTranchesAfterVoid } from "./mentorship-cycle";
-import { transitionOccurrenceCompletion } from "./transitions";
+import {
+  LIVE_MENTORSHIP_STATUSES,
+  transitionOccurrenceCompletion,
+} from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -813,6 +817,10 @@ async function commitIncidentVoid(
         // A void blamed on the host before the declaration is the platform's miss after it.
         await blamePlatform(tx, occ, now);
         outcome = "relabelled";
+      }
+      const plan = occ.appointment.mentorship;
+      if (plan && !LIVE_MENTORSHIP_STATUSES.includes(plan.status)) {
+        await settleCloseWithoutRefund(tx, occ.appointmentId);
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };

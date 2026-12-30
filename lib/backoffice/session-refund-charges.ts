@@ -343,8 +343,8 @@ async function committedOn(
 }
 
 /**
- * The one reading of what is committed on a payment, for every door a STAFF limit judges. A payment on no booking has
- * only its refunds and remedies.
+ * The one reading of what is committed on a payment, for every door a STAFF limit judges. A payment on no booking, a
+ * member's for an extra session too, has only its refunds, its remedies and what it still owes.
  */
 export async function readCommittedRefunds(
   db: Tx,
@@ -352,8 +352,9 @@ export async function readCommittedRefunds(
   opts: { excludeRecommendationId?: string } = {},
 ): Promise<CommittedRefund> {
   const payment = await db.payment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
-    select: { appointmentId: true, amountPaise: true },
+    select: { ...PAYMENT_SELECT, appointmentId: true },
   });
   const onBooking = payment?.appointmentId
     ? (
@@ -370,7 +371,7 @@ export async function readCommittedRefunds(
     paidPaise: payment?.amountPaise ?? 0,
     returnedPaise: returned.get(paymentId) ?? 0,
     missedPaise: 0,
-    owedPaise: 0,
+    owedPaise: payment ? unsentMarkerPaise(payment) : 0,
   };
 }
 
@@ -581,6 +582,11 @@ export async function sessionRefundCharges(
   const members = shares.flatMap((share) => share.member ?? []);
   if (!members.length && !shares.some((share) => share.newPaise > 0)) return [];
   const committed = await committedOn(db, money, { except: session });
+  const memberCharges: RefundCharge[] = [];
+  for (const { paymentId, paise } of members) {
+    const on = await readCommittedRefunds(db, paymentId);
+    memberCharges.push(chargeOn(paymentId, on, paise, "none"));
+  }
   return [
     ...shares.flatMap(({ paymentId, newPaise }) => {
       const on = committed.get(paymentId);
@@ -588,11 +594,7 @@ export async function sessionRefundCharges(
         ? [chargeOn(paymentId, on, newPaise, "none")]
         : [];
     }),
-    ...members.map(({ paymentId, paise }) => ({
-      paymentId,
-      newPaise: paise,
-      priorPaise: 0,
-    })),
+    ...memberCharges,
   ];
 }
 

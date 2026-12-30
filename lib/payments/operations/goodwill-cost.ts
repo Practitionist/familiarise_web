@@ -148,10 +148,7 @@ export function undeliveredDuePaise(
   unused: number,
   total: number,
   /** The price of all its sessions, and what its payer pays beside those of `unused`; the payment itself when it paid them all. */
-  price: { salePaise: number; adjustPaise: number } = {
-    salePaise: payment.amountPaise,
-    adjustPaise: 0,
-  },
+  price?: { salePaise: number; adjustPaise: number },
 ): number {
   if (unused <= 0 || total <= 0) return 0;
   const returned =
@@ -159,9 +156,10 @@ export function undeliveredDuePaise(
     owedBalancePaise(payment.amountPaise, payment) -
     goodwillPaise(payment.refunds) +
     payment.goodwillCoveredPaise;
+  const salePaise = price?.salePaise ?? payment.amountPaise;
   const share =
-    Math.floor((price.salePaise * Math.min(unused, total)) / total) +
-    price.adjustPaise;
+    Math.floor((salePaise * Math.min(unused, total)) / total) +
+    (price?.adjustPaise ?? 0);
   return Math.max(0, share - returned);
 }
 

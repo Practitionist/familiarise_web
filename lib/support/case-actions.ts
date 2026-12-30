@@ -1562,17 +1562,61 @@ async function assertSessionShare(
       "SESSIONS_EXCEED_PLAN",
       `Only ${basis.removable} session${basis.removable === 1 ? "" : "s"} on this plan ${basis.removable === 1 ? "is" : "are"} not booked or delivered yet. Cancel booked sessions first to remove more.`,
     );
-  const quote = await quoteCaseRefund(tx, caseId, {
-    paymentId: payment.id,
-  });
-  const [priced] = (await sessionCountShares(tx, payment, basis)).slice(
-    sessions - 1,
-  );
-  const share = Math.min(priced.paise, quote.refundablePaise);
-  if (amountPaise !== share)
+  if (
+    amountPaise !==
+    (await shareOfSessions(tx, caseId, { payment, basis, sessions }))
+  )
     throw new CaseActionError(
       "PREVIEW_CHANGED",
       "The plan or its refundable balance changed. Refresh and enter the sessions again.",
+    );
+}
+
+/** What `sessions` taken off the plan refund now, capped at what its payment can still send. */
+async function shareOfSessions(
+  tx: Tx,
+  caseId: string,
+  of: {
+    payment: { id: string; amountPaise: number; organizationId: string | null };
+    basis: NonNullable<Awaited<ReturnType<typeof planRefundBasis>>>;
+    sessions: number;
+    recommendationId?: string;
+  },
+): Promise<number> {
+  const quote = await quoteCaseRefund(tx, caseId, {
+    id: of.recommendationId,
+    paymentId: of.payment.id,
+  });
+  const shares = await sessionCountShares(tx, of.payment, of.basis);
+  return Math.min(shares[of.sessions - 1].paise, quote.refundablePaise);
+}
+
+/** An approved remedy sends the sessions' price as it stands: who pays for them can change after it was recommended. */
+async function assertShareStands(
+  tx: Tx,
+  caseId: string,
+  recommendation: {
+    id: string;
+    paymentId: string;
+    amountPaise: number | bigint;
+    sessionsRemoved: number | null;
+  },
+) {
+  const { id, paymentId, sessionsRemoved } = recommendation;
+  if (!sessionsRemoved) return;
+  const basis = await planRefundBasis(tx, paymentId);
+  // A plan that closed, or has fewer sessions left to take off, is refused as they come off it.
+  if (!basis?.open || sessionsRemoved > basis.removable) return;
+  const share = await shareOfSessions(tx, caseId, {
+    payment: await linkedPayment(tx, caseId, paymentId),
+    basis,
+    sessions: sessionsRemoved,
+    recommendationId: id,
+  });
+  if (Number(recommendation.amountPaise) !== share)
+    throw new CaseActionError(
+      "PREVIEW_CHANGED",
+      "The price of these sessions changed since this was recommended. Decline it and recommend it again.",
     );
 }
 
@@ -1704,6 +1748,7 @@ async function reviewRefundTx(
     await assertUndecidedForApproval(tx, caseId, false);
     await assertNamedStillLost(tx, recommendation);
     await assertRefundExecutable(tx, caseId, actor, recommendation, input);
+    await assertShareStands(tx, caseId, recommendation);
   }
   const decidedAt = new Date();
   const claimed = await tx.supportFinancialRecommendation.updateMany({

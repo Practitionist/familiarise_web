@@ -18,10 +18,7 @@ export async function refundReversalBasis(
   share: (paise: number) => number,
   completes: boolean,
   /** The discount that stands in for what members pay leaves with their own part, not with a share of the refund. */
-  forMembers: { bookedPaise: number; leftPaise: number } = {
-    bookedPaise: 0,
-    leftPaise: 0,
-  },
+  forMembers?: { bookedPaise: number; leftPaise: number },
 ): Promise<RefundReversalBasis> {
   const entries = await tx.ledgerEntry.findMany({
     where: {
@@ -55,8 +52,8 @@ export async function refundReversalBasis(
       : Math.max(
           0,
           Math.min(
-            share(Math.max(booked - forMembers.bookedPaise, 0)),
-            remaining - forMembers.leftPaise,
+            share(Math.max(booked - (forMembers?.bookedPaise ?? 0), 0)),
+            remaining - (forMembers?.leftPaise ?? 0),
           ),
         );
   }

@@ -2,6 +2,7 @@ import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
 import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
@@ -1117,7 +1118,15 @@ export async function POST(
                   : quoted;
               if (quote && paidPayment)
                 assertQuoteMatchesClick(
-                  quote,
+                  {
+                    ...quote,
+                    member: await quoteMemberPart(
+                      tx,
+                      appointment,
+                      paidPayment,
+                      quote,
+                    ),
+                  },
                   validatedData,
                   captureLanded || validatedData.expectedPaid === false,
                   isPriceFreePayment(paidPayment),

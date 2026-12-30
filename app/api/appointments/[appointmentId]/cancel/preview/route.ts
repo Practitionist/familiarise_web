@@ -28,7 +28,7 @@ import {
   fundingRailForIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
-import { quoteMemberShares } from "@/lib/payments/billing/member-charge-return";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
@@ -202,18 +202,12 @@ async function quoteIndividualBooking(
     refundablePaise: ctx.paidPayment?.refundablePaise ?? 0,
   });
 
-  // A mentorship's quote names its extra sessions; any other booking gives back the same share of a member's charge.
-  const member =
-    appointment.mentorshipId || !appointment.organizationId || !ctx.paidPayment
-      ? quote.member
-      : await quoteMemberShares(prisma, ctx.paidPayment.id, {
-          beforePaise:
-            ctx.paidPayment.refundablePaise + ctx.paidPayment.goodwillPaise,
-          afterPaise:
-            ctx.paidPayment.refundablePaise +
-            ctx.paidPayment.goodwillPaise -
-            quote.refundPaise,
-        });
+  const member = await quoteMemberPart(
+    prisma,
+    appointment,
+    ctx.paidPayment,
+    quote,
+  );
   const fundingRail = fundingRailForIntent(bookingPayment?.paymentIntent);
   // A `free_` intent covers a ₹0 booking and a credit-funded one; only the
   // referral credit still held tells them apart.

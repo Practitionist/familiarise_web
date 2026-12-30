@@ -113,6 +113,44 @@ function slotsOf(
   return slots;
 }
 
+/** How a charge divides over its extra sessions, and how much of it was given back. */
+function dividedCharge(
+  charge: Charge,
+  parts: readonly Charge[],
+  prices: ReturnType<typeof pricesPastLimit>,
+  sessions: number,
+): Pick<ExtraCharge, "slots" | "returnedPaise"> {
+  const total = (of: (e: SplitCharge) => number) =>
+    sum([charge, ...parts].map(of));
+  const givenBack = (whole: number, of: (e: SplitCharge) => number) =>
+    charge.chargeStatus === "REVERSED" ? whole : sum(parts.map(of));
+  const basePaise = total((e) => e.basePaise);
+  if (basePaise > 0) {
+    return {
+      slots: slotsOf(basePaise, sessions, prices),
+      returnedPaise: givenBack(basePaise, (e) => e.basePaise),
+    };
+  }
+  // A booking billed before its session was set charges the surcharge alone, worked out on the session's price.
+  const surchargePaise = total((e) => e.surchargePaise);
+  const pricePaise =
+    surchargePaise > 0 && prices.surchargeBps > 0
+      ? Math.ceil((surchargePaise * 10_000) / prices.surchargeBps)
+      : Math.max(1, sessions * prices.sessionPaise);
+  let pricedPaise = 0;
+  let givenPaise = 0;
+  return {
+    slots: slotsOf(pricePaise, sessions, prices).map((slot) => {
+      pricedPaise += slot;
+      const upTo = prorate(surchargePaise, pricedPaise, pricePaise);
+      const own = upTo - givenPaise;
+      givenPaise = upTo;
+      return own;
+    }),
+    returnedPaise: givenBack(surchargePaise, (e) => e.surchargePaise),
+  };
+}
+
 /** A charge, what it is made of, and what it costs of the booking's own payment. */
 export interface PlanCharge {
   charge: Charge;
@@ -249,28 +287,7 @@ async function planCharge(
     sessions: number;
   },
 ): Promise<PlanCharge> {
-  const whole = [charge, ...parts];
-  const basePaise = sum(whole.map((e) => e.basePaise));
-  const surchargePaise = sum(whole.map((e) => e.surchargePaise));
-  // A booking billed before its session was set charges the surcharge alone, worked out on the session's price.
-  let pricePaise = Math.max(1, sessions * prices.sessionPaise);
-  if (surchargePaise > 0 && prices.surchargeBps > 0) {
-    pricePaise = Math.ceil((surchargePaise * 10_000) / prices.surchargeBps);
-  }
-  if (basePaise > 0) pricePaise = basePaise;
-  const measure = (e: SplitCharge) => e.basePaise + e.surchargePaise;
-  const given = charge.chargeStatus === "REVERSED" ? whole : parts;
-  const isGivenBack = given.length > 0 && sum(whole.map(measure)) > 0;
-  let returnedPaise = 0;
-  if (charge.chargeStatus === "REVERSED") returnedPaise = pricePaise;
-  else if (isGivenBack) {
-    returnedPaise = prorate(
-      pricePaise,
-      sum(given.map(measure)),
-      sum(whole.map(measure)),
-      "round",
-    );
-  }
+  const given = charge.chargeStatus === "REVERSED" ? [charge, ...parts] : parts;
   const live = charge.chargeStatus === "REVERSED" ? [] : [charge];
   const isMembers = charge.overageBehavior === "CHARGE_MEMBER";
   const onBooking =
@@ -301,8 +318,7 @@ async function planCharge(
       left: onBooking ? sum(live.map(taxOf)) : 0,
     },
     extra: {
-      slots: slotsOf(pricePaise, sessions, prices),
-      returnedPaise,
+      ...dividedCharge(charge, parts, prices, sessions),
       offBooking: {
         returned: sum(
           booked(memberBaseReturnedKey(charge.id)).flatMap((j) =>

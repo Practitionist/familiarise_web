@@ -237,16 +237,17 @@ describe("a charge the member paid", () => {
     await cancelPlan(planOf(c), "learner");
     const { sharePaise } = await earned(c);
     await sweepOwed(c.sideId);
-    const invoice = await prisma.consumerInvoice.findFirst({
+    const invoice = await prisma.consumerInvoice.findFirstOrThrow({
       where: { paymentId: c.sideId },
       select: {
         totalPaise: true,
         creditNotes: { select: { totalPaise: true } },
       },
     });
+    expect(Number(invoice.totalPaise)).toBe(EXTRA);
     expect(
-      invoice?.creditNotes.reduce((n, note) => n + Number(note.totalPaise), 0),
-    ).toBe(invoice ? Number(invoice.totalPaise) : undefined);
+      invoice.creditNotes.reduce((n, note) => n + Number(note.totalPaise), 0),
+    ).toBe(EXTRA);
     expect((await earned(c)).sharePaise).toBe(sharePaise);
   });
 });

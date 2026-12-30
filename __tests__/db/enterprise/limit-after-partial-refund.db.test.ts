@@ -132,6 +132,23 @@ describe("a mentorship of four sessions", () => {
     expect(await allFindingsOf(plan)).toEqual([]);
   });
 
+  it("a quarter refunded with all four held, then two of them ruled not held: the next quarter gives back both, as one refund of half does", async () => {
+    for (const quarters of [[1, 1], [2]]) {
+      const plan = await scheduled("LICENSE");
+      await held(plan, 4);
+      const [last, third] = await standing(plan);
+      for (const [n, sessions] of quarters.entries()) {
+        if (n === quarters.length - 1) {
+          await rule(plan, last.id, "PLATFORM_OUTAGE");
+          await rule(plan, third.id, "PLATFORM_OUTAGE");
+        }
+        await refund(plan, sessions * SESSION, "GOODWILL");
+      }
+      expect((await meters(plan)).used).toBe(2);
+      expect(await allFindingsOf(plan)).toEqual([]);
+    }
+  });
+
   it("refunded by a quarter while its sessions are ahead, twice, then one is replaced: each quarter gives back one", async () => {
     const plan = await scheduled("LICENSE");
     await refund(plan, SESSION);

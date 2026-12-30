@@ -5,6 +5,8 @@
  * towards that comes off, whichever door sent it, so no session is paid twice.
  */
 
+import type { Prisma } from "@prisma/client";
+
 import {
   type MemberReturn,
   planPricing,
@@ -64,6 +66,99 @@ type PricedOutage =
       member: MemberReturn[];
     };
 
+const LATE_PAYMENT_SELECT = {
+  id: true,
+  userId: true,
+  organizationId: true,
+  amountPaise: true,
+  paymentIntent: true,
+  refundOwedKey: true,
+  refundOwedPaise: true,
+  goodwillCoveredPaise: true,
+  refunds: { select: PLAN_REFUND_SELECT },
+  disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+} satisfies Prisma.PaymentSelect;
+type LatePayment = Prisma.Result<
+  Tx["payment"],
+  { select: typeof LATE_PAYMENT_SELECT },
+  "findUniqueOrThrow"
+>;
+
+/** What the plan owed at its close, on top of what the close knew, for the sessions of `ruined`; before anything given back. */
+function owedAtClose(
+  ruined: readonly RuinedSession[],
+  close: PlanClose,
+  plan: {
+    grossPaise: number;
+    sessionsTotal: number;
+    sessions: Parameters<typeof planSessionPaise>[0]["sessions"];
+  },
+): number {
+  const { grossPaise } = plan;
+  const as = (kind: ReturnType<typeof pricedAs>) =>
+    ruined.filter((o) => pricedAs(o, close) === kind);
+  const requoted = close.cancel
+    ? requoteWithLateOutages(
+        {
+          ...close.cancel.quote,
+          isFreeCreditFunded: false,
+          grossPaise,
+          refundablePaise: grossPaise,
+          alreadyRefundedPaise: 0,
+          payers: undefined,
+        },
+        as("void").length,
+      ).refundPaise
+    : 0;
+  return as("held").reduce(
+    (sum, { id: sessionId }) =>
+      sum +
+      planSessionPaise({
+        amountPaise: grossPaise,
+        sessionsTotal: plan.sessionsTotal,
+        sessionId,
+        sessions: plan.sessions,
+        closedAt: close.at,
+      }),
+    requoted,
+  );
+}
+
+/** What the payment already gave back, or still owes, for the ruled session, for the other late ones, and for the whole close. */
+function givenBackTowards(
+  payment: LatePayment,
+  close: PlanClose,
+  sessionId: string,
+  otherIds: readonly string[],
+): { forThis: number; forTheRest: number } {
+  const live = payment.refunds.filter(
+    (r) => r.status === "SUCCEEDED" || r.status === "PENDING",
+  );
+  const isThis = (key: string) => refundNamesSession(key, sessionId);
+  const isOthers = (key: string) =>
+    otherIds.some((id) => refundNamesSession(key, id));
+  const paidFor = (names: (key: string) => boolean) =>
+    live.reduce((sum, r) => sum + refundPaidForPaise(r, payment.id, names), 0);
+  const marker = payment.refundOwedKey;
+  const unsent =
+    marker && isOthers(marker) && !live.some((r) => r.dedupeKey === marker)
+      ? Number(payment.refundOwedPaise ?? 0)
+      : 0;
+  const byCancel = close.cancel
+    ? quoteBookingRefund(close.cancel.quote).refundPaise +
+      Number(payment.goodwillCoveredPaise)
+    : 0;
+  // The learner's cancel had netted every advance; its quote is asked again before them, so they all come off here.
+  const advances = planAdvancesPaise(payment.refunds, payment.id, {
+    after: close.cancel ? undefined : close.at,
+    except: (key) => isThis(key) || isOthers(key),
+  });
+  return {
+    forThis: paidFor(isThis),
+    forTheRest: paidFor(isOthers) + unsent + byCancel + advances,
+  };
+}
+
 /** {@link lateOutageShortfall}'s price, read only. */
 async function priceLateOutage(
   tx: Tx,
@@ -74,23 +169,9 @@ async function priceLateOutage(
   if (pricedAs(occ, close) === null) return { kind: "not-priced" };
   const payment = await tx.payment.findUnique({
     where: { id: plan.paymentId },
-    select: {
-      id: true,
-      userId: true,
-      organizationId: true,
-      amountPaise: true,
-      paymentIntent: true,
-      refundOwedKey: true,
-      refundOwedPaise: true,
-      goodwillCoveredPaise: true,
-      refunds: { select: PLAN_REFUND_SELECT },
-      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
-    },
+    select: LATE_PAYMENT_SELECT,
   });
   if (!payment) return { kind: "whole" };
-  const live = payment.refunds.filter(
-    (r) => r.status === "SUCCEEDED" || r.status === "PENDING",
-  );
   const marker = payment.refundOwedKey;
   if (marker && refundNamesSession(marker, occ.id)) return { kind: "whole" };
 
@@ -142,36 +223,12 @@ async function priceLateOutage(
   const countedPaise = close.cancel
     ? payersShare(close.cancel.quote.payers?.charges ?? [], []).settledPaise
     : (await payersWith([])).adjustPaise;
-  /** What the plan owed at its close, on top of what the close knew, with `sessions` ruined; before anything given back. */
-  const owing = (ruined: readonly RuinedSession[]) => {
-    const as = (kind: ReturnType<typeof pricedAs>) =>
-      ruined.filter((o) => pricedAs(o, close) === kind);
-    const requoted = close.cancel
-      ? requoteWithLateOutages(
-          {
-            ...close.cancel.quote,
-            isFreeCreditFunded: false,
-            grossPaise,
-            refundablePaise: grossPaise,
-            alreadyRefundedPaise: 0,
-            payers: undefined,
-          },
-          as("void").length,
-        ).refundPaise
-      : 0;
-    return as("held").reduce(
-      (sum, { id: sessionId }) =>
-        sum +
-        planSessionPaise({
-          amountPaise: grossPaise,
-          sessionsTotal: plan.sessionsTotal,
-          sessionId,
-          sessions,
-          closedAt: close.at,
-        }),
-      requoted,
-    );
-  };
+  const owing = (ruined: readonly RuinedSession[]) =>
+    owedAtClose(ruined, close, {
+      grossPaise,
+      sessionsTotal: plan.sessionsTotal,
+      sessions,
+    });
   const owingAll =
     owing([...others, occ]) + withThis.adjustPaise - countedPaise;
   const adds = owingAll - owing(others) - without.adjustPaise + countedPaise;
@@ -181,33 +238,14 @@ async function priceLateOutage(
     }
     return { kind: "credit", paymentId: payment.id };
   }
-  const lateIds = others.map((o) => o.id);
-  const ofOthers = (key: string) =>
-    lateIds.some((id) => refundNamesSession(key, id));
-  const paidFor = (names: (key: string) => boolean) =>
-    live.reduce((sum, r) => sum + refundPaidForPaise(r, payment.id, names), 0);
-  const paidForThis = paidFor((key) => refundNamesSession(key, occ.id));
-  const paidForOthers =
-    paidFor(ofOthers) +
-    (marker && ofOthers(marker) && !live.some((r) => r.dedupeKey === marker)
-      ? Number(payment.refundOwedPaise ?? 0)
-      : 0);
-  const byCancel = close.cancel
-    ? quoteBookingRefund(close.cancel.quote).refundPaise
-    : 0;
-  const left =
-    owingAll -
-    byCancel -
-    (close.cancel ? Number(payment.goodwillCoveredPaise) : 0) -
-    // The learner's cancel had netted every advance; its quote is asked again before them, so they all come off here.
-    planAdvancesPaise(payment.refunds, payment.id, {
-      after: close.cancel ? undefined : close.at,
-      except: (key) => refundNamesSession(key, occ.id) || ofOthers(key),
-    }) -
-    paidForThis -
-    paidForOthers;
+  const { forThis, forTheRest } = givenBackTowards(
+    payment,
+    close,
+    occ.id,
+    others.map((o) => o.id),
+  );
   const balance = owedBalancePaise(Number(payment.amountPaise), payment);
-  const duePaise = Math.min(adds - paidForThis, left);
+  const duePaise = Math.min(adds, owingAll - forTheRest) - forThis;
   return {
     kind: "cash",
     paymentId: payment.id,

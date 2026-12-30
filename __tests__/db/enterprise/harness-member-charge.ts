@@ -146,15 +146,19 @@ export const notesOn = async (invoiceId: string) =>
 export const amountsOn = async (invoiceId: string) =>
   (await notesOn(invoiceId)).map((n) => n.totalPaise);
 
-/** The kinds of finding the daily money check has for this organisation. */
-export async function allFindingsOf({ orgId }: Payer) {
+/** What the daily money check finds for this organisation. */
+export async function checkOf({ orgId }: Payer) {
   const scope = { scope: `org:${orgId}`, organizationId: orgId };
   let report = await runReconcileLedgers(scope);
   while (report.summary.status === "RUNNING") {
     report = await runReconcileLedgers(scope);
   }
-  return report.findings.map((f) => f.kind);
+  return report.findings;
 }
+
+/** The kinds of its findings. */
+export const allFindingsOf = async (payer: Payer) =>
+  (await checkOf(payer)).map((f) => f.kind);
 
 /** The same for a seeded seat, whose seed writes no earnings rows, so their check is left out. */
 export const findingsOf = async (payer: Payer) =>

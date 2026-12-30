@@ -513,7 +513,11 @@ describe("a re-bought class seat reverses only its own sale", () => {
 
     await reverseBookingUtilization(w.tx, {
       paymentId: "pay-1",
-      refundRatio: { refundAmountPaise: 50_000, paymentAmountPaise: 150_000 },
+      refundRatio: {
+        refundAmountPaise: 50_000,
+        paymentAmountPaise: 150_000,
+        refundedBeforePaise: 0,
+      },
     });
 
     expect(w.s.meter).toMatchObject({

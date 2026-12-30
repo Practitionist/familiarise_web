@@ -640,6 +640,8 @@ interface SaleLedger {
   overCapBatches: number;
   reversed: number;
   reversedPaise: number;
+  /** Uses counted again for sessions set in place of returned ones. */
+  takenAgain: number;
   since: Date;
 }
 
@@ -669,6 +671,7 @@ async function currentSaleLedger(
     overCapBatches: 0,
     reversed: 0,
     reversedPaise: 0,
+    takenAgain: 0,
     since,
   });
   let sale = empty(rows[0]?.createdAt ?? new Date());
@@ -679,6 +682,10 @@ async function currentSaleLedger(
         sale.reversed >= sale.consumed &&
         sale.reversedPaise >= sale.pricePaise;
       if (closed) sale = empty(row.createdAt);
+      sale.takenAgain += Math.min(
+        row.engagementsConsumed,
+        sale.reversed - sale.takenAgain,
+      );
       sale.consumed += row.engagementsConsumed;
       sale.pricePaise += row.priceAtBookingPaise;
       if (row.wasOverage) sale.overCapBatches += 1;
@@ -712,17 +719,18 @@ const wholeUsesIn = (
     ),
   );
 
-/** How many of a sale's `sold` uses this call returns: the whole ones its refund pays back beside the refunds before it, else all. */
-function engagementsToReturn(sold: number, refund: Reversal): number {
+/** How many of a sale's uses this call returns: the whole ones all its refunds pay back, less those returned already, else all. */
+function engagementsToReturn(sale: SaleLedger, refund: Reversal): number {
   const { refundRatio } = refund;
-  if (!refundRatio || isWholeReversal(refund)) return sold;
-  const { refundAmountPaise, refundedBeforePaise = 0 } = refundRatio;
-  const usesIn = (paise: number) =>
-    wholeUsesIn(sold, paise, refundRatio.paymentAmountPaise);
-  return (
-    usesIn(refundedBeforePaise + refundAmountPaise) -
-    usesIn(refundedBeforePaise)
+  if (!refundRatio || isWholeReversal(refund)) return sale.consumed;
+  const { refundAmountPaise, refundedBeforePaise, paymentAmountPaise } =
+    refundRatio;
+  const paidBack = wholeUsesIn(
+    sale.consumed - sale.takenAgain,
+    refundedBeforePaise + refundAmountPaise,
+    paymentAmountPaise,
   );
+  return Math.max(0, paidBack - sale.reversed);
 }
 
 /** A reversal of the whole sale: no refund, or one that gives the whole price back. */
@@ -765,7 +773,7 @@ export async function reverseBookingUtilization(
     refundRatio?: {
       refundAmountPaise: number;
       paymentAmountPaise: number;
-      refundedBeforePaise?: number;
+      refundedBeforePaise: number;
     };
     /** What a refund of part of the price leaves in the limit: sessions held, or cancelled too late (`usesKept`). */
     kept?: Kept;
@@ -818,7 +826,7 @@ export async function reverseBookingUtilization(
     sale.pricePaise - sale.reversedPaise - keptPricePaise,
   );
   const actualReversal = Math.min(
-    params.uses ?? engagementsToReturn(sale.consumed, params),
+    params.uses ?? engagementsToReturn(sale, params),
     remainingReversible,
   );
   const willBeFullyReversed =

@@ -145,7 +145,7 @@ The mentorship closes, and the session the member is charged for was never held 
 
 By licence it pays ₹0.00 whatever the member did. A session cancelled late returns [the refunded share of each part](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
 
-- **What keeps the charge** is what keeps the organisation's: the session was held, waits for its verdict, or was cancelled by the learner too late for a full refund. A later ruling of our outage or of the expert's absence returns it.
+- **What keeps the charge** is what keeps the organisation's: the session was held, waits for its verdict, or was cancelled by the learner too late for a full refund. A later ruling of our outage or of the expert's absence returns it, even when the organisation itself is owed nothing more.
 - **One charge for two sessions, one of them held.** Only the other's part goes: ₹3,354.00 of ₹6,708.00, with its surcharge and GST. The paid charge stays `CHARGED`, a `REVERSED` event of its own records the part (`batchKey` `removed:<eventId>:…`), and a later full refund returns only the rest. An unpaid payment falls to ₹3,354.00.
 - **An open Razorpay order asks the old amount**, so it is replaced as [a re-minted order](../10-money-in/06-holds-retries-and-deadlines.md) is: money that still arrives on it goes back in full, and the member pays ₹3,354.00 on a new order. The same holds for a charge cancelled whole.
 - **Only once.** What we refunded on the member's payment by hand comes off what is owed. If another refund is already owed on it, the difference is named for a person.

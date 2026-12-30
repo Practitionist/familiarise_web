@@ -2,7 +2,10 @@
  * Counted sessions a mentorship gives back: they leave its sponsor organisation's limit, and all that was charged for
  * the extra ones goes back to whoever was charged, the organisation or its member.
  */
-import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
+import {
+  reverseBookingUtilization,
+  standingUses,
+} from "@/lib/api/organizations/program-helpers";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import {
   type RemovedPart,
@@ -51,8 +54,11 @@ export async function settleGivenBackSessions(
   const { returnedBps, kept } = LIVE_MENTORSHIP_STATUSES.includes(plan.status)
     ? givenBackWhileRunning(booking)
     : await givenBackAtClose(tx, booking);
-  if (returnedBps.length === 0) return { sharesOwed: false };
   const paymentId = booking.payment.id;
+  // A refund of the whole price has already given every session and charge back.
+  if (returnedBps.length === 0 || (await standingUses(tx, paymentId)) === 0) {
+    return { sharesOwed: false };
+  }
   const payers = await readPayers(tx, booking);
   let sharesOwed = false;
   if (payers) {

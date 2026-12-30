@@ -1241,17 +1241,18 @@ function inspectOverageEventLedgerState(
     });
 
   if (ev.chargeStatus === "CHARGED") {
+    const paidPaise = ev.marginalPaise + (returnedParts.get(ev.id) ?? 0);
     if (ev.payment?.paymentStatus !== "SUCCEEDED") {
       flag("CHARGED member overage without a SUCCEEDED side-payment.");
     } else if (!hasTxn) {
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (
-      ev.payment.amountPaise !==
-      ev.marginalPaise + (returnedParts.get(ev.id) ?? 0)
-    ) {
-      flag("Side-payment amount diverges from the event's marginalPaise.");
+    } else if (ev.payment.amountPaise !== paidPaise) {
+      flag(
+        "Side-payment amount diverges from the event's marginalPaise and the parts it gave back.",
+        paidPaise,
+      );
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
     }

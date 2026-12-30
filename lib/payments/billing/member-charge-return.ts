@@ -140,12 +140,41 @@ export async function returnMemberShares(
   }
 }
 
+interface MemberPart {
+  refundPaise: number;
+  cancelledPaise: number;
+}
+
+/**
+ * What a cancel gives a member back beside its quoted refund: a mentorship's quote names it, and any other booking
+ * gives back the refund's share of each charge.
+ */
+export async function quoteMemberPart(
+  tx: Pick<Tx, "overageEvent">,
+  booking: { mentorshipId: string | null; organizationId: string | null },
+  payment: {
+    id: string;
+    refundablePaise: number;
+    goodwillPaise: number;
+  } | null,
+  quote: { refundPaise: number; member: MemberPart },
+): Promise<MemberPart> {
+  if (booking.mentorshipId || !booking.organizationId || !payment) {
+    return quote.member;
+  }
+  const beforePaise = payment.refundablePaise + payment.goodwillPaise;
+  return quoteMemberShares(tx, payment.id, {
+    beforePaise,
+    afterPaise: beforePaise - quote.refundPaise,
+  });
+}
+
 /** What {@link returnMemberShares}, or the refund of everything, would give back of the member's charges, writing nothing. */
-export async function quoteMemberShares(
+async function quoteMemberShares(
   tx: Pick<Tx, "overageEvent">,
   parentPaymentId: string,
   refund: { beforePaise: number; afterPaise: number },
-): Promise<{ refundPaise: number; cancelledPaise: number }> {
+): Promise<MemberPart> {
   const quote = { refundPaise: 0, cancelledPaise: 0 };
   if (refund.afterPaise >= refund.beforePaise) return quote;
   const charges = await tx.overageEvent.findMany({
@@ -315,6 +344,11 @@ async function tellMember(
     formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const cancelled = rupees(removed.marginalPaise);
   const left = rupees(charge.marginalPaise - removed.marginalPaise);
+  const partOfIt = removed.whole ? "" : " in part";
+  const why =
+    removed.cause === "NEVER_HELD"
+      ? "A session past your programme's limit was given back."
+      : `Your booking was refunded${partOfIt}, and your extra charge for it follows.`;
   await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
     recipients: [userId],
@@ -323,9 +357,7 @@ async function tellMember(
         ? `You no longer need to pay ${cancelled}`
         : `Your extra charge is now ${left}`,
       content: [
-        removed.cause === "NEVER_HELD"
-          ? "A session past your programme's limit was given back."
-          : `Your booking was refunded${removed.whole ? "" : " in part"}, and your extra charge for it follows.`,
+        why,
         `${cancelled} of it is cancelled.`,
         removed.whole ? null : `You still owe ${left}.`,
         "If a payment for the old amount still arrives, we return it.",

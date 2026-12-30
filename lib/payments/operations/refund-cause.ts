@@ -214,7 +214,7 @@ export function noticeReason(
 ): string | null | undefined {
   return settledOwed &&
     (refundNoticeKind(settledOwed.reason) !== null ||
-      outageRefundNote(settledOwed.reason, settledOwed.settledPaise))
+      refundNote(settledOwed.reason, settledOwed.settledPaise))
     ? settledOwed.reason
     : reason;
 }
