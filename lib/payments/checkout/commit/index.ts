@@ -1,6 +1,6 @@
 // The only place checkout opens its booking transaction.
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
@@ -108,27 +108,14 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           });
           if (organizationId) await assertNoDisputePause(tx, organizationId);
         }
-        // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
-        // tx. The pre-lock check ran on the global client before this tx, so
-        // two concurrent disjoint-slot bookings (which take different per-slot
-        // locks) could both pass it. Reading the accrual set here — the same
-        // rows this tx is about to add to — makes SSI abort one of a racing
-        // pair; the retry then sees the sibling's committed accrual.
-        if (
+        // Read before this booking's own accrual joins the set, so of two at once Serializable aborts one, and its
+        // retry sees the other's.
+        const invoiceExposurePaise =
           isOrgInvoicedPayment &&
           creditEffectiveLimit !== null &&
           organizationId
-        ) {
-          const exposure = await readInvoiceExposurePaise(tx, organizationId);
-          // Same gate as the pre-lock check, re-run inside the tx so a
-          // concurrent sibling's just-committed accrual is visible — SSI then
-          // aborts the loser of a racing pair instead of both straddling the cap.
-          assertWithinInvoiceCreditLimit(
-            exposure,
-            amount,
-            creditEffectiveLimit,
-          );
-        }
+            ? await readInvoiceExposurePaise(tx, organizationId)
+            : null;
 
         let createdAppointment;
         // Engagement count for enterprise cap (issue #710). One
@@ -366,6 +353,13 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             classEngagementIds,
           },
         );
+        if (invoiceExposurePaise !== null && creditEffectiveLimit !== null) {
+          await assertOwnPartFits(tx, payment.id, {
+            pricePaise: amount,
+            exposurePaise: invoiceExposurePaise,
+            limitPaise: creditEffectiveLimit,
+          });
+        }
         const { actualCreditsApplied, creditsRemainingAfter } =
           await settleCheckoutLegs(tx, input, {
             payment,
@@ -426,4 +420,21 @@ export async function commitCheckout(input: CheckoutCommitInput) {
       },
     );
   });
+}
+
+/** Within the credit limit: what is still the organisation's once the member's part is off, without the fee of a session past the programme's limit. */
+async function assertOwnPartFits(
+  tx: Tx,
+  paymentId: string,
+  credit: { pricePaise: number; exposurePaise: number; limitPaise: number },
+): Promise<void> {
+  const { amountPaise } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amountPaise: true },
+  });
+  assertWithinInvoiceCreditLimit(
+    credit.exposurePaise,
+    Math.min(credit.pricePaise, amountPaise),
+    credit.limitPaise,
+  );
 }

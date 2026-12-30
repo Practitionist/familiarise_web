@@ -7,6 +7,7 @@ import {
   isWalletFrozen,
   WalletFrozenError,
 } from "@/lib/payments/wallet-freeze";
+import { lockOrgMoney } from "@/lib/payments/wallet-dispute";
 import {
   recordBookingUtilization,
   recordMemberPaidBooking,
@@ -58,13 +59,8 @@ export async function recordCheckoutUtilization(
     if (await isWalletFrozen(tx, billingAccountId)) {
       throw new WalletFrozenError(billingAccountId);
     }
-    await walletDebit(tx, {
-      billingAccountId,
-      amountPaise: amount,
-      reason: "BOOKING",
-      paymentId: payment.id,
-      orgMembershipId: callerMembershipId ?? undefined,
-    });
+    // The account before the programme's meter, the order a refund to the wallet locks them in.
+    if (organizationId) await lockOrgMoney(tx, organizationId);
   }
 
   if (programAssignmentId && isOrgSponsoredPayment) {
@@ -245,8 +241,36 @@ export async function recordCheckoutUtilization(
         userId,
         organizationId,
         paymentGateway: validatedData.paymentGateway,
+        walletPaysAfter: true,
       });
     }
   }
+  if (isOrgWalletPayment && billingAccountId) {
+    await debitWalletLeg(tx, {
+      billingAccountId,
+      paymentId: payment.id,
+      orgMembershipId: callerMembershipId ?? undefined,
+    });
+  }
   return { capNearBell, overageBell };
+}
+
+/** The wallet gives what its leg holds once the member's part is off it and a charge to the organisation is on it. */
+async function debitWalletLeg(
+  tx: Tx,
+  booking: {
+    billingAccountId: string;
+    paymentId: string;
+    orgMembershipId?: string;
+  },
+): Promise<void> {
+  const { amountPaise } = await tx.paymentLeg.findUniqueOrThrow({
+    where: {
+      paymentId_source: { paymentId: booking.paymentId, source: "WALLET" },
+    },
+    select: { amountPaise: true },
+  });
+  if (amountPaise > 0) {
+    await walletDebit(tx, { ...booking, amountPaise, reason: "BOOKING" });
+  }
 }

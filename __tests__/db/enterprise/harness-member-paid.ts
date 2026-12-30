@@ -12,7 +12,10 @@ import {
   book,
   type CheckoutBody,
   ofOrg,
+  poolMember,
+  type PoolTerms,
   seatMember,
+  type SeatTerms,
 } from "./harness-mentorship-limit";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { runPlatformCancel } from "../../../app/api/staff/appointments/platform-cancel";
@@ -58,14 +61,30 @@ export type Rail = "INVOICE" | "WALLET";
 /** What a wallet sponsor's wallet holds before the booking. */
 export const WALLET = 1_000_000;
 
-async function bookedBy(body: CheckoutBody, paid: boolean, rail: Rail) {
-  const member = await seatMember(0, { overageBehavior: "CHARGE_MEMBER" });
+/** What the programme covers: `limit` sessions, or a budget of `leftPaise`. */
+export type Cover =
+  { limit: number; terms: SeatTerms } | { leftPaise?: number; pool: PoolTerms };
+const coveredBy = (cover: Cover) =>
+  "limit" in cover
+    ? seatMember(cover.limit, cover.terms)
+    : poolMember({
+        ...cover.pool,
+        creditBudgetPaise: cover.leftPaise ?? 10_000_000,
+      });
+
+/** A member of a sponsor that pays by `rail`; its wallet holds `walletPaise`. */
+export async function sponsoredBy(
+  rail: Rail,
+  cover: Cover,
+  walletPaise = WALLET,
+) {
+  const member = await coveredBy(cover);
   await addressedOrg(member);
   await prisma.billingAccount.updateMany({
     where: { ownerOrgId: member.orgId },
     data: { fundingSource: rail, walletBalancePaise: null },
   });
-  if (rail === "WALLET") await topUp(member, WALLET);
+  if (rail === "WALLET" && walletPaise > 0) await topUp(member, walletPaise);
   await prisma.orgDomainClaim.create({
     data: {
       organizationId: member.orgId,
@@ -73,6 +92,14 @@ async function bookedBy(body: CheckoutBody, paid: boolean, rail: Rail) {
       verificationToken: randomUUID(),
       verifiedAt: new Date(),
     },
+  });
+  return member;
+}
+
+async function bookedBy(body: CheckoutBody, paid: boolean, rail: Rail) {
+  const member = await sponsoredBy(rail, {
+    limit: 0,
+    terms: { overageBehavior: "CHARGE_MEMBER" },
   });
   await book(member, body);
   const charge = await prisma.payment.findFirstOrThrow({
