@@ -57,7 +57,7 @@ import {
   unrecordedShareRowOf,
 } from "./unrecorded-share";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { readFeeCreditItems } from "./fee-credits";
+import { readFeeCreditItems, readUnusedOrgCreditItems } from "./fee-credits";
 import { gatewayReceivables } from "@/lib/payments/ledger/gateway-receivable";
 import { openCreditItems } from "@/lib/payments/operations/partial-credit";
 import {
@@ -1064,6 +1064,7 @@ export async function readRefundNeedsHuman() {
   const awaitingFigure = await readDisputesAwaitingFigure();
   const owedHeld = await readOwedAlreadyHeld();
   const feeCredits = await readFeeCreditItems(prisma);
+  const orgCredits = await readUnusedOrgCreditItems(prisma);
   const unsent = await readUnsentSupportRefunds();
   const items = [
     ...credit,
@@ -1088,6 +1089,7 @@ export async function readRefundNeedsHuman() {
     ...awaitingFigure,
     ...owedHeld,
     ...feeCredits,
+    ...orgCredits,
     ...unsent,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;

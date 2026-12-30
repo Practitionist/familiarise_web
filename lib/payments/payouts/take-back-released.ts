@@ -18,6 +18,7 @@ import {
 } from "./unsent-payout";
 import { withNewExpertHold } from "./earnings-hold";
 import { shareIdsEverKept } from "./kept-pay";
+import { sharesGivenBackApart } from "./session-pay";
 
 const PAYOUT_CANCEL_REASON =
   "Cancelled: a session it paid for no longer counts as held";
@@ -95,7 +96,7 @@ export interface PlacedShare {
   /** A refund took part of it, as after a late cancellation. */
   partlyRefunded: boolean;
   payee: string;
-  /** Which of the payee's standing sessions it pays, from 0; null for one the platform left with its payee. */
+  /** Which of the payee's standing sessions it pays, from 0; null for one that pays a lost session the platform bears. */
   place: number | null;
 }
 
@@ -105,7 +106,10 @@ export interface PlacedShare {
  * as many unsent ones stay due as sessions stand beyond it.
  */
 export async function placeShares(
-  tx: Pick<Tx, "expertEarnings" | "ledgerTransaction">,
+  tx: Pick<
+    Tx,
+    "expertEarnings" | "ledgerTransaction" | "refund" | "systemEvent"
+  >,
   paymentIds: readonly string[],
 ): Promise<PlacedShare[]> {
   const rows = await tx.expertEarnings.findMany({
@@ -131,7 +135,10 @@ export async function placeShares(
     (r.status === "BATCHED" && !(r.payout && isUnsentPayout(r.payout)));
   // Only a share that was sent can have been kept, and one handed back since carries a reversal.
   const kept = rows.some((r) => isSent(r) || r.refundedSharePaise > 0)
-    ? await shareIdsEverKept(tx, paymentIds)
+    ? new Set([
+        ...(await shareIdsEverKept(tx, paymentIds)),
+        ...(await sharesGivenBackApart(tx, paymentIds)).keys(),
+      ])
     : new Set<string>();
   const placed: PlacedShare[] = [];
   const next = new Map<string, number>();

@@ -54,8 +54,8 @@ export const OrgInvoiceOverdueEmail = ({
     <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl} showSupport>
       <Text style={heading}>{subject}</Text>
       <Text style={paragraph}>
-        Invoice <strong>{invoiceNumber}</strong> for <strong>{orgName}</strong>,
-        totalling <strong>{amountText}</strong>, was due on {dueDateText} and is
+        Invoice <strong>{invoiceNumber}</strong> for <strong>{orgName}</strong>{" "}
+        was due on {dueDateText}, and <strong>{amountText}</strong> of it is
         still unpaid.
       </Text>
       {isSuspendedStage ? (

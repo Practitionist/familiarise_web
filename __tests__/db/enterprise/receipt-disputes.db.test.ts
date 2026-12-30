@@ -28,7 +28,7 @@ import { readDisputesAwaitingFigure } from "../../../lib/backoffice/needs-human"
 import { WalletInsufficientFundsError } from "../../../lib/api/organizations/wallet";
 import { runDunning } from "../../../jobs/billing/dunning";
 import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
-import { invoiceOutstandingPaise } from "../../../lib/payments/billing/org-invoice-settlement";
+import { invoiceOutstandingPaise } from "../../../lib/payments/billing/invoice-balance";
 import { readWalletDebt } from "../../../lib/payments/ledger/wallet-debt";
 import { bookTopUpRefund } from "../../../lib/payments/operations/wallet-refund";
 import {

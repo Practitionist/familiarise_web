@@ -12,7 +12,6 @@ import {
   AllocationIdempotencyMismatchError,
   SearchTimeoutError,
 } from "@/utils/scheduling-engine/errors";
-import { ProgramAssignmentLimitError } from "@/lib/api/organizations/program-helpers";
 import { CollaboratorUnavailableError } from "@/lib/collaborators/availability";
 import { ranOutOfTime } from "@/lib/api/request-budget";
 
@@ -32,7 +31,6 @@ export function isModeledOutcome(error: unknown): boolean {
     error instanceof AllocationIdempotencyMismatchError ||
     error instanceof IllegalTransitionError ||
     error instanceof BookingRuleError ||
-    error instanceof ProgramAssignmentLimitError ||
     isExclusionViolation(error) ||
     // AE-2 (#784) — a co-host already committed elsewhere is a scheduling
     // answer, not a fault.
@@ -69,7 +67,9 @@ export function classifyError(error: unknown): {
     (error.code === "MENTORSHIP_UNPAID" ||
       error.code === "CHECKOUT_IN_PROGRESS" ||
       error.code === "TOO_CLOSE_TO_START" ||
-      error.code === "EXPERT_NOT_VERIFIED")
+      error.code === "EXPERT_NOT_VERIFIED" ||
+      error.code === "PROGRAM_CAP_EXHAUSTED" ||
+      error.code === "ORGANISATION_PAYMENT_FAILED")
   ) {
     return { errorCode: error.code, httpStatus: error.httpStatus };
   }
@@ -77,15 +77,6 @@ export function classifyError(error: unknown): {
   // was allocating; the whole allocation tx rolled back.
   if (error instanceof IllegalTransitionError) {
     return { errorCode: "ILLEGAL_TRANSITION", httpStatus: error.httpStatus };
-  }
-
-  // The org's per-cycle overage ceiling refusing an assignment is a decision,
-  // not a fault. It was already reported to Sentry as an expected outcome
-  // while falling through to UNKNOWN_ERROR/500 here — so the dashboard called
-  // it routine and the caller got a server error. 402 matches what
-  // recordOverageAtCheckout returns for the very same ceiling.
-  if (error instanceof ProgramAssignmentLimitError) {
-    return { errorCode: "PROGRAM_CAP_EXHAUSTED", httpStatus: 402 };
   }
 
   // AE-2 (#784) — a co-host's clash is a conflict, and the crud-with-plan

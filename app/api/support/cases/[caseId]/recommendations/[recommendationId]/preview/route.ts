@@ -71,6 +71,10 @@ export async function GET(
       blockedReason: quote.blocked?.reason ?? null,
       note: quote.note,
       committedPaise: quote.committedPaise,
+      memberCharges: quote.memberCharges.map(({ newPaise, priorPaise }) => ({
+        newPaise,
+        priorPaise,
+      })),
       roomLeftPaise: quote.roomLeftPaise,
     },
   });

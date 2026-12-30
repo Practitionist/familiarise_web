@@ -42,7 +42,12 @@ const CYCLE_NOTICE_KEPT_AFTER_PLAN_END_MS = 14 * 24 * 3_600_000;
 
 type SettleTx = Pick<
   Tx,
-  "appointment" | "expertEarnings" | "idempotencyRecord" | "ledgerTransaction"
+  | "appointment"
+  | "expertEarnings"
+  | "idempotencyRecord"
+  | "ledgerTransaction"
+  | "refund"
+  | "systemEvent"
 > &
   StageBellTx &
   StagingTx;
@@ -153,7 +158,7 @@ const DATABLE = {
  * matured.
  */
 async function stampMaturedTranches(
-  tx: Pick<Tx, "expertEarnings" | "ledgerTransaction"> & {
+  tx: Parameters<typeof placeShares>[0] & {
     organizationEarnings?: Pick<Tx["organizationEarnings"], "updateMany">;
   },
   plan: {

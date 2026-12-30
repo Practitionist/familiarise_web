@@ -30,6 +30,7 @@ import { spendReferralCredit } from "../booking/harness-seat-leave";
 import { seedHeldSeat, seedWebinar } from "../booking/harness-seats";
 import { settleCancelledSessionForOne } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { decideWithinStaffLimit } from "../../../lib/backoffice/session-refund-limit";
+import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import { OpsRefusal } from "../../../lib/backoffice/ops-refusal-error";
 import { BookingLockUnavailableError } from "../../../utils/appointmentlock";
 import {
@@ -65,6 +66,25 @@ vi.mock("../../../lib/stream/access-revocation", async () =>
     )
   ).noopModule(),
 );
+/** Runs once between a door's pricing and its decision. */
+const between = vi.hoisted((): { run?: () => Promise<unknown> } => ({}));
+vi.mock("../../../lib/backoffice/staff-refund-reservation", async () => {
+  const real = await vi.importActual<
+    typeof import("../../../lib/backoffice/staff-refund-reservation")
+  >("../../../lib/backoffice/staff-refund-reservation");
+  return {
+    ...real,
+    reserveStaffRefund: async (
+      ...args: Parameters<typeof real.reserveStaffRefund>
+    ) => {
+      const reserved = await real.reserveStaffRefund(...args);
+      const { run } = between;
+      between.run = undefined;
+      await run?.();
+      return reserved;
+    },
+  };
+});
 
 import { POST as setOutcomeDoor } from "../../../app/api/admin/sessions/[occurrenceId]/outcome/route";
 import { POST as confirmDoor } from "../../../app/api/admin/sessions/[occurrenceId]/confirm/route";
@@ -686,5 +706,56 @@ describe("cancelling one class session", () => {
     expect(
       (await cancelSession(cls.classId, cls.occurrenceIds[2])).body.code,
     ).toBe("STAFF_DAILY_LIMIT");
+  });
+});
+
+describe("the money changes between the limit and the decision", () => {
+  const CHANGED = {
+    status: 409,
+    body: { code: "DECISION_PRICE_CHANGED" },
+  } as const;
+
+  it("an outcome priced at nothing would refund above the limit: refused, and nothing is reserved", async () => {
+    const cls = await classOf(8 * (LIMIT + 1), 1);
+    const [held] = cls.occurrenceIds;
+    const { userId } = await seedUser("ADMIN");
+    const rule = (outcome: OccurrenceOutcome) =>
+      overturnSessionOutcome({
+        occurrenceId: held,
+        outcome,
+        actorUserId: userId,
+      });
+    await rule("CUT_SHORT");
+    let before: unknown;
+    between.run = async () => {
+      await rule("HELD");
+      before = await rowsOf(cls.appointmentId);
+    };
+
+    expect(await setOutcome(held, "CUT_SHORT")).toMatchObject(CHANGED);
+
+    expect(await rowsOf(cls.appointmentId)).toEqual(before);
+    expect(await counted()).toBe(0);
+    expect((await setOutcome(held, "CUT_SHORT")).body.code).toBe(
+      "ADMIN_REQUIRED",
+    );
+  });
+
+  it("another learner joins the class: the cancel of one session is refused, and passes once priced with both", async () => {
+    const shape = { price: 8 * 200_000, sessions: 8, delivered: 2 };
+    const cls = await classOf(shape.price, 1);
+    const third = cls.occurrenceIds[2];
+    let before: unknown;
+    between.run = async () => {
+      await seatClassBuyer(cls, shape);
+      before = await rowsOf(cls.appointmentId);
+    };
+
+    expect(await cancelSession(cls.classId, third)).toMatchObject(CHANGED);
+
+    expect(await rowsOf(cls.appointmentId)).toEqual(before);
+    expect(await counted()).toBe(0);
+    expect((await cancelSession(cls.classId, third)).status).toBe(200);
+    expect(await counted()).toBe(400_000);
   });
 });

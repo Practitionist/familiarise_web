@@ -16,6 +16,7 @@ vi.mock("@sentry/nextjs", () => ({
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    invoiceCreditUse: { findMany: vi.fn(async () => []) },
     organizationInvoice: {
       findFirst: vi.fn().mockResolvedValue({
         id: "inv1",

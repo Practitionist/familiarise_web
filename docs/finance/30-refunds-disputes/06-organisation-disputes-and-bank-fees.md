@@ -32,7 +32,7 @@ flowchart TB
 
 - **Open.** Up to the disputed amount of a top-up is held from the whole wallet, except credit we granted ([wallet](../50-b2b/02-wallet-and-top-ups.md#when-the-bank-disputes-a-top-up)). An invoice stays paid, and new bookings go on. The organisation's owners and managers get a bell.
 - **Won, or closed with nothing taken.** The hold ends.
-- **Lost.** The wallet pays a top-up at once and the organisation owes only the rest; an invoice is due again. A bell says so, and an email when something is owed. New bookings on its money pause while it owes any. Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
+- **Lost.** The wallet pays a top-up at once and the organisation owes only the rest; an invoice is due again. A bell says so, and an email when something is owed. New bookings on its money pause while it owes any. An organisation without a wallet to add to pays a lost top-up by bank transfer, which [an admin records](../50-b2b/02-wallet-and-top-ups.md#operator-doors). A transfer for the invoice is noted [on the invoice](../50-b2b/04-invoices-purchase-orders-and-dunning.md#paying-void-and-receipts). Sessions already booked still happen and their experts are still paid. No revenue, GST or credit note moves, because the bookings and the invoice stand.
 - **Lost with no figure.** Nothing is booked and the hold stays until a figure arrives or an operator records it, as for a booking. New bookings pause from that moment, for a top-up and an invoice alike, and start again by themselves if the bank took nothing or once what it took is paid.
 
 | Considered                                       | Why not                                                     |
@@ -91,7 +91,9 @@ flowchart TB
 
 A payout had paid the fee, then the bank gave it back or a ruling took it off them. Their debt goes below zero by what they had really paid, and one item for each expert or organisation stands in Refunds, **Needs you**. It is read from the books each time, never stored: it shows what we owe them now, falls when another debt uses the money, and has no age limit.
 
-An admin sends the money from our bank account and presses **I sent it** (`POST /api/admin/dispute-fee-credits`) with the bank's reference and the date. That posts `dispute-fee-sent:<payee>:<reference>`, Dr `EXPERT_RECEIVABLE` / Cr `CASH`, tells them, and ends the item. The same reference again changes nothing, and no reference can record more than they had paid. If another debt used part of the money while the transfer was on its way, the transfer is recorded whole and that debt stands again.
+An admin sends the money from our bank account and presses **I sent it** (`POST /api/admin/dispute-fee-credits`) with the bank's reference and the date. That posts `dispute-fee-sent:<payee>:<reference>`, Dr `EXPERT_RECEIVABLE` / Cr `CASH`, tells them, and ends the item. The same reference again changes nothing, and no reference can record more than they had paid. If another debt used part of the money while the transfer was on its way, the transfer is recorded whole and that debt stands again. The same holds when a corrected ruling took the session's pay back in between: they owe it again, and the notice says so.
+
+Pay for a session that [a corrected ruling](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) gave back takes the same way when a payout or a transfer had already recovered it. One item adds up both and names each reason.
 
 **Example.** An expert paid ₹3,540.00 out of a payout and the bank gives it back: the item asks for ₹3,540.00. A refund then leaves them owing ₹1,000.00, so it asks for ₹2,540.00.
 

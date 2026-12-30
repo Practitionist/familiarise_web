@@ -53,15 +53,23 @@ function world(balances: Record<string, number>) {
   const tx = {
     overageEvent: {
       updateMany: async () => ({ count: 1 }),
-      findFirst: async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-        basePaise: 40_000,
-        overageBehavior: "CHARGE_MEMBER",
-        payment: {
-          id: `side${n(where.id)}`,
-          parentPaymentId: `p${n(where.id)}`,
-        },
-      }),
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; batchKey?: unknown };
+      }) =>
+        // No part of a charge was given back for a session never held.
+        where.batchKey
+          ? null
+          : {
+              id: where.id,
+              basePaise: 40_000,
+              overageBehavior: "CHARGE_MEMBER",
+              payment: {
+                id: `side${n(where.id)}`,
+                parentPaymentId: `p${n(where.id)}`,
+              },
+            },
       count: async () => 0,
     },
     payment: {

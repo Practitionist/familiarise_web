@@ -31,6 +31,9 @@ export interface PlatformCancelBody {
   notes?: string;
   /** Read only for a 1:1; a class or webinar prices every seat itself. */
   expectedRefundPaise: number;
+  /** What a member gets back for an extra session, and no longer owes, as confirmed. */
+  expectedMemberRefundPaise?: number;
+  expectedMemberCancelledPaise?: number;
   expectedCreditRestoresInFull?: boolean;
   expectedPaid?: boolean;
 }

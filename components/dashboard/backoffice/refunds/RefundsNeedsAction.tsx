@@ -29,7 +29,6 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import { needsTypedConfirm, TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
-import { FeeSentDialog } from "./FeeSentDialog";
 import {
   answersUnrecordedShare,
   fetchRefundNeeds,
@@ -38,7 +37,10 @@ import {
   refundDialogFor,
   type RefundDialogRequest,
   type RefundNeed,
+  type TransferToRecord,
+  transferToRecord,
 } from "./refund-needs";
+import { TransferSentDialog } from "./TransferSentDialog";
 
 /** What became of money the bank took twice. */
 interface ReceivableAnswer {
@@ -49,7 +51,7 @@ interface ReceivableAnswer {
 interface NeedActions {
   basePath: string;
   /** Absent for a viewer who may not record a transfer. */
-  onFeeSent?: (item: RefundNeed) => void;
+  onTransferSent?: (transfer: TransferToRecord) => void;
   onRefund: (request: RefundDialogRequest) => void;
   onRecordDeduction: (disputeRowId: string) => void;
   onSettleReceivable: (settle: ReceivableAnswer) => void;
@@ -65,6 +67,7 @@ function NeedRowActions({
   actions,
 }: Readonly<{ item: RefundNeed; actions: NeedActions }>) {
   const refundLabel = refundActionLabel(item);
+  const transfer = transferToRecord(item);
   const { disputeRowId, holdRef, paymentId, receivableRef } = item;
   return (
     <>
@@ -117,8 +120,11 @@ function NeedRowActions({
           </Button>
         </>
       )}
-      {item.feeCredit && actions.onFeeSent && (
-        <Button variant="outline" onClick={() => actions.onFeeSent?.(item)}>
+      {transfer && actions.onTransferSent && (
+        <Button
+          variant="outline"
+          onClick={() => actions.onTransferSent?.(transfer)}
+        >
           I sent it
         </Button>
       )}
@@ -183,7 +189,8 @@ export function shareRefundLines({ sharePaise, share }: RefundNeed): Line[] {
 function needTitle(item: RefundNeed): string {
   const person = item.target?.person;
   if (person) return formatPerson(person).primary;
-  if (item.feeCredit) return item.feeCredit.name;
+  const transfer = transferToRecord(item);
+  if (transfer) return transfer.name;
   return item.kind?.startsWith("dispute-")
     ? "An organisation’s payment"
     : "Payment not named";
@@ -202,8 +209,10 @@ export function RefundsNeedsAction({
   const [recording, setRecording] = useState<string | null>(null);
   // The money taken twice an operator is closing, and how.
   const [settling, setSettling] = useState<ReceivableAnswer | null>(null);
-  // The returned bank fee an admin is recording as sent.
-  const [sendingFee, setSendingFee] = useState<RefundNeed | null>(null);
+  // The transfer an admin is recording as sent.
+  const [transferring, setTransferring] = useState<TransferToRecord | null>(
+    null,
+  );
   const [takenRupees, setTakenRupees] = useState("");
   const [takenEvidence, setTakenEvidence] = useState("");
   // The row left to a person an operator is refunding, as it was clicked, and the rupees typed.
@@ -233,7 +242,7 @@ export function RefundsNeedsAction({
       setRecording(disputeRowId);
     },
     onSettleReceivable: setSettling,
-    onFeeSent: can("payouts.manage") ? setSendingFee : undefined,
+    onTransferSent: can("payouts.manage") ? setTransferring : undefined,
     onReleaseHold: setReleasing,
     onNoCreditOwed: setClosing,
     // Nothing is preset: the row's figure does not net the refunds it lists, which a person sizes.
@@ -355,10 +364,10 @@ export function RefundsNeedsAction({
           }}
         />
       )}
-      {sendingFee?.feeCredit && (
-        <FeeSentDialog
-          credit={sendingFee.feeCredit}
-          onClose={() => setSendingFee(null)}
+      {transferring !== null && (
+        <TransferSentDialog
+          transfer={transferring}
+          onClose={() => setTransferring(null)}
           onSettled={refresh}
         />
       )}

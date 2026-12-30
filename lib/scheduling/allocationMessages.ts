@@ -466,7 +466,11 @@ const ALLOCATION_ERROR_TOASTS: Record<
     variant: "destructive",
   },
   PROGRAM_CAP_EXHAUSTED: {
-    title: "Programme budget used up",
+    title: "The organisation's limit is reached",
+    variant: "destructive",
+  },
+  ORGANISATION_PAYMENT_FAILED: {
+    title: "The organisation's payment didn't go through",
     variant: "destructive",
   },
   COLLABORATOR_UNAVAILABLE: {

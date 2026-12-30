@@ -14,6 +14,7 @@ describe("money label maps", () => {
       "TOPUP",
       "BOOKING",
       "OVERAGE_SURCHARGE",
+      "OVERAGE_SURCHARGE_RETURNED",
       "REFUND",
       "TOPUP_REFUND",
       "TOPUP_REFUND_SHORTFALL",

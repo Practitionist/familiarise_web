@@ -1,4 +1,5 @@
 /** The end of a 1:1 booking, a mentorship or a trial once all the money paid for it went back. */
+import { planPricing } from "@/lib/payments/billing/plan-payers-read";
 import {
   CancellationReason,
   type AppointmentStatus,
@@ -72,6 +73,7 @@ const PAID_BACK_SELECT = {
     where: { paymentStatus: "SUCCEEDED", deletedAt: null },
     select: {
       id: true,
+      organizationId: true,
       amountPaise: true,
       paymentIntent: true,
       goodwillCoveredPaise: true,
@@ -221,10 +223,14 @@ export async function endPaidBackBooking(
   if (host) await stageNoticesForFreedWindows(tx, host, placed);
   for (const payment of booking.payments) {
     const paymentId = payment.id;
+    const pricing = await planPricing(tx, payment);
     // Goodwill took nothing from the shares; this close takes back those of the sessions never held.
     await coverWithGoodwill(tx, {
       paymentId,
-      owedPaise: undeliveredDuePaise(payment, unheld, total),
+      owedPaise: undeliveredDuePaise(payment, unheld, total, {
+        salePaise: pricing.salePaise,
+        adjustPaise: (await pricing.atClose()).adjustPaise,
+      }),
       sendsPaise: 0,
       goodwillPaise: goodwillRoomPaise(payment),
       key: `paid-back:${appointmentId}`,

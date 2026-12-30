@@ -84,7 +84,12 @@ export async function stageClawbackNotice(
 export async function stageRaisedClawback(
   db: PrismaLike,
   posted: { created: boolean; transactionId: string },
-  input: { payee: ClawbackPayee; payoutId: string; amountPaise: number },
+  input: {
+    payee: ClawbackPayee;
+    payoutId: string;
+    amountPaise: number;
+    message?: string;
+  },
 ): Promise<void> {
   if (!posted.created) return;
   await stageClawbackNotice(db, {

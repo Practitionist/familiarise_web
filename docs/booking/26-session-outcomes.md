@@ -136,7 +136,9 @@ All three are audited with a reason. Undoing a void also cancels a make-up that 
 | `OUTCOME_SETTLED`              | A void already settled, made up, refunded or owed cannot be undone                                                                                   |
 | `PLAN_SETTLED`                 | On an ended or cancelled plan only an expert absence can still void a session                                                                        |
 | `OUTCOME_NOT_CONFIRMABLE`      | Only a negative verdict takes a confirmation                                                                                                         |
+| `SESSION_PAY_ON_ITS_WAY`       | The session's pay is on its way to the bank, and [the change would move it](./30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was)     |
 | `SESSION_MOVED`                | The session changed meanwhile: reload                                                                                                                |
+| `DECISION_PRICE_CHANGED`       | What it refunds or pays changed after [the staff limit](../finance/70-operations/08-staff-refund-limits.md) was checked: reload                      |
 | `NOTICE_UNPREPARED` (503)      | A required notice could not be prepared. Nothing changed                                                                                             |
 | `NO_SHOW_SIBLING_SESSION`      | Another session of the consultation is undecided: decide it first                                                                                    |
 | `NO_SHOW_OTHER_SESSIONS_STAND` | A paid booking's other sessions stand                                                                                                                |

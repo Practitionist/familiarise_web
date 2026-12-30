@@ -247,15 +247,21 @@ function txStub() {
       updateMany: mockMoveMarker,
     },
     creditNote: {
+      groupBy: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
       aggregate: vi.fn(async function () {
         return { _sum: { totalPaise: null } };
       }),
     },
     walletTopUp: { findFirst: vi.fn(async () => null) },
+    invoiceCreditUse: { findMany: vi.fn(async () => []) },
     // An invoice payment from before receipts were kept: its refund books in full.
-    organizationInvoiceReceipt: { findFirst: vi.fn(async () => null) },
+    organizationInvoiceReceipt: {
+      findFirst: vi.fn(async () => null),
+      groupBy: vi.fn(async () => []),
+    },
     organizationInvoice: {
+      findUniqueOrThrow: vi.fn(async () => ({ id: "inv-1", totalPaise: 0 })),
       findUnique: vi.fn(async () => null),
       update: vi.fn(async function () {
         return {};

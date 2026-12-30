@@ -20,7 +20,11 @@ import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { recordSystemError } from "@/lib/enterprise/system-events";
-import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
+import {
+  completeInvoiceIssue,
+  type InvoiceCreditTaken,
+} from "@/lib/payments/billing/invoice-credit";
+import { attemptSettledInvoiceNotices } from "@/lib/payments/billing/org-invoice-settlement";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -200,6 +204,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             result: EMPTY,
             notifyStaged: [] as StagedTrigger[],
             emailArgs: null as OrgBillingEmailArgs | null,
+            settled: null,
           };
         }
 
@@ -237,6 +242,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             result: EMPTY,
             notifyStaged: [] as StagedTrigger[],
             emailArgs: null as OrgBillingEmailArgs | null,
+            settled: null,
           };
         }
 
@@ -427,7 +433,16 @@ export async function rollupOrgInvoiceAccruals(params: {
         // invoice is guaranteed by the billableToOrgInvoiceId stamp above.
         let notifyStaged: StagedTrigger[] = [];
         let emailArgs: OrgBillingEmailArgs | null = null;
+        let credit: InvoiceCreditTaken | null = null;
         if (issueImmediately) {
+          credit = await completeInvoiceIssue(tx, organizationId, {
+            invoiceId: invoice.id,
+            invoiceNumber,
+            totalPaise: gst.totalPaise,
+            dueDate,
+            purchaseOrderId,
+            contractId: null,
+          });
           const origin = getAppUrl();
           const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing/invoices/${invoice.id}`;
           const ownerRows = tx.orgMembership?.findMany
@@ -447,6 +462,8 @@ export async function rollupOrgInvoiceAccruals(params: {
                 invoiceNumber,
                 orgName: org.name,
                 totalPaise: gst.totalPaise,
+                creditPaise: credit.creditPaise,
+                toPayPaise: credit.toPayPaise,
                 currency: "INR",
                 dueDate: dueDate.toISOString(),
                 dashboardUrl,
@@ -460,20 +477,14 @@ export async function rollupOrgInvoiceAccruals(params: {
             orgName: org.name,
             kind: "INVOICE_ISSUED",
             amountPaise: gst.totalPaise,
+            creditTaken: credit.taken,
+            owedPaise: credit.toPayPaise,
             currency: "INR",
             invoiceId: invoice.id,
             invoiceNumber,
             dueDate,
             dashboardUrl,
           };
-          await dispatchInvoiceIssued(tx, organizationId, {
-            invoiceId: invoice.id,
-            invoiceNumber,
-            totalPaise: gst.totalPaise,
-            dueDate,
-            purchaseOrderId,
-            contractId: null,
-          });
         }
 
         return {
@@ -489,12 +500,13 @@ export async function rollupOrgInvoiceAccruals(params: {
           },
           notifyStaged,
           emailArgs,
+          settled: credit?.settled ?? null,
         };
       },
       { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
     ),
   );
-  const { result, notifyStaged, emailArgs } = outcome;
+  const { result, notifyStaged, emailArgs, settled } = outcome;
 
   const stagedBells = notifyStaged ?? [];
 
@@ -511,6 +523,9 @@ export async function rollupOrgInvoiceAccruals(params: {
           EMAIL_BUDGET_MS.JOB,
         );
       }
+    }
+    if (settled) {
+      await attemptSettledInvoiceNotices(settled, EMAIL_BUDGET_MS.JOB);
     }
   } catch (e) {
     reportSentryError(e, { subsystem: "payments" });
