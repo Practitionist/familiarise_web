@@ -11,7 +11,10 @@ import {
 } from "@/lib/booking/late-outage";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { seatReleasedAt } from "@/lib/booking/seat-history";
-import { PLATFORM_DEFAULT_TIERS } from "@/lib/payments/operations/cancellation-policy";
+import {
+  computeRefundPct,
+  PLATFORM_DEFAULT_TERMS,
+} from "@/lib/payments/operations/cancellation-policy";
 import type { Tx } from "@/lib/prisma";
 
 const sessionSelect = {
@@ -86,14 +89,24 @@ export const readMeteredBooking = (
     select: keptSelect,
   });
 
+/** What a refund of part of a booking leaves in the limit: whole uses, and what they still cost, in sessions. */
+export interface Kept {
+  uses: number;
+  /** One cancelled late costs the share of its price that was not refunded. */
+  paidFor: number;
+}
+
+const notRefunded = (sharesBps: readonly number[]): number =>
+  sharesBps.reduce((sum, bps) => sum + (10_000 - bps) / 10_000, 0);
+
 /**
- * The counted sessions of a mentorship that were never held, those owed in full first, and how many of them keep
- * their place all the same.
+ * The counted sessions of a mentorship that were never held, those owed in full first, how many of them keep their
+ * place all the same, and what a refund of part of the price leaves of them all.
  */
 export async function unheldSessionsOf(
   tx: Pick<Tx, "systemEvent">,
   { appointmentIds, payment: { appointment } }: MeteredBooking,
-): Promise<{ unheld: string[]; cancelledLate: number }> {
+): Promise<{ unheld: string[]; cancelledLate: number; kept: Kept }> {
   const sessions = appointment?.occurrences ?? [];
   const now = new Date();
   const idsOf = (is: (session: Session) => boolean) =>
@@ -103,24 +116,31 @@ export async function unheldSessionsOf(
   const unheld = appointmentIds
     .filter((id) => !kept.has(id))
     .sort((a, b) => Number(owedInFull.has(b)) - Number(owedInFull.has(a)));
-  const cancelledLate =
+  const late =
     appointment?.mentorship?.status === "CANCELLED"
       ? await sessionsCancelledLate(tx, appointment.id, sessions, unheld)
-      : 0;
-  return { unheld, cancelledLate };
+      : [];
+  const held = appointmentIds.length - unheld.length;
+  return {
+    unheld,
+    cancelledLate: late.length,
+    kept: { uses: held + late.length, paidFor: held + notRefunded(late) },
+  };
 }
+
+const NOTHING_KEPT: Kept = { uses: 0, paidFor: 0 };
 
 /** The sessions of a class seat that keep their place: on a seat the learner left, those too near the leave count too, unless all it had not had was refunded. */
 async function classSessionsKept(
   tx: Pick<Tx, "appointmentParticipant" | "bookingStatusHistory">,
   { payment }: MeteredBooking,
   refundedPaise: number,
-): Promise<number> {
+): Promise<Kept> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: { paymentId: payment.id, role: "LEARNER" },
     select: { id: true, sessionsSold: true },
   });
-  if (!seat || seat.sessionsSold.length === 0) return 0;
+  if (!seat || seat.sessionsSold.length === 0) return NOTHING_KEPT;
   const leftAt = (await seatReleasedAt(tx, [seat.id])).get(seat.id);
   const at = leftAt ?? new Date();
   const sold = (payment.appointment?.occurrences ?? []).filter((s) =>
@@ -133,39 +153,47 @@ async function classSessionsKept(
   const allReturned =
     Math.floor((payment.amountPaise * notHad) / seat.sessionsSold.length) <=
     refundedPaise + seat.sessionsSold.length;
-  if (!leftAt || allReturned) return kept.size;
-  // The first tier is the notice that refunds a class session in full.
-  const fullNoticeAt = new Date(
-    at.getTime() + PLATFORM_DEFAULT_TIERS[0].hoursBefore * 3_600_000,
-  );
-  const tooNear = numbers(
+  if (!leftAt || allReturned) return { uses: kept.size, paidFor: kept.size };
+  const shareBps = (s: Session) =>
+    Math.round(
+      computeRefundPct(
+        PLATFORM_DEFAULT_TERMS,
+        (s.startsAt.getTime() - at.getTime()) / 3_600_000,
+        false,
+      ) * 100,
+    );
+  const tooNear = sold.filter(
     (s) =>
+      !kept.has(s.ordinal) &&
       s.deletedAt === null &&
       s.completionStatus !== "VOIDED" &&
       s.completionStatus !== "CANCELLED" &&
       s.endsAt > at &&
-      s.startsAt < fullNoticeAt,
+      shareBps(s) < 10_000,
   );
-  return new Set([...kept, ...tooNear]).size;
+  return {
+    uses: kept.size + new Set(tooNear.map((s) => s.ordinal)).size,
+    paidFor: kept.size + notRefunded(tooNear.map(shareBps)),
+  };
 }
 
-/** How many of a booking's uses a refund of part of its price may not give back. `refundedPaise` is all of it so far. */
+/** What a refund of part of a booking's price may not give back of the limit. `refundedPaise` is all of it so far. */
 export async function usesKept(
   tx: Tx,
   paymentId: string,
   refundedPaise: number,
-): Promise<number> {
+): Promise<Kept> {
   const booking = await readMeteredBooking(tx, { id: paymentId });
   const appointment = booking?.payment.appointment;
-  if (!booking || !appointment) return 0;
+  if (!booking || !appointment) return NOTHING_KEPT;
   if (appointment.mentorship) {
-    const { unheld, cancelledLate } = await unheldSessionsOf(tx, booking);
-    return booking.appointmentIds.length - unheld.length + cancelledLate;
+    return (await unheldSessionsOf(tx, booking)).kept;
   }
   if (appointment.classId) return classSessionsKept(tx, booking, refundedPaise);
   const now = new Date();
-  const kept =
-    appointment.consultation?.status === "CANCELLED" ||
-    appointment.occurrences.some((s) => heldOrUndecided(s, now));
-  return kept ? 1 : 0;
+  const held = appointment.occurrences.some((s) => heldOrUndecided(s, now));
+  return {
+    uses: held || appointment.consultation?.status === "CANCELLED" ? 1 : 0,
+    paidFor: held ? 1 : 0,
+  };
 }

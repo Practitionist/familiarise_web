@@ -117,21 +117,22 @@ export const isRuledOwedInFull = (o: PricedSession): boolean =>
   o.outcome !== null && isOwedInFull(o.outcome) && isSettleableVoidVerdict(o);
 
 /**
- * How many of `unheld`, a cancelled plan's counted sessions that were not held, the learner cancelled too late for a
- * full refund; 0 for a plan closed any other way. A session ruled since then as owed in full is not one of them.
+ * Those of `unheld`, a cancelled plan's counted sessions that were not held, which the learner cancelled too late for a
+ * full refund: for each, the share it got back, in basis points. None for a plan closed any other way. A session ruled
+ * since then as owed in full is not one of them.
  */
 export async function sessionsCancelledLate(
   tx: Pick<Tx, "systemEvent">,
   appointmentId: string,
   sessions: readonly PricedSession[],
   unheld: readonly string[],
-): Promise<number> {
+): Promise<number[]> {
   const cancel = await readPlanCancelQuote(tx, appointmentId);
-  if (!cancel) return 0;
+  if (!cancel) return [];
   const { quote } = cancel;
   const close = { at: new Date(quote.nowMs), cancel };
   const owedInFull = sessions.filter(isRuledOwedInFull);
-  const { placed, unplaced } = sessionsRefundedShort({
+  const { placedBps, unplacedBps } = sessionsRefundedShort({
     ...quote,
     outageVoids:
       quote.outageVoids +
@@ -141,10 +142,11 @@ export async function sessionsCancelledLate(
     unheld.length -
     quote.scheduledStarts.length -
     owedInFull.filter((o) => unheld.includes(o.id)).length;
-  return Math.min(
-    unheld.length,
-    placed + (unplaced ? Math.max(0, withoutTime) : 0),
-  );
+  const unplaced = unplacedBps < 10_000 ? Math.max(0, withoutTime) : 0;
+  return [
+    ...placedBps,
+    ...Array.from({ length: unplaced }, () => unplacedBps),
+  ].slice(0, unheld.length);
 }
 
 const RUINED_SELECT = {

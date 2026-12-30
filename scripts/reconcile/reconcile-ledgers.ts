@@ -7,7 +7,7 @@ import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
-import { NEVER_HELD_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
+import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
 import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
 import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
@@ -1347,7 +1347,7 @@ async function partsNeverHeldOf(
   const parts = await db.overageEvent.findMany({
     where: {
       OR: lowered.map((e) => ({
-        batchKey: { startsWith: `${NEVER_HELD_KEY_PREFIX}${e.id}:` },
+        batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${e.id}:` },
       })),
     },
     select: { batchKey: true, marginalPaise: true },

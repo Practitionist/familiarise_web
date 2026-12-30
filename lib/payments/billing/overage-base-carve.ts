@@ -270,10 +270,10 @@ export async function baseAccrualOf(
   });
 }
 
-/** The event of sessions never held, split off the charge whose id comes next in the key. */
-export const NEVER_HELD_KEY_PREFIX = "removed:";
+/** The event of a part given back, split off the charge whose id comes next in the key. */
+export const GIVEN_BACK_KEY_PREFIX = "removed:";
 
-/** The last part split off a charge for sessions never held; from then on what is owed of it is all of its base. */
+/** The last part split off a charge; from then on what is owed of it is all of its base. */
 const lastSplitOf = (
   tx: Pick<Tx, "overageEvent">,
   overageEventId: string,
@@ -281,7 +281,7 @@ const lastSplitOf = (
 ): Promise<{ id: string } | null> =>
   tx.overageEvent.findFirst({
     where: {
-      batchKey: { startsWith: `${NEVER_HELD_KEY_PREFIX}${overageEventId}:` },
+      batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${overageEventId}:` },
       id: { not: besides },
     },
     orderBy: { id: "desc" },

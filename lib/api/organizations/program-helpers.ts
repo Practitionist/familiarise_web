@@ -30,6 +30,7 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  */
 
 import type { ProgramAssignment, ProgramType } from "@prisma/client";
+import type { Kept } from "@/lib/payments/billing/kept-sessions";
 import { billsPerPerson } from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import {
@@ -745,7 +746,7 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
  * Everything is measured against the payment's current sale (see
  * `currentSaleLedger`), so a re-minted seat never returns an earlier sale's
  * credit. The call reverses the whole sale. With `refundRatio` it returns only
- * the uses the refund pays back whole, and never one of the `keptUses`;
+ * the uses the refund pays back whole, and never one that is `kept`;
  * repeated partial calls accumulate and clamp to what the sale still holds.
  * `reversedAt` is stamped when the sale is fully reversed.
  *
@@ -766,8 +767,8 @@ export async function reverseBookingUtilization(
       paymentAmountPaise: number;
       refundedBeforePaise?: number;
     };
-    /** Uses a refund of part of the price leaves in the limit: sessions held, or cancelled too late (`usesKept`). */
-    keptUses?: number;
+    /** What a refund of part of the price leaves in the limit: sessions held, or cancelled too late (`usesKept`). */
+    kept?: Kept;
     /** Uses to return whatever was refunded: a closed plan's sessions never held. */
     uses?: number;
     /** The refund decided what of the organisation's extra charges goes back, so none is voided here. */
@@ -799,14 +800,23 @@ export async function reverseBookingUtilization(
     return { reversed: false, engagementsReversed: 0, fullyReversed: closes };
   }
   const whole = params.uses === undefined && isWholeReversal(params);
-  const kept = whole ? 0 : Math.min(params.keptUses ?? 0, sale.consumed);
-  const remainingReversible = Math.max(0, sale.consumed - sale.reversed - kept);
-  const keptPricePaise = Math.round((sale.pricePaise * kept) / sale.consumed);
+  const isCreditPool = util.programAssignment.program?.type === "CREDIT_POOL";
+  const kept = whole ? undefined : params.kept;
+  const keptUses = Math.min(kept?.uses ?? 0, sale.consumed);
+  const remainingReversible = Math.max(
+    0,
+    sale.consumed - sale.reversed - keptUses,
+  );
+  // A budget in rupees keeps what is still paid for the sessions that stay used.
+  const keptPricePaise = Math.round(
+    (sale.pricePaise *
+      (isCreditPool ? Math.min(kept?.paidFor ?? 0, keptUses) : keptUses)) /
+      sale.consumed,
+  );
   const remainingPrice = Math.max(
     0,
     sale.pricePaise - sale.reversedPaise - keptPricePaise,
   );
-  const isCreditPool = util.programAssignment.program?.type === "CREDIT_POOL";
   const actualReversal = Math.min(
     params.uses ?? engagementsToReturn(sale.consumed, params),
     remainingReversible,

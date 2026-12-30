@@ -222,7 +222,7 @@ describe.each([
 });
 
 describe("a class seat of six sessions", () => {
-  async function classSeat() {
+  async function classSeat(member?: ReturnType<typeof seatMember>) {
     const host = await seedHost();
     await prisma.expertProfile.update({
       where: { id: host.expertProfileId },
@@ -239,6 +239,7 @@ describe("a class seat of six sessions", () => {
     });
     const seat = await booked(
       await classCheckoutInput({ ...cls, classPlanId }, `q-${randomUUID()}`),
+      member,
     );
     expect((await usedBy(seat)).used).toBe(6);
     return { ...seat, ...cls };
@@ -285,6 +286,25 @@ describe("a class seat of six sessions", () => {
     await moved(seat, 2, 5, "SCHEDULED");
     await moved(seat, 3, 10, "SCHEDULED");
     await leave(seat);
+    expect((await usedBy(seat)).used).toBe(3);
+    expect(await allFindingsOf(seat)).toEqual([]);
+  });
+
+  it("three held of six on a limit of five, then the learner leaves: the member's own charge falls by the half refunded", async () => {
+    const seat = await classSeat(
+      seatMember(5, { overageBehavior: "CHARGE_MEMBER" }),
+    );
+    const charge = () =>
+      prisma.payment.findFirstOrThrow({
+        where: { parentPaymentId: seat.parentId },
+        select: { amountPaise: true },
+      });
+    const { amountPaise } = await charge();
+    for (const n of [1, 2, 3]) await moved(seat, n, -26 * (4 - n), "COMPLETED");
+    await leave(seat);
+    expect(
+      Math.abs((await charge()).amountPaise - amountPaise / 2),
+    ).toBeLessThanOrEqual(2);
     expect((await usedBy(seat)).used).toBe(3);
     expect(await allFindingsOf(seat)).toEqual([]);
   });

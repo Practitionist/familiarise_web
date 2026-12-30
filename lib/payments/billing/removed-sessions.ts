@@ -7,7 +7,6 @@ import type { Prisma } from "@prisma/client";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { mentorshipSessionPrice } from "@/lib/booking/allocation/commit/mentorship-cap";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
-import { NEVER_HELD_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
 import {
   chargeOnBooking,
   type OrgCharge,
@@ -15,34 +14,21 @@ import {
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
 import {
-  type RemovedPart,
-  returnMemberCharge,
-} from "@/lib/payments/billing/member-charge-return";
+  splitCharge,
+  splitChargeSelect,
+} from "@/lib/payments/billing/charge-split";
+import { returnMemberCharge } from "@/lib/payments/billing/member-charge-return";
 import {
   readMeteredBooking,
   unheldSessionsOf,
 } from "@/lib/payments/billing/kept-sessions";
-import {
-  SESSIONS_REMOVED,
-  transitionOverage,
-} from "@/lib/payments/billing/overage-transitions";
 import { takeOffOrgCharge } from "@/lib/payments/operations/refund";
 import { prorate } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
 
 const chargeSelect = {
-  id: true,
-  programAssignmentId: true,
-  bookingUtilizationId: true,
+  ...splitChargeSelect,
   batchKey: true,
-  overageBehavior: true,
-  basePaise: true,
-  surchargePaise: true,
-  marginalPaise: true,
-  paymentId: true,
-  invoiceLineItemId: true,
-  settledAt: true,
-  chargeStatus: true,
   programAssignment: {
     select: {
       program: {
@@ -129,7 +115,7 @@ export async function settleUnheldSessions(
   ) {
     return;
   }
-  const { unheld, cancelledLate } = await unheldSessionsOf(tx, booking);
+  const { unheld, cancelledLate, kept } = await unheldSessionsOf(tx, booking);
   const removed = unheld.length - cancelledLate;
   if (removed <= 0) return;
   const gone = new Set(unheld.slice(0, removed));
@@ -150,7 +136,7 @@ export async function settleUnheldSessions(
     paymentId,
     reason: "Sessions never held before the plan closed",
     uses: removed,
-    keptUses: left.length,
+    kept,
     orgChargesReturned: true,
   });
 }
@@ -207,7 +193,7 @@ async function creditRemovedSessions(
     toRemove -= Math.ceil(removedPaise / sessionPaise);
     removablePaise -= removedPaise;
     if (charge.overageBehavior === "CHARGE_MEMBER") {
-      const removed = await recordRemoval(
+      const removed = await splitCharge(
         tx,
         charge,
         removedPaise < pricePaise
@@ -215,7 +201,13 @@ async function creditRemovedSessions(
           : null,
         true,
       );
-      await returnMemberCharge(tx, plan.bookingPaymentId, charge, removed);
+      await returnMemberCharge(
+        tx,
+        plan.bookingPaymentId,
+        charge,
+        removed,
+        "NEVER_HELD",
+      );
       continue;
     }
     const left = await returnPart(tx, plan, charge, {
@@ -243,7 +235,7 @@ async function returnPart(
     ? await chargeOnBooking(tx, bookingPaymentId, charge)
     : ((await orgChargesOf(tx, bookingPaymentId, { id: charge.id }))[0] ??
       null);
-  const { overageEventId } = await recordRemoval(
+  const { overageEventId } = await splitCharge(
     tx,
     charge,
     whole ? null : partOf,
@@ -279,83 +271,4 @@ async function returnPart(
         paise: paise - offPaise,
       }
     : null;
-}
-
-/**
- * The event of the removed part, which its credit note names: the charge itself when nothing of it is left, else a
- * reversed event split off it, so what stays on the charge is what the sessions still past the limit cost.
- */
-async function recordRemoval(
-  tx: Tx,
-  charge: Charge,
-  partOf: ((paise: number) => number) | null,
-  /** Its charge has no payment of its own to name, or keeps it for what the member still pays. */
-  unnamedPayment: boolean,
-): Promise<RemovedPart> {
-  const now = new Date();
-  const asRead = {
-    id: charge.id,
-    marginalPaise: charge.marginalPaise,
-    chargeStatus: charge.chargeStatus,
-  };
-  const changed = () =>
-    new Error(`Overage ${charge.id} changed while its sessions were credited`);
-  if (!partOf) {
-    const removal = { reversedAt: now, chargeFailureReason: SESSIONS_REMOVED };
-    const moved =
-      charge.chargeStatus === "REVERSED"
-        ? (
-            await tx.overageEvent.updateMany({
-              where: { ...asRead, chargeFailureReason: null },
-              data: removal,
-            })
-          ).count
-        : await transitionOverage(tx, { id: charge.id }, "REVERSED", removal);
-    if (moved !== 1) throw changed();
-    const off = await tx.programAssignment.updateMany({
-      where: { id: charge.programAssignmentId, overageCount: { gte: 1 } },
-      data: { overageCount: { decrement: 1 } },
-    });
-    if (off.count !== 1) throw changed();
-    return { ...charge, overageEventId: charge.id, whole: true };
-  }
-  const basePaise = partOf(charge.basePaise);
-  const surchargePaise = partOf(charge.surchargePaise);
-  const taxPaise = partOf(
-    charge.marginalPaise - charge.basePaise - charge.surchargePaise,
-  );
-  const marginalPaise = basePaise + surchargePaise + taxPaise;
-  const { count } = await tx.overageEvent.updateMany({
-    where: asRead,
-    data: {
-      basePaise: { decrement: basePaise },
-      surchargePaise: { decrement: surchargePaise },
-      marginalPaise: { decrement: marginalPaise },
-    },
-  });
-  if (count !== 1) throw changed();
-  const split = await tx.overageEvent.create({
-    data: {
-      programAssignmentId: charge.programAssignmentId,
-      bookingUtilizationId: charge.bookingUtilizationId,
-      batchKey: `${NEVER_HELD_KEY_PREFIX}${charge.id}:${charge.marginalPaise}`,
-      overageBehavior: charge.overageBehavior,
-      basePaise,
-      surchargePaise,
-      marginalPaise,
-      chargeStatus: "REVERSED",
-      paymentId: unnamedPayment ? null : charge.paymentId,
-      invoiceLineItemId: charge.invoiceLineItemId,
-      settledAt: charge.settledAt,
-      reversedAt: now,
-    },
-    select: { id: true },
-  });
-  return {
-    overageEventId: split.id,
-    whole: false,
-    basePaise,
-    surchargePaise,
-    marginalPaise,
-  };
 }

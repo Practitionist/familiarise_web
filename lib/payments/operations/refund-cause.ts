@@ -60,6 +60,13 @@ export const EXTRA_NEVER_HELD_REFUND_REASON =
 const EXTRA_NEVER_HELD_NOTE =
   "This is your extra charge for a session past your programme's limit. The session was never held, so we returned it.";
 
+/** The reason of a refund of the same share of the member's extra charge as their booking got back. */
+export const EXTRA_SHARE_REFUND_REASON =
+  "extra charge past the limit refunded by its booking's share";
+
+const EXTRA_SHARE_NOTE =
+  "This is the part of your extra charge that goes with the refund of your booking.";
+
 const NO_BOOKING_PREFIX = "no booking linked: ";
 
 /** The reason of a refund whose payment has no booking: every door that sends one builds it here, so the payer is told why. */
@@ -81,6 +88,7 @@ export function refundNote(
 ): string | undefined {
   if (reason?.startsWith(NO_BOOKING_PREFIX)) return NO_BOOKING_NOTE;
   if (reason === EXTRA_NEVER_HELD_REFUND_REASON) return EXTRA_NEVER_HELD_NOTE;
+  if (reason === EXTRA_SHARE_REFUND_REASON) return EXTRA_SHARE_NOTE;
   const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
   const what = session
     ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`

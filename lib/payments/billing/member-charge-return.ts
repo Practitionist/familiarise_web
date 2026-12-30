@@ -8,13 +8,22 @@ import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { warnChargesStillBilled } from "@/lib/payments/billing/overage-accrual-void";
 import {
+  type RemovedPart,
+  splitCharge,
+  splitChargeSelect,
+} from "@/lib/payments/billing/charge-split";
+import {
   type InvoicedPart,
+  refundedPartPaise,
   releaseOverageHeldParentEarnings,
   returnRestoredBase,
 } from "@/lib/payments/billing/overage-base-carve";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
-import { EXTRA_NEVER_HELD_REFUND_REASON } from "@/lib/payments/operations/refund-cause";
+import {
+  EXTRA_NEVER_HELD_REFUND_REASON,
+  EXTRA_SHARE_REFUND_REASON,
+} from "@/lib/payments/operations/refund-cause";
 import {
   type RefundOwedMarker,
   stampOwedOrHeld,
@@ -45,14 +54,12 @@ export function overageCreditBackOwed(
   };
 }
 
-/** The part of a charge whose sessions were never held; `overageEventId` is the reversed event that records it. */
-export interface RemovedPart {
-  overageEventId: string;
-  whole: boolean;
-  basePaise: number;
-  surchargePaise: number;
-  marginalPaise: number;
-}
+/** Why a part of the member's charge is given back: its session was never held, or their booking was refunded in part. */
+type Cause = "NEVER_HELD" | "REFUNDED";
+const REFUND_REASON: Record<Cause, string> = {
+  NEVER_HELD: EXTRA_NEVER_HELD_REFUND_REASON,
+  REFUNDED: EXTRA_SHARE_REFUND_REASON,
+};
 
 /** Returns to the member the removed part of a charge of theirs, as it stood before (`charge`). */
 export async function returnMemberCharge(
@@ -66,6 +73,7 @@ export async function returnMemberCharge(
     paymentId: string | null;
   },
   removed: RemovedPart,
+  cause: Cause,
 ): Promise<void> {
   const { paymentId } = charge;
   // One already refunded by hand has nothing left to return.
@@ -87,13 +95,14 @@ export async function returnMemberCharge(
       overageCreditBackOwed(
         parentPaymentId,
         paymentId,
-        EXTRA_NEVER_HELD_REFUND_REASON,
+        REFUND_REASON[cause],
         removed.whole ? undefined : { id: removed.overageEventId, paise },
       ),
     );
     return;
   }
-  if (charge.chargeStatus === "FAILED") {
+  // A refund of the booking has already returned its share of a base the organisation bears.
+  if (charge.chargeStatus === "FAILED" && cause === "NEVER_HELD") {
     await returnRestoredBase(tx, charge, {
       partPaise: removed.whole ? null : removed.basePaise,
       removal: removed.overageEventId,
@@ -105,7 +114,60 @@ export async function returnMemberCharge(
     await lowerUnpaidCharge(tx, parentPaymentId, paymentId, removed);
   }
   await releaseOverageHeldParentEarnings(tx, parentPaymentId);
-  await tellMember(tx, paymentId, charge, removed);
+  await tellMember(tx, paymentId, charge, { ...removed, cause });
+}
+
+/**
+ * A refund of part of a booking gives back the same share of each extra charge its member pays, whatever was paid of
+ * it so far.
+ */
+export async function returnMemberShares(
+  tx: Tx,
+  parentPaymentId: string,
+  refund: { beforePaise: number; afterPaise: number },
+): Promise<void> {
+  if (refund.afterPaise >= refund.beforePaise) return;
+  const charges = await tx.overageEvent.findMany({
+    where: {
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: { in: ["PENDING", "FAILED", "CHARGED"] },
+      bookingUtilization: { paymentId: parentPaymentId },
+    },
+    orderBy: { id: "asc" },
+    select: splitChargeSelect,
+  });
+  const shareOf = (paise: number) => refundedPartPaise(paise, refund);
+  for (const charge of charges) {
+    if (shareOf(charge.marginalPaise) <= 0) continue;
+    const removed = await splitCharge(tx, charge, shareOf, true);
+    await returnMemberCharge(tx, parentPaymentId, charge, removed, "REFUNDED");
+  }
+}
+
+/** The charges a booking's member has not paid, which its refund in full cancels: read before it, told after it. */
+export const unpaidMemberCharges = (tx: Tx, parentPaymentId: string) =>
+  tx.overageEvent.findMany({
+    where: {
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: { in: ["PENDING", "FAILED"] },
+      bookingUtilization: { paymentId: parentPaymentId },
+    },
+    select: { id: true, marginalPaise: true, paymentId: true },
+  });
+
+export async function tellChargesCancelled(
+  tx: Tx,
+  charges: Awaited<ReturnType<typeof unpaidMemberCharges>>,
+): Promise<void> {
+  for (const { paymentId, ...charge } of charges) {
+    if (!paymentId) continue;
+    await tellMember(tx, paymentId, charge, {
+      overageEventId: charge.id,
+      marginalPaise: charge.marginalPaise,
+      whole: true,
+      cause: "REFUNDED",
+    });
+  }
 }
 
 /** Credits a base on the issued invoice that bills it, and answers how much the note took; what it could not take is named for a person. */
@@ -196,7 +258,9 @@ async function tellMember(
   tx: Tx,
   paymentId: string,
   charge: { id: string; marginalPaise: number },
-  removed: RemovedPart,
+  removed: Pick<RemovedPart, "overageEventId" | "marginalPaise" | "whole"> & {
+    cause: Cause;
+  },
 ): Promise<void> {
   const { userId } = await tx.payment.findUniqueOrThrow({
     where: { id: paymentId },
@@ -213,12 +277,19 @@ async function tellMember(
       title: removed.whole
         ? `You no longer need to pay ${cancelled}`
         : `Your extra charge is now ${left}`,
-      content: `Your mentorship is over, and a session past your programme's limit was never held. Its charge of ${cancelled} is cancelled. ${
-        removed.whole ? "" : `You still owe ${left} for the session that was. `
-      }If a payment for the old amount still arrives, we return it.`,
+      content: [
+        removed.cause === "NEVER_HELD"
+          ? `Your mentorship is over, and a session past your programme's limit was never held.`
+          : `Your booking was refunded${removed.whole ? "" : " in part"}, and your extra charge for it follows.`,
+        `${cancelled} of it is cancelled.`,
+        removed.whole ? null : `You still owe ${left}.`,
+        "If a payment for the old amount still arrives, we return it.",
+      ]
+        .filter(Boolean)
+        .join(" "),
       linkUrl: `${getAppUrl()}/dashboard/overage`,
     },
-    dedupeKey: `overage-never-held:${removed.overageEventId}`,
+    dedupeKey: `overage-cancelled:${removed.overageEventId}`,
     entityRef: `overage:${charge.id}`,
   });
 }

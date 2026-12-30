@@ -38,7 +38,12 @@
  */
 
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
-import { overageCreditBackOwed } from "@/lib/payments/billing/member-charge-return";
+import {
+  overageCreditBackOwed,
+  returnMemberShares,
+  tellChargesCancelled,
+  unpaidMemberCharges,
+} from "@/lib/payments/billing/member-charge-return";
 import { usesKept } from "@/lib/payments/billing/kept-sessions";
 import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { casMiss } from "@/lib/cron/run-counters";
@@ -96,7 +101,7 @@ import {
   refundedPartPaise,
   returnWalletBaseDebt,
   type BookingRefundShare,
-  NEVER_HELD_KEY_PREFIX,
+  GIVEN_BACK_KEY_PREFIX,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
   lowerOrgCharge,
@@ -1773,6 +1778,9 @@ async function reverseSettledRefund(
       beforePaise: payment.amountPaise - onShares.beforePaise,
       afterPaise: payment.amountPaise - onShares.reversedPaise,
     });
+    const cancelled = completesFullRefund
+      ? await unpaidMemberCharges(tx, payment.id)
+      : [];
     // A refund of part of the price leaves the sessions held, or cancelled too late, in the limit.
     const { fullyReversed } = await reverseBookingUtilization(tx, {
       paymentId: payment.id,
@@ -1782,14 +1790,23 @@ async function reverseSettledRefund(
         paymentAmountPaise: payment.amountPaise,
         refundedBeforePaise: reversedAfterPaise - input.amountPaise,
       },
-      keptUses: completesFullRefund
-        ? 0
+      kept: completesFullRefund
+        ? undefined
         : await usesKept(tx, payment.id, reversedAfterPaise),
       orgChargesReturned: true,
       completesRefund: completesFullRefund,
     });
     // A full reversal has already taken every unbilled base off.
     if (!fullyReversed) await lowerBaseAccrualsAfterRefund(tx, payment.id);
+    if (completesFullRefund) {
+      await tellChargesCancelled(tx, cancelled);
+    } else if (!payment.appointment?.mentorship) {
+      // A mentorship returns whole sessions, once it closes.
+      await returnMemberShares(tx, payment.id, {
+        beforePaise: payment.amountPaise - onShares.beforePaise,
+        afterPaise: payment.amountPaise - onShares.reversedPaise,
+      });
+    }
   }
 
   // -----------------------------------------------------------------------
@@ -2357,7 +2374,7 @@ async function bookingCreditRoom(
   const splitOff = await tx.overageEvent.findMany({
     where: {
       OR: billedApart.map((id) => ({
-        batchKey: { startsWith: `${NEVER_HELD_KEY_PREFIX}${id}:` },
+        batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${id}:` },
       })),
     },
     select: { id: true },

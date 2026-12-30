@@ -13,7 +13,7 @@ import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { ORG_CHARGE_OFF_BOOKING_KEY_PREFIX } from "@/lib/labels/money-labels";
 import {
   hasBookingJournal,
-  NEVER_HELD_KEY_PREFIX,
+  GIVEN_BACK_KEY_PREFIX,
   unreturnedPaise,
 } from "@/lib/payments/billing/overage-base-carve";
 import {
@@ -113,7 +113,7 @@ export async function orgChargesOf(
 
 /** The charge an event belongs to: the part split off for sessions never held keeps the charge it came from. */
 const chargeOf = (event: { id: string; batchKey: string | null }): string =>
-  event.batchKey?.startsWith(NEVER_HELD_KEY_PREFIX)
+  event.batchKey?.startsWith(GIVEN_BACK_KEY_PREFIX)
     ? event.batchKey.split(":")[1]
     : event.id;
 

@@ -437,8 +437,8 @@ function quoteUnusedSessions(
   outageOwed: number;
   /** Sessions owed in full whatever the tiers: the outages, and those the expert missed. */
   fullOwed: number;
-  /** The placed sessions refunded less than their full price, and whether one with no time was too. */
-  refundedShort: { placed: number; unplaced: boolean };
+  /** The share, in basis points, refunded of each placed session that did not get its full price, and of one with no time. */
+  refundedShort: { placedBps: number[]; unplacedBps: number };
 } {
   const total = input.sessionsTotal;
   const completed = Math.min(input.sessionsCompleted ?? 0, total);
@@ -491,13 +491,14 @@ function quoteUnusedSessions(
     outageOwed: Math.min(fullOwed, outages),
     fullOwed,
     refundedShort: {
-      placed: startBps.filter((bps) => bps < 10_000).length,
-      unplaced:
+      placedBps: startBps.filter((bps) => bps < 10_000),
+      unplacedBps: Math.round(
         computeRefundPct(
           input.policy,
           Number.POSITIVE_INFINITY,
           input.isExpertInitiated,
-        ) < 100,
+        ) * 100,
+      ),
     },
   };
 }
@@ -505,7 +506,7 @@ function quoteUnusedSessions(
 /** Which of a plan's sessions its cancel did not refund in full, so the expert keeps pay for them. */
 export const sessionsRefundedShort = (
   input: BookingRefundQuoteInput & { sessionsTotal: number },
-): { placed: number; unplaced: boolean } =>
+): { placedBps: number[]; unplacedBps: number } =>
   quoteUnusedSessions(input).refundedShort;
 
 /** How much of the refund names the outage: whole sessions left after what the payment already got back for single sessions. */
