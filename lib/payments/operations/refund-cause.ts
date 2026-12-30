@@ -58,7 +58,7 @@ export const EXTRA_NEVER_HELD_REFUND_REASON =
   "extra session past the limit never held before its plan closed";
 
 const EXTRA_NEVER_HELD_NOTE =
-  "This is your extra charge for a session past your programme's limit. The session was never held, so we returned it.";
+  "This is what you paid for a session past your programme's limit that was given back.";
 
 /** The reason of a refund of the same share of the member's extra charge as their booking got back. */
 export const EXTRA_SHARE_REFUND_REASON =

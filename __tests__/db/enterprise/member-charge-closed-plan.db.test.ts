@@ -12,7 +12,6 @@ import {
   endPlan,
   EXTRA,
   held,
-  type Live,
   meters,
   noRefundTerms,
   ON_TOP,
@@ -23,17 +22,12 @@ import {
   SESSION,
   standing,
 } from "./harness-extra-session";
-import { GET as chargesPage } from "../../../app/api/overage/route";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
-import {
-  REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
-} from "../../../lib/payments/refundable-balance";
+
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { HOUR_MS } from "../booking/harness";
 import { sweepOwed } from "../booking/harness-ban";
-import { sessionUser } from "../booking/harness-session";
 import {
   asked,
   BASE,
@@ -52,7 +46,6 @@ import {
 import {
   allFindingsOf,
   bill,
-  fail,
   notesOn,
   pay,
   refund,

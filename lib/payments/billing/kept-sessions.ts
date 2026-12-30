@@ -131,7 +131,7 @@ export function unheldOf(
 }
 
 /** The counted sessions a mentorship has given back, and what a refund of part of its price leaves of the rest. */
-export interface GivenBack {
+interface GivenBack {
   /** The share of its price each got back, in basis points, the fullest first. */
   returnedBps: number[];
   kept: Kept;

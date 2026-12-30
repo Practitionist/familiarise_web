@@ -324,7 +324,7 @@ async function tellMember(
         : `Your extra charge is now ${left}`,
       content: [
         removed.cause === "NEVER_HELD"
-          ? `Your mentorship is over, and a session past your programme's limit was never held.`
+          ? "A session past your programme's limit was given back."
           : `Your booking was refunded${removed.whole ? "" : " in part"}, and your extra charge for it follows.`,
         `${cancelled} of it is cancelled.`,
         removed.whole ? null : `You still owe ${left}.`,

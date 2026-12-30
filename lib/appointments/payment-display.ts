@@ -288,15 +288,27 @@ export function refundDetailLines(
     | "memberCancelledPaise"
     | "currency"
   >,
+  /** The reader is the learner it goes back to. */
+  toLearner = false,
 ): string {
+  const payer = toLearner
+    ? { paid: "you paid", card: "your card", owes: "You no longer have" }
+    : {
+        paid: "the learner paid",
+        card: "their card",
+        owes: "The learner no longer has",
+      };
+  const forSession = toLearner
+    ? "for a session past your programme's limit"
+    : "for a session past their programme's limit";
   const { memberRefundPaise = 0, memberCancelledPaise = 0, currency } = quote;
   const paidBack =
     memberRefundPaise > 0
-      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} the learner paid for a session past their programme's limit also goes back to their card.`
+      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} ${payer.paid} ${forSession} also goes back to ${payer.card}.`
       : "";
   const cancelled =
     memberCancelledPaise > 0
-      ? ` The learner no longer has to pay ${formatCurrencyAmount(memberCancelledPaise, currency)} for a session past their programme's limit.`
+      ? ` ${payer.owes} to pay ${formatCurrencyAmount(memberCancelledPaise, currency)} ${forSession}.`
       : "";
   return `${outageRefundLine(quote)}${paidBack}${cancelled}`;
 }
@@ -397,8 +409,8 @@ export function refundRailLine(
     ? LESS_EARLIER_REFUNDS
     : `(${amounts.refundPct}%${base})`;
   return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${amounts.memberRefundPaise ? "" : "; nothing was charged to you"}.${refundDetailLines(amounts)}`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${refundDetailLines(amounts)}`;
+    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${amounts.memberRefundPaise ? "" : "; nothing was charged to you"}.${refundDetailLines(amounts, true)}`
+    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${refundDetailLines(amounts, true)}`;
 }
 
 /**

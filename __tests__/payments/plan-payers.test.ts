@@ -3,6 +3,10 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  refundDetailLines,
+  refundRailLine,
+} from "@/lib/appointments/payment-display";
+import {
   type BookingRefundQuoteInput,
   quoteBookingRefund,
 } from "@/lib/payments/operations/cancellation-policy";
@@ -194,4 +198,24 @@ describe("a plan its member paid the extra sessions of", () => {
       memberPaise: 335_400,
     });
   });
+});
+
+it("the dialog names each payer's part, to the learner and to anyone else", () => {
+  const quote = {
+    estimatedRefundPaise: 54_000,
+    currency: "INR",
+    refundPct: 100,
+    prorated: false,
+    memberRefundPaise: 335_400,
+  };
+  const toLearner = refundRailLine("INTERNAL", quote);
+  expect(toLearner).toContain(
+    "₹3,354.00 you paid for a session past your programme's limit also goes back to your card.",
+  );
+  expect(toLearner).not.toContain("nothing was charged to you");
+  expect(
+    refundDetailLines({ currency: "INR", memberCancelledPaise: 335_400 }),
+  ).toBe(
+    " The learner no longer has to pay ₹3,354.00 for a session past their programme's limit.",
+  );
 });

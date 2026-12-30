@@ -24,6 +24,7 @@ import {
   standing,
   takeOffPlan,
 } from "./harness-extra-session";
+import { settleFailedMemberOverageAsOrg } from "../../../lib/payments/billing/overage-settlement";
 import { sessionRefundCharges } from "../../../lib/backoffice/session-refund-charges";
 import { recordPlanCancelQuote } from "../../../lib/booking/plan-cancel-quote";
 import { ladderOverrideAmount } from "../../../lib/backoffice/refund-doors";
@@ -32,6 +33,7 @@ import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { HOUR_MS } from "../booking/harness";
 import { banLearner, sweepOwed } from "../booking/harness-ban";
 import { previewedCancel } from "../booking/harness-cancel-quote";
+import { declareOver } from "../booking/harness-incident";
 import { sessionUser } from "../booking/harness-session";
 import {
   asked,
@@ -335,6 +337,41 @@ describe.each(["INVOICE", "WALLET"] as const)("%s", (funding) => {
     expect(await allFindingsOf(c)).toEqual([]);
   });
 
+  it("lost to an incident past the plan's end, before it closed: its price and the member's part go back at once", async () => {
+    const c = await booked(funding);
+    await pay(c, EXTRA);
+    await held(planOf(c), 4);
+    await prisma.mentorship.update({
+      where: { id: c.planId },
+      data: { planEndsAt: new Date(Date.now() - HOUR_MS) },
+    });
+    // The learner had joined before the sessions the harness puts in the past.
+    const joinedAt = new Date(Date.now() - 90 * 24 * HOUR_MS);
+    await prisma.appointmentParticipant.updateMany({
+      where: { appointmentId: c.appointmentId },
+      data: { createdAt: joinedAt, holdStartedAt: null },
+    });
+    await prisma.payment.update({
+      where: { id: c.parentId },
+      data: { createdAt: joinedAt },
+    });
+    const [last] = await standing(planOf(c));
+    await declareOver(last.startsAt, c.sold.host.userId);
+    await sweepOwed(c.parentId);
+    expect(await outcome(c)).toEqual({
+      booking: SESSION - 300_000,
+      member: EXTRA,
+    });
+    expect(await kept(c)).toEqual(sessionsKept(3));
+    await endPlan(planOf(c));
+    expect(await outcome(c)).toEqual({
+      booking: SESSION - 300_000,
+      member: EXTRA,
+    });
+    expect(await kept(c)).toEqual(sessionsKept(3));
+    expect(await allFindingsOf(c)).toEqual([]);
+  });
+
   it("a staff refund at a rung of its own prices the sponsor's part", async () => {
     const c = await booked(funding);
     await pay(c, EXTRA);
@@ -406,6 +443,25 @@ describe("a licence", () => {
       expect((await kept(plan)).pay).toBe(4 * PAY);
       expect(await allFindingsOf(plan)).toEqual([]);
     }
+  });
+
+  it("a lapsed charge for two extras settled to the sponsor: the one never held goes back, the held one stays", async () => {
+    const c = await booked("LICENSE", { sessions: 5 });
+    await STATES.lapsed(c);
+    await prisma.$transaction((tx) =>
+      settleFailedMemberOverageAsOrg(tx, {
+        organizationId: c.orgId,
+        overageEventId: c.eventId,
+      }),
+    );
+    expect(await bears(planOf(c))).toBe(2 * EXTRA);
+    await held(planOf(c), 4);
+    await drop(planOf(c));
+    await cancelPlan(planOf(c), "learner");
+    expect(await bears(planOf(c))).toBe(EXTRA);
+    expect(await meters(c)).toEqual({ used: 4, past: 1 });
+    expect(await asked(c)).toEqual([]);
+    expect(await allFindingsOf(c)).toEqual([]);
   });
 
   it("the extra one cancelled ten hours before: half of the ₹3,354.00 goes back, an hour before none", async () => {

@@ -1,5 +1,6 @@
 /** Who paid for the extra sessions of a mentorship, read from its organisation's programme, its charges and its books. */
 import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import { mentorshipSessionPrice } from "@/lib/booking/allocation/commit/mentorship-cap";
 import {
@@ -121,7 +122,7 @@ export interface PlanCharge {
   /** The GST of what it adds to the booking's own payment. */
   onTopTaxPaise: { returned: number; left: number };
 }
-export interface BookingPayers {
+interface BookingPayers {
   salePaise: number;
   charges: PlanCharge[];
 }
@@ -164,9 +165,7 @@ export async function readPayers(
   });
   const sessionPaise = mentorshipSessionPrice(plan, payment).unitPaise;
   const settledToOrg = new Set(
-    events.flatMap(
-      (e) => /^org-settled:(.+)$/.exec(e.batchKey ?? "")?.[1] ?? [],
-    ),
+    events.flatMap((e) => SETTLED_TO_ORG.exec(e.batchKey ?? "")?.[1] ?? []),
   );
   const charges: PlanCharge[] = [];
   for (const charge of events) {
@@ -176,8 +175,18 @@ export async function readPayers(
       e.batchKey?.startsWith(`${GIVEN_BACK_KEY_PREFIX}${charge.id}:`),
     );
     const prices = pricesPastLimit(charge, sessionPaise);
+    // One settled to the organisation stands for the member's charge it replaced.
+    const settledFrom = SETTLED_TO_ORG.exec(charge.batchKey ?? "")?.[1];
+    const batchKey =
+      events.find((e) => e.id === settledFrom)?.batchKey ?? charge.batchKey;
     charges.push(
-      await planCharge(tx, payment, { charge, parts, prices, journals }),
+      await planCharge(tx, payment, {
+        charge,
+        parts,
+        prices,
+        journals,
+        sessions: await sessionsOfBatch(tx, batchKey),
+      }),
     );
   }
   // A charge whose sessions went back already answers for them first; then the newest comes off first.
@@ -202,6 +211,23 @@ const sum = (amounts: readonly number[]): number =>
 const taxOf = (e: SplitCharge): number =>
   e.marginalPaise - e.basePaise - e.surchargePaise;
 
+const SETTLED_TO_ORG = /^org-settled:(.+)$/;
+
+/** How many sessions were counted together under a charge's batch, the usage entry it was charged for. */
+async function sessionsOfBatch(
+  tx: Tx,
+  batchKey: string | null,
+): Promise<number> {
+  const batch = z.string().uuid().safeParse(batchKey);
+  const entry = batch.success
+    ? await tx.usageLedgerEntry.findUnique({
+        where: { id: batch.data },
+        select: { engagementsConsumed: true },
+      })
+    : null;
+  return Math.max(1, entry?.engagementsConsumed ?? 1);
+}
+
 async function planCharge(
   tx: Tx,
   payment: MeteredBooking["payment"],
@@ -210,6 +236,7 @@ async function planCharge(
     parts,
     prices,
     journals,
+    sessions,
   }: {
     charge: Charge;
     parts: Charge[];
@@ -218,18 +245,13 @@ async function planCharge(
       idempotencyKey: string;
       entries: { amountPaise: bigint | number }[];
     }[];
+    /** The sessions counted together when it was charged. */
+    sessions: number;
   },
 ): Promise<PlanCharge> {
   const whole = [charge, ...parts];
   const basePaise = sum(whole.map((e) => e.basePaise));
   const surchargePaise = sum(whole.map((e) => e.surchargePaise));
-  const batch = charge.batchKey
-    ? await tx.usageLedgerEntry.findFirst({
-        where: { id: charge.batchKey.replace("org-settled:", "") },
-        select: { engagementsConsumed: true },
-      })
-    : null;
-  const sessions = Math.max(1, batch?.engagementsConsumed ?? 1);
   // A booking billed before its session was set charges the surcharge alone, worked out on the session's price.
   let pricePaise = Math.max(1, sessions * prices.sessionPaise);
   if (surchargePaise > 0 && prices.surchargeBps > 0) {
@@ -339,7 +361,7 @@ export interface PlanPricing {
   memberReturns: (parts: readonly number[]) => MemberReturn[];
 }
 /** What a payer's own part adds to the plain price of some sessions, and what goes back to the member beside it. */
-export interface PriceBeside {
+interface PriceBeside {
   adjustPaise: number;
   memberParts: number[];
 }
