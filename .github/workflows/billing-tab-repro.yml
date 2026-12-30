@@ -1,0 +1,30 @@
+name: Billing tab repro (throwaway)
+permissions:
+  contents: read
+on:
+  pull_request:
+    paths: ["tests/e2e/organisations/billing-tab-repro.spec.ts", ".github/workflows/billing-tab-repro.yml"]
+jobs:
+  repro:
+    name: Repro ${{ matrix.variant }} ${{ matrix.shard }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [now, slow-cpu, wait]
+        shard: [1, 2]
+    env:
+      REPRO_VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-app
+      - run: node_modules/.bin/playwright install --only-shell chromium
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .next/cache
+          key: next-e2e-repro-${{ github.sha }}-${{ matrix.variant }}-${{ matrix.shard }}
+          restore-keys: next-e2e-${{ runner.os }}-
+      - run: scripts/dev/e2e-local.sh billing-tab-repro
