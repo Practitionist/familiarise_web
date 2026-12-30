@@ -155,6 +155,8 @@ The mentorship closes, and the session the member is charged for was never held 
 
 **Decided** 28 December 2026 by the owner. **Enforced by** `restoredBaseWasRefunded` (`lib/payments/billing/overage-base-carve.ts`), asked by the retry route and by the capture, and by the trigger `payment_amount_vs_refunds`.
 
+This is for money returned that leaves the member's charge as it is: goodwill, a lost chargeback, or a refund while a mentorship runs. Any other refund [lowers the charge by its share](#a-booking-refunded-in-part), so what is left always fits.
+
 The base can come off the booking again only while refunds and lost chargebacks fit in what is left. Once they exceed the carved amount:
 
 - a retry is refused (409) before a charge is made: "You don’t need to pay this. Most of this booking was already refunded.";
@@ -165,7 +167,7 @@ The base can come off the booking again only while refunds and lost chargebacks 
 | ------------------------------------------------------------ | --------------- | --------- |
 | A ₹3,000.00 seat carved at checkout; the member owes ₹600.00 | ₹2,400.00       | none      |
 | The member's charge fails and the base goes back             | ₹3,000.00       | none      |
-| The learner leaves                                           | ₹3,000.00       | ₹2,800.00 |
+| ₹2,800.00 of goodwill                                        | ₹3,000.00       | ₹2,800.00 |
 | The member's ₹600.00 arrives late and is returned            | ₹3,000.00       | ₹2,800.00 |
 
 The organisation bears the ₹200.00 that was not refunded. The simple rule was chosen because money can never go out twice; an exact split of the late payment is kept for later. With ₹2,400.00 or less refunded the payment is kept and the base comes off as before.

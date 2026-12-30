@@ -162,6 +162,15 @@ describe.each(["INVOICE_ACCRUAL", "WALLET"] as const)(
       expect((await booksOf(seat)).org).toBe(SEAT / 2);
       expect(await asked(seat)).toEqual([BASE / 2]);
       expect(await findingsOf(seat)).toEqual([]);
+      // The first order asked ₹600: what arrives on it goes back, and the sponsor's part does not move.
+      const first = await prisma.payment.findUniqueOrThrow({
+        where: { paymentIntent: seat.sideOrder },
+        select: { id: true },
+      });
+      await pay({ sideId: first.id }, BASE);
+      await sweepOwed(first.id);
+      expect((await sideOf(first.id)).back).toBe(BASE);
+      expect((await booksOf(seat)).org).toBe(SEAT / 2);
       await retry(seat);
       await pay(seat, BASE / 2);
       expect((await booksOf(seat)).org).toBe(HALF);

@@ -604,22 +604,29 @@ async function neutraliseInvoicedOverageBase(
 export async function handleOverageMemberFailure(
   paymentIntentId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const side = await tx.payment.findUnique({
-      where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, parentPaymentId: true },
-    });
-    if (!side || !side.parentPaymentId) return;
-    if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
+  // A refund of the booking takes the booking's row before the charge's, so the two can meet in a deadlock.
+  await withSerializableRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const side = await tx.payment.findUnique({
+        where: { paymentIntent: paymentIntentId },
+        select: { id: true, paymentStatus: true, parentPaymentId: true },
+      });
+      if (!side || !side.parentPaymentId) return;
+      if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
 
-    const failed = await tx.payment.updateMany({
-      where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
-      data: { paymentStatus: PaymentStatus.FAILED },
-    });
-    if (failed.count === 0) return;
-    const moved = await transitionOverage(tx, { paymentId: side.id }, "FAILED");
-    if (moved > 0) {
-      await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
-    }
-  });
+      const failed = await tx.payment.updateMany({
+        where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
+        data: { paymentStatus: PaymentStatus.FAILED },
+      });
+      if (failed.count === 0) return;
+      const moved = await transitionOverage(
+        tx,
+        { paymentId: side.id },
+        "FAILED",
+      );
+      if (moved > 0) {
+        await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
+      }
+    }),
+  );
 }
