@@ -21,7 +21,7 @@ async function seedLadder() {
   return prisma.cancellationPolicy.create({
     data: {
       organizationId: null,
-      version: 900 + Math.floor(Math.random() * 1_000_000),
+      version: 900 + Math.floor(Math.random() * 2_000_000_000),
       // A booking keeps the version it was sold under, archived or not.
       status: "ARCHIVED",
       expertInitiatedBps: 10_000,
