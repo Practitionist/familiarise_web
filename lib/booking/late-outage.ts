@@ -112,29 +112,39 @@ async function readPlanCancelQuote(
   return row ? planCancelQuoteSchema.parse(row.context) : null;
 }
 
+/** A session its plan owes in full whatever the terms, by a verdict that stands. */
+export const isRuledOwedInFull = (o: PricedSession): boolean =>
+  o.outcome !== null && isOwedInFull(o.outcome) && isSettleableVoidVerdict(o);
+
 /**
- * How many sessions the learner cancelled too late for a full refund; 0 for a plan closed any other way. A session
- * ruled since then as one that is owed in full is not one of them.
+ * How many of `unheld`, a cancelled plan's counted sessions that were not held, the learner cancelled too late for a
+ * full refund; 0 for a plan closed any other way. A session ruled since then as owed in full is not one of them.
  */
 export async function sessionsCancelledLate(
   tx: Pick<Tx, "systemEvent">,
   appointmentId: string,
   sessions: readonly PricedSession[],
+  unheld: readonly string[],
 ): Promise<number> {
   const cancel = await readPlanCancelQuote(tx, appointmentId);
   if (!cancel) return 0;
-  const close = { at: new Date(cancel.quote.nowMs), cancel };
-  const owedSince = sessions.filter(
-    (o) =>
-      o.outcome !== null &&
-      isOwedInFull(o.outcome) &&
-      isSettleableVoidVerdict(o) &&
-      pricedAs(o, close) === "void",
-  ).length;
-  return sessionsRefundedShort({
-    ...cancel.quote,
-    outageVoids: cancel.quote.outageVoids + owedSince,
+  const { quote } = cancel;
+  const close = { at: new Date(quote.nowMs), cancel };
+  const owedInFull = sessions.filter(isRuledOwedInFull);
+  const { placed, unplaced } = sessionsRefundedShort({
+    ...quote,
+    outageVoids:
+      quote.outageVoids +
+      owedInFull.filter((o) => pricedAs(o, close) === "void").length,
   });
+  const withoutTime =
+    unheld.length -
+    quote.scheduledStarts.length -
+    owedInFull.filter((o) => unheld.includes(o.id)).length;
+  return Math.min(
+    unheld.length,
+    placed + (unplaced ? Math.max(0, withoutTime) : 0),
+  );
 }
 
 const RUINED_SELECT = {

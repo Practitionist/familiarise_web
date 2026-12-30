@@ -38,7 +38,8 @@
  */
 
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
-import { creditUnheldSessions } from "@/lib/payments/billing/removed-sessions";
+import { usesKept } from "@/lib/payments/billing/kept-sessions";
+import { settleUnheldSessions } from "@/lib/payments/billing/removed-sessions";
 import { casMiss } from "@/lib/cron/run-counters";
 import {
   reportSentryError,
@@ -1349,7 +1350,7 @@ export async function applyRefundCascade(
     payment.appointment?.mentorship &&
     refundRow?.purpose !== "GOODWILL"
   ) {
-    await creditUnheldSessions(tx, payment.appointmentId);
+    await settleUnheldSessions(tx, payment.appointmentId);
   }
   await releaseHoldAnsweredByRefundTx(
     tx,
@@ -1785,15 +1786,18 @@ async function reverseSettledRefund(
       beforePaise: payment.amountPaise - onShares.beforePaise,
       afterPaise: payment.amountPaise - onShares.reversedPaise,
     });
-    // The helper sizes both the engagements and the money-meter from the
-    // refund's share of the payment's current sale.
+    // A refund of part of the price leaves the sessions held, or cancelled too late, in the limit.
     const { fullyReversed } = await reverseBookingUtilization(tx, {
       paymentId: payment.id,
       reason: input.reason,
       refundRatio: {
         refundAmountPaise: input.amountPaise,
         paymentAmountPaise: payment.amountPaise,
+        refundedBeforePaise: reversedAfterPaise - input.amountPaise,
       },
+      keptUses: completesFullRefund
+        ? 0
+        : await usesKept(tx, payment.id, reversedAfterPaise),
       orgChargesReturned: true,
       completesRefund: completesFullRefund,
     });

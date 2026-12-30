@@ -437,8 +437,8 @@ function quoteUnusedSessions(
   outageOwed: number;
   /** Sessions owed in full whatever the tiers: the outages, and those the expert missed. */
   fullOwed: number;
-  /** Sessions the notice left less than their full price. */
-  refundedShort: number;
+  /** The placed sessions refunded less than their full price, and whether one with no time was too. */
+  refundedShort: { placed: number; unplaced: boolean };
 } {
   const total = input.sessionsTotal;
   const completed = Math.min(input.sessionsCompleted ?? 0, total);
@@ -460,7 +460,7 @@ function quoteUnusedSessions(
   const outages = input.outageVoids ?? 0;
   const fullOwed = Math.min(owed, outages + (input.expertAbsentVoids ?? 0));
   const fullPlaced = Math.max(0, fullOwed - neverScheduled);
-  const { perBps } = sessionsByTier({
+  const { perBps, startBps } = sessionsByTier({
     policy: input.policy,
     isExpertInitiated: input.isExpertInitiated,
     nowMs: now,
@@ -475,9 +475,7 @@ function quoteUnusedSessions(
   const gross = BigInt(input.grossPaise);
   const den = BigInt(total) * BigInt(10_000);
   let refundBeforeClamp = BigInt(0);
-  let refundedShort = 0;
   perBps.forEach((n, bps) => {
-    if (bps < 10_000) refundedShort += n;
     refundBeforeClamp += (gross * BigInt(n) * BigInt(bps)) / den;
   });
 
@@ -492,14 +490,23 @@ function quoteUnusedSessions(
     refundBeforeClamp: Number(refundBeforeClamp),
     outageOwed: Math.min(fullOwed, outages),
     fullOwed,
-    refundedShort,
+    refundedShort: {
+      placed: startBps.filter((bps) => bps < 10_000).length,
+      unplaced:
+        computeRefundPct(
+          input.policy,
+          Number.POSITIVE_INFINITY,
+          input.isExpertInitiated,
+        ) < 100,
+    },
   };
 }
 
-/** How many of a plan's sessions its cancel came too late to refund in full, so the expert keeps pay for them. */
+/** Which of a plan's sessions its cancel did not refund in full, so the expert keeps pay for them. */
 export const sessionsRefundedShort = (
   input: BookingRefundQuoteInput & { sessionsTotal: number },
-): number => quoteUnusedSessions(input).refundedShort;
+): { placed: number; unplaced: boolean } =>
+  quoteUnusedSessions(input).refundedShort;
 
 /** How much of the refund names the outage: whole sessions left after what the payment already got back for single sessions. */
 function namedOutage(

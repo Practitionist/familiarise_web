@@ -697,19 +697,39 @@ export async function standingUses(tx: Tx, paymentId: string): Promise<number> {
 
 type Reversal = Parameters<typeof reverseBookingUtilization>[1];
 
-/** How many of a sale's `sold` engagements this call returns: the refund's share, else all. */
-function engagementsToReturn(sold: number, { refundRatio }: Reversal): number {
-  if (
-    !refundRatio ||
-    refundRatio.paymentAmountPaise <= 0 ||
-    refundRatio.refundAmountPaise >= refundRatio.paymentAmountPaise
-  ) {
-    return sold;
-  }
-  const share =
-    (sold * refundRatio.refundAmountPaise) / refundRatio.paymentAmountPaise;
-  return Math.max(1, Math.ceil(share));
+/** How many of `sold` uses `refundedPaise` pays back whole; each session's share rounds to a paisa, so each may lack one. */
+const wholeUsesIn = (
+  sold: number,
+  refundedPaise: number,
+  paymentAmountPaise: number,
+): number =>
+  Math.min(
+    sold,
+    Number(
+      (BigInt(refundedPaise + (refundedPaise > 0 ? sold : 0)) * BigInt(sold)) /
+        BigInt(paymentAmountPaise),
+    ),
+  );
+
+/** How many of a sale's `sold` uses this call returns: the whole ones its refund pays back beside the refunds before it, else all. */
+function engagementsToReturn(sold: number, refund: Reversal): number {
+  const { refundRatio } = refund;
+  if (!refundRatio || isWholeReversal(refund)) return sold;
+  const { refundAmountPaise, refundedBeforePaise = 0 } = refundRatio;
+  const usesIn = (paise: number) =>
+    wholeUsesIn(sold, paise, refundRatio.paymentAmountPaise);
+  return (
+    usesIn(refundedBeforePaise + refundAmountPaise) -
+    usesIn(refundedBeforePaise)
+  );
 }
+
+/** A reversal of the whole sale: no refund, or one that gives the whole price back. */
+const isWholeReversal = ({ refundRatio, completesRefund }: Reversal): boolean =>
+  completesRefund === true ||
+  !refundRatio ||
+  refundRatio.paymentAmountPaise <= 0 ||
+  refundRatio.refundAmountPaise >= refundRatio.paymentAmountPaise;
 
 /** Marks a payment's row returned, so the reports drop the booking. */
 const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
@@ -724,9 +744,10 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
  *
  * Everything is measured against the payment's current sale (see
  * `currentSaleLedger`), so a re-minted seat never returns an earlier sale's
- * credit. The call reverses the whole sale, or a refund's share of it when
- * `refundRatio` is given; repeated partial calls accumulate and clamp to what
- * the sale still holds. `reversedAt` is stamped when the sale is fully reversed.
+ * credit. The call reverses the whole sale. With `refundRatio` it returns only
+ * the uses the refund pays back whole, and never one of the `keptUses`;
+ * repeated partial calls accumulate and clamp to what the sale still holds.
+ * `reversedAt` is stamped when the sale is fully reversed.
  *
  * A booking the member paid for metered nothing, so nothing is returned: only its row is closed.
  *
@@ -739,11 +760,16 @@ export async function reverseBookingUtilization(
   params: {
     paymentId: string;
     reason?: string;
-    /**
-     * The refund's share of the payment. It sizes the money-meter reversal and
-     * the engagement count (a partial refund still releases at least one).
-     */
-    refundRatio?: { refundAmountPaise: number; paymentAmountPaise: number };
+    /** The refund's share of the payment, beside what earlier refunds took of it. */
+    refundRatio?: {
+      refundAmountPaise: number;
+      paymentAmountPaise: number;
+      refundedBeforePaise?: number;
+    };
+    /** Uses a refund of part of the price leaves in the limit: sessions held, or cancelled too late (`usesKept`). */
+    keptUses?: number;
+    /** Uses to return whatever was refunded: a closed plan's sessions never held. */
+    uses?: number;
     /** The refund decided what of the organisation's extra charges goes back, so none is voided here. */
     orgChargesReturned?: boolean;
     /** With this refund the whole price is back, so a booking that metered nothing is closed too. */
@@ -768,50 +794,46 @@ export async function reverseBookingUtilization(
 
   const sale = await currentSaleLedger(tx, params.paymentId);
   if (sale.consumed === 0) {
-    const closes =
-      params.completesRefund === true ||
-      engagementsToReturn(util.engagementsConsumed, params) >=
-        util.engagementsConsumed;
+    const closes = isWholeReversal(params);
     if (closes && !util.reversedAt) await closeBookingRow(tx, params);
     return { reversed: false, engagementsReversed: 0, fullyReversed: closes };
   }
-  const remainingReversible = Math.max(0, sale.consumed - sale.reversed);
-  const remainingPrice = Math.max(0, sale.pricePaise - sale.reversedPaise);
-  const ratio =
-    params.refundRatio && params.refundRatio.paymentAmountPaise > 0
-      ? params.refundRatio
-      : null;
+  const whole = params.uses === undefined && isWholeReversal(params);
+  const kept = whole ? 0 : Math.min(params.keptUses ?? 0, sale.consumed);
+  const remainingReversible = Math.max(0, sale.consumed - sale.reversed - kept);
+  const keptPricePaise = Math.round((sale.pricePaise * kept) / sale.consumed);
+  const remainingPrice = Math.max(
+    0,
+    sale.pricePaise - sale.reversedPaise - keptPricePaise,
+  );
   const isCreditPool = util.programAssignment.program?.type === "CREDIT_POOL";
-  // A ratio refund that lands after the sale's engagements are spent still
-  // returns its share of a credit pool's paise.
-  const paiseOnly =
-    remainingReversible === 0 && isCreditPool && !!ratio && remainingPrice > 0;
-  if (remainingReversible === 0 && !paiseOnly) {
-    return { reversed: false, engagementsReversed: 0, fullyReversed: true };
-  }
-
   const actualReversal = Math.min(
-    engagementsToReturn(sale.consumed, params),
+    params.uses ?? engagementsToReturn(sale.consumed, params),
     remainingReversible,
   );
-
   const willBeFullyReversed =
     actualReversal > 0 && sale.reversed + actualReversal >= sale.consumed;
 
-  // The price follows the engagements, or the money actually refunded when a
-  // ratio is given, clamped to what the sale has not yet returned.
-  let priceReversal =
-    actualReversal > 0
-      ? Math.round((sale.pricePaise * actualReversal) / sale.consumed)
-      : 0;
-  if (ratio) {
-    const proportional = Math.floor(
+  // The price follows the uses; a pool, which counts in paise, follows the money refunded. The last use takes the rest.
+  const ratio = whole ? null : params.refundRatio;
+  let priceReversal = Math.round(
+    (sale.pricePaise * actualReversal) / sale.consumed,
+  );
+  if (ratio && isCreditPool) {
+    priceReversal = Math.floor(
       (sale.pricePaise * ratio.refundAmountPaise) / ratio.paymentAmountPaise,
     );
-    priceReversal = Math.min(Math.max(0, proportional), remainingPrice);
   }
-  if (paiseOnly && priceReversal <= 0) {
-    return { reversed: false, engagementsReversed: 0, fullyReversed: true };
+  priceReversal =
+    whole || willBeFullyReversed || params.uses !== undefined
+      ? remainingPrice
+      : Math.min(priceReversal, remainingPrice);
+  if (actualReversal <= 0 && !(isCreditPool && priceReversal > 0)) {
+    return {
+      reversed: false,
+      engagementsReversed: 0,
+      fullyReversed: sale.reversed >= sale.consumed,
+    };
   }
 
   // #1372 — a CREDIT_POOL program meters in paise; LICENSED_SEAT leaves
@@ -912,6 +934,6 @@ export async function reverseBookingUtilization(
   return {
     reversed: true,
     engagementsReversed: actualReversal,
-    fullyReversed: willBeFullyReversed || paiseOnly,
+    fullyReversed: sale.reversed + actualReversal >= sale.consumed,
   };
 }

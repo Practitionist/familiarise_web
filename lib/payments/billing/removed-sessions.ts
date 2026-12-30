@@ -4,9 +4,8 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { mentorshipSessionPrice } from "@/lib/booking/allocation/commit/mentorship-cap";
-import { sessionsCancelledLate } from "@/lib/booking/late-outage";
-import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import {
   chargeOnBooking,
@@ -15,6 +14,10 @@ import {
   orgChargesOf,
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
+import {
+  readMeteredBooking,
+  unheldSessionsOf,
+} from "@/lib/payments/billing/kept-sessions";
 import {
   SESSIONS_REMOVED,
   transitionOverage,
@@ -102,112 +105,49 @@ async function priceBehind(
   return Math.max(1, (batch?.engagementsConsumed ?? 1) * sessionPaise);
 }
 
-const closedPlanSelect = {
-  id: true,
-  appointmentIds: true,
-  reversedAt: true,
-  payment: {
-    select: {
-      id: true,
-      amountPaise: true,
-      originalAmountPaise: true,
-      refundOwedKey: true,
-      appointment: {
-        select: {
-          mentorship: {
-            select: {
-              status: true,
-              sessionsTotal: true,
-              mentorshipPlan: {
-                select: { totalSessions: true, pricePaise: true },
-              },
-            },
-          },
-          occurrences: {
-            select: {
-              id: true,
-              deletedAt: true,
-              completionStatus: true,
-              voidedAt: true,
-              seatsSettledAt: true,
-              outcome: true,
-              outcomeConfirmedAt: true,
-            },
-          },
-        },
-      },
-    },
-  },
-} satisfies Prisma.BookingUtilizationSelect;
-type ClosedPlan = Prisma.Result<
-  Tx["bookingUtilization"],
-  { select: typeof closedPlanSelect },
-  "findFirstOrThrow"
->;
-
-/** Held, or still waiting for the verdict that says whether it was. */
-const heldOrUndecided = (
-  session: NonNullable<
-    ClosedPlan["payment"]["appointment"]
-  >["occurrences"][number],
-): boolean =>
-  session.deletedAt === null &&
-  (["COMPLETED", "UNVERIFIED", "SCHEDULED"].includes(
-    session.completionStatus,
-  ) ||
-    (session.completionStatus === "VOIDED" &&
-      session.seatsSettledAt === null &&
-      !isSettleableVoidVerdict(session)));
-
 /**
- * Once a plan is closed and its refund has returned its share, the organisation gets back the rest of what it was
- * charged for the sessions past its limit that were never held. A session cancelled too late for a full refund keeps
- * its charge, and so does one that waits for its verdict until that verdict's own refund calls this again.
- * The sessions credited are no longer counted on the booking, so nothing is credited twice.
+ * What a closed plan does with its sessions that were never held, once its refund has returned its share: they leave
+ * the sponsor organisation's limit, and whoever was charged for one past it gets that charge back. A session
+ * cancelled too late for a full refund keeps both, and so does one that waits for its verdict until that verdict's
+ * own refund calls this again. They are no longer counted on the booking after it, so nothing is given back twice.
  */
-export async function creditUnheldSessions(
+export async function settleUnheldSessions(
   tx: Tx,
   appointmentId: string,
 ): Promise<void> {
-  const metered = await tx.bookingUtilization.findFirst({
-    relationLoadStrategy: "join",
-    where: {
-      payment: { appointmentId },
-      overageEvents: { some: { overageBehavior: "CHARGE_ORG" } },
-    },
-    select: closedPlanSelect,
-  });
-  const plan = metered?.payment.appointment?.mentorship;
+  const booking = await readMeteredBooking(tx, { appointmentId });
+  const plan = booking?.payment.appointment?.mentorship;
   if (
-    !metered ||
+    !booking ||
     !plan ||
     LIVE_MENTORSHIP_STATUSES.includes(plan.status) ||
-    metered.payment.refundOwedKey
+    booking.payment.refundOwedKey
   ) {
     return;
   }
-  const sessions = metered.payment.appointment?.occurrences ?? [];
-  const kept = new Set(sessions.filter(heldOrUndecided).map((o) => o.id));
-  const unheld = metered.appointmentIds.filter((id) => !kept.has(id));
-  const removed =
-    unheld.length -
-    (plan.status === "CANCELLED"
-      ? await sessionsCancelledLate(tx, appointmentId, sessions)
-      : 0);
+  const { unheld, cancelledLate } = await unheldSessionsOf(tx, booking);
+  const removed = unheld.length - cancelledLate;
   if (removed <= 0) return;
-  const credited = new Set(unheld.slice(0, removed));
-  const left = metered.appointmentIds.filter((id) => !credited.has(id));
+  const gone = new Set(unheld.slice(0, removed));
+  const left = booking.appointmentIds.filter((id) => !gone.has(id));
   await tx.bookingUtilization.update({
-    where: { id: metered.id },
+    where: { id: booking.id },
     data: { appointmentIds: left },
   });
+  const paymentId = booking.payment.id;
   await creditRemovedSessions(tx, {
-    bookingPaymentId: metered.payment.id,
-    bookingUtilizationId: metered.id,
+    bookingPaymentId: paymentId,
+    bookingUtilizationId: booking.id,
     removed,
     sessionsLeft: left.length,
-    sessionPricePaise: mentorshipSessionPrice(plan, metered.payment).unitPaise,
-    counted: metered.reversedAt === null,
+    sessionPricePaise: mentorshipSessionPrice(plan, booking.payment).unitPaise,
+  });
+  await reverseBookingUtilization(tx, {
+    paymentId,
+    reason: "Sessions never held before the plan closed",
+    uses: removed,
+    keptUses: left.length,
+    orgChargesReturned: true,
   });
 }
 
@@ -223,15 +163,12 @@ async function creditRemovedSessions(
     removed: number;
     sessionsLeft: number;
     sessionPricePaise: number;
-    /** Its charges still count on the programme's seat: a refund has not returned its last use. */
-    counted: boolean;
   },
 ): Promise<void> {
   const charges = await tx.overageEvent.findMany({
     where: {
       bookingUtilizationId: plan.bookingUtilizationId,
-      // One the plan's refund reversed with its last use has no date, and may still be owed in part.
-      OR: [{ chargeStatus: { not: "REVERSED" } }, { reversedAt: null }],
+      chargeStatus: { not: "REVERSED" },
     },
     orderBy: [{ createdAt: "desc" }, { id: "desc" }],
     select: chargeSelect,
@@ -270,7 +207,7 @@ async function creditRemovedSessions(
 /** Returns one charge's part and records it on its event. Answers what an issued invoice still bills of that part. */
 async function returnPart(
   tx: Tx,
-  plan: { bookingPaymentId: string; counted: boolean },
+  plan: { bookingPaymentId: string },
   charge: Charge,
   { removedPaise, pricePaise }: { removedPaise: number; pricePaise: number },
 ): Promise<{ paymentId: string; invoiceId: string; paise: number } | null> {
@@ -287,7 +224,7 @@ async function returnPart(
     tx,
     charge,
     whole ? null : partOf,
-    { ofBooking, counted: plan.counted },
+    ofBooking,
   );
   if (!owed) return null;
   // The refunds returned a share of the whole charge; that counts towards the sessions never held.
@@ -329,7 +266,7 @@ async function recordRemoval(
   tx: Tx,
   charge: Charge,
   partOf: ((paise: number) => number) | null,
-  { ofBooking, counted }: { ofBooking: boolean; counted: boolean },
+  ofBooking: boolean,
 ): Promise<string> {
   const now = new Date();
   const asRead = {
@@ -340,20 +277,11 @@ async function recordRemoval(
   const changed = () =>
     new Error(`Overage ${charge.id} changed while its sessions were credited`);
   if (!partOf) {
-    const moved =
-      charge.chargeStatus === "REVERSED"
-        ? await tx.overageEvent
-            .updateMany({
-              where: { ...asRead, reversedAt: null },
-              data: { reversedAt: now },
-            })
-            .then(({ count }) => count)
-        : await transitionOverage(tx, { id: charge.id }, "REVERSED", {
-            reversedAt: now,
-            chargeFailureReason: SESSIONS_REMOVED,
-          });
+    const moved = await transitionOverage(tx, { id: charge.id }, "REVERSED", {
+      reversedAt: now,
+      chargeFailureReason: SESSIONS_REMOVED,
+    });
     if (moved !== 1) throw changed();
-    if (!counted) return charge.id;
     const off = await tx.programAssignment.updateMany({
       where: { id: charge.programAssignmentId, overageCount: { gte: 1 } },
       data: { overageCount: { decrement: 1 } },

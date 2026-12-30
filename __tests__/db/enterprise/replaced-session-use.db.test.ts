@@ -184,14 +184,14 @@ describe("a session that went back to the plan, and the one set in its place", (
     expect(used.map((a) => a.engagementsUsed)).toEqual([4, 0]);
   });
 
-  it("a quarter given back as goodwill and a session replaced, three times over: a refund leaves the uses its price still pays for, and each replacement counts once", async () => {
+  it("a quarter given back as goodwill and a session replaced, three times over: each refund gives back one use, and each replacement counts once", async () => {
     const plan = await scheduled("WALLET");
-    for (const quarters of [1, 2, 3]) {
+    for (const _quarter of [1, 2, 3]) {
       await refund(plan, SESSION, "GOODWILL");
-      expect((await meters(plan)).used).toBe(4 - quarters);
+      expect((await meters(plan)).used).toBe(3);
       await drop(plan);
       await schedule(plan);
-      expect((await meters(plan)).used).toBe(5 - quarters);
+      expect((await meters(plan)).used).toBe(4);
     }
     expect(await standing(plan)).toHaveLength(4);
     expect(await allFindingsOf(plan)).toEqual([]);

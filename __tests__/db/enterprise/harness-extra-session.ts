@@ -29,6 +29,7 @@ import prisma from "../../../lib/prisma";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";
 import { HOUR_MS } from "../booking/harness";
 import { sweepOwed } from "../booking/harness-ban";
+import { noRefundPolicy } from "../booking/harness-plans";
 import { shownCancelBody } from "../booking/harness-cancel-quote";
 import { sessionUser } from "../booking/harness-session";
 import { addressedOrg } from "./harness-member-charge";
@@ -357,6 +358,9 @@ export async function endPlan(plan: Live) {
   await settleCancelledSessions();
   await sweepOwed(plan.parentId);
 }
+
+/** The plan was sold on terms that refund nothing at any notice. */
+export const noRefundTerms = (plan: Live) => noRefundPolicy(plan.appointmentId);
 
 /** What the organisation still bears of the plan: owed in the books, or gone from its wallet. */
 export const bears = async (plan: Live) =>
