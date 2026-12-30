@@ -805,7 +805,7 @@ async function oweRestOfShareTx(
     sessionsTotal: close.cancel.quote.sessionsTotal,
   });
   if (short.kind !== "owed") {
-    await settleCloseWithoutRefund(tx, occ.appointmentId);
+    await settleCloseWithoutRefund(tx, occ.appointmentId, occ.id);
     return null;
   }
   const marker: RefundOwedMarker = {

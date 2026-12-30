@@ -27,6 +27,7 @@ import {
 import {
   type RefundOwedMarker,
   stampOwedOrHeld,
+  stampRefundOwed,
 } from "@/lib/payments/operations/refund-owed";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -38,6 +39,8 @@ import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+const CREDIT_BACK_PREFIX = "overage-credit-back:";
+
 /** The refund owed on a member's extra payment: all that is left of it, or only the `part` of sessions never held. */
 export function overageCreditBackOwed(
   parentPaymentId: string,
@@ -45,7 +48,7 @@ export function overageCreditBackOwed(
   reason: string,
   part?: { id: string; paise: number },
 ): RefundOwedMarker {
-  const key = `overage-credit-back:${parentPaymentId}:${sidePaymentId}`;
+  const key = `${CREDIT_BACK_PREFIX}${parentPaymentId}:${sidePaymentId}`;
   return {
     paymentId: sidePaymentId,
     amountPaise: part?.paise ?? null,
@@ -53,6 +56,49 @@ export function overageCreditBackOwed(
     reason,
     attempts: 0,
   };
+}
+
+/**
+ * Owes a member's payment the refund. Two sessions given back before the first refund went out are one refund of both;
+ * a refund of another kind that is still owed on it is left to go first, and a person sends the rest.
+ */
+export async function oweCreditBack(
+  tx: Tx,
+  marker: RefundOwedMarker,
+): Promise<void> {
+  if (await stampRefundOwed(tx, marker)) return;
+  // A refund that reserves the standing one is waited for, so what it sends is never owed again.
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${marker.paymentId}::uuid FOR UPDATE`;
+  const { refundOwedKey: key, refundOwedPaise: paise } =
+    await tx.payment.findUniqueOrThrow({
+      where: { id: marker.paymentId },
+      select: { refundOwedKey: true, refundOwedPaise: true },
+    });
+  const unsent =
+    key?.startsWith(CREDIT_BACK_PREFIX) &&
+    (await tx.refund.count({ where: { dedupeKey: key } })) === 0;
+  if (!key || !unsent) {
+    await stampOwedOrHeld(tx, marker);
+    return;
+  }
+  // The standing one already owes all that is left.
+  if (paise === null) return;
+  const { count } = await tx.payment.updateMany({
+    where: { id: marker.paymentId, refundOwedKey: key, refundOwedPaise: paise },
+    data: {
+      refundOwedKey: marker.key,
+      refundOwedPaise:
+        marker.amountPaise === null ? null : Number(paise) + marker.amountPaise,
+      refundOwedReason: marker.reason,
+      refundOwedAttempts: 0,
+      refundOwedNextAt: null,
+    },
+  });
+  if (count !== 1) {
+    throw new Error(
+      `Payment ${marker.paymentId} changed while it was owed more`,
+    );
+  }
 }
 
 /** Why a part of the member's charge is given back: its session was never held, or their booking was refunded in part. */
@@ -91,7 +137,7 @@ export async function returnMemberCharge(
         (charge.marginalPaise - removed.marginalPaise),
     );
     if (paise <= 0) return;
-    await stampOwedOrHeld(
+    await oweCreditBack(
       tx,
       overageCreditBackOwed(
         parentPaymentId,

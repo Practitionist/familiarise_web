@@ -21,13 +21,14 @@ import {
   scheduled,
   SESSION,
   standing,
+  takeOffPlan,
 } from "./harness-extra-session";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { HOUR_MS } from "../booking/harness";
-import { sweepOwed } from "../booking/harness-ban";
+import { banLearner, sweepOwed } from "../booking/harness-ban";
 import {
   asked,
   BASE,
@@ -55,6 +56,102 @@ runAsRegisteredPlatform();
 
 /** What the sponsor bears: the three sessions held, whoever was to pay the fourth and whatever they did. */
 const SPONSOR_LEFT = 3 * SESSION;
+
+it("one of three extra sessions is cancelled before the member pays, another after: the daily money check finds nothing", async () => {
+  const c = await booked("INVOICE", { cap: 1 });
+  await drop(planOf(c));
+  await takeOffPlan(c);
+  await pay(c, 2 * EXTRA);
+  await drop(planOf(c));
+  await takeOffPlan(c);
+  await sweepOwed(c.sideId);
+  expect((await side(c)).back).toBe(EXTRA);
+  expect(await allFindingsOf(c)).toEqual([]);
+});
+
+/** Holds the charge's row until both `first` and then `second` wait for it, so `first` commits while `second` has already read the charge. */
+async function inThatOrder(
+  { eventId }: Charge,
+  first: () => Promise<unknown>,
+  second: () => Promise<unknown>,
+) {
+  const waiting = async (count: number) => {
+    for (let n = 0; n < 200; n += 1) {
+      const [{ blocked }] = await prisma.$queryRaw<{ blocked: bigint }[]>`
+        SELECT count(*) AS blocked FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`;
+      if (Number(blocked) >= count) return;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error(`${count} never waited`);
+  };
+  let both: Promise<unknown> = Promise.resolve();
+  await prisma.$transaction(
+    async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "OverageEvent" WHERE id = ${eventId}::uuid FOR UPDATE`;
+      const one = first();
+      await waiting(1);
+      const two = second();
+      await waiting(2);
+      both = Promise.all([one, two]);
+      both.catch(() => undefined);
+    },
+    { timeout: 20_000, maxWait: 5_000 },
+  );
+  await both;
+}
+
+describe.each([
+  ["a close that owes the sponsor its GST", 0],
+  ["a close that owes the sponsor nothing", SESSION],
+])("the member pays during %s", (_, refundedPaise) => {
+  const doors = {
+    ...CLOSES,
+    "a ban": ({ userId }: { userId: string }) => banLearner(userId),
+  };
+  it.each(Object.keys(doors) as (keyof typeof doors)[])(
+    "%s: the money they just paid goes back",
+    async (how) => {
+      const c = await booked("INVOICE");
+      await retry(c);
+      if (refundedPaise > 0) await refund(c, refundedPaise);
+      await held(planOf(c), 3);
+      await drop(planOf(c));
+      const close = async () => void (await doors[how](planOf(c)));
+      await inThatOrder(
+        c,
+        () => pay(c, EXTRA),
+        // A cancel that showed the charge as no longer owed is refused once it is paid, and confirmed again.
+        () => close().catch(close),
+      );
+      await sweepOwed(c.parentId);
+      await sweepOwed(c.sideId);
+      expect(await side(c)).toMatchObject({ status: "SUCCEEDED", back: EXTRA });
+      expect(await meters(c)).toEqual({ used: 3, past: 0 });
+      expect(await allFindingsOf(c)).toEqual([]);
+    },
+  );
+});
+
+it("the member pays while a ruling takes their session off a closed plan that owes the sponsor nothing: it goes back", async () => {
+  const c = await booked("INVOICE");
+  await refund(c, SESSION);
+  await held(planOf(c), 3);
+  await noRefundTerms(planOf(c));
+  const fourth = await parked(planOf(c), 0);
+  await rule(planOf(c), fourth, "CUT_SHORT");
+  await cancelPlan(planOf(c), "learner");
+  await retry(c);
+  await inThatOrder(
+    c,
+    () => pay(c, EXTRA),
+    () => rule(planOf(c), fourth, "HOST_ABSENT"),
+  );
+  await sweepOwed(c.sideId);
+  expect(await side(c)).toMatchObject({ status: "SUCCEEDED", back: EXTRA });
+  expect(await meters(c)).toEqual({ used: 3, past: 0 });
+  expect(await allFindingsOf(c)).toEqual([]);
+});
 
 describe.each(["LICENSE", "INVOICE", "WALLET"] as const)(
   "%s: three of four held, the extra one dropped",

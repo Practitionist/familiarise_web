@@ -59,6 +59,7 @@ export async function settleGivenBackSessions(
   if (returnedBps.length === 0 || (await standingUses(tx, paymentId)) === 0) {
     return { sharesOwed: false };
   }
+  await lockMemberPayments(tx, paymentId);
   const payers = await readPayers(tx, booking);
   let sharesOwed = false;
   if (payers) {
@@ -84,6 +85,10 @@ export async function settleGivenBackSessions(
   return { paymentId, sharesOwed };
 }
 
+/** A capture locks the member's payment before their charge, so one that is under way is waited for, and read once it stands. */
+const lockMemberPayments = (tx: Tx, bookingPaymentId: string) =>
+  tx.$queryRaw`SELECT id FROM "Payment" WHERE "parentPaymentId" = ${bookingPaymentId}::uuid ORDER BY id FOR UPDATE`;
+
 /** A charge whose member was refunded by hand has nothing left to return, but its session leaves the count of extra ones. */
 async function countRefundedByHand(
   tx: Tx,
@@ -100,16 +105,22 @@ async function countRefundedByHand(
   }
 }
 
-/** The same for a mentorship that closed owing its booking's payer no refund, whose cascade would do it. */
+/**
+ * The same for a mentorship that closed owing its booking's payer no refund, whose cascade would do it. A ruling on
+ * one session after the close names it (`ruledSessionId`), so pay already sent for it goes by who lost it.
+ */
 export async function settleCloseWithoutRefund(
   tx: Tx,
   appointmentId: string,
+  ruledSessionId?: string,
 ): Promise<void> {
   const { paymentId, sharesOwed } = await settleGivenBackSessions(
     tx,
     appointmentId,
   );
-  if (paymentId && sharesOwed) await takeSharesOfClose(tx, paymentId);
+  if (paymentId && sharesOwed) {
+    await takeSharesOfClose(tx, paymentId, ruledSessionId);
+  }
 }
 
 /** Returns `paise` of the price behind one charge, and records it on the charge. True when a member's part left the booking's price. */

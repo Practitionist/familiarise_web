@@ -146,9 +146,12 @@ export const notesOn = async (invoiceId: string) =>
 export const amountsOn = async (invoiceId: string) =>
   (await notesOn(invoiceId)).map((n) => n.totalPaise);
 
-/** What the daily money check finds for this organisation. */
+/** What the daily money check finds for this organisation now: one scope answers the same day's first report again. */
 export async function checkOf({ orgId }: Payer) {
-  const scope = { scope: `org:${orgId}`, organizationId: orgId };
+  const scope = {
+    scope: `org:${orgId}:${randomUUID()}`,
+    organizationId: orgId,
+  };
   let report = await runReconcileLedgers(scope);
   while (report.summary.status === "RUNNING") {
     report = await runReconcileLedgers(scope);

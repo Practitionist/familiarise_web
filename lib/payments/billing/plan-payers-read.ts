@@ -430,9 +430,8 @@ export async function planPricing(
         ? [{ paymentId: charge.paymentId, paise: parts[i] }]
         : [],
     );
-  const runs = LIVE_MENTORSHIP_STATUSES.some(
-    (status) => status === booking.payment.appointment?.mentorship?.status,
-  );
+  const status = booking.payment.appointment?.mentorship?.status;
+  const runs = !!status && LIVE_MENTORSHIP_STATUSES.includes(status);
   return {
     salePaise: payers.salePaise,
     memberOnceOff: async (sessions) => {

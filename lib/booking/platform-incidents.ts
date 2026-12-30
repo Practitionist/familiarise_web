@@ -820,7 +820,7 @@ async function commitIncidentVoid(
       }
       const plan = occ.appointment.mentorship;
       if (plan && !LIVE_MENTORSHIP_STATUSES.includes(plan.status)) {
-        await settleCloseWithoutRefund(tx, occ.appointmentId);
+        await settleCloseWithoutRefund(tx, occ.appointmentId, occ.id);
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };

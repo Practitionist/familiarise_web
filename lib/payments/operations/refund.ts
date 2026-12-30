@@ -39,6 +39,7 @@
 
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import {
+  oweCreditBack,
   overageCreditBackOwed,
   returnMemberShares,
   tellChargesCancelled,
@@ -184,7 +185,6 @@ import {
   claimOwedMarker,
   clearOwedMarkerSettledBy,
   failRefund,
-  stampOwedOrHeld,
   type OwedMarkerInput,
 } from "./refund-owed";
 import { reservedRefundRequest } from "./refund-request";
@@ -1792,14 +1792,20 @@ async function reverseSettledRefund(
       !isGoodwill &&
       (!refundRow || moneyOnlyPaise(refundRow) === 0);
     if (!namesSessions) {
+      // Of the whole sale, so that uses returned with a member's own payment count on both sides.
+      const ofSale = byValue?.valueOf ?? ((paise: number) => paise);
+      const soldReturnedPaise = ofSale(reversedAfterPaise);
+      const returnedBeforePaise = ofSale(
+        reversedAfterPaise - input.amountPaise,
+      );
       // A refund of part of the price leaves the sessions held, or cancelled too late, in the limit.
       const { fullyReversed } = await reverseBookingUtilization(tx, {
         paymentId: payment.id,
         reason: input.reason,
         refundRatio: {
-          refundAmountPaise: input.amountPaise,
+          refundAmountPaise: soldReturnedPaise - returnedBeforePaise,
           paymentAmountPaise: byValue?.salePaise ?? payment.amountPaise,
-          refundedBeforePaise: reversedAfterPaise - input.amountPaise,
+          refundedBeforePaise: returnedBeforePaise,
         },
         kept: completesFullRefund
           ? undefined
@@ -1944,8 +1950,7 @@ async function reverseSettledRefund(
         charged.overageBehavior === "CHARGE_MEMBER" &&
         charged.paymentId
       ) {
-        // Another door's owed refund keeps the side-payment (first writer wins) and is recorded.
-        await stampOwedOrHeld(
+        await oweCreditBack(
           tx,
           overageCreditBackOwed(
             payment.id,

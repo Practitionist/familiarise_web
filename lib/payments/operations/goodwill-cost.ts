@@ -313,6 +313,8 @@ const shareDebits = (
 export async function takeSharesOfClose(
   tx: Tx,
   paymentId: string,
+  /** The one session a ruling after the close gave back. */
+  ruledSessionId?: string,
 ): Promise<void> {
   await stopPayoutsForRefundTx(tx, paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
@@ -320,7 +322,11 @@ export async function takeSharesOfClose(
     where: { id: paymentId },
     include: COVER_INCLUDE,
   });
-  const key = `plan-close:${paymentId}`;
+  // Each reversal is an event of its own, and one of a ruled session names it, as a cover of its price does.
+  const event = ruledSessionId
+    ? `${GOODWILL_NAME_PREFIX}outage:${ruledSessionId}:close`
+    : `plan-close:${paymentId}`;
+  const key = `${event}:${newId()}`;
   const { appliedByEarning, appliedByOrgEarning } = await reverseShares(
     tx,
     payment,
@@ -331,13 +337,16 @@ export async function takeSharesOfClose(
       key,
       amountPaise: 0,
       reason: "A session its member paid for was never held",
+      miss: ruledSessionId
+        ? await sessionMissOf(tx, paymentId, `outage:${ruledSessionId}`)
+        : null,
       byValue: await saleByValue(tx, payment),
     },
   );
   const shares = shareDebits(payment, appliedByEarning, appliedByOrgEarning);
   if (shares.length === 0) return;
   await postLedgerTxn(tx, {
-    idempotencyKey: `${key}:${newId()}`,
+    idempotencyKey: key,
     kind: "REFUND",
     paymentId,
     postings: [

@@ -10,6 +10,7 @@ import {
   cancelPlan,
   drop,
   endPlan,
+  EXTRA,
   held,
   type Live,
   meters,
@@ -20,6 +21,7 @@ import {
   scheduled,
   SESSION,
   standing,
+  takeOffPlan,
 } from "./harness-extra-session";
 import {
   book,
@@ -44,7 +46,12 @@ import {
 } from "../booking/harness-host";
 import { leaveAsShown } from "../booking/harness-seat-leave";
 import { seatCheckoutInput, seedWebinar } from "../booking/harness-seats";
-import { allFindingsOf, refund } from "./harness-member-charge";
+import { allFindingsOf, pay, refund } from "./harness-member-charge";
+import {
+  booked as bookedPlan,
+  planOf,
+  withCharge,
+} from "./harness-member-plan";
 
 runAsRegisteredPlatform();
 
@@ -158,6 +165,72 @@ describe("a mentorship of four sessions", () => {
     expect((await meters(plan)).used).toBe(4);
     await refund(plan, SESSION);
     expect((await meters(plan)).used).toBe(3);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it("the session its member paid for goes back first: a refund of another whole session still gives one use back", async () => {
+    const c = await bookedPlan("INVOICE");
+    await pay(c, EXTRA);
+    await drop(planOf(c));
+    await takeOffPlan(c);
+    expect((await meters(c)).used).toBe(3);
+    await refund(c, SESSION, "GOODWILL");
+    expect((await meters(c)).used).toBe(2);
+    expect(await allFindingsOf(c)).toEqual([]);
+  });
+
+  it("on a pool of rupees, two refunds of a quarter give back what one of half does", async () => {
+    for (const quarters of [[1, 1], [2]]) {
+      const plan = await scheduled("WALLET", {
+        pool: { creditBudgetPaise: 5_000_000 },
+      });
+      await held(plan, 4);
+      const [last, third] = await standing(plan);
+      for (const [n, sessions] of quarters.entries()) {
+        if (n === quarters.length - 1) {
+          await rule(plan, last.id, "PLATFORM_OUTAGE");
+          await rule(plan, third.id, "PLATFORM_OUTAGE");
+        }
+        await refund(plan, sessions * SESSION, "GOODWILL");
+      }
+      expect(await usedBy(plan)).toEqual({ used: 2, paise: 600_000 });
+      expect(await allFindingsOf(plan)).toEqual([]);
+    }
+  });
+
+  it("on a pool of rupees, the session its member paid for goes back first, then a refund of another", async () => {
+    const c = await withCharge(
+      await scheduled("WALLET", {
+        pool: { creditBudgetPaise: 900_000, overageBehavior: "CHARGE_MEMBER" },
+      }),
+    );
+    await pay(c);
+    const before = await usedBy(c);
+    await drop(planOf(c));
+    await takeOffPlan(c);
+    expect(await usedBy(c)).toEqual({
+      used: 3,
+      paise: before.paise - 300_000,
+    });
+    await refund(c, SESSION, "GOODWILL");
+    expect(await usedBy(c)).toEqual({
+      used: 2,
+      paise: before.paise - 600_000,
+    });
+    expect(await allFindingsOf(c)).toEqual([]);
+  });
+
+  it("on a pool of rupees, a quarter refunded, one replaced, a quarter refunded: each quarter gives back ₹3,000.00", async () => {
+    const plan = await scheduled("WALLET", {
+      pool: { creditBudgetPaise: 5_000_000 },
+    });
+    await refund(plan, SESSION);
+    expect(await usedBy(plan)).toEqual({ used: 3, paise: 900_000 });
+    await drop(plan);
+    await schedule(plan);
+    expect(await usedBy(plan)).toEqual({ used: 4, paise: 1_200_000 });
+    await refund(plan, SESSION);
+    expect(await usedBy(plan)).toEqual({ used: 3, paise: 900_000 });
     expect(await allFindingsOf(plan)).toEqual([]);
   });
 

@@ -65,7 +65,14 @@ export async function splitCharge(
               data: removal,
             })
           ).count
-        : await transitionOverage(tx, { id: charge.id }, "REVERSED", removal);
+        : await transitionOverage(
+            tx,
+            { id: charge.id, marginalPaise: charge.marginalPaise },
+            "REVERSED",
+            removal,
+            // Only as it was read: one paid since owes its member the money.
+            { fromIn: [charge.chargeStatus] },
+          );
     if (moved !== 1) throw changed();
     const off = await tx.programAssignment.updateMany({
       where: { id: charge.programAssignmentId, overageCount: { gte: 1 } },

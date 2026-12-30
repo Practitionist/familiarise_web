@@ -23,6 +23,8 @@ import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -226,9 +228,16 @@ async function settleOverageSidePaymentInTx(
       organizationId: true,
       paymentStatus: true,
       parentPaymentId: true,
+      parentPayment: { select: { appointmentId: true } },
     },
   });
   if (!side || capturedPaise === undefined) return null;
+  // In the order every door that settles the booking takes them, so one that takes this session off waits, or is waited for.
+  const appointmentId = side.parentPayment?.appointmentId;
+  if (appointmentId) {
+    await lockPlanTranches(tx, appointmentId);
+    await lockBookingPayments(tx, appointmentId);
+  }
   const capturedGatewayId = {
     ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     ...capturedInstrument(method),

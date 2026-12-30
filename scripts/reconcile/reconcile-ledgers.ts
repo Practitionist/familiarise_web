@@ -1332,7 +1332,7 @@ async function loadRecarveCreditNotes(
   return creditNoteByOverageEventId;
 }
 
-/** The parts of paid charges that were given back for sessions never held; read only for a charge below its payment. */
+/** The parts of charges given back after they were paid, for sessions never held; read only for a charge below its payment. */
 async function partsNeverHeldOf(
   db: SnapshotTx,
   events: MemberOverageEventRow[],
@@ -1347,6 +1347,8 @@ async function partsNeverHeldOf(
   if (lowered.length === 0) return returned;
   const parts = await db.overageEvent.findMany({
     where: {
+      // One cancelled before the member paid was never in the payment.
+      settledAt: { not: null },
       OR: lowered.map((e) => ({
         batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${e.id}:` },
       })),

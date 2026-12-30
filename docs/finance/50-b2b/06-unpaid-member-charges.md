@@ -150,7 +150,7 @@ By licence it pays ₹0.00 whatever the member did. A session cancelled late ret
 - **An open Razorpay order asks the old amount**, so it is replaced as [a re-minted order](../10-money-in/06-holds-retries-and-deadlines.md) is: money that still arrives on it goes back in full, and the member pays ₹3,354.00 on a new order. The same holds for a charge cancelled whole.
 - **Only once.** What we refunded on the member's payment by hand comes off what is owed. If another refund is already owed on it, the difference is named for a person.
 - **On an issued invoice of its own** a note without GST credits the base, as when the member pays late. The booking's line already carried the GST of the full price.
-- The expert's pay the charge held is released, less the pay of the session never held.
+- The expert's pay the charge held is released, less the pay of the session never held. Where the bank already had it and a later ruling returns the charge, the expert keeps it for a session our outage took and owes it back for one they missed.
 
 ## When the booking was refunded while the base was back
 

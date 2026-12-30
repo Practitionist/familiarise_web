@@ -640,8 +640,9 @@ interface SaleLedger {
   overCapBatches: number;
   reversed: number;
   reversedPaise: number;
-  /** Uses counted again for sessions set in place of returned ones. */
+  /** Uses counted again for sessions set in place of returned ones, and their price. */
   takenAgain: number;
+  takenAgainPaise: number;
   since: Date;
 }
 
@@ -672,6 +673,7 @@ async function currentSaleLedger(
     reversed: 0,
     reversedPaise: 0,
     takenAgain: 0,
+    takenAgainPaise: 0,
     since,
   });
   let sale = empty(rows[0]?.createdAt ?? new Date());
@@ -682,9 +684,13 @@ async function currentSaleLedger(
         sale.reversed >= sale.consumed &&
         sale.reversedPaise >= sale.pricePaise;
       if (closed) sale = empty(row.createdAt);
-      sale.takenAgain += Math.min(
+      const again = Math.min(
         row.engagementsConsumed,
         sale.reversed - sale.takenAgain,
+      );
+      sale.takenAgain += again;
+      sale.takenAgainPaise += Math.round(
+        (row.priceAtBookingPaise * again) / row.engagementsConsumed,
       );
       sale.consumed += row.engagementsConsumed;
       sale.pricePaise += row.priceAtBookingPaise;
@@ -769,7 +775,7 @@ export async function reverseBookingUtilization(
   params: {
     paymentId: string;
     reason?: string;
-    /** The refund's share of the payment, beside what earlier refunds took of it. */
+    /** The refund's share of the sale, beside what earlier refunds took of it, whoever paid for each part. */
     refundRatio?: {
       refundAmountPaise: number;
       paymentAmountPaise: number;
@@ -832,14 +838,20 @@ export async function reverseBookingUtilization(
   const willBeFullyReversed =
     actualReversal > 0 && sale.reversed + actualReversal >= sale.consumed;
 
-  // The price follows the uses; a pool, which counts in paise, follows the money refunded. The last use takes the rest.
+  // The price follows the uses; a pool, which counts in paise, follows all the money refunded so far, less what it
+  // already gave back. The last use takes the rest.
   const ratio = whole ? null : params.refundRatio;
   let priceReversal = Math.round(
     (sale.pricePaise * actualReversal) / sale.consumed,
   );
   if (ratio && isCreditPool) {
-    priceReversal = Math.floor(
-      (sale.pricePaise * ratio.refundAmountPaise) / ratio.paymentAmountPaise,
+    priceReversal = Math.max(
+      0,
+      Math.floor(
+        ((sale.pricePaise - sale.takenAgainPaise) *
+          (ratio.refundedBeforePaise + ratio.refundAmountPaise)) /
+          ratio.paymentAmountPaise,
+      ) - sale.reversedPaise,
     );
   }
   priceReversal =
