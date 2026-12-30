@@ -5,8 +5,8 @@
   "scripts": {
     "blog:diagrams": "tsx scripts/blog/diagrams.mts",
     "help:generate": "tsx scripts/help/generate.mts",
-    "build": "npm run cron:coverage && npm run db:generate && next build --turbopack",
-    "build:analyze": "npm run db:generate && ANALYZE=true next build",
+    "build": "npm run cron:coverage && npm run db:generate && tsx scripts/ci/next-react-ping.ts && next build --turbopack && tsx scripts/ci/next-react-ping.ts --built",
+    "build:analyze": "npm run db:generate && tsx scripts/ci/next-react-ping.ts && ANALYZE=true next build && tsx scripts/ci/next-react-ping.ts --built",
     "db:generate": "prisma generate",
     "db:pull": "prisma db pull",
     "db:check": "npx tsx scripts/ci/check-db-sidecars.ts",
