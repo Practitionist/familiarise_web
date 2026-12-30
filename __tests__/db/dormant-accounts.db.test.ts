@@ -95,7 +95,7 @@ beforeEach(async () => {
 it("mails after 12 months, waits 14 days, then ends the membership and erases", async () => {
   await runAt(NOW);
   const request = await requestOf(userId);
-  expect(request).toMatchObject({ status: "PENDING", openedById: null });
+  expect(request).toMatchObject({ status: "PENDING", openedByCleanUp: true });
   expect(request!.processAfter).toEqual(later(14));
   expect(mail.some((m) => m.text.includes("/auth/keep-account#token="))).toBe(
     true,

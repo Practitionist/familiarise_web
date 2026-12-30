@@ -761,6 +761,25 @@ describe("Google", () => {
     expect(await prisma.user.count({ where: { email: gmail } })).toBe(0);
   });
 
+  it("records the sign-in, by a code, a password or Google", async () => {
+    const recorded = async () => {
+      const { lastSignInAt } = await prisma.user.findUniqueOrThrow({
+        where: { email: gmail },
+      });
+      await prisma.user.update({
+        where: { email: gmail },
+        data: { lastSignInAt: null },
+      });
+      return lastSignInAt;
+    };
+    await customer(gmail);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await logIn(gmail)).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await withGoogle(googleToken(claims()))).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+  });
+
   it("signs in an account of a mailbox Google runs, then takes each token once", async () => {
     await customer(gmail);
     const token = googleToken(claims());

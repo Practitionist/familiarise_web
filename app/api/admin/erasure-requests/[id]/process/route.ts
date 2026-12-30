@@ -100,7 +100,7 @@ async function openRequestUserId(id: string): Promise<string> {
           status: true,
           userId: true,
           processAfter: true,
-          openedById: true,
+          openedByCleanUp: true,
         },
       })
     : null;
@@ -116,7 +116,7 @@ async function openRequestUserId(id: string): Promise<string> {
       "The account has already been removed. The retry sweep closes this request on its next run.",
     );
   }
-  if (request.processAfter && !request.openedById) {
+  if (request.openedByCleanUp) {
     throw new OpsRefusal(
       "ERASURE_BY_CLEAN_UP",
       "The daily clean-up opened this request for an unused account. It checks the account again and erases it by itself.",

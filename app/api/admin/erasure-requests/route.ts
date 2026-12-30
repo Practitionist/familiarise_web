@@ -63,15 +63,15 @@ export async function GET(req: NextRequest) {
       vendorErasureRetries,
       streamRevocationRetries,
       _count,
-      openedById,
+      openedByCleanUp,
       ...request
     }) => ({
       ...request,
       // Who opened a request that has to wait.
       openedFor: request.processAfter
-        ? openedById
-          ? "locked-out"
-          : "unused"
+        ? openedByCleanUp
+          ? "unused"
+          : "locked-out"
         : null,
       // Only a deletion the account holder made stages the removal of the account row.
       selfService: _count.vendorErasureRetries > 0,

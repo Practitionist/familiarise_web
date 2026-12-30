@@ -123,6 +123,22 @@ describe("a first sign-in", () => {
     });
   });
 
+  it("records when the person signed in, the first time and later", async () => {
+    const { domain, providerId } = await sso.organisation();
+    const { email } = sso.identify(`asha@${domain}`);
+    for (const _time of ["first", "later"]) {
+      await sso.signIn(providerId);
+      const { lastSignInAt } = await prisma.user.findUniqueOrThrow({
+        where: { email },
+      });
+      expect(lastSignInAt).toBeInstanceOf(Date);
+      await prisma.user.update({
+        where: { email },
+        data: { lastSignInAt: null },
+      });
+    }
+  });
+
   it("gives the role of a waiting invitation to that address, and accepts it", async () => {
     const { organizationId, domain, providerId } = await sso.organisation();
     const { email } = sso.identify(`asha@${domain}`);

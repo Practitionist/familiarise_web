@@ -47,7 +47,12 @@ import { POST as download } from "../../app/api/privacy/export-link/route";
 import { POST as keep } from "../../app/api/privacy/keep-account/route";
 import { POST as process } from "../../app/api/admin/erasure-requests/[id]/process/route";
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
-import { ERASURE_WAIT_MS } from "../../lib/compliance/locked-out-rights";
+import { GET as listErasures } from "../../app/api/admin/erasure-requests/route";
+import { eraseDueDormantAccount } from "../../lib/auth/dormant-accounts";
+import {
+  ERASURE_WAIT_MS,
+  openErasureForPerson,
+} from "../../lib/compliance/locked-out-rights";
 import prisma from "../../lib/prisma";
 import { eraseRequest } from "../fixtures/erasure-door";
 import { signInAs } from "./harness-operator";
@@ -89,7 +94,11 @@ describe("opening an erasure", () => {
     expect(res.status).toBe(200);
 
     const [request] = await requestsOf(userId);
-    expect(request).toMatchObject({ status: "PENDING", openedById: adminId });
+    expect(request).toMatchObject({
+      status: "PENDING",
+      openedById: adminId,
+      openedByCleanUp: false,
+    });
     expect(
       request.processAfter!.getTime() - request.requestedAt.getTime(),
     ).toBeGreaterThan(ERASURE_WAIT_MS - 60_000);
@@ -164,6 +173,35 @@ describe("opening an erasure", () => {
       expect(await res.json()).toMatchObject({ code: "IDENTITY_NOT_CHECKED" });
     }
     expect(await requestsOf(userId)).toEqual([]);
+  });
+
+  it("stays the person's own request when the row of the admin who opened it is removed", async () => {
+    const { userId: opener } = await seedUser("ADMIN");
+    const { id } = await prisma.$transaction((tx) =>
+      openErasureForPerson(tx, { userId, openedById: opener }),
+    );
+    await prisma.user.delete({ where: { id: opener } });
+    const due = new Date(Date.now() - 1);
+    await prisma.erasureRequest.update({
+      where: { id },
+      data: { processAfter: due },
+    });
+
+    // The clean-up may carry out a request of its own meanwhile, never this one.
+    await eraseDueDormantAccount(new Date());
+    expect(await requestsOf(userId)).toMatchObject([
+      { status: "PENDING", openedById: null, processAfter: due },
+    ]);
+    const list = await listErasures(
+      new NextRequest("http://localhost/api?status=PENDING&limit=100"),
+    );
+    expect(
+      (await list.json()).data.find((r: { id: string }) => r.id === id),
+    ).toMatchObject({ openedFor: "locked-out" });
+    const res = await process(eraseRequest(id), {
+      params: Promise.resolve({ id }),
+    });
+    expect(res.status).toBe(200);
   });
 
   it("opens one request at a time, and none for a colleague or by staff", async () => {

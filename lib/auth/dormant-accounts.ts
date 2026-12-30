@@ -114,6 +114,7 @@ async function announce(id: string, now: Date): Promise<StagedNotice | null> {
     const request = await tx.erasureRequest.create({
       data: {
         userId: id,
+        openedByCleanUp: true,
         processAfter,
         reason: `No sign-in for ${DORMANT_ACCOUNT_MONTHS} months, and never finished setting up`,
       },
@@ -196,7 +197,7 @@ export async function eraseDueDormantAccount(
   const due = await prisma.erasureRequest.findFirst({
     where: {
       status: "PENDING",
-      openedById: null,
+      openedByCleanUp: true,
       processAfter: { lte: now },
       userId: { not: null },
     },

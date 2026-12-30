@@ -59,6 +59,11 @@ The wait protects against a wrong check: the real owner hears about it at the ad
 
 The link in that email works without a sign-in, because its reader may be locked out. Opening the page changes nothing; the person has to press the button. A mail scanner that opens every link therefore stops nothing and uses nothing up. The secret is in the part of the address after `#`, which browsers never send to a server.
 
+### When the account's address changes
+
+- **The export link ends.** It opens the file only while the account still has the address we sent it to, so a mailbox the person has left gives nobody the data.
+- **The keep link still works**, also after the change is undone. The worst it can do is keep an account. One exception: when a change is undone, a link sent to the address that was removed ends with it. The person can also stop the request in Settings.
+
 ### Why we store this one email whole
 
 Most emails that carry a secret are stored without it and are never sent twice. Here, a lost email would take away the person's only warning. So its text is kept until the request is carried out, refused or withdrawn, and then cleared. Erasure clears it too.
@@ -67,7 +72,7 @@ Most emails that carry a secret are stored without it and are never sent twice. 
 
 One row in `OpsActionLog` per step: the admin, the reason they wrote, the way they checked and the person's id. It holds no email address, code or answer. The request keeps who opened it in `ErasureRequest.openedById` and the end of the wait in `processAfter`.
 
-The same waiting request is used for [unfinished accounts nobody uses](./07-contacts-invitations-and-sign-in-data.md#unfinished-accounts-nobody-uses). Nobody opened those, so `openedById` is empty and the daily job carries them out, not an admin.
+The same waiting request is used for [unfinished accounts nobody uses](./07-contacts-invitations-and-sign-in-data.md#unfinished-accounts-nobody-uses). Those carry `openedByCleanUp`, and the daily job carries them out, not an admin.
 
 ## Privacy complaints
 

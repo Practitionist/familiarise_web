@@ -46,6 +46,12 @@ import {
   requestEmailChangeUndo,
   undoEmailChange,
 } from "../../lib/auth/email-change";
+import {
+  keepAccountByLink,
+  openErasureForPerson,
+  sendExportLink,
+  takeExportLink,
+} from "../../lib/compliance/locked-out-rights";
 import { scrubMailFootprintTx } from "../../lib/compliance/erasure/mail-footprint";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
@@ -457,5 +463,44 @@ describe("erasure after a change", () => {
     expect(
       await prisma.emailOutbox.count({ where: { recipient: typed } }),
     ).toBe(0);
+  });
+});
+
+describe("links mailed for a privacy request", () => {
+  const tokenOf = (notice: { message: { text?: string } } | null) =>
+    /#token=([\w-]+)/.exec(notice?.message.text ?? "")?.[1] ?? "";
+  const exportLink = async (id: string) =>
+    tokenOf(await prisma.$transaction((tx) => sendExportLink(tx, id)));
+
+  it("opens no copy of the data once the account has another address", async () => {
+    const { id } = await account();
+    const [beforeChange, control] = [await exportLink(id), await account()];
+    await change(id, address("new"));
+    expect(await takeExportLink(beforeChange)).toBeNull();
+    expect(await takeExportLink(await exportLink(control.id))).toBe(control.id);
+  });
+
+  it("ends the link the replaced address got when the change is undone", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const toTheNewAddress = await exportLink(id);
+    expect(await undoAt(email)).toBeNull();
+    expect(await takeExportLink(toTheNewAddress)).toBeNull();
+  });
+
+  it("still keeps the account by the link its first address got, after a change and its undo", async () => {
+    const { id: openedById } = await account({ role: "ADMIN" });
+    for (const undone of [false, true]) {
+      const { id, email } = await account();
+      const { notice } = await prisma.$transaction((tx) =>
+        openErasureForPerson(tx, { userId: id, openedById }),
+      );
+      await change(id, address("new"));
+      if (undone) expect(await undoAt(email)).toBeNull();
+      expect(await keepAccountByLink(tokenOf(notice))).not.toBeNull();
+      expect(
+        await prisma.erasureRequest.findMany({ where: { userId: id } }),
+      ).toMatchObject([{ status: "WITHDRAWN" }]);
+    }
   });
 });

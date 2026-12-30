@@ -213,7 +213,7 @@ export async function sendExportLink(
   await tx.verification.create({
     data: {
       identifier: exportIdentifier(token),
-      value: `${userId}:privacy-export`,
+      value: `${userId}:${user.email}`,
       expiresAt: fromNow(EXPORT_LINK_TTL_MS),
     },
   });
@@ -224,7 +224,7 @@ export async function sendExportLink(
   );
 }
 
-/** The account a link opens, and spends the link; null when it is used, expired or its account is gone. */
+/** The account a link opens, and spends the link; null when it is used, expired, or its account is gone or has another address. */
 export async function takeExportLink(token: string): Promise<string | null> {
   const [link] = await prisma.verification.findMany({
     where: { identifier: exportIdentifier(token) },
@@ -236,7 +236,12 @@ export async function takeExportLink(token: string): Promise<string | null> {
   if (count !== 1) return null;
   const [userId] = link.value.split(":");
   const user = await prisma.user.findFirst({
-    where: { id: userId, erasedAt: null },
+    // Only while the account still has the address the link was mailed to.
+    where: {
+      id: userId,
+      email: link.value.slice(`${userId}:`.length),
+      erasedAt: null,
+    },
     select: { id: true },
   });
   return user?.id ?? null;
