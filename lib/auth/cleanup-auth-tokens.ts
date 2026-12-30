@@ -1,6 +1,8 @@
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { auditAddress } from "@/lib/enterprise/audit-address";
+import { maskAddress } from "@/lib/enterprise/mask-address";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import {
@@ -294,10 +296,10 @@ async function expireStaleInvitations(
               actorOrgMembershipId: null,
               category: "MEMBER",
               action: AUDIT_ACTIONS.MEMBER.INVITE_EXPIRED,
-              description: `Invitation for ${invite.email} auto-expired after its window lapsed`,
+              description: `Invitation for ${maskAddress(invite.email)} auto-expired after its window lapsed`,
               details: {
                 invitationId: invite.id,
-                email: invite.email,
+                ...auditAddress(invite.email),
                 role: invite.role,
                 expiresAt: invite.expiresAt.toISOString(),
               },

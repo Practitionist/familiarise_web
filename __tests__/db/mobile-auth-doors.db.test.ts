@@ -777,6 +777,25 @@ describe("Google", () => {
     ).toBe(200);
   });
 
+  it("keeps no ID token, at the link or a later sign-in", async () => {
+    await customer(gmail);
+    const google = { user: { email: gmail }, providerId: "google" };
+    for (const jti of ["1", "2"]) {
+      const answer = await withGoogle(googleToken({ ...claims(), jti }));
+      expect(answer.status).toBe(200);
+      expect(
+        await prisma.account.findMany({
+          where: google,
+          select: { idToken: true },
+        }),
+      ).toEqual([{ idToken: null }]);
+      await prisma.account.updateMany({
+        where: google,
+        data: { idToken: "left-behind" },
+      });
+    }
+  });
+
   it("refuses a nonce that is not the token's, and a token signed by somebody else", async () => {
     await customer(gmail);
     const token = googleToken(claims());

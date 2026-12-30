@@ -1550,7 +1550,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Prune job history",
       description:
-        "Remove no-op job runs past 14 days and other runs past 180, close stranded runs, and prune admin run requests, messaging, export, cookie, meeting presence and settled Stream revocation rows",
+        "Remove no-op job runs past 14 days and other runs past 180, close stranded runs, and prune admin run requests, messaging, export, cookie, meeting presence, lead, invitation and settled Stream revocation rows",
       operatorDescription:
         "Deletes old job run history and other expired housekeeping records",
       category: "Cleanup",
@@ -1586,6 +1586,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           cookiePreferencesPruned: r.cookiePreferencesPruned,
           unconfirmedNewsletterPruned: r.unconfirmedNewsletterPruned,
           meetingPresencePruned: r.meetingPresencePruned,
+          leadsPruned: r.leadsPruned,
+          invitationsPruned: r.invitationsPruned,
           streamRevocationRetriesPruned: r.streamRevocationRetriesPruned,
           hasMore: r.hasMore,
         }),
@@ -1601,6 +1603,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.cookiePreferencesPruned +
             r.unconfirmedNewsletterPruned +
             r.meetingPresencePruned +
+            r.leadsPruned +
+            r.invitationsPruned +
             r.streamRevocationRetriesPruned,
         }),
         failureMessage: "System job execution prune failed",

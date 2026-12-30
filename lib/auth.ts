@@ -119,6 +119,9 @@ const staffAc = defaultAc.newRole({
 
 const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
 
+/** The provider's ID token names the person and is needed only by the checks at sign-in, so no row keeps it. */
+const WITHOUT_ID_TOKEN = { data: { idToken: null } };
+
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
   baseURL: process.env.BETTER_AUTH_URL,
@@ -601,6 +604,7 @@ export const auth = betterAuth({
               throw refusal;
             }
           }
+          return WITHOUT_ID_TOKEN;
         },
         after: async (account) => {
           if (await removeErasedAccountLink(account)) return;
@@ -610,6 +614,7 @@ export const auth = betterAuth({
       update: {
         before: async (account) => {
           await assertSsoAccountUpdate(account);
+          return WITHOUT_ID_TOKEN;
         },
       },
     },

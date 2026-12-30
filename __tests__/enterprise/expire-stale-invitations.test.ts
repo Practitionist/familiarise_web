@@ -149,7 +149,7 @@ describe("stale invitation expiry in cleanupAuthTokens", () => {
         category: "MEMBER",
         action: "INVITE_EXPIRED",
         details: expect.objectContaining({
-          email: "alice@acme.com",
+          email: "a***@acme.com",
           role: "LEARNER",
         }),
       }),

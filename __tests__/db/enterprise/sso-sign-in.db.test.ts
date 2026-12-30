@@ -329,7 +329,10 @@ describe("the email the provider names", () => {
       await prisma.orgAuditLog.findFirst({ where: { organizationId } }),
     ).toMatchObject({
       action: "SSO_SIGN_IN_REFUSED",
-      details: { email, code: "SSO_EMAIL_DOMAIN_MISMATCH" },
+      details: {
+        email: `v***@${theirs.domain}`,
+        code: "SSO_EMAIL_DOMAIN_MISMATCH",
+      },
     });
   });
 
@@ -453,6 +456,25 @@ describe("an address that already has a password account", () => {
       sessions: [{ id: expect.any(String) }],
     });
   });
+});
+
+it("keeps no ID token, at the first sign-in or a later one", async () => {
+  const { domain, providerId } = await sso.organisation();
+  const { email } = sso.identify(`asha@${domain}`);
+  for (let i = 0; i < 2; i++) {
+    expect(signedIn(await sso.signIn(providerId))).toBe(true);
+    expect(
+      await prisma.account.findMany({
+        where: { user: { email } },
+        select: { idToken: true },
+      }),
+    ).toEqual([{ idToken: null }]);
+    // What the code before this left behind goes at the next sign-in.
+    await prisma.account.updateMany({
+      where: { user: { email } },
+      data: { idToken: "left-behind" },
+    });
+  }
 });
 
 describe("removing a stale identity", () => {

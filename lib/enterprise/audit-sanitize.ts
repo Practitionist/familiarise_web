@@ -21,6 +21,8 @@
  * `SystemEvent` table (admin-only). See `lib/enterprise/system-events.ts`.
  */
 
+import { maskAddress } from "@/lib/enterprise/mask-address";
+
 // Patterns considered "engineering noise" that should never reach an
 // org member. Each entry is a (label, RegExp) tuple; matches replace
 // the line with a redaction marker.
@@ -61,6 +63,10 @@ const REDACTION =
  */
 export function sanitizeAuditDescription(description: string): string {
   if (!description) return description;
+  return maskAddress(withoutEngineering(description));
+}
+
+function withoutEngineering(description: string): string {
   // If no engineering pattern matches, the string is safe as-is.
   const matched = ENGINEERING_PATTERNS.some(({ pattern }) =>
     pattern.test(description),
@@ -88,7 +94,8 @@ export function sanitizeAuditDescription(description: string): string {
 /**
  * Sanitize the `details` JSON payload. Strips known engineering-noise
  * keys (`error`, `stack`, `prismaError`) so the org-visible projection
- * carries only safe context fields like {invoiceId, programId, poNumber}.
+ * carries only safe context fields like {invoiceId, programId, poNumber},
+ * and masks every email address.
  *
  * The same row in the system_events table keeps the full original
  * payload for engineering use.
@@ -105,13 +112,15 @@ export function sanitizeAuditDetails(
     "prismaError",
     "errorStack",
     "rawError",
+    // Finds a writer's own rows; it says nothing to a reader.
+    "emailHash",
   ]);
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(
     details as Record<string, unknown>,
   )) {
     if (SENSITIVE_KEYS.has(key)) continue;
-    out[key] = value;
+    out[key] = typeof value === "string" ? maskAddress(value) : value;
   }
   return out;
 }
