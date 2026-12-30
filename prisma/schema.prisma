@@ -149,6 +149,7 @@ model User {
   /// against this user) — Prisma requires the disambiguation since
   /// both edges target ErasureRequest.
   erasureRequestsProcessed       ErasureRequest[]                 @relation("ErasureRequestProcessor")
+  erasureRequestsOpened          ErasureRequest[]                 @relation("ErasureRequestOpener")
   // Disputes this admin owns (#269).
   disputesAssigned               Dispute[]                        @relation("DisputeAssignee")
   opsActions                     OpsActionLog[]
@@ -8912,6 +8913,11 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The admin who opened the request for a person who cannot sign in; null for the person's own.
+  openedById              String? @db.Uuid
+  openedBy                User?                   @relation("ErasureRequestOpener", fields: [openedById], references: [id], onDelete: SetNull)
+  /// A request staff opened is not processed before this, so its account holder can still stop it.
+  processAfter            DateTime? @db.Timestamptz(3)
   /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
   noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
@@ -8920,6 +8926,7 @@ model ErasureRequest {
 
   @@index([status, requestedAt])
   @@index([processedByAdminId])
+  @@index([openedById])
   @@index([userId])
 }
 

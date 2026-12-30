@@ -31,6 +31,7 @@ export async function GET() {
     where: { userId: auth.session.user.id },
     orderBy: { requestedAt: "desc" },
     take: 10,
+    omit: { openedById: true, processedByAdminId: true },
   });
   return NextResponse.json({ data: requests });
 }

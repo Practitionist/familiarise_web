@@ -43,6 +43,8 @@ export const erasureSchema = z.object({
   /** When the request was completed, refused or taken back. */
   completedAt: z.string().nullable(),
   reason: z.string().nullable(),
+  /** Set on a request support opened: it cannot start before this. */
+  processAfter: z.string().nullable(),
   /** Why an open request is still open, one line per step. */
   owedSteps: z.array(z.string()),
   /** The account holder deleted their own account; nothing waits on an admin. */
@@ -197,6 +199,9 @@ function ErasureActions({
     });
     onDone();
   };
+  // The door refuses it too: until then the account's owner can stop the request.
+  const waiting =
+    !!erasure.processAfter && new Date(erasure.processAfter) > new Date();
   const asksFor = {
     requireReason: { label: "Reason, without personal details" },
     requireTyped: TYPED_CONFIRM_WORDS.erase,
@@ -213,21 +218,23 @@ function ErasureActions({
           {...asksFor}
         />
       ) : (
-        <ConfirmDialog
-          trigger={
-            <Button variant="destructive" className="min-h-10">
-              Erase
-            </Button>
-          }
-          title={`Erase ${user.email}?`}
-          description="Refused while money is still moving for them or they still have a live booking."
-          warning="This can't be undone. They are signed out and can't sign in again."
-          confirmLabel="Erase"
-          tone="destructive"
-          {...asksFor}
-        >
-          <ErasureScope />
-        </ConfirmDialog>
+        !waiting && (
+          <ConfirmDialog
+            trigger={
+              <Button variant="destructive" className="min-h-10">
+                Erase
+              </Button>
+            }
+            title={`Erase ${user.email}?`}
+            description="Refused while money is still moving for them or they still have a live booking."
+            warning="This can't be undone. They are signed out and can't sign in again."
+            confirmLabel="Erase"
+            tone="destructive"
+            {...asksFor}
+          >
+            <ErasureScope />
+          </ConfirmDialog>
+        )
       )}
       {!erasure.selfService && erasure.status === "PENDING" && (
         <ConfirmDialog
@@ -288,6 +295,12 @@ function ErasureRow({
             <span className="block">
               Taken back by the account holder{" "}
               <OperatorTime value={erasure.completedAt} />
+            </span>
+          )}
+          {open && erasure.processAfter && (
+            <span className="block">
+              Opened by support; can start after{" "}
+              <OperatorTime value={erasure.processAfter} />
             </span>
           )}
           {erasure.selfService && (
