@@ -880,8 +880,9 @@ async function takeBaseOff(
     await carveAccrualLeg(tx, holder.id, paise);
     return "recarved";
   }
-  // Read again: a rollup may have billed it since the holder was read.
-  const invoiceId = await invoiceBilling(tx, holder.id);
+  // Read again where the holder showed none: a rollup has billed it since.
+  const invoiceId =
+    holder.billableToOrgInvoiceId ?? (await invoiceBilling(tx, holder.id));
   // A no-op write on the draft: a concurrent issue either committed first, so
   // nothing matches, or conflicts on this row and re-reads the bookings.
   const draft = await tx.organizationInvoice.updateMany({

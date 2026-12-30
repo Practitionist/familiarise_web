@@ -44,7 +44,7 @@ import { takenOffByName } from "./plan-refund";
 export type LateOutageShortfall =
   /** The close returned this session at its full share, or it was never part of the plan's price. */
   | { kind: "not-priced" }
-  /** Nothing is left to pay for this session. */
+  /** Nothing is left to pay the booking's own payer for this session; its member may still be owed a part. */
   | { kind: "whole" }
   | { kind: "owed"; paymentId: string; userId: string; amountPaise: number }
   /** Referral credit cannot be split: queued for an operator on this transaction. */
