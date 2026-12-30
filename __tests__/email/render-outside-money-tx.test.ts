@@ -24,6 +24,7 @@ const mockDb = await vi.hoisted(async () => ({
   organizationInvoice: { findMany: vi.fn(), updateMany: vi.fn() },
   // The bank took no payment back.
   dispute: { count: vi.fn(async () => 0) },
+  ledgerTransaction: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};
@@ -122,9 +123,11 @@ vi.mock("@/lib/feature-flags", () => ({ ENABLE_DUNNING_SUSPEND: false }));
 vi.mock("@/lib/payments/core/razorpay", () => ({
   readRazorpayOrderHolding: vi.fn(),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: vi.fn(),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: vi.fn(),
-  invoiceOutstandingPaise: vi.fn(),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: vi.fn(async () => []),

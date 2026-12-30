@@ -24,6 +24,8 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 vi.mock("../../lib/novu/org-workflows", () => ({}));
 vi.mock("../../lib/email/senders/money", () => ({}));
 vi.mock("../../lib/enterprise/outbound-webhooks/dispatch", () => ({}));
+vi.mock("../../lib/payments/billing/invoice-credit", () => ({}));
+vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({}));
 
 import { registerReauthHandler } from "../../lib/auth/reauth-client";
 import { InvoiceComposer } from "../../components/organization/billing/InvoiceComposer";

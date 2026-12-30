@@ -54,8 +54,8 @@ const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 
 const DECISION_REFUSAL: Readonly<Record<string, string>> = {
-  ADMIN_REQUIRED: `This can refund more than ${rupees(STAFF_REFUND_PER_PAYMENT_PAISE)} on one payment, counting what is already refunded or due back on it. Nothing was changed. An admin can decide it.`,
-  STAFF_DAILY_LIMIT: `This would take your refunds past ${rupees(STAFF_REFUND_ROLLING_PAISE)} in 24 hours. Nothing was changed. An admin can decide it.`,
+  ADMIN_REQUIRED: `This can refund more than ${rupees(STAFF_REFUND_PER_PAYMENT_PAISE)} on one payment, counting what is already refunded or due back on it, or change the expert's pay by more than that. Nothing was changed. An admin can decide it.`,
+  STAFF_DAILY_LIMIT: `This would take your refunds and pay corrections past ${rupees(STAFF_REFUND_ROLLING_PAISE)} in 24 hours. Nothing was changed. An admin can decide it.`,
 };
 
 /** A limit's refusal in the words of a decision that refunds, under the same code. */

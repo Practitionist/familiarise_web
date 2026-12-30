@@ -62,6 +62,7 @@ vi.mock("../../lib/support/case-actions", () => ({
   quoteCaseRefund: async () => ({
     refundablePaise: 300_000,
     committedPaise: 0,
+    memberCharges: [],
     rail: "GATEWAY",
     blocked: null,
     note: null,

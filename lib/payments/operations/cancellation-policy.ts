@@ -14,6 +14,12 @@
  * into money is here.
  */
 
+import {
+  payersShare,
+  type PlanPayers,
+  returnedShares,
+} from "@/lib/payments/operations/plan-payers";
+
 /** One rung of a notice ladder, in the units the API and the UI speak. */
 export interface RefundTier {
   /** Tier applies when the booking starts at least this many hours away. */
@@ -212,6 +218,8 @@ export interface BookingRefundQuoteInput {
   expertAbsentVoids?: number;
   /** The instant the notice is measured from; defaults to now. */
   nowMs?: number;
+  /** Mentorships only: who else pays for its extra sessions. Absent when the payment is the whole price. */
+  payers?: PlanPayers;
   /**
    * The booking holds a voided session its cancel settles (`unsettledVoidIds`): not delivered and
    * not the buyer's doing, so it comes back in full whoever cancels. A plan prices its voids as unused sessions.
@@ -247,8 +255,11 @@ export interface BookingRefundQuote {
   creditReturnNeedsReview: boolean;
   /** Sessions a platform problem took, priced in full in `refundPaise`, and what they come to. */
   outage: { sessions: number; paise: number };
+  /** What the cancel also returns of a member's own extra charge: to their card, and what they are no longer asked. */
+  member: { refundPaise: number; cancelledPaise: number };
 }
 
+const NO_MEMBER_PART = { refundPaise: 0, cancelledPaise: 0 } as const;
 const NO_OUTAGE = { sessions: 0, paise: 0 } as const;
 
 /**
@@ -437,6 +448,9 @@ function quoteUnusedSessions(
   outageOwed: number;
   /** Sessions owed in full whatever the tiers: the outages, and those the expert missed. */
   fullOwed: number;
+  /** The share, in basis points, refunded of each placed session that did not get its full price, and of one with no time. */
+  refundedShort: { placedBps: number[]; unplacedBps: number };
+  member: BookingRefundQuote["member"];
 } {
   const total = input.sessionsTotal;
   const completed = Math.min(input.sessionsCompleted ?? 0, total);
@@ -458,7 +472,7 @@ function quoteUnusedSessions(
   const outages = input.outageVoids ?? 0;
   const fullOwed = Math.min(owed, outages + (input.expertAbsentVoids ?? 0));
   const fullPlaced = Math.max(0, fullOwed - neverScheduled);
-  const { perBps } = sessionsByTier({
+  const { perBps, startBps } = sessionsByTier({
     policy: input.policy,
     isExpertInitiated: input.isExpertInitiated,
     nowMs: now,
@@ -470,13 +484,24 @@ function quoteUnusedSessions(
   });
   if (fullOwed > 0) perBps.set(10_000, (perBps.get(10_000) ?? 0) + fullOwed);
 
-  const gross = BigInt(input.grossPaise);
+  const gross = BigInt(input.payers?.salePaise ?? input.grossPaise);
   const den = BigInt(total) * BigInt(10_000);
   let refundBeforeClamp = BigInt(0);
   perBps.forEach((n, bps) => {
     refundBeforeClamp += (gross * BigInt(n) * BigInt(bps)) / den;
   });
 
+  const refundedShort = {
+    placedBps: startBps.filter((bps) => bps < 10_000),
+    unplacedBps: Math.round(
+      computeRefundPct(
+        input.policy,
+        Number.POSITIVE_INFINITY,
+        input.isExpertInitiated,
+      ) * 100,
+    ),
+  };
+  const extra = extraSessionsShare(input.payers, refundedShort, scheduled);
   return {
     tierRefundPct: computeRefundPct(
       input.policy,
@@ -484,12 +509,72 @@ function quoteUnusedSessions(
       input.isExpertInitiated,
     ),
     noticeHours,
-    proratedBasePaise: Number((gross * BigInt(owed)) / BigInt(total)),
-    refundBeforeClamp: Number(refundBeforeClamp),
+    proratedBasePaise:
+      Number((gross * BigInt(owed)) / BigInt(total)) + extra.wholePaise,
+    refundBeforeClamp: Number(refundBeforeClamp) + extra.adjustPaise,
     outageOwed: Math.min(fullOwed, outages),
     fullOwed,
+    refundedShort,
+    member: extra.member,
   };
 }
+
+/** What the extra sessions among those given back change of the refund, and of what their member pays. Nothing without any. */
+function extraSessionsShare(
+  payers: PlanPayers | undefined,
+  { placedBps, unplacedBps }: { placedBps: number[]; unplacedBps: number },
+  scheduled: readonly unknown[],
+): {
+  adjustPaise: number;
+  /** The same had every session come back whole. */
+  wholePaise: number;
+  member: BookingRefundQuote["member"];
+} {
+  if (!payers) {
+    return { adjustPaise: 0, wholePaise: 0, member: NO_MEMBER_PART };
+  }
+  const { unheld, owedInFull, charges } = payers;
+  const late = lateShares(
+    { unheld, owedInFull, scheduled: scheduled.length },
+    {
+      placedBps,
+      unplacedBps,
+    },
+  );
+  const share = payersShare(
+    charges,
+    returnedShares(unheld - late.length, late),
+  );
+  const whole = payersShare(charges, returnedShares(unheld, []));
+  return {
+    adjustPaise: share.adjustPaise - share.settledPaise,
+    wholePaise: whole.adjustPaise - whole.settledPaise,
+    member: {
+      refundPaise: share.memberPaise,
+      cancelledPaise: share.memberCancelledPaise,
+    },
+  };
+}
+
+/** The counted sessions a cancel refunded only in part: the share of each, in basis points. Those with no time follow the placed ones. */
+export function lateShares(
+  sessions: { unheld: number; owedInFull: number; scheduled: number },
+  { placedBps, unplacedBps }: { placedBps: number[]; unplacedBps: number },
+): number[] {
+  const { unheld, owedInFull, scheduled } = sessions;
+  const unplaced =
+    unplacedBps < 10_000 ? Math.max(0, unheld - scheduled - owedInFull) : 0;
+  return [
+    ...placedBps,
+    ...Array.from({ length: unplaced }, () => unplacedBps),
+  ].slice(0, unheld);
+}
+
+/** Which of a plan's sessions its cancel did not refund in full, so the expert keeps pay for them. */
+export const sessionsRefundedShort = (
+  input: BookingRefundQuoteInput & { sessionsTotal: number },
+): { placedBps: number[]; unplacedBps: number } =>
+  quoteUnusedSessions(input).refundedShort;
 
 /** How much of the refund names the outage: whole sessions left after what the payment already got back for single sessions. */
 function namedOutage(
@@ -497,10 +582,21 @@ function namedOutage(
   outageOwed: number,
   refundPaise: number,
 ): { sessions: number; paise: number } {
-  const share = (n: number) =>
-    Number(
-      (BigInt(input.grossPaise) * BigInt(n)) / BigInt(input.sessionsTotal),
+  const { payers } = input;
+  const share = (n: number) => {
+    const extra = payersShare(
+      payers?.charges ?? [],
+      returnedShares(Math.min(n, payers?.unheld ?? 0), []),
     );
+    return (
+      Number(
+        (BigInt(payers?.salePaise ?? input.grossPaise) * BigInt(n)) /
+          BigInt(input.sessionsTotal),
+      ) +
+      extra.adjustPaise -
+      extra.settledPaise
+    );
+  };
   const left = Math.min(
     refundPaise,
     share(outageOwed) - (input.alreadyRefundedPaise ?? 0),
@@ -550,6 +646,7 @@ export function quoteBookingRefund(
         ...input,
         sessionsTotal: input.sessionsTotal,
         grossPaise: input.sessionsTotal * 10_000,
+        payers: undefined,
       }).refundBeforeClamp > 0;
     // A session already refunded on its own (a void) sits in the unscheduled
     // remainder too, so its unit comes off once here.
@@ -590,6 +687,7 @@ export function quoteBookingRefund(
             unused.outageOwed,
             refundPaise,
           ),
+      member: unused.member,
     };
   }
 
@@ -636,5 +734,6 @@ export function quoteBookingRefund(
     creditRestoresInFull,
     creditReturnNeedsReview: false,
     outage: NO_OUTAGE,
+    member: NO_MEMBER_PART,
   };
 }

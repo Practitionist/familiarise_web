@@ -140,6 +140,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { NOTHING_WITHHELD } from "./cancel-open-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
+import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
 import { returnExpertShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
@@ -4106,6 +4107,7 @@ async function completeLocallyFailedPayoutInTx(
   await retakeClawbackRecovery(tx, payoutId);
   const borneByPlatformPaise = await bearKeptPayAgain(tx, payoutId);
   await completeExpertPayoutInTx(tx, row, borneByPlatformPaise);
+  await followConfirmedPayout(tx, { payoutId });
 
   const context = {
     payoutId,

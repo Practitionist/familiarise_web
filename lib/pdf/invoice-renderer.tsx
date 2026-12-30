@@ -97,6 +97,8 @@ export type OrgInvoicePdfData = {
   cgstPaise: number;
   sgstPaise: number;
   totalPaise: number;
+  /** Credit of earlier invoices that paid part of it; the total and its GST do not change. */
+  creditTaken: { invoiceNumber: string; amountPaise: number }[];
   /** The part of the subtotal billed at 0% beside taxed lines; 0 when one rate covers it all. */
   untaxedPaise: number;
   /** The LUT a zero-rated export was made under, as issued. */
@@ -411,6 +413,29 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
               {formatMoneyIntl(data.totalPaise)}
             </Text>
           </View>
+          {data.creditTaken.map((credit) => (
+            <View key={credit.invoiceNumber} style={orgStyles.totalRow}>
+              <Text style={orgStyles.totalLabel}>
+                Credit from earlier invoices ({credit.invoiceNumber})
+              </Text>
+              <Text style={orgStyles.totalValue}>
+                {formatMoneyIntl(-credit.amountPaise)}
+              </Text>
+            </View>
+          ))}
+          {data.creditTaken.length > 0 && (
+            <View style={orgStyles.totalRow}>
+              <Text style={orgStyles.grandLabel}>Total after credit</Text>
+              <Text style={orgStyles.grandValue}>
+                {formatMoneyIntl(
+                  data.creditTaken.reduce(
+                    (left, credit) => left - credit.amountPaise,
+                    data.totalPaise,
+                  ),
+                )}
+              </Text>
+            </View>
+          )}
         </View>
 
         {exportEndorsements({

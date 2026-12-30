@@ -19,7 +19,7 @@ import {
   CANCELLED_PLAN_VOID_REASON,
   EXPERT_ABSENT_REFUND_REASON,
 } from "./expert-absent-refund";
-import { readPlanClose } from "./late-outage";
+import { readPlanClose } from "./plan-cancel-quote";
 import { isSettleableVoidVerdict } from "./misses";
 import { readOverlappingOutages } from "./outage-windows";
 import {

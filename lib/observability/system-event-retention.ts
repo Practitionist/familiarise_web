@@ -8,7 +8,7 @@ import {
   CLASS_END_REFUND_KEY_PREFIX,
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
-import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/plan-cancel-quote";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "@/lib/payments/dispute-status";
 import {
   CLASS_END_UNRECORDED_PREFIX,
@@ -21,6 +21,7 @@ import {
   TOP_UP_SETTLED_PREFIX,
 } from "@/lib/payments/operations/top-up-attribution";
 import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import { SESSION_PAY_PREFIX } from "@/lib/payments/payouts/session-pay-keys";
 
 const RETENTION_DAYS = 400;
 const DEFAULT_LIMIT = 100;
@@ -50,6 +51,8 @@ const STATE_BEARING_EVENT_PREFIXES = [
   DISPUTE_FIGURE_MISMATCH_PREFIX,
   // What a learner's plan cancel priced; an outage found later is paid against it (`lateOutageShortfall`).
   PLAN_CANCEL_QUOTE_PREFIX,
+  // What a refund took of a session's pay the bank had; a corrected ruling gives it back (`readSessionPay`).
+  SESSION_PAY_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
   "plan-no-show:",
   // One per webinar or trial session: the expert's absence was applied (`applyEventHostMissTx`).

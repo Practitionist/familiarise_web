@@ -24,6 +24,7 @@ export const refundNeedsSchema = z.object({
           "dispute-figure-mismatch",
           "dispute-awaiting-figure",
           "fee-credit",
+          "org-credit",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -46,6 +47,14 @@ export const refundNeedsSchema = z.object({
         .object({
           rail: z.enum(["EXPERT", "ORG"]),
           payeeId: z.string(),
+          name: z.string(),
+          amountPaise: z.number(),
+        })
+        .nullish(),
+      /** An organisation's credit to send back by hand, less the invoices it still owes. */
+      orgCredit: z
+        .object({
+          organizationId: z.string(),
           name: z.string(),
           amountPaise: z.number(),
         })
@@ -90,6 +99,37 @@ export interface RefundDialogRequest {
 const rupees = (paise: number | null | undefined) =>
   typeof paise === "number" ? (paise / 100).toFixed(2) : undefined;
 
+/** A transfer an admin makes by hand and then records: to whom, how much, and the door that records it. */
+export interface TransferToRecord {
+  name: string;
+  amountPaise: number;
+  door: string;
+  /** What the door is told beside the transfer. */
+  payee: Record<string, string>;
+}
+
+export function transferToRecord(item: RefundNeed): TransferToRecord | null {
+  if (item.feeCredit) {
+    const { rail, payeeId, name, amountPaise } = item.feeCredit;
+    return {
+      name,
+      amountPaise,
+      door: "/api/admin/dispute-fee-credits",
+      payee: { rail, payeeId },
+    };
+  }
+  if (item.orgCredit) {
+    const { organizationId, name, amountPaise } = item.orgCredit;
+    return {
+      name,
+      amountPaise,
+      door: "/api/admin/invoice-credits",
+      payee: { organizationId },
+    };
+  }
+  return null;
+}
+
 /** A held seat opens the refund dialog keyed to its session, at its unit. */
 export function refundDialogFor(item: RefundNeed): RefundDialogRequest {
   const paymentId = item.paymentId ?? undefined;
@@ -127,6 +167,7 @@ const NO_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "dispute-figure-mismatch",
   "dispute-awaiting-figure",
   "fee-credit",
+  "org-credit",
 ]);
 
 const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([

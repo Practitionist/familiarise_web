@@ -51,11 +51,12 @@ export const POST = withOpsAction(
       const { result, release } = await decideWithinStaffLimit(
         { actor, recordIntent },
         { occurrenceId, decision: outcome },
-        () =>
+        (assertInTx) =>
           overturnSessionOutcome({
             occurrenceId,
             outcome,
             actorUserId: actor.userId,
+            assertInTx,
           }),
       );
       return {

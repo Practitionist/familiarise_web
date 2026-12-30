@@ -15,7 +15,15 @@ vi.mock("../../lib/prisma", () => ({
     // The plan's advisory lock, taken before a void re-reads its sessions.
     $executeRaw: vi.fn(),
     $queryRaw: vi.fn(async () => []),
-    appointment: { findUnique: vi.fn() },
+    appointment: {
+      findUnique: vi.fn(),
+      // No payment of its own to move when a session is ruled again.
+      findUniqueOrThrow: vi.fn(async () => ({
+        classId: null,
+        mentorship: null,
+        payments: [],
+      })),
+    },
     appointmentOccurrence: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -636,7 +644,7 @@ describe("the retroactive void", () => {
     expect(rolledBack).toBe(true);
   });
 
-  it("skips a void that already carries a refund", async () => {
+  it("rules a refunded void as the platform's miss and owes no second refund", async () => {
     db.refund.findMany.mockResolvedValue([
       incidentRefundRow("incident:inc-1:occ-1:u1"),
     ]);
@@ -644,11 +652,11 @@ describe("the retroactive void", () => {
       { consultationId: "c" },
       { completionStatus: "VOIDED", outcome: "CUT_SHORT" },
     );
+    db.appointmentOccurrence.updateMany.mockResolvedValue({ count: 1 });
     await expect(voidScanned(voided, "inc-1", NOW)).resolves.toEqual({
-      outcome: "skipped",
+      outcome: "relabelled",
       created: 0,
     });
-    // Decided from the row read under the booking lock, with nothing written.
     expect(db.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
     expect(db.incidentRemedy.createMany).not.toHaveBeenCalled();
   });

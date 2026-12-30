@@ -2,6 +2,8 @@ import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
 import { readOpenLicence } from "@/lib/enterprise/licence-closing";
+import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-balance";
+import { disputeDebtPaise } from "@/lib/payments/ledger/wallet-debt";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import prisma from "@/lib/prisma";
@@ -89,6 +91,9 @@ export async function readOrgDetail(orgId: string) {
   const walletFrozen = org.billingAccount
     ? await isWalletFrozen(prisma, org.billingAccount.id)
     : false;
+  const walletDebtPaise = org.billingAccount
+    ? await disputeDebtPaise(prisma, orgId)
+    : 0;
   // What staff need to approve a provider: whether the org still holds a
   // verified DNS claim for every domain it covers (the approval route re-checks).
   const providers = await prisma.ssoProvider.findMany({
@@ -128,6 +133,10 @@ export async function readOrgDetail(orgId: string) {
       overdueInvoices: _count.invoices,
     },
     walletFrozen,
+    // What a lost dispute on a top-up left it owing; new bookings wait for it.
+    walletDebtPaise,
+    // Credit earlier invoices left; their next invoice uses it by itself.
+    unusedCreditPaise: await readUnusedCreditPaise(prisma, orgId),
     ssoProviders,
     // All a suspended organisation can be invoiced for.
     openLicence:

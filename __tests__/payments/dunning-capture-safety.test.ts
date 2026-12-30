@@ -9,6 +9,7 @@ const mockNotify = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => []));
 const mockTx = vi.hoisted(() => ({
   // The bank took no payment back.
   dispute: { count: vi.fn(async () => 0) },
+  ledgerTransaction: { count: vi.fn(async () => 0) },
   organizationInvoice: {
     updateMany: vi.fn(async function () {
       return { count: 1 };
@@ -51,9 +52,11 @@ const mockPark = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/payments/webhooks/unapplied-capture", () => ({
   parkUnappliedCapture: (...args: unknown[]) => mockPark(...args),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: (...args: unknown[]) => mockApplyCapture(...args),
-  invoiceOutstandingPaise: (...args: unknown[]) => mockOutstanding(...args),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (...args: unknown[]) => mockNotify(...args),

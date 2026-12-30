@@ -10,9 +10,13 @@ import {
   cancelPreviewUrl,
   readRefundQuoteChanged,
   refundChangedToast,
+  shownQuoteBody,
 } from "../../lib/appointments/cancel-requote";
 import { awaitingResultLine } from "../../lib/appointments/payment-display";
-import type { CancelRefundPreview } from "../../schemas/appointments";
+import {
+  CancelAppointmentSchema,
+  type CancelRefundPreview,
+} from "../../schemas/appointments";
 
 const QUOTE = {
   refundPct: 100,
@@ -208,6 +212,23 @@ describe("the re-quote reader and toast", () => {
       description:
         "It is now ₹750.00. Check it in the dialog and confirm again.",
     });
+  });
+});
+
+it("a cancel click carries what goes back to the member, in every body the server reads", () => {
+  const sent = shownQuoteBody({
+    estimatedRefundPaise: 0,
+    memberRefundPaise: 167_700,
+    memberCancelledPaise: 0,
+  });
+  expect(CancelAppointmentSchema.parse(sent)).toMatchObject({
+    expectedRefundPaise: 0,
+    expectedMemberRefundPaise: 167_700,
+    expectedMemberCancelledPaise: 0,
+  });
+  // A quote that named no member's part confirms none.
+  expect(shownQuoteBody({ estimatedRefundPaise: 0 })).toEqual({
+    expectedRefundPaise: 0,
   });
 });
 

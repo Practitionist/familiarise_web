@@ -13,10 +13,10 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
-  invoiceOutstandingPaise,
   type InvoiceCaptureOutcome,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import {

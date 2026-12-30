@@ -11,12 +11,17 @@ export type InvoiceIssuedFacts = {
   contractId: string | null;
 };
 
+/** What unused credit of earlier invoices paid of it at issue, and what that left. */
+export type IssueCredit = { creditPaise: number; toPayPaise: number };
+
 /** The one `invoice.issued` payload every producer sends; its total names the settlement currency. */
-export function invoiceIssuedPayload(facts: InvoiceIssuedFacts) {
+export function invoiceIssuedPayload(facts: InvoiceIssuedFacts & IssueCredit) {
   return withSettlementCurrency({
     invoiceId: facts.invoiceId,
     invoiceNumber: facts.invoiceNumber,
     totalPaise: facts.totalPaise,
+    creditPaise: facts.creditPaise,
+    amountDuePaise: facts.toPayPaise,
     dueDate: facts.dueDate.toISOString(),
     purchaseOrderId: facts.purchaseOrderId,
     contractId: facts.contractId,
@@ -27,7 +32,7 @@ export function invoiceIssuedPayload(facts: InvoiceIssuedFacts) {
 export function dispatchInvoiceIssued(
   tx: Tx,
   organizationId: string,
-  facts: InvoiceIssuedFacts,
+  facts: InvoiceIssuedFacts & IssueCredit,
 ) {
   return dispatchWebhookEvent({
     prisma: tx,

@@ -36,6 +36,7 @@ const db = await vi.hoisted(async () => {
     payoutAccount: { findFirst: vi.fn() },
     ledgerTransaction: { findMany: vi.fn(async () => [] as Row[]) },
     ledgerEntry: { findMany: vi.fn(async () => [] as Row[]) },
+    refund: { findMany: vi.fn(async () => [] as Row[]) },
     $transaction: runTx,
   };
 });

@@ -33,7 +33,7 @@ export async function noRefundPolicy(appointmentId: string, refundBps = 0) {
   const policy = await prisma.cancellationPolicy.create({
     data: {
       organizationId: null,
-      version: 900 + Math.floor(Math.random() * 1_000_000),
+      version: 900 + Math.floor(Math.random() * 2_000_000_000),
       status: "ARCHIVED",
       expertInitiatedBps: 10_000,
       tiers: { create: [{ hoursBefore: 0, refundBps }] },

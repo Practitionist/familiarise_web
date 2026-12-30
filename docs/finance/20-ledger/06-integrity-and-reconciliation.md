@@ -74,30 +74,40 @@ flowchart TB
 
 ## What the auditor checks
 
-| Finding kind                           | It fires when                                                             |
-| -------------------------------------- | ------------------------------------------------------------------------- |
-| `WALLET_BALANCE_DRIFT`                 | cached balance differs from the `WALLET` account                          |
-| `EARNINGS_LEDGER_DRIFT`                | cached earnings differ from a `BOOKING` journal's fee and payable credits |
-| `EARNINGS_WITHOUT_BOOKING_TXN`         | earnings for a paid or priced booking have no `BOOKING` journal           |
-| `SPLIT_SUM_MISMATCH`                   | fee and shares do not add up to `originalAmountPaise`                     |
-| `REVERSED_EARNING_WITHOUT_REFUND_TXN`  | a reversed share has no `REFUND` journal                                  |
-| `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`  | a completed payout has no journal (expert half: **full only**)            |
-| `LEDGER_DUAL_WRITE_GAP`                | a host payout's clawback figure exceeds its `clawback:` journals          |
-| `ORG_PAYOUT_TOTAL_MISMATCH`            | a live payout differs from its batched earnings less refunds              |
-| `REFUND_BOOKING_COHERENCE`             | full refund without reversed usage, or the reverse (**full only**)        |
-| `REFERRAL_CREDIT_LIABILITY_DRIFT`      | the liability differs from vested unused credit (**full only**)           |
-| `UNAPPLIED_RECEIPTS_RESIDUE`           | a parked capture's balance ignores a settled refund (**full only**)       |
-| `ORG_INVOICE_GST_MISMATCH`             | invoice or wallet-overage GST differs from `GST_PAYABLE`                  |
-| `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` | engagements used differ from the usage log                                |
-| `CREDIT_POOL_CONSUMED_DRIFT`           | pool money consumed differs from the usage log                            |
-| `OVERAGE_COUNT_DRIFT`                  | the overage counter differs from live events                              |
-| `OVERAGE_CHARGESTATUS_INTEGRITY`       | an overage's status lacks its payment, invoice line or time               |
-| `OVERAGE_SETTLEMENT_MISMATCH`          | a member overage and its journals disagree                                |
-| `ACTIVE_SEAT_COUNT_DRIFT`              | the seat counter differs from active assignments                          |
-| `PENDING_TRUST_PARK_STALE`             | earnings parked over 24 hours; age never releases them                    |
-| `CLAWBACK_RECEIVABLE_STALE`            | a clawback unrecovered over 90 days; one finding per run                  |
+| Finding kind                           | It fires when                                                                                                                                    |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `WALLET_BALANCE_DRIFT`                 | cached balance differs from the `WALLET` account                                                                                                 |
+| `EARNINGS_LEDGER_DRIFT`                | cached earnings differ from a `BOOKING` journal's fee and payable credits                                                                        |
+| `EARNINGS_WITHOUT_BOOKING_TXN`         | earnings for a paid or priced booking have no `BOOKING` journal                                                                                  |
+| `SPLIT_SUM_MISMATCH`                   | fee and shares do not add up to `originalAmountPaise`                                                                                            |
+| `REVERSED_EARNING_WITHOUT_REFUND_TXN`  | a reversed share has no `REFUND` journal                                                                                                         |
+| `COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN`  | a completed payout has no journal (expert half: **full only**)                                                                                   |
+| `LEDGER_DUAL_WRITE_GAP`                | a host payout's clawback figure exceeds its `clawback:` journals                                                                                 |
+| `ORG_PAYOUT_TOTAL_MISMATCH`            | a live payout differs from its shares less refunds; [a completed one](#what-a-completed-payout-may-differ-by) may differ by what is booked since |
+| `REFUND_BOOKING_COHERENCE`             | full refund without reversed usage, or the reverse (**full only**)                                                                               |
+| `REFERRAL_CREDIT_LIABILITY_DRIFT`      | the liability differs from vested unused credit (**full only**)                                                                                  |
+| `UNAPPLIED_RECEIPTS_RESIDUE`           | a parked capture's balance ignores a settled refund (**full only**)                                                                              |
+| `ORG_INVOICE_GST_MISMATCH`             | invoice or wallet-overage GST differs from `GST_PAYABLE`                                                                                         |
+| `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` | engagements used differ from the usage log                                                                                                       |
+| `CREDIT_POOL_CONSUMED_DRIFT`           | pool money consumed differs from the usage log                                                                                                   |
+| `OVERAGE_COUNT_DRIFT`                  | the overage counter differs from live events                                                                                                     |
+| `OVERAGE_CHARGESTATUS_INTEGRITY`       | an overage's status lacks its payment, invoice line or time                                                                                      |
+| `OVERAGE_SETTLEMENT_MISMATCH`          | a member overage and its journals disagree                                                                                                       |
+| `ACTIVE_SEAT_COUNT_DRIFT`              | the seat counter differs from active assignments                                                                                                 |
+| `PENDING_TRUST_PARK_STALE`             | earnings parked over 24 hours; age never releases them                                                                                           |
+| `CLAWBACK_RECEIVABLE_STALE`            | a clawback unrecovered over 90 days; one finding per run                                                                                         |
 
 Each finding carries `expectedPaise`, `actualPaise` and `deltaPaise`. For a counter these hold counts, named in `details.unit`.
+
+### What a completed payout may differ by
+
+A refund after the bank paid a host payout lowers its shares, not the payout. The audit adds back what is booked on the payout, to the paisa, and reports any other difference, more or less:
+
+- the clawback recorded on it (`clawbackAmountPaise`);
+- the tax given back with the shares (`TdsAdjustment`), without what a corrected ruling moved later, because that moves no share;
+- the pay the platform bore when the bank confirmed the payout after a failure (`kept-pay-again:` journals).
+
+Example: ₹1,00,000 was owed, ₹20,000 of it withheld as tax. A ₹10,000 share comes back: ₹8,000 of clawback and ₹2,000 of tax explain it. A recorded clawback of ₹1,000 leaves ₹7,000 unexplained, so the payout is reported.
 
 ## The baseline
 

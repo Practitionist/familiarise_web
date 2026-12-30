@@ -110,10 +110,17 @@ import {
 } from "@/lib/payments/receipt-dispute";
 import type { ReceiptDisputeNotices } from "@/lib/payments/receipt-dispute-notices";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
+import {
+  attemptCreditNotices,
+  type CreditNotices,
+} from "@/lib/payments/billing/credit-notices";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import { billRefundedTwice } from "@/lib/payments/billing/refunded-twice";
 import { invoiceRefundDebits } from "@/lib/payments/billing/org-invoice-journal";
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
+  type SettledOrgInvoice,
   takeInvoiceRefundTx,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
@@ -748,6 +755,9 @@ export async function handleRefundCreated(
   // `tx`, attempted after commit. A retry re-runs the callback, so reset.
   let stagedEmails: StagedRecipientEmail[] = [];
   let unmatched: UnmatchedRefundEvent | null = null;
+  // An invoice due again because its money went back twice: its notice, and what other credit paid at once.
+  let creditNotices: CreditNotices | null = null;
+  let settledByCredit: SettledOrgInvoice | null = null;
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -755,6 +765,8 @@ export async function handleRefundCreated(
         // A retried attempt must not inherit a bell staged by the aborted one.
         stagedNotification = null;
         unmatched = null;
+        creditNotices = null;
+        settledByCredit = null;
         // A refund of a parked capture is that capture's own, whatever row its order names.
         const parked = providerPaymentId
           ? await findParkedCapture(tx, providerPaymentId)
@@ -955,6 +967,15 @@ export async function handleRefundCreated(
                 );
                 return;
               }
+              // Held first, so an invoice issued now can't use credit this refund is about to return.
+              await tx.organizationInvoice.updateMany({
+                where: { id: invoice.id },
+                data: { updatedAt: new Date() },
+              });
+              const owedBeforePaise = await invoiceOutstandingPaise(
+                tx,
+                invoice.id,
+              );
               // What a lost dispute already took back is not refunded again: that part is owed back by the gateway.
               const bookedPaise = await takeInvoiceRefundTx(tx, {
                 gatewayPaymentId: providerPaymentId,
@@ -972,13 +993,25 @@ export async function handleRefundCreated(
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
 
+              const onCredit = await billRefundedTwice(tx, invoice, {
+                refundId,
+                amountPaise: bookedPaise,
+                owedBeforePaise,
+              });
+              creditNotices = onCredit.notices;
+              settledByCredit = onCredit.settled;
               // Flip to REFUNDED only once cumulative credit notes cover the
-              // invoice total; partial refunds keep it PAID.
+              // invoice total and none of its money went elsewhere as credit;
+              // partial refunds keep it PAID.
               const remainingCredit = await remainingOrgInvoiceCreditPaise(
                 tx,
                 invoice,
               );
-              if (remainingCredit <= 0 && invoice.status !== "REFUNDED") {
+              if (
+                remainingCredit <= 0 &&
+                !onCredit.staysOpen &&
+                invoice.status !== "REFUNDED"
+              ) {
                 await tx.organizationInvoice.updateMany({
                   where: { id: invoice.id, status: invoice.status },
                   data: { status: "REFUNDED" },
@@ -1502,6 +1535,8 @@ export async function handleRefundCreated(
     ),
   );
   if (unmatched) await recordUnmatchedRefundEvent(unmatched);
+  if (creditNotices) await attemptCreditNotices(creditNotices);
+  if (settledByCredit) await attemptSettledInvoiceNotices(settledByCredit);
   await attemptStaged(stagedNotification);
   await attemptStagedEmails(
     stagedEmails,

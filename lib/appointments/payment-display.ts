@@ -273,10 +273,47 @@ export interface RefundRailAmounts {
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions?: number;
   outageRefundPaise?: number;
+  /** Beside the estimate: a member's own extra charge, back to their card, or no longer asked. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
 }
 
-/** The part of a quoted refund that is for sessions a platform problem took; empty when there is none. */
-export function outageRefundLine(
+/** What a quoted refund says beside its amount: the part for sessions a platform problem took, and what a member's own charge gives back. */
+export function refundDetailLines(
+  quote: Pick<
+    RefundRailAmounts,
+    | "outageSessions"
+    | "outageRefundPaise"
+    | "memberRefundPaise"
+    | "memberCancelledPaise"
+    | "currency"
+  >,
+  /** The reader is the learner it goes back to. */
+  toLearner = false,
+): string {
+  const payer = toLearner
+    ? { paid: "you paid", card: "your card", owes: "You no longer have" }
+    : {
+        paid: "the learner paid",
+        card: "their card",
+        owes: "The learner no longer has",
+      };
+  const forSession = toLearner
+    ? "for a session past your programme's limit"
+    : "for a session past their programme's limit";
+  const { memberRefundPaise = 0, memberCancelledPaise = 0, currency } = quote;
+  const paidBack =
+    memberRefundPaise > 0
+      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} ${payer.paid} ${forSession} goes back to ${payer.card}.`
+      : "";
+  const cancelled =
+    memberCancelledPaise > 0
+      ? ` ${payer.owes} to pay ${formatCurrencyAmount(memberCancelledPaise, currency)} ${forSession}.`
+      : "";
+  return `${outageRefundLine(quote)}${paidBack}${cancelled}`;
+}
+
+function outageRefundLine(
   quote: Pick<
     RefundRailAmounts,
     "outageSessions" | "outageRefundPaise" | "currency"
@@ -358,12 +395,8 @@ export function refundRailLine(
       ? "You paid with referral credits — they'll be restored to your balance."
       : "You paid with referral credits, and this cancellation falls in a partial-refund window — restoration is reviewed manually rather than returned automatically.";
   }
-  if (amounts.estimatedRefundPaise <= 0 && amounts.lessEarlierRefunds) {
-    return "Nothing more can be refunded: earlier refunds and disputes on this payment take up all that this cancellation would return.";
-  }
-  if (amounts.estimatedRefundPaise <= 0) {
-    return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
-  }
+  const details = refundDetailLines(amounts, true);
+  if (amounts.estimatedRefundPaise <= 0) return noRefundLine(amounts, details);
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
   const base = amounts.prorated
     ? " of the price of the sessions not held yet"
@@ -371,9 +404,32 @@ export function refundRailLine(
   const terms = amounts.lessEarlierRefunds
     ? LESS_EARLIER_REFUNDS
     : `(${amounts.refundPct}%${base})`;
-  return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;
+  if (fundingRail !== "INTERNAL") {
+    return `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${details}`;
+  }
+  const charged = amounts.memberRefundPaise
+    ? ""
+    : "; nothing was charged to you";
+  return `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${charged}.${details}`;
+}
+
+const TAKEN_UP =
+  "earlier refunds and disputes on this payment take up all that this cancellation would return.";
+
+/** Nothing goes back to the booking's payer, though a member's own extra charge still may (`details`). */
+function noRefundLine(
+  { lessEarlierRefunds }: Pick<RefundRailAmounts, "lessEarlierRefunds">,
+  details: string,
+): string {
+  if (details) {
+    const sponsor = lessEarlierRefunds
+      ? `Nothing more goes back to your organisation: ${TAKEN_UP}`
+      : "Nothing goes back to your organisation at this notice.";
+    return `${sponsor}${details}`;
+  }
+  return lessEarlierRefunds
+    ? `Nothing more can be refunded: ${TAKEN_UP}`
+    : "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
 }
 
 /**

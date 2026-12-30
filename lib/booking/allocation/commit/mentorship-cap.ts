@@ -8,6 +8,10 @@ import {
   overageContextOf,
   programmeUseSelect,
 } from "@/lib/payments/billing/overage-preview";
+import {
+  holdsPlanWeek,
+  type EntitlementOccurrence,
+} from "@/lib/booking/entitlement";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import { longDay } from "@/lib/dashboard/org-commerce/days";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -16,8 +20,9 @@ import { Prisma } from "@prisma/client";
 import {
   ProgramAssignmentLimitError,
   recordBookingUtilization,
-  reverseBookingUtilization,
+  standingUses,
 } from "@/lib/api/organizations/program-helpers";
+import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import type { PendingOverageNotification } from "@/lib/payments/billing/overage-settlement";
 
 /**
@@ -27,8 +32,8 @@ import type { PendingOverageNotification } from "@/lib/payments/billing/overage-
  * `BookingUtilization.appointmentIds` holds the OCCURRENCE ids here: the
  * engagement is the call, and the wrapper is one row for the whole plan.
  *
- * Past the limit it throws the refusal the expert reads (`organisationLimitRefusal`), and the surrounding
- * transaction rolls back the new slots.
+ * Past the limit, or when the organisation's wallet cannot pay for it, it throws the refusal the expert reads,
+ * and the surrounding transaction rolls back the new slots.
  * Returns the member-due overage notice for the caller to send after commit.
  */
 export async function recordMentorshipAllocationCap(
@@ -49,7 +54,17 @@ export async function recordMentorshipAllocationCap(
             orderBy: { createdAt: "asc" },
             take: 1,
           },
-          occurrences: { where: { deletedAt: null }, select: { id: true } },
+          // A session that went back to the plan can be kept as a tombstone, so those are read too.
+          occurrences: {
+            select: {
+              id: true,
+              deletedAt: true,
+              completionStatus: true,
+              isTentative: true,
+              startsAt: true,
+              endsAt: true,
+            },
+          },
         },
       },
     },
@@ -59,6 +74,19 @@ export async function recordMentorshipAllocationCap(
   // Paid by the member (card, referral credit or nothing at all): the organisation's limit is not used.
   const orgPayment = mentorship.appointment?.payments[0];
   if (!orgPayment?.organizationId) return null;
+
+  const existingUtil = await tx.bookingUtilization.findUnique({
+    where: { paymentId: orgPayment.id },
+    select: { id: true, appointmentIds: true },
+  });
+  // Sessions that left the plan are settled on what counted them, whatever seat the learner has today.
+  const idsToDebit = await substituteReplacedSessions(tx, {
+    existingUtil,
+    occurrences: mentorship.appointment?.occurrences ?? [],
+    newOccurrenceIds,
+    paymentId: orgPayment.id,
+  });
+  if (idsToDebit.length === 0) return null;
 
   const membership = await tx.orgMembership.findUnique({
     where: {
@@ -84,21 +112,6 @@ export async function recordMentorshipAllocationCap(
     select: { id: true, periodEnd: true, ...programmeUseSelect },
   });
   if (!assignment) return null;
-
-  const existingUtil = await tx.bookingUtilization.findUnique({
-    where: { paymentId: orgPayment.id },
-    select: { id: true, appointmentIds: true },
-  });
-
-  const idsToDebit = await substituteReplacedSessions(tx, {
-    existingUtil,
-    liveOccurrenceIds: (mentorship.appointment?.occurrences ?? []).map(
-      (o) => o.id,
-    ),
-    newOccurrenceIds,
-    paymentId: orgPayment.id,
-  });
-  if (idsToDebit.length === 0) return null;
 
   const sessionPrice = mentorshipSessionPrice(mentorship, orgPayment);
   // A CREDIT_POOL draws its credit per session as sessions are booked; a
@@ -131,6 +144,9 @@ export async function recordMentorshipAllocationCap(
       learnerUserId,
     });
   } catch (error) {
+    if (error instanceof WalletInsufficientFundsError) {
+      throw organisationPaymentRefusal();
+    }
     if (!isLimitReached(error)) throw error;
     // What is left of the limit itself, whatever the programme does past it.
     const fit = sessionsWithinLimit(
@@ -151,6 +167,14 @@ const isLimitReached = (error: unknown): boolean =>
     "code" in error &&
     error.code === "PROGRAM_CAP_EXHAUSTED");
 
+/** What the expert reads when the organisation's wallet cannot pay for a session past the limit. It names no amount. */
+const organisationPaymentRefusal = () =>
+  new BookingRuleError(
+    "ORGANISATION_PAYMENT_FAILED",
+    "Nothing was saved. The payment for this session from the learner's organisation did not go through. Try again later, or ask the learner to contact their organisation.",
+    402,
+  );
+
 /** What the expert reads. It names no amount or count, which are the organisation's. */
 function organisationLimitRefusal(
   periodEnd: Date,
@@ -167,48 +191,62 @@ function organisationLimitRefusal(
 }
 
 /**
- * Re-allocation deletes counted occurrences and recreates them with fresh ids.
- * Stale tracked ids (no longer live) are substituted 1:1 by incoming ids
- * without a debit, and sessions removed for good give their engagement back
- * through the ledger-derived reversal. Returns the ids still to debit.
+ * A new session takes the use of a counted one that no longer stands on the plan, with no debit and no charge: its row
+ * was deleted by a move, or the session went back to the plan (dropped, returned, missed or lost), which is when the
+ * allocator lets another be placed (`holdsPlanWeek`). A use a refund gave back is not taken again. One nothing
+ * replaces keeps its use and its charge until the plan closes (`settleGivenBackSessions`). Returns the ids to debit.
  */
 async function substituteReplacedSessions(
   tx: Tx,
   params: {
     existingUtil: { id: string; appointmentIds: string[] } | null;
-    liveOccurrenceIds: string[];
+    occurrences: (EntitlementOccurrence & { id: string })[];
     newOccurrenceIds: string[];
     paymentId: string;
   },
 ): Promise<string[]> {
-  const tracked = params.existingUtil?.appointmentIds ?? [];
+  const { existingUtil, occurrences } = params;
+  const tracked = existingUtil?.appointmentIds ?? [];
   const alreadyTracked = new Set(tracked);
   const incoming = params.newOccurrenceIds.filter(
     (id) => !alreadyTracked.has(id),
   );
-  const liveIds = new Set(params.liveOccurrenceIds);
-  const staleCount = tracked.filter((id) => !liveIds.has(id)).length;
-  if (!params.existingUtil || staleCount === 0) return incoming;
+  const present = new Set(occurrences.map((o) => o.id));
+  const standing = new Set(occurrences.filter(holdsPlanWeek).map((o) => o.id));
+  const deleted = tracked.filter((id) => !present.has(id));
+  const backOnPlan = tracked.filter(
+    (id) => present.has(id) && !standing.has(id),
+  );
+  const gone = deleted.length + backOnPlan.length;
+  if (!existingUtil || incoming.length === 0 || gone === 0) {
+    return incoming;
+  }
 
-  const substituted = incoming.slice(0, staleCount);
-  const replacements = [...substituted];
+  const moved = deleted.slice(0, incoming.length);
+  const stillStanding = tracked.length - gone;
+  const freeUses =
+    backOnPlan.length === 0
+      ? 0
+      : (await standingUses(tx, params.paymentId)) -
+        stillStanding -
+        moved.length;
+  const replaced = new Set([
+    ...moved,
+    ...backOnPlan.slice(
+      0,
+      Math.max(0, Math.min(freeUses, incoming.length - moved.length)),
+    ),
+  ]);
+  const replacements = incoming.slice(0, replaced.size);
   // Each stands where the session it replaces stood, so a batch's sessions stay together in the list.
   const kept = tracked.flatMap((id) =>
-    liveIds.has(id) ? [id] : replacements.splice(0, 1),
+    replaced.has(id) ? replacements.splice(0, 1) : [id],
   );
   await tx.bookingUtilization.update({
-    where: { id: params.existingUtil.id },
+    where: { id: existingUtil.id },
     data: { appointmentIds: kept },
   });
-  const netRemoved = staleCount - substituted.length;
-  if (netRemoved > 0) {
-    await reverseBookingUtilization(tx, {
-      paymentId: params.paymentId,
-      engagementsToReverse: netRemoved,
-      reason: "Mentorship sessions removed during re-allocation",
-    });
-  }
-  return incoming.slice(staleCount);
+  return incoming.slice(replaced.size);
 }
 
 interface MentorshipSessionPrice {

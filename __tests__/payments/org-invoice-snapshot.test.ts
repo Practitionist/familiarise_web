@@ -91,6 +91,7 @@ const tx = vi.hoisted(() => ({
     updateMany: invoiceUpdateMany,
   },
   invoiceLineItem: { findMany: vi.fn(async () => []) },
+  creditNote: { findMany: vi.fn(async () => []) },
 }));
 const dueSub = {
   id: "sub-1",

@@ -1,14 +1,16 @@
 /**
  * The staff refund limits on a decision about one session: refused before anything changes, and reserved on the door's
- * audit row at what the decision can refund, whenever a job sends it. ADMIN is neither priced nor held.
+ * audit row at what the decision can refund, whenever a job sends it, and the pay a corrected ruling moves. ADMIN is neither priced nor held.
  */
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import {
   assertBoundedRefund,
   lockStaffRefunds,
+  type RefundCharge,
 } from "@/lib/support/money-policy";
 import {
   AppointmentBusyError,
@@ -17,7 +19,7 @@ import {
 import type { OnRollback, OpsActor, RecordOpsIntent } from "./ops-action-log";
 import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal } from "./ops-refusal-error";
-import { sessionRefundCharges } from "./session-refund-charges";
+import { sessionLimitCharges } from "./session-refund-charges";
 import {
   inDecisionWords,
   moneyActorOf,
@@ -80,28 +82,61 @@ async function releasingRefusal(error: unknown): Promise<OpsRefusal | null> {
   return new OpsRefusal(code, message, answer.status, detail, freed);
 }
 
-/** Runs a gateway door's session decision inside the staff refund limits; `release` runs after its audit row is final. */
+const inOneOrder = (charges: readonly RefundCharge[]) =>
+  charges
+    .map((c) => `${c.paymentId}:${c.newPaise}:${c.priorPaise}`)
+    .sort((a, b) => a.localeCompare(b))
+    .join();
+
+/** Refuses a decision that would no longer move exactly what the limit judged, more or less. */
+async function assertPriceUnchanged(
+  tx: Tx,
+  { occurrenceId, decision }: DecidedSession,
+  judged: readonly RefundCharge[],
+): Promise<void> {
+  const { limited } = await sessionLimitCharges(tx, occurrenceId, decision);
+  if (inOneOrder(limited) === inOneOrder(judged)) return;
+  throw new OpsRefusal(
+    "DECISION_PRICE_CHANGED",
+    "What this decision would refund or pay changed since it was checked. Nothing was changed. Open the session again to see it as it is now.",
+  );
+}
+
+/**
+ * Runs a gateway door's session decision inside the staff refund limits; `release` runs after its audit row is final.
+ * `decide` must ask `assertInTx`, given for STAFF alone, under its transaction's locks and before it writes.
+ */
 export async function decideWithinStaffLimit<T>(
   door: { actor: OpsActor; recordIntent: RecordOpsIntent },
   session: DecidedSession,
-  decide: () => Promise<T>,
+  decide: (assertInTx?: (tx: Tx) => Promise<void>) => Promise<T>,
 ): Promise<{ result: T; release?: () => Promise<void> }> {
   if (!isHeld(door.actor, session)) return { result: await decide() };
-  const { release } = await reserveStaffRefund(
+  const { charges, release } = await reserveStaffRefund(
     {
       actor: decidingActor(door.actor, session),
       bookingRef: await bookingRefOf(prisma, session.occurrenceId),
       recordIntent: door.recordIntent,
     },
     () =>
-      prisma.$transaction((tx) =>
-        sessionRefundCharges(tx, session.occurrenceId, session.decision),
+      prisma.$transaction(
+        async (tx) =>
+          (
+            await sessionLimitCharges(
+              tx,
+              session.occurrenceId,
+              session.decision,
+            )
+          ).limited,
       ),
   ).catch((error: unknown) => {
     throw inDecisionWords(error);
   });
   try {
-    return { result: await decide(), release };
+    const result = await decide((tx) =>
+      assertPriceUnchanged(tx, session, charges),
+    );
+    return { result, release };
   } catch (error) {
     const refusal = await releasingRefusal(error);
     if (!refusal) throw error;
@@ -126,7 +161,7 @@ export async function holdSessionDecision(
     await bookingRefOf(tx, session.occurrenceId),
   );
   door.onRollback(release);
-  const charges = await sessionRefundCharges(
+  const { limited: charges } = await sessionLimitCharges(
     tx,
     session.occurrenceId,
     session.decision,
@@ -144,7 +179,7 @@ export async function previewSessionDecision(
 ): Promise<{ refundPaise: number; refusal: string | null }> {
   try {
     return await prisma.$transaction(async (tx) => {
-      const charges = await sessionRefundCharges(
+      const { refunds, limited } = await sessionLimitCharges(
         tx,
         session.occurrenceId,
         session.decision,
@@ -152,7 +187,7 @@ export async function previewSessionDecision(
       const refusal = await assertBoundedRefund(
         tx,
         decidingActor(actor, session),
-        charges,
+        limited,
       ).then(
         () => null,
         (error: unknown) => {
@@ -161,11 +196,14 @@ export async function previewSessionDecision(
           throw refused;
         },
       );
-      return { refundPaise: refundTotalPaise(charges), refusal };
+      return { refundPaise: refundTotalPaise(refunds), refusal };
     });
   } catch (error) {
-    // A seat with no record of what it bought: the door refuses the same way.
-    if (error instanceof BookingRuleError) {
+    // A seat with no record of what it bought, or pay still on its way to the bank: the door refuses the same way.
+    if (
+      error instanceof BookingRuleError ||
+      error instanceof SessionPayInFlightError
+    ) {
       return { refundPaise: 0, refusal: error.message };
     }
     throw error;

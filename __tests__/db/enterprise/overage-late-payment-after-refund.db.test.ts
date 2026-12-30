@@ -114,11 +114,13 @@ async function restoredSeat(rail: Rail): Promise<Seat> {
   return seat;
 }
 
+/** Goodwill, which leaves the member's charge as it is. */
 const refundSeat = (seat: Seat, amountPaise: number) =>
   refundBookingPayment({
     paymentId: seat.parentId,
     amountPaise,
-    reason: "the learner left",
+    purpose: "GOODWILL",
+    reason: "to say sorry",
   });
 
 /** Everything the late payment must leave alone once it is refused. */
@@ -219,7 +221,7 @@ async function expectReturned(
   ).toBe(true);
 }
 
-describe("₹600 paid late on a ₹3,000 seat with ₹2,800 refunded", () => {
+describe("₹600 paid late on a ₹3,000 seat with ₹2,800 of goodwill", () => {
   it.each(RAILS)(
     "goes back in full, once, and leaves the booking as it was (%s)",
     async (rail) => {

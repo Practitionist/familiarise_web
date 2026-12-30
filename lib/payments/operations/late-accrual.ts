@@ -18,12 +18,14 @@ import { holdPaymentEarnings } from "@/lib/payments/payouts/payment-hold";
 import { stampTrialEarningsOnCancel } from "@/lib/trials/cancellation";
 import { stampTrialEarningsHold } from "@/lib/trials/earnings-hold";
 import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
+import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
 import { sharesAfterRefund } from "./goodwill-cost";
 import { handTopUpCopy } from "./refund-owed";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 
 const SALE_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
+  appointment: { select: { mentorshipId: true } },
   refunds: {
     where: { status: "SUCCEEDED", cascadedAt: { not: null }, deletedAt: null },
     orderBy: [{ cascadedAt: "asc" }, { id: "asc" }],
@@ -90,6 +92,9 @@ async function takeRefundFromShares(
       key: refund.id,
       amountPaise: appliedPaise,
       reason: refund.reason ?? "Refund settled before the earnings",
+      byValue: sale.appointment?.mentorshipId
+        ? await saleByValue(tx, sale)
+        : null,
     },
   );
   const discountBackPaise =

@@ -21,7 +21,11 @@ import { FilterBar, type FilterOption } from "@/components/dashboard/FilterBar";
 import { Button } from "@/components/ui/button";
 import type { InvoiceScope } from "@/lib/backoffice/invoice-list-filters";
 import { readListMonth } from "@/lib/backoffice/list-date-range";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import { longDay } from "@/lib/dashboard/org-commerce/days";
+import {
+  formatCurrencyAmount,
+  formatCurrencyAmountDroppingZeroFraction,
+} from "@/utils/formatting";
 
 export const INVOICES_ENDPOINT = "/api/admin/invoices";
 export const INVOICE_FILTER_KEYS = ["status", "month"] as const;
@@ -55,9 +59,11 @@ interface StatedAmounts {
 }
 
 /** What the invoice is made of, as stored on it: nothing here adds or derives a figure. */
-export function AmountsLine({ invoice }: Readonly<{ invoice: StatedAmounts }>) {
-  const money = (paise: number) =>
-    formatCurrencyAmountDroppingZeroFraction(paise, invoice.currency);
+export function AmountsLine({
+  invoice,
+  format = formatCurrencyAmountDroppingZeroFraction,
+}: Readonly<{ invoice: StatedAmounts; format?: typeof formatCurrencyAmount }>) {
+  const money = (paise: number) => format(paise, invoice.currency);
   const taxes: [string, number][] = [
     ["CGST", invoice.cgstPaise],
     ["SGST", invoice.sgstPaise],
@@ -71,6 +77,42 @@ export function AmountsLine({ invoice }: Readonly<{ invoice: StatedAmounts }>) {
         ? " · no GST"
         : charged.map(([name, paise]) => ` · ${name} ${money(paise)}`)}
     </span>
+  );
+}
+
+/** What earlier invoices' credit paid of it and which they were, and what of its own credit was sent back; nothing when neither. */
+export function CreditLines({
+  taken,
+  sent,
+}: Readonly<{
+  taken: { invoiceNumber: string; amountPaise: number }[];
+  sent: { amountPaise: number; reference: string; sentOn: string }[];
+}>) {
+  return (
+    <>
+      {taken.length > 0 && (
+        <span className="block tabular-nums">
+          Credit from earlier invoices:{" "}
+          {taken
+            .map(
+              (use) =>
+                `${formatCurrencyAmount(use.amountPaise, "INR")} from ${use.invoiceNumber}`,
+            )
+            .join(", ")}
+        </span>
+      )}
+      {sent.length > 0 && (
+        <span className="block tabular-nums">
+          Credit sent back by bank transfer:{" "}
+          {sent
+            .map(
+              (s) =>
+                `${formatCurrencyAmount(s.amountPaise, "INR")} on ${longDay(s.sentOn)}, reference ${s.reference}`,
+            )
+            .join("; ")}
+        </span>
+      )}
+    </>
   );
 }
 

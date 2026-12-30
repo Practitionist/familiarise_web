@@ -27,7 +27,12 @@ import {
   type AccountRef,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import { reopenInvoiceTx } from "@/lib/payments/billing/org-invoice-settlement";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import { payReopenedWithCredit } from "@/lib/payments/billing/invoice-credit";
+import {
+  reopenInvoiceTx,
+  type SettledOrgInvoice,
+} from "@/lib/payments/billing/org-invoice-settlement";
 import { requireGatewayCurrency } from "@/lib/payments/validation/currency-guards";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -82,7 +87,12 @@ const RECEIPT_DISPUTE_SELECT = {
   amountPaise: true,
   deductedAmountPaise: true,
   organizationId: true,
-  organization: { select: { name: true } },
+  organization: {
+    select: {
+      name: true,
+      billingAccount: { select: { fundingSource: true } },
+    },
+  },
   walletTopUp: {
     select: {
       id: true,
@@ -496,6 +506,8 @@ async function settleReceiptVerdictTx(
       { stage: "LOST", ...lost },
       notices,
     );
+    notices.bells.push(...(lost.settled?.bells ?? []));
+    notices.emails.push(...(lost.settled?.emails ?? []));
   }
 }
 
@@ -523,8 +535,10 @@ export interface BookedLoss {
   appliedPaise: number;
   /** What left the wallet at once. */
   fromWalletPaise: number;
-  /** What the organisation owes for it now. */
+  /** What the organisation owes for it now: for an invoice, all that is left to pay on it. */
   owedPaise: number;
+  /** Set when credit of other invoices paid the reopened invoice at once. */
+  settled?: SettledOrgInvoice | null;
 }
 
 function bookLoss(
@@ -653,8 +667,9 @@ async function loseInvoicePayment(
     figurePaise,
     receipt.amountPaise - receipt.returnedPaise,
   );
-  const booked = { appliedPaise, fromWalletPaise: 0, owedPaise: appliedPaise };
-  if (appliedPaise === 0) return booked;
+  if (appliedPaise === 0) {
+    return { appliedPaise, fromWalletPaise: 0, owedPaise: 0 };
+  }
   mustMoveOne(
     await tx.organizationInvoiceReceipt.updateMany({
       where: { id: receipt.id, returnedPaise: receipt.returnedPaise },
@@ -678,23 +693,28 @@ async function loseInvoicePayment(
       invoiceId: receipt.invoiceId,
     },
   );
-  await reopenInvoiceTx(tx, receipt.invoiceId);
+  const { invoiceId } = receipt;
+  const settled = (await reopenInvoiceTx(tx, invoiceId))
+    ? await payReopenedWithCredit(tx, { organizationId, invoiceId })
+    : null;
+  const owedPaise = await invoiceOutstandingPaise(tx, invoiceId);
   await tx.orgAuditLog.create({
     data: {
       organizationId,
       actorOrgMembershipId: null,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_PAYMENT_TAKEN_BACK,
-      description: `The bank took back ${inr(appliedPaise)} paid for invoice ${receipt.invoice.invoiceNumber}, so it is due again`,
+      description: `The bank took back ${inr(appliedPaise)} paid for invoice ${receipt.invoice.invoiceNumber}, ${owedPaise > 0 ? "so it is due again" : "and the organisation's credit covers it"}`,
       details: {
         disputeId: dispute.disputeId,
         invoiceId: receipt.invoiceId,
         invoiceReceiptId: receipt.id,
         appliedPaise,
+        owedPaise,
       },
     },
   });
-  return booked;
+  return { appliedPaise, fromWalletPaise: 0, owedPaise, settled };
 }
 
 /** `Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING`: money we held for the payer went back to them through the bank. */
