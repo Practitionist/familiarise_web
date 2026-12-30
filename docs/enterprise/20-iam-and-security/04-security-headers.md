@@ -58,27 +58,28 @@ Switching enforcement on and rolling it back are in the [CSP runbook](../50-oper
 
 These are the hosts the code allows today; `next.config.mjs` is the source. In the table, "Stream" means `*.stream-io-api.com`, `*.stream-io-video.com` and `*.stream-io-cdn.com`, and "R2" means `*.r2.cloudflarestorage.com`.
 
-| Directive         | Allowed                                                                                                                                                             |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `default-src`     | `'self'`                                                                                                                                                            |
-| `script-src`      | `'self' 'unsafe-inline' 'unsafe-eval'`, `checkout.razorpay.com`, `*.sentry.io`, `*.getstream.io`, `*.supabase.co`, `challenges.cloudflare.com`                      |
-| `connect-src`     | `'self'`, `*.getstream.io` (HTTPS and WSS), Stream (HTTPS; WSS except the CDN), `*.supabase.co`, R2, `api.razorpay.com`, `*.sentry.io`, `*.novu.co` (HTTPS and WSS) |
-| `img-src`         | `'self' data: https: blob:`                                                                                                                                         |
-| `media-src`       | `'self' blob:`, `*.getstream.io`, `*.stream-io-cdn.com`, `*.stream-io-api.com`, `*.supabase.co`, R2                                                                 |
-| `style-src`       | `'self' 'unsafe-inline'`                                                                                                                                            |
-| `frame-src`       | `'self' blob:`, `*.supabase.co`, `checkout.razorpay.com`, `api.razorpay.com`, `app.netlify.com`, `challenges.cloudflare.com`                                        |
-| `font-src`        | `'self' data:`                                                                                                                                                      |
-| `frame-ancestors` | `'none'`                                                                                                                                                            |
-| `object-src`      | `'none'`                                                                                                                                                            |
-| `base-uri`        | `'self'`                                                                                                                                                            |
-| `form-action`     | `'self'`                                                                                                                                                            |
-| `report-uri`      | The Sentry URL, enforced builds only                                                                                                                                |
-| `report-to`       | `csp-endpoint`, enforced builds only                                                                                                                                |
+| Directive         | Allowed                                                                                                                                                                                        |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `default-src`     | `'self'`                                                                                                                                                                                       |
+| `script-src`      | `'self' 'unsafe-inline' 'unsafe-eval'`, `checkout.razorpay.com`, `*.sentry.io`, `*.getstream.io`, `*.supabase.co`, `challenges.cloudflare.com`                                                 |
+| `connect-src`     | `'self'`, `*.getstream.io` (HTTPS and WSS), Stream (HTTPS; WSS except the CDN), `*.supabase.co`, R2, `api.razorpay.com`, `lumberjack.razorpay.com`, `*.sentry.io`, `*.novu.co` (HTTPS and WSS) |
+| `img-src`         | `'self' data: https: blob:`                                                                                                                                                                    |
+| `media-src`       | `'self' blob:`, `*.getstream.io`, `*.stream-io-cdn.com`, `*.stream-io-api.com`, `*.supabase.co`, R2                                                                                            |
+| `style-src`       | `'self' 'unsafe-inline'`                                                                                                                                                                       |
+| `frame-src`       | `'self' blob:`, `*.supabase.co`, `checkout.razorpay.com`, `api.razorpay.com`, `app.netlify.com`, `challenges.cloudflare.com`                                                                   |
+| `font-src`        | `'self' data:`                                                                                                                                                                                 |
+| `frame-ancestors` | `'none'`                                                                                                                                                                                       |
+| `object-src`      | `'none'`                                                                                                                                                                                       |
+| `base-uri`        | `'self'`                                                                                                                                                                                       |
+| `form-action`     | `'self'`                                                                                                                                                                                       |
+| `report-uri`      | The Sentry URL, enforced builds only                                                                                                                                                           |
+| `report-to`       | `csp-endpoint`, enforced builds only                                                                                                                                                           |
 
 Reasons that are not obvious from the list:
 
 - **Stream does not run on `getstream.io`.** That is its website. REST and both websockets use `stream-io-api.com`, the client picks a media server through `stream-io-video.com`, and recordings and chat attachments come from `stream-io-cdn.com`. No wildcard spans the others. Confirm a new Stream host against a browser network log, not the vendor's documentation. `getstream.io` stays for some static files.
 - **Razorpay serves its checkout frame from `api.razorpay.com`** as well as `checkout.razorpay.com`. Checkout is the riskiest path: a missing `frame-src` or `script-src` entry breaks payments.
+- **Razorpay's checkout script posts its logs to `lumberjack.razorpay.com`** from our page. Left out, an enforced policy would block that call and send Sentry a report each time a checkout opens.
 - **Resend and Upstash are absent** because only the server calls them, and the policy binds the browser.
 - **`'unsafe-eval'` stays.** Stream's background-filter and noise-cancellation add-ons would need it, and it adds little beside `'unsafe-inline'`, which Next.js's inline runtime chunks still require.
 - **`worker-src` is absent** because nothing constructs a worker. Those add-ons would need it (`blob:` and `wasm-unsafe-eval`), and it falls back to `default-src` until then.
