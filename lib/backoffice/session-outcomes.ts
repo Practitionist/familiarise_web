@@ -92,11 +92,8 @@ import {
 } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
-import {
-  isOwedInFull,
-  lateOutageShortfall,
-  readPlanClose,
-} from "@/lib/booking/late-outage";
+import { lateOutageShortfall } from "@/lib/booking/late-outage";
+import { isOwedInFull, readPlanClose } from "@/lib/booking/plan-cancel-quote";
 import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {

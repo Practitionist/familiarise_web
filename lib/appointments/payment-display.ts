@@ -273,10 +273,35 @@ export interface RefundRailAmounts {
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions?: number;
   outageRefundPaise?: number;
+  /** Beside the estimate: a member's own extra charge, back to their card, or no longer asked. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
 }
 
-/** The part of a quoted refund that is for sessions a platform problem took; empty when there is none. */
-export function outageRefundLine(
+/** What a quoted refund says beside its amount: the part for sessions a platform problem took, and what a member's own charge gives back. */
+export function refundDetailLines(
+  quote: Pick<
+    RefundRailAmounts,
+    | "outageSessions"
+    | "outageRefundPaise"
+    | "memberRefundPaise"
+    | "memberCancelledPaise"
+    | "currency"
+  >,
+): string {
+  const { memberRefundPaise = 0, memberCancelledPaise = 0, currency } = quote;
+  const paidBack =
+    memberRefundPaise > 0
+      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} the learner paid for a session past their programme's limit also goes back to their card.`
+      : "";
+  const cancelled =
+    memberCancelledPaise > 0
+      ? ` The learner no longer has to pay ${formatCurrencyAmount(memberCancelledPaise, currency)} for a session past their programme's limit.`
+      : "";
+  return `${outageRefundLine(quote)}${paidBack}${cancelled}`;
+}
+
+function outageRefundLine(
   quote: Pick<
     RefundRailAmounts,
     "outageSessions" | "outageRefundPaise" | "currency"
@@ -372,8 +397,8 @@ export function refundRailLine(
     ? LESS_EARLIER_REFUNDS
     : `(${amounts.refundPct}%${base})`;
   return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;
+    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${amounts.memberRefundPaise ? "" : "; nothing was charged to you"}.${refundDetailLines(amounts)}`
+    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${refundDetailLines(amounts)}`;
 }
 
 /**

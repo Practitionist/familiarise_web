@@ -2,7 +2,7 @@
  * What a member gets back of an extra charge of theirs: money they paid is owed back on that payment, and what they
  * have not paid is no longer asked. A base their unpaid charge had moved to the organisation comes back off it.
  */
-import type { OverageChargeStatus } from "@prisma/client";
+import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -128,11 +128,7 @@ export async function returnMemberShares(
 ): Promise<void> {
   if (refund.afterPaise >= refund.beforePaise) return;
   const charges = await tx.overageEvent.findMany({
-    where: {
-      overageBehavior: "CHARGE_MEMBER",
-      chargeStatus: { in: ["PENDING", "FAILED", "CHARGED"] },
-      bookingUtilization: { paymentId: parentPaymentId },
-    },
+    where: ownCharges(parentPaymentId),
     orderBy: { id: "asc" },
     select: splitChargeSelect,
   });
@@ -143,6 +139,55 @@ export async function returnMemberShares(
     await returnMemberCharge(tx, parentPaymentId, charge, removed, "REFUNDED");
   }
 }
+
+/** What {@link returnMemberShares}, or the refund of everything, would give back of the member's charges, writing nothing. */
+export async function quoteMemberShares(
+  tx: Pick<Tx, "overageEvent">,
+  parentPaymentId: string,
+  refund: { beforePaise: number; afterPaise: number },
+): Promise<{ refundPaise: number; cancelledPaise: number }> {
+  const quote = { refundPaise: 0, cancelledPaise: 0 };
+  if (refund.afterPaise >= refund.beforePaise) return quote;
+  const charges = await tx.overageEvent.findMany({
+    relationLoadStrategy: "join",
+    where: ownCharges(parentPaymentId),
+    select: {
+      basePaise: true,
+      surchargePaise: true,
+      marginalPaise: true,
+      chargeStatus: true,
+      payment: { select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT } },
+    },
+  });
+  for (const { payment, ...charge } of charges) {
+    const { basePaise, surchargePaise, marginalPaise } = charge;
+    const part = [
+      basePaise,
+      surchargePaise,
+      marginalPaise - basePaise - surchargePaise,
+    ].reduce((sum, paise) => sum + refundedPartPaise(paise, refund), 0);
+    if (charge.chargeStatus !== "CHARGED") quote.cancelledPaise += part;
+    else if (payment) {
+      quote.refundPaise += Math.max(
+        0,
+        Math.min(
+          part,
+          refundableBalancePaise(payment.amountPaise, payment) -
+            (marginalPaise - part),
+        ),
+      );
+    }
+  }
+  return quote;
+}
+
+/** A member's charges that still stand on a booking, paid or not. */
+const ownCharges = (parentPaymentId: string) =>
+  ({
+    overageBehavior: "CHARGE_MEMBER",
+    chargeStatus: { in: ["PENDING", "FAILED", "CHARGED"] },
+    bookingUtilization: { paymentId: parentPaymentId },
+  }) satisfies Prisma.OverageEventWhereInput;
 
 /** The charges a booking's member has not paid, which its refund in full cancels: read before it, told after it. */
 export const unpaidMemberCharges = (tx: Tx, parentPaymentId: string) =>

@@ -26,6 +26,9 @@ export const RefundQuoteChangedSchema = z.object({
   /** Plan sessions a platform problem took and their part of `refundPaise`, as the preview names them. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** What goes back to the member's own card for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise: z.number().optional(),
+  memberCancelledPaise: z.number().optional(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
 
@@ -159,6 +162,9 @@ const CancelRefundQuoteSchema = z.object({
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** What goes back to the member's own card for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise: z.number().optional(),
+  memberCancelledPaise: z.number().optional(),
   /** Plan sessions that have ended and wait for their result: no part of the estimate, settled by that result. */
   sessionsAwaitingResult: z.number().optional(),
 });

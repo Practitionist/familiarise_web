@@ -71,7 +71,7 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
-import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
+import { recordPlanCancelQuote } from "@/lib/booking/plan-cancel-quote";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import {
   coverWithGoodwill,
@@ -1860,6 +1860,8 @@ export async function POST(
           sessionsAwaitingResult: error.sessionsAwaitingResult,
           outageSessions: error.quote.outage.sessions,
           outageRefundPaise: error.quote.outage.paise,
+          memberRefundPaise: error.quote.member.refundPaise,
+          memberCancelledPaise: error.quote.member.cancelledPaise,
         },
         { status: error.httpStatus },
       );

@@ -26,11 +26,8 @@ import {
   lateNoShowRefundPaise,
   lateSessionShare,
 } from "@/lib/booking/plan-late-no-show-refund";
-import {
-  isOwedInFull,
-  lateOutageRefunds,
-  readPlanClose,
-} from "@/lib/booking/late-outage";
+import { lateOutageRefunds } from "@/lib/booking/late-outage";
+import { isOwedInFull, readPlanClose } from "@/lib/booking/plan-cancel-quote";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,

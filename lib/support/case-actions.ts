@@ -65,10 +65,10 @@ import {
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
 import { deliveringPartiesByAppointment } from "./evidence-parties";
 import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
+import { sessionCountShares } from "@/lib/payments/billing/plan-payers-read";
 import {
   planRefundBasis,
   removePlanSessions,
-  sessionCountShares,
   takenOffByName,
   restorePlanSessions,
   type PlanSessionsChange,

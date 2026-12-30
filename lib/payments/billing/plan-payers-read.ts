@@ -2,7 +2,12 @@
 import type { Prisma } from "@prisma/client";
 
 import { mentorshipSessionPrice } from "@/lib/booking/allocation/commit/mentorship-cap";
-import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
+import {
+  holdsPlanWeek,
+  sessionShareOf,
+  sessionsTotalOf,
+} from "@/lib/booking/entitlement";
+import type { SessionReading } from "@/lib/booking/plan-cancel-quote";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import { ORG_CHARGE_OFF_BOOKING_KEY_PREFIX } from "@/lib/labels/money-labels";
 import {
@@ -14,7 +19,6 @@ import {
   givenBackWhileRunning,
   type MeteredBooking,
   readMeteredBooking,
-  type SessionReading,
   unheldOf,
 } from "@/lib/payments/billing/kept-sessions";
 import {
@@ -404,6 +408,24 @@ export async function planPricing(
           : [],
       ),
   };
+}
+
+/** What refunding one session of the plan comes to, then two, up to all that can come off it: to its payment, and to a member who paid for an extra one. */
+export async function sessionCountShares(
+  tx: Tx,
+  payment: { id: string; amountPaise: number; organizationId: string | null },
+  { sessionsTotal, removable }: { sessionsTotal: number; removable: number },
+): Promise<{ paise: number; memberPaise: number }[]> {
+  const pricing = await planPricing(tx, payment);
+  return Array.from({ length: removable }, (_, i) => {
+    const beside = pricing.takingOff(i + 1);
+    return {
+      paise:
+        sessionShareOf(pricing.salePaise, i + 1, sessionsTotal) +
+        beside.adjustPaise,
+      memberPaise: beside.memberParts.reduce((sum, part) => sum + part, 0),
+    };
+  });
 }
 
 /** How a sale with extra sessions is measured on the shares, the GST and the discount: by its sessions, not by one payer's part. */

@@ -35,114 +35,30 @@ import { HOUR_MS } from "../booking/harness";
 import { sweepOwed } from "../booking/harness-ban";
 import { sessionUser } from "../booking/harness-session";
 import {
+  asked,
+  BASE,
+  bells,
+  booked,
+  type Charge,
+  CLOSES,
+  payHolds,
+  planOf,
+  refundsOf,
+  retry,
+  side,
+  STATES,
+  withCharge,
+} from "./harness-member-plan";
+import {
   allFindingsOf,
   bill,
   fail,
   notesOn,
   pay,
   refund,
-  retry as retryAs,
 } from "./harness-member-charge";
 
 runAsRegisteredPlatform();
-
-const PRICE = 4 * SESSION;
-const BASE = 300_000;
-
-type Funding = "LICENSE" | "INVOICE" | "WALLET";
-type Charge = Awaited<ReturnType<typeof withCharge>>;
-
-/** The plan and its member's one charge, for the sessions past `cap`. */
-async function withCharge(plan: Live) {
-  const { id: eventId, paymentId } = await prisma.overageEvent.findFirstOrThrow(
-    {
-      where: { bookingUtilization: { paymentId: plan.parentId } },
-      orderBy: { createdAt: "asc" },
-      select: { id: true, paymentId: true },
-    },
-  );
-  return { ...plan, eventId, planId: plan.eventId, sideId: paymentId! };
-}
-const booked = async (
-  funding: Funding,
-  options: Omit<Parameters<typeof scheduled>[1], "terms"> = {},
-) =>
-  withCharge(
-    await scheduled(funding, {
-      cap: 3,
-      terms: { overageBehavior: "CHARGE_MEMBER" },
-      ...options,
-    }),
-  );
-/** `withCharge` names the charge `eventId`, so the harness gets the mentorship's back. */
-const planOf = (charge: Charge): Live => ({
-  ...charge,
-  eventId: charge.planId,
-});
-
-const side = async ({ sideId }: Pick<Charge, "sideId">) => {
-  const row = await prisma.payment.findUniqueOrThrow({
-    where: { id: sideId },
-    select: {
-      amountPaise: true,
-      paymentStatus: true,
-      paymentIntent: true,
-      ...REFUNDABLE_BALANCE_SELECT,
-    },
-  });
-  return {
-    status: row.paymentStatus,
-    intent: row.paymentIntent,
-    amount: row.amountPaise,
-    back: row.amountPaise - refundableBalancePaise(row.amountPaise, row),
-  };
-};
-const refundsOf = ({ sideId }: Pick<Charge, "sideId">) =>
-  prisma.refund.count({ where: { paymentId: sideId } });
-
-/** The member opens a new order for the charge. */
-const retry = async (c: Charge) => {
-  sessionUser.current = { id: c.userId };
-  await retryAs(c);
-};
-
-/** What the member's page of extra charges still asks. */
-async function asked({ userId }: Pick<Charge, "userId">) {
-  sessionUser.current = { id: userId };
-  const res = await chargesPage();
-  const { charges } = await res.json();
-  return charges.map((c: { amountPaise: number }) => c.amountPaise);
-}
-/** The notices that the charge is no longer asked. */
-const bells = ({ eventId, userId }: Pick<Charge, "eventId" | "userId">) =>
-  prisma.notificationOutbox.findMany({
-    where: {
-      workflowId: "general-announcement",
-      entityRef: `overage:${eventId}`,
-      recipients: { has: userId },
-    },
-    select: { id: true },
-  });
-
-/** Every hold on the expert's pay for the plan that still stands because of the member's charge. */
-const payHolds = ({ parentId }: Pick<Charge, "parentId">) =>
-  prisma.earningsHold.count({
-    where: { reason: "OVERAGE", sourceRef: parentId, releasedAt: null },
-  });
-
-const STATES = {
-  paid: (c: Charge) => pay(c, EXTRA),
-  unpaid: async () => undefined,
-  lapsed: async (c: Charge) => {
-    await retry(c);
-    await fail(c);
-  },
-} as const;
-const CLOSES = {
-  "the learner cancels": (p: Live) => cancelPlan(p, "learner"),
-  "the expert cancels": (p: Live) => cancelPlan(p, "expert"),
-  "the plan ends": endPlan,
-} as const;
 
 /** What the sponsor bears: the three sessions held, whoever was to pay the fourth and whatever they did. */
 const SPONSOR_LEFT = 3 * SESSION;

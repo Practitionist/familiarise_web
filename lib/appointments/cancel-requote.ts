@@ -106,6 +106,12 @@ export function applyRefundRequote(
                   outageSessions: requote.outageSessions,
                   outageRefundPaise: requote.outageRefundPaise,
                 }),
+            ...(requote.memberRefundPaise === undefined
+              ? {}
+              : {
+                  memberRefundPaise: requote.memberRefundPaise,
+                  memberCancelledPaise: requote.memberCancelledPaise,
+                }),
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
           }

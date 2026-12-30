@@ -8,8 +8,9 @@ import { isDelivered } from "@/lib/booking/class-series";
 import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
   isRuledOwedInFull,
+  type SessionReading,
   sessionsCancelledLate,
-} from "@/lib/booking/late-outage";
+} from "@/lib/booking/plan-cancel-quote";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { seatReleasedAt } from "@/lib/booking/seat-history";
 import {
@@ -104,9 +105,6 @@ export interface Kept {
 
 const notRefunded = (sharesBps: readonly number[]): number =>
   sharesBps.reduce((sum, bps) => sum + (10_000 - bps) / 10_000, 0);
-
-/** How a session is read in place of its row: kept by the plan, given back on its terms, or owed in full. */
-export type SessionReading = "held" | "void" | "owed";
 
 /** The counted sessions of a mentorship that were never held, those owed in full first, and how many are. */
 export function unheldOf(

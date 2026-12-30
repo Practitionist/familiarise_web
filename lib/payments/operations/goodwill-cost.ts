@@ -24,6 +24,7 @@ import {
 import { GOODWILL_NAME_PREFIX, sessionMissOf } from "./platform-miss";
 import { returnCoveredOrgCharges } from "./refund";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
+import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
 
 type Taken = Parameters<typeof takenOffPaise>[0];
 type GoodwillPayment = {
@@ -244,6 +245,7 @@ export async function coverWithGoodwill(
         close.key,
         close.lostToPlatformAt,
       ),
+      byValue: await saleByValue(tx, payment),
     },
   );
   // The organisation's own extra charge goes back for that part as well, as it does with any money owed.
@@ -331,6 +333,7 @@ export async function takeSharesOfClose(
       key,
       amountPaise: 0,
       reason: "A session its member paid for was never held",
+      byValue: await saleByValue(tx, payment),
     },
   );
   const shares = shareDebits(payment, appliedByEarning, appliedByOrgEarning);

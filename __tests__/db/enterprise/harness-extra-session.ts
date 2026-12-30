@@ -26,10 +26,10 @@ import { allocate } from "../../../lib/booking/allocation";
 import {
   planRefundBasis,
   removePlanSessions,
-  sessionCountShares,
 } from "../../../lib/booking/plan-refund";
 import { dropSessionToPlan } from "../../../lib/booking/session-drop";
 import { returnSessionToPlan } from "../../../lib/booking/session-return";
+import { sessionCountShares } from "../../../lib/payments/billing/plan-payers-read";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import prisma from "../../../lib/prisma";
 import { settleCancelledSessions } from "../../../scripts/appointments/settle-cancelled-sessions";

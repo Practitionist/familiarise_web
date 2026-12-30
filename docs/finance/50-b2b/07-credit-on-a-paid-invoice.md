@@ -75,7 +75,7 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 | The plan is cancelled                                                   | `CANCELLED`                                    | No: [its use goes back](#what-a-refund-gives-back-of-the-limit) |
 
 - A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
-- Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close credits it](#an-extra-session-never-held-when-the-plan-closes).
+- Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close returns it](#who-has-paid-what-once-a-mentorship-closes).
 - The new session takes the use in the period that counted the old one, whenever it is set.
 - A use that a refund gave back is not taken again. A session that was held never gives its use back that way. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
 
@@ -99,71 +99,35 @@ This is the limit the sponsor organisation (it pays for its members; a hybrid al
 - **A programme with a budget in rupees** follows the money. A ₹3,000.00 session cancelled late and refunded by half gives ₹1,500.00 back, and stays used. One that was held keeps its whole price.
 - A booking that was never paid, or whose payment failed or expired, gives everything back.
 
-## An extra session never held when the plan closes
+## Who has paid what once a mentorship closes
 
-**Decided** 29 December 2026 by the owner. **Enforced by** `settleGivenBackSessions` (`lib/payments/billing/removed-sessions.ts`).
+**Decided** 30 December 2026 by the owner. **Enforced by** `payersShare` (`lib/payments/operations/plan-payers.ts`), which the quote and the settlement both use, and `settleGivenBackSessions` (`lib/payments/billing/removed-sessions.ts`).
 
-When a mentorship closes, the sponsor organisation (the one that pays for its members, `canSponsor`; a hybrid also hosts) gets back all it was charged for the sessions past its limit that were never held and never replaced, except one the learner cancelled too late for a full refund. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
+**Once a mentorship closes, each payer has paid for the sessions held, and for the part not refunded of one the learner cancelled too late, and for nothing else.** The payers are the sponsor organisation (it pays for its members; a hybrid also hosts) and, for a session past its limit, the member when the programme charges the member. The sessions given back come off those extra ones first.
 
-```mermaid
-flowchart TD
-  accTitle: An extra session when its mentorship closes
-  accDescr: A held session, a late cancel and an open verdict keep the charge. Any other is credited to the sponsor in full. A later verdict of an outage or a missed session credits it too.
-  A["The plan closes"] --> B{"Was the extra session held?"}
-  B -->|yes| K["The sponsor keeps paying"]
-  B -->|nobody knows yet| W["The charge waits for the verdict"]
-  W -->|held| K
-  W -->|not held| C["Credited to the sponsor in full"]
-  B -->|no| L{"Cancelled by the learner<br/>too late for a full refund?"}
-  L -->|no| C
-  L -->|yes| E["The expert is paid for it,<br/>so the sponsor keeps paying"]
-  E -->|"later ruled our outage<br/>or missed by the expert"| C
-```
+**Example.** Four sessions of ₹3,000.00 and ₹540.00 GST on a limit of three. The fourth costs a 10 % surcharge and its GST on top, ₹354.00: ₹3,354.00 past the limit. Three are held.
 
-| The extra session                                            | The sponsor     |
-| ------------------------------------------------------------ | --------------- |
-| Held                                                         | Pays ₹3,354.00  |
-| Dropped, given back or lost, and never replaced              | Gets it back    |
-| Cancelled by the learner too late for a full refund          | Pays ₹3,354.00  |
-| The same, but later ruled our outage or missed by the expert | Gets it back    |
-| Waiting for a verdict                                        | Pays until then |
+| Who pays for the fourth                          | It is never held: goes back to the sponsor | To the member                | Cancelled 10 hours before, half refunded | Under 2 hours before |
+| ------------------------------------------------ | ------------------------------------------ | ---------------------------- | ---------------------------------------- | -------------------- |
+| The sponsor, by invoice or wallet                | ₹3,894.00                                  | nothing                      | ₹1,947.00                                | nothing              |
+| The sponsor, by licence                          | ₹3,354.00                                  | nothing                      | ₹1,677.00                                | nothing              |
+| The member, and they paid                        | ₹540.00                                    | ₹3,354.00                    | ₹270.00 and ₹1,677.00                    | nothing              |
+| The member, not paid yet                         | ₹540.00                                    | ₹3,354.00 is no longer asked | ₹270.00, and ₹1,677.00 is still asked    | nothing              |
+| The member, whose charge lapsed onto the sponsor | ₹3,540.00                                  | ₹3,354.00 is no longer asked | ₹1,770.00, and ₹1,677.00 is still asked  | nothing              |
 
-**Example.** Four sessions for ₹12,000.00 on a limit of three: the fourth costs ₹3,000.00, a 10 % surcharge and its GST, ₹3,354.00. Three are held, the expert drops the fourth, and the plan ends. The refund of a quarter returns ₹838.50, and the rest, ₹2,515.50, is credited.
+In the last three rows a sponsor that pays by invoice or wallet ends at ₹10,620.00, three sessions with GST, whatever the member did. A licence sponsor pays ₹0.00 there: its booking shows ₹3,540.00 of ₹14,160.00 given back, and no money moves.
 
-| How the organisation pays                 | What the fourth session added                                      | What goes back when the plan closes, both steps together |
-| ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------- |
-| Licence                                   | ₹3,354.00, a charge of its own                                     | ₹3,354.00 of credit notes, or it leaves the next invoice |
-| Invoice, booking not billed yet or billed | ₹354.00: the ₹3,000.00 is in the price of the plan it already pays | ₹354.00, the same way                                    |
-| Wallet                                    | ₹354.00, for the same reason                                       | ₹354.00 to the wallet (`overage-accrual-off-booking:`)   |
+- **What waits.** A session that ended with no verdict. If it is ruled not held, that ruling's refund returns its part, to whoever paid it. So does a later ruling of our outage or of the expert's absence on a session that was given back late.
+- **A held extra session stays charged in full**, however the extras were booked. Five sessions, limit three, four held: the sponsor keeps paying ₹3,354.00 by licence, or ₹354.00 on top by invoice or wallet, charged together or one by one.
+- **The ₹540.00 is a credit note of GST alone.** The sponsor's line carries the GST of four sessions and the price of three, so it becomes ₹9,000.00 and ₹1,620.00.
+- **The expert's pay, the platform's fee and the GST follow the session**, not one payer's part (`saleByValue`, `lib/payments/billing/plan-payers-read.ts`). Above, the expert gives back ₹2,400.00 of ₹9,600.00 in every row where the fourth is never held.
+- **A refund by hand on a running plan** comes off the sponsor's part. The close owes the sponsor only the rest, and settles the member's part in full.
+- **A session refunded alone while the plan runs**, by our team or for an incident, returns the member's part at once when no session can be set in its place. While one can, the charge waits: the new session takes it over, or the close returns it.
+- Goodwill returns no charge.
 
-**How many come back.** The sessions counted, less those held. They come off the sessions past the limit first, the newest batch first. On a licence:
+**Where it runs.** In the refund's own transaction (`applyRefundCascade`): a cancel by the learner, the expert, the organisation or our staff, a ban, the plan's end, and the refund of a later ruling. A plan that closes owing the sponsor nothing does it in the transaction that closes it (`settleCloseWithoutRefund`).
 
-| Counted | Limit | Held | Goes back                                       | Stays charged |
-| ------- | ----- | ---- | ----------------------------------------------- | ------------- |
-| 4       | 3     | 3    | The one extra, ₹3,354.00                        | None          |
-| 4       | 3     | 2    | The one extra, ₹3,354.00: the other was covered | None          |
-| 5       | 3     | 4    | One of the two extras, ₹3,354.00                | The other     |
-
-**Two extra sessions set one after the other are two charges**, and the plan's refund returns its share of both. In the last row the sponsor then pays less for the one that was held:
-
-| The two extras were set | A licence still pays | An invoice or a wallet still pays on top |
-| ----------------------- | -------------------- | ---------------------------------------- |
-| Together, one charge    | ₹3,354.00            | ₹354.00                                  |
-| One by one, two charges | ₹2,683.20            | ₹283.20                                  |
-
-**Where it runs.** In the refund's own transaction (`applyRefundCascade`), so it covers a cancel by the learner, the expert, the organisation or our staff, a ban, the plan's end, and the refund of a session ruled not held after the plan closed. A plan that closes with nothing to refund calls it in the transaction that closes it: the cancel route, the ban, the plan-end job and the job that completes a plan.
-
-**A charge the member pays** (`CHARGE_MEMBER`) is [returned to the member](06-unpaid-member-charges.md#a-session-never-held-when-its-mentorship-closes), or cancelled when they have not paid it.
-
-**What stays charged:**
-
-- A session the learner cancels too late for a full refund: the expert is paid for it, so the sponsor still pays the extra charge (decided 30 December 2026 by the owner). If it had been lost already, and is later ruled missed by the expert or lost to our outage, it is owed in full and is credited then.
-- A session that waits for its verdict. If it is ruled not held, that ruling's refund credits it.
-- Goodwill credits nothing by itself.
-
-**Only once.** A credited session leaves the booking's list of counted sessions (`BookingUtilization.appointmentIds`), and a charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A batch that keeps some extra sessions returns only the part of the others, as a `REVERSED` event of its own that its credit note names.
-
-**Verdicts one after the other.** Each session ruled not held later is credited when its own refund goes out, in full too: `returnedSinceCredit` counts only what refunds took of that charge since its own last credit, so two extra sessions charged one by one give back the same as two charged together.
+**Only once.** It compares what is given back with what went back before. A charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A charge that keeps a part records the other as a `REVERSED` event of its own (`batchKey` `removed:<eventId>:…`), which its credit note names.
 
 ## The same money refunded twice
 
@@ -179,6 +143,7 @@ flowchart TD
 
 ## Deprecated & Superseded Approaches
 
-- Returning only the refunded share of an extra session that was never held: ₹838.50 of ₹3,354.00.
+- Refunding a share of the sponsor's own payment, whoever had paid for the session: ₹2,790.00 to the sponsor beside the member's ₹3,354.00, for one session.
+- Returning a share of every extra charge with the refund, so a held extra session cost ₹2,683.20 when the two were charged one by one, and ₹3,354.00 when charged together.
 - Naming money refunded twice for a person, who had to ask the organisation for it.
 - Leaving the credit unused. A credit note on a paid invoice put the organisation in credit, and nothing sent it back or took it off a later invoice.

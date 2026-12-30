@@ -329,21 +329,14 @@ async function owedBasePaise(
 ): Promise<{ owedPaise: number; bookingRefunded: boolean }> {
   const leftPaise = await unreturnedPaise(tx, parentPaymentId);
   const cut = await lastBaseCut(tx, event, parentPaymentId);
-  // A mentorship refunds sessions, each with its own payers, so no refund of the booking takes a share of this one.
-  const ofMentorship = await tx.payment.count({
-    where: {
-      id: parentPaymentId,
-      appointment: { mentorshipId: { not: null } },
-    },
-  });
-  const { amountPaise, sincePaise } = await returnedSince(
+  const { amountPaise, sincePaise, bySession } = await returnedSince(
     tx,
     parentPaymentId,
     cut.id,
   );
   return {
     owedPaise:
-      sincePaise > 0 && (ofMentorship === 0 || leftPaise === 0)
+      sincePaise > 0 && (!bySession || leftPaise === 0)
         ? prorate(cut.paise, leftPaise, leftPaise + sincePaise)
         : cut.paise,
     bookingRefunded: leftPaise < amountPaise,
@@ -355,19 +348,27 @@ async function returnedSince(
   tx: Pick<Tx, "payment">,
   paymentId: string,
   sinceId: string,
-): Promise<{ amountPaise: number; sincePaise: number }> {
+): Promise<{
+  amountPaise: number;
+  sincePaise: number;
+  /** A mentorship refunds sessions, each with its own payers, so no refund of the booking takes a share of another's. */
+  bySession: boolean;
+}> {
   const later = { where: { id: { gt: sinceId } } };
-  const { amountPaise, ...since } = await tx.payment.findUniqueOrThrow({
-    where: { id: paymentId },
-    select: {
-      amountPaise: true,
-      refunds: { ...REFUNDABLE_BALANCE_SELECT.refunds, ...later },
-      disputes: { ...REFUNDABLE_BALANCE_SELECT.disputes, ...later },
-    },
-  });
+  const { amountPaise, appointment, ...since } =
+    await tx.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: {
+        amountPaise: true,
+        appointment: { select: { mentorshipId: true } },
+        refunds: { ...REFUNDABLE_BALANCE_SELECT.refunds, ...later },
+        disputes: { ...REFUNDABLE_BALANCE_SELECT.disputes, ...later },
+      },
+    });
   return {
     amountPaise,
     sincePaise: amountPaise - refundableBalancePaise(amountPaise, since),
+    bySession: !!appointment?.mentorshipId,
   };
 }
 

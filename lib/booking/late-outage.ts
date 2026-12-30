@@ -4,28 +4,18 @@
  * says what the plan owed; a session the plan had held is owed its unit. Everything the payment already gave back
  * towards that comes off, whichever door sent it, so no session is paid twice.
  */
-import type { AppointmentStatus, Prisma } from "@prisma/client";
-import { z } from "zod";
 
-import type { SessionReading } from "@/lib/payments/billing/kept-sessions";
 import {
   type MemberReturn,
   planPricing,
 } from "@/lib/payments/billing/plan-payers-read";
-import {
-  payersShare,
-  planPayersSchema,
-} from "@/lib/payments/operations/plan-payers";
+import { payersShare } from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
-import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
-  lateShares,
   quoteBookingRefund,
   requoteWithLateOutages,
-  sessionsRefundedShort,
-  type BookingRefundQuoteInput,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -33,208 +23,21 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { refundPaidForPaise } from "./class-series";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
-import { isSettleableVoidVerdict } from "./misses";
 import { queuePartialCreditReturn } from "./plan-late-no-show-refund";
 import {
   goodwillRoomPaise,
   PLAN_REFUND_SELECT,
   planAdvancesPaise,
 } from "./plan-advances";
+import {
+  type PlanClose,
+  pricedAs,
+  RUINED_SELECT,
+  type RuinedSession,
+} from "./plan-cancel-quote";
 import { refundNamesSession } from "./plan-no-show-rules";
 import { PLAN_SESSION_SELECT, planSessionPaise } from "./plan-session-price";
 import { takenOffByName } from "./plan-refund";
-import { LIVE_MENTORSHIP_STATUSES } from "./transitions";
-
-export const PLAN_CANCEL_QUOTE_PREFIX = "plan-cancel-quote:";
-
-const paise = z.number().int().nonnegative();
-const count = z.number().int().nonnegative();
-const planCancelQuoteSchema = z.object({
-  paymentId: z.string(),
-  /** Sessions the quote already priced in full: each outage, and each the expert missed. */
-  outageVoidIds: z.array(z.string()),
-  quote: z.object({
-    policy: z.object({
-      policyId: z.string().nullable(),
-      source: z.enum(["PLATFORM", "ORG"]),
-      version: z.number(),
-      tiers: z.array(
-        z.object({ hoursBefore: z.number(), refundPct: z.number() }),
-      ),
-      expertInitiatedPct: z.number(),
-    }),
-    hoursUntilNextSession: z.number().nullable(),
-    slotsTotal: count,
-    sessionsRemaining: count,
-    isMentorship: z.literal(true),
-    isExpertInitiated: z.literal(false),
-    isFreeCreditFunded: z.boolean(),
-    grossPaise: paise,
-    refundablePaise: paise,
-    sessionsTotal: count,
-    sessionsRefunded: count,
-    sessionsCompleted: count,
-    scheduledStarts: z.array(
-      z.object({ startsAt: z.number(), noticeAt: z.number() }),
-    ),
-    alreadyRefundedPaise: paise,
-    outageVoids: count,
-    expertAbsentVoids: count.optional(),
-    nowMs: z.number(),
-    payers: planPayersSchema.optional(),
-  }) satisfies z.ZodType<BookingRefundQuoteInput>,
-});
-type PlanCancelQuote = z.infer<typeof planCancelQuoteSchema>;
-
-/** Stores what a cancel on the plan's own terms priced, in the cancel's transaction. */
-export async function recordPlanCancelQuote(
-  tx: Tx,
-  {
-    appointmentId,
-    ...priced
-  }: {
-    appointmentId: string;
-    paymentId: string;
-    outageVoidIds: string[];
-    quote: BookingRefundQuoteInput;
-  },
-): Promise<void> {
-  const context: Prisma.InputJsonObject = planCancelQuoteSchema.parse(priced);
-  await recordSystemEvent({
-    db: tx,
-    strict: true,
-    category: "BOOKING",
-    severity: "INFO",
-    message: "Plan cancel priced",
-    context,
-    correlationId: `${PLAN_CANCEL_QUOTE_PREFIX}${appointmentId}`,
-  });
-}
-
-async function readPlanCancelQuote(
-  tx: Pick<Tx, "systemEvent">,
-  appointmentId: string,
-): Promise<PlanCancelQuote | null> {
-  const row = await tx.systemEvent.findFirst({
-    where: { correlationId: `${PLAN_CANCEL_QUOTE_PREFIX}${appointmentId}` },
-    orderBy: { createdAt: "desc" },
-    select: { context: true },
-  });
-  return row ? planCancelQuoteSchema.parse(row.context) : null;
-}
-
-/** A session its plan owes in full whatever the terms, by a verdict that stands. */
-export const isRuledOwedInFull = (o: PricedSession): boolean =>
-  o.outcome !== null && isOwedInFull(o.outcome) && isSettleableVoidVerdict(o);
-
-/**
- * Those of `unheld`, a cancelled plan's counted sessions that were not held, which the learner cancelled too late for a
- * full refund: for each, the share it got back, in basis points. None for a plan closed any other way. A session ruled
- * since then as owed in full is not one of them.
- */
-export async function sessionsCancelledLate(
-  tx: Pick<Tx, "systemEvent">,
-  appointmentId: string,
-  sessions: readonly PricedSession[],
-  unheld: readonly string[],
-  readAs?: ReadonlyMap<string, SessionReading>,
-): Promise<number[]> {
-  const cancel = await readPlanCancelQuote(tx, appointmentId);
-  if (!cancel) return [];
-  const { quote } = cancel;
-  const close = { at: new Date(quote.nowMs), cancel };
-  const owedInFull = sessions.filter((o) =>
-    readAs?.has(o.id) ? readAs.get(o.id) === "owed" : isRuledOwedInFull(o),
-  );
-  const refundedShort = sessionsRefundedShort({
-    ...quote,
-    outageVoids:
-      quote.outageVoids +
-      owedInFull.filter((o) => pricedAs(o, close) === "void").length,
-  });
-  return lateShares(
-    {
-      unheld: unheld.length,
-      owedInFull: owedInFull.filter((o) => unheld.includes(o.id)).length,
-      scheduled: quote.scheduledStarts.length,
-    },
-    refundedShort,
-  );
-}
-
-const RUINED_SELECT = {
-  id: true,
-  startsAt: true,
-  endsAt: true,
-  completionStatus: true,
-  voidedAt: true,
-  outcome: true,
-  outcomeConfirmedAt: true,
-} satisfies Prisma.AppointmentOccurrenceSelect;
-
-type RuinedSession = Prisma.AppointmentOccurrenceGetPayload<{
-  select: typeof RUINED_SELECT;
-}>;
-
-type PricedSession = Pick<
-  RuinedSession,
-  "id" | "completionStatus" | "voidedAt" | "outcome" | "outcomeConfirmedAt"
->;
-
-/** When the plan closed, and the learner's cancel quote when that is what closed it. */
-export interface PlanClose {
-  at: Date;
-  cancel: PlanCancelQuote | null;
-}
-
-/** The close of a cancelled or completed plan; null while it is live. */
-export async function readPlanClose(
-  tx: Pick<Tx, "systemEvent" | "bookingStatusHistory">,
-  plan: { mentorshipId: string; status: AppointmentStatus },
-  appointmentId: string,
-): Promise<PlanClose | null> {
-  if (LIVE_MENTORSHIP_STATUSES.includes(plan.status)) return null;
-  const cancel =
-    plan.status === "CANCELLED"
-      ? await readPlanCancelQuote(tx, appointmentId)
-      : null;
-  if (cancel) return { at: new Date(cancel.quote.nowMs), cancel };
-  const closed = await tx.bookingStatusHistory.findFirst({
-    where: {
-      entity: "MENTORSHIP",
-      entityId: plan.mentorshipId,
-      toStatus: plan.status,
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { createdAt: true },
-  });
-  return closed ? { at: closed.createdAt, cancel: null } : null;
-}
-
-/**
- * How the close had priced a session it did not know was ruined: `void` under another verdict, or `held`, which it
- * counts one still waiting for its verdict as. Null when it was still ahead, known as an outage, or returned at its
- * full share.
- */
-function pricedAs(
-  occ: PricedSession,
-  close: PlanClose,
-): "void" | "held" | null {
-  const { cancel } = close;
-  if (occ.completionStatus === "CANCELLED") return null;
-  if (
-    !occ.voidedAt ||
-    occ.voidedAt > close.at ||
-    !isSettleableVoidVerdict(occ)
-  ) {
-    return "held";
-  }
-  return cancel && !cancel.outageVoidIds.includes(occ.id) ? "void" : null;
-}
-
-/** The rulings a plan's cancel refunds in full whatever its terms say. */
-export const isOwedInFull = (outcome: string): boolean =>
-  outcome === "PLATFORM_OUTAGE" || outcome === "HOST_ABSENT";
 
 export type LateOutageShortfall =
   /** The close returned this session at its full share, or it was never part of the plan's price. */

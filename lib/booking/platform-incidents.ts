@@ -47,11 +47,8 @@ import {
 } from "./incident-keys";
 import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
-import {
-  lateOutageShortfall,
-  readPlanClose,
-  type PlanClose,
-} from "./late-outage";
+import { lateOutageShortfall } from "./late-outage";
+import { readPlanClose, type PlanClose } from "./plan-cancel-quote";
 import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import { CLAIMED_SESSION } from "@/lib/payments/operations/platform-miss";
 import { followSessionRuling } from "./corrected-ruling";

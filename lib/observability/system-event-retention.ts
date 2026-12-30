@@ -8,7 +8,7 @@ import {
   CLASS_END_REFUND_KEY_PREFIX,
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
-import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/plan-cancel-quote";
 import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "@/lib/payments/dispute-status";
 import {
   CLASS_END_UNRECORDED_PREFIX,

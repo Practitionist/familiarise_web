@@ -139,7 +139,7 @@ A carve never takes more than the leg holds, or more than the booking's refunds 
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `returnOrgCharges` (`lib/payments/operations/refund.ts`).
 
-An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
+An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. This is for a single session, a webinar seat and a class seat. [A mentorship returns whole sessions](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes). Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
 
 | The charge is                     | Half refunded                            | The rest refunded too |
 | --------------------------------- | ---------------------------------------- | --------------------- |
@@ -148,7 +148,6 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 | Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
-- When a mentorship closes, [an extra session never held goes back in full](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
 - Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
 - A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](07-credit-on-a-paid-invoice.md). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.

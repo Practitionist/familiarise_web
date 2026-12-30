@@ -119,37 +119,38 @@ A learner who cancels late gets a share of the price back. The member's own char
 | Failed or lapsed     | The sponsor bears ₹1,500.00 in all; the member may still pay ₹300.00 |
 | Nothing was refunded | It stays ₹600.00                                                     |
 
-- This covers a single session, a webinar seat and a class seat. A mentorship returns whole sessions, when it closes.
+- This covers a single session, a webinar seat and a class seat. A class seat follows the share too, whichever of its sessions were held. A mentorship returns whole sessions, when it closes.
 - Goodwill never touches a charge.
 - The member gets a bell when an unpaid charge falls, and also when a refund in full cancels it. A paid one is told by its own refund.
 
 ## A session never held when its mentorship closes
 
-**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleGivenBackSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
+**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleGivenBackSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
 
 The mentorship closes, and the session the member is charged for was never held and never replaced. The member bears nothing of it, by itself:
 
-| The member's charge           | What happens to it                                                                                                                         | The base                                                                      |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| Paid by card                  | Refunded in full on their own payment (`overage-credit-back:…`, `retry-auto-refunds`)                                                      | Stays off the organisation: it was the member's money                         |
-| Not paid                      | Cancelled. They get a bell, and their page asks nothing                                                                                    | Stays off the organisation                                                    |
-| Not paid and failed or lapsed | Cancelled, the same way                                                                                                                    | Comes back off the organisation: its invoice, its wallet or its wallet's debt |
-| Settled to the organisation   | It is the organisation's charge now, and [credited to it](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes) | The same credit                                                               |
+| The member's charge           | What happens to it                                                                                                                   | The base                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Paid by card                  | Refunded in full on their own payment (`overage-credit-back:…`, `retry-auto-refunds`)                                                | Stays off the organisation: it was the member's money                         |
+| Not paid                      | Cancelled. They get a bell, and their page asks nothing                                                                              | Stays off the organisation                                                    |
+| Not paid and failed or lapsed | Cancelled, the same way                                                                                                              | Comes back off the organisation: its invoice, its wallet or its wallet's debt |
+| Settled to the organisation   | It is the organisation's charge now, and [credited to it](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes) | The same credit                                                               |
 
-**Example.** Four sessions for ₹12,000.00 on a limit of three. The member is charged ₹3,354.00 for the fourth, ₹3,000.00 of it the base. Three are held, the fourth is dropped, and the plan ends:
+**Example.** Four sessions for ₹12,000.00 on a limit of three. The member is charged ₹3,354.00 for the fourth, ₹3,000.00 of it the base. Three are held, the fourth is dropped, and the plan ends. A sponsor that pays by invoice or wallet ends at ₹10,620.00, the three sessions held, in each case:
 
-| The sponsor pays by                 | It paid    | Its own refund | Base taken back off it | It bears  |
-| ----------------------------------- | ---------- | -------------- | ---------------------- | --------- |
-| Licence, whatever the member did    | ₹0.00      | ₹0.00          | none                   | ₹0.00     |
-| Invoice or wallet, paid or not paid | ₹11,160.00 | ₹2,790.00      | none                   | ₹8,370.00 |
-| Invoice or wallet, lapsed           | ₹14,160.00 | ₹3,540.00      | ₹2,250.00, the rest    | ₹8,370.00 |
+| The member's charge | It paid    | Its own refund | It bears   |
+| ------------------- | ---------- | -------------- | ---------- |
+| Paid, or not paid   | ₹11,160.00 | ₹540.00        | ₹10,620.00 |
+| Lapsed              | ₹14,160.00 | ₹3,540.00      | ₹10,620.00 |
+
+By licence it pays ₹0.00 whatever the member did. A session cancelled late returns [the refunded share of each part](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
 
 - **What keeps the charge** is what keeps the organisation's: the session was held, waits for its verdict, or was cancelled by the learner too late for a full refund. A later ruling of our outage or of the expert's absence returns it.
 - **One charge for two sessions, one of them held.** Only the other's part goes: ₹3,354.00 of ₹6,708.00, with its surcharge and GST. The paid charge stays `CHARGED`, a `REVERSED` event of its own records the part (`batchKey` `removed:<eventId>:…`), and a later full refund returns only the rest. An unpaid payment falls to ₹3,354.00.
 - **An open Razorpay order asks the old amount**, so it is replaced as [a re-minted order](../10-money-in/06-holds-retries-and-deadlines.md) is: money that still arrives on it goes back in full, and the member pays ₹3,354.00 on a new order. The same holds for a charge cancelled whole.
 - **Only once.** What we refunded on the member's payment by hand comes off what is owed. If another refund is already owed on it, the difference is named for a person.
-- **On an issued invoice** a note without GST credits the base, as when the member pays late. The booking's line already carried the GST of the full price.
-- The expert's pay the charge held is released. The member's refund takes nothing from the expert: their pay was worked out on the booking.
+- **On an issued invoice of its own** a note without GST credits the base, as when the member pays late. The booking's line already carried the GST of the full price.
+- The expert's pay the charge held is released, less the pay of the session never held.
 
 ## When the booking was refunded while the base was back
 

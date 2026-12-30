@@ -1846,6 +1846,7 @@ async function reverseSettledRefund(
     reason: input.reason,
     initiatedByUserId: input.initiatedByUserId,
     miss: await sessionMissOf(tx, payment.id, refundRow?.dedupeKey),
+    byValue,
   });
 
   // -----------------------------------------------------------------------
