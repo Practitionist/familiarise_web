@@ -68,6 +68,19 @@ These are deliberate. A `loading.tsx` above a page that calls `redirect()` or `n
 
 `requirePersonalProfileAccess` decides an owner and a stranger from the session user alone. The session cookie cache is off (`lib/auth.ts`), so the session user is the live row, with its role, ban state and profile ids. For them the guard issues no query of its own, which removes one `User` read from every personal dashboard page. Under `PG_POOL_MAX=1` the statements run one after another, so each statement removed is time saved. For an operator it issues one statement, cached per request and shared with the layout: whose profile it is, and when this operator last recorded a reason for opening it (`readOperatorView`).
 
+### 3.2.5 React's Lost Wake-Up in Next 15.5
+
+Next 15.5 bundles its own copy of React for the App Router. In that copy, `pingSuspendedRoot` drops the wake-up when awaited data arrives while React is drawing. The page change then stays suspended: the server has answered, but the address and the page do not change until something else updates the page. Waiting before the click does not help.
+
+[`scripts/ci/next-react-ping.ts`](../../scripts/ci/next-react-ping.ts) applies React's own one-line fix. `npm run build`, `npm run build:analyze` and the browser journeys' build run it twice:
+
+1. **Before the build** it changes the line in every production copy of the client under `node_modules/next/dist/compiled`. It stops the build when the line is not the text it knows.
+2. **After the build**, with `--built`, it reads `.next/static/chunks` and stops the build when a copy of that React lacks the fix, or when none is found.
+
+`next dev` is not patched. The Pages Router uses the installed `react-dom` 18, which this does not touch.
+
+**When to remove it.** The backport to 15.5 is [vercel/next.js#100770](https://github.com/vercel/next.js/pull/100770), and Next 16 bundles a newer React. When an upgrade makes the script stop the build, compare `pingSuspendedRoot` in `node_modules/next/dist/compiled/react-dom/cjs/react-dom-client.production.js` with React's main branch. If the fix is there, delete the script, its two calls in `package.json`, its two calls in `tests/e2e/support/build-app.ts`, `__tests__/navigation/next-react-ping.test.ts` and this section.
+
 ### 3.3 Client-Router Cache Tuning
 
 Next.js 15 changed the default `staleTime` for page segments in the client router cache to zero, which means the router refetches the RSC payload on every navigation, even when the user is bouncing between two pages they visited seconds ago. This round restores a useful cache window through `experimental.staleTimes` in [`next.config.mjs`](../../next.config.mjs):
