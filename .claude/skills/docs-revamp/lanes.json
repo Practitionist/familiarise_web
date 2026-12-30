@@ -222,11 +222,8 @@
       "priority": "P1",
       "worker": "sonnet-high",
       "needs": ["finance"],
-      "files": ["docs/support/", "docs/blueprints/", "docs/errors/"],
-      "decisions": [
-        "docs/decisions/2026-09-27-support-inbox-and-case-pages.md",
-        "docs/decisions/2026-11-12-bug-hunt-support-and-stream.md"
-      ]
+      "files": ["docs/support/", "docs/errors/"],
+      "decisions": ["docs/decisions/2026-11-12-bug-hunt-support-and-stream.md"]
     },
     {
       "id": "prisma",

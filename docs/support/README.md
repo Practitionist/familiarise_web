@@ -4,54 +4,46 @@ type: reference
 band: index
 audience: sde2
 status: live
-last-reviewed: 2026-10-23
+last-reviewed: 2026-12-27
 ---
 
 # Support system
 
-Support is how a person gets help with a booking, a payment, their account or their organization, and how the platform investigates, decides and puts things right. Every request is one `SupportCase`. A guided flow tries to answer first; when it cannot, a person takes over. The case **deliberates** (it gathers context, asks the other party for evidence, and records an immutable decision that can be appealed) and the **owning domain executes** (refunds, payout holds and booking changes go through that domain's audited doors).
+Support is how a person gets help with a booking, a payment, their account or their organisation, and how the platform investigates, decides and puts things right. Every request is one `SupportCase`. A guided flow tries to answer first, and a person takes over when it cannot. The case **deliberates** (it gathers context, asks the other party for their side and records a decision that can be appealed) and the **owning domain executes** (refunds, payout holds and booking changes go through that domain's audited doors).
 
-Start with the one-page design in [`docs/start-here/05-support-system-design.md`](../start-here/05-support-system-design.md) for the big picture, the cross-domain integration map and worked examples. The pages below are the detailed reference for engineers changing one part.
+The big picture, with diagrams and worked examples, is in [support system design](../start-here/05-support-system-design.md). The pages below are for engineers changing one part.
 
-## Pages
+## Which page do I read?
 
-| #   | Page                                                                      | Type        | Answers                                                                                       |
-| --- | ------------------------------------------------------------------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| 01  | [Intake, flows and deflection](01-intake-and-flows.md)                    | explanation | How does a request become a case, and when does a person take over?                           |
-| 02  | [Case lifecycle and the transition table](02-case-lifecycle.md)           | reference   | Which status moves are allowed, by whom, and how are messages written safely?                 |
-| 03  | [Decisions, appeals and supersede](03-decisions-appeals-and-supersede.md) | reference   | What does a decision do, how is it corrected, and how does an appeal work?                    |
-| 04  | [Evidence requests and attachments](04-evidence-and-attachments.md)       | reference   | How do staff ask the other party, and how are files checked and served?                       |
-| 05  | [Money remedies](05-money-remedies.md)                                    | reference   | How do recommendations become refunds, what are the staff caps, and how do payout holds work? |
-| 06  | [Chat access and intervention](06-chat-access-and-intervention.md)        | reference   | When may staff read a booking chat or join it as Familiarise Support?                         |
-| 07  | [The SLA sweep and its arms](07-sla-sweep.md)                             | reference   | What does the background job do every 30 minutes?                                             |
-| 08  | [Privacy and retention](08-privacy-and-retention.md)                      | reference   | What do export, erasure, the evidence purge and legal hold guarantee?                         |
-| 09  | [Organization scopes and visibility](09-org-scopes-and-visibility.md)     | reference   | Who can see which case, and how does support sit beside feedback and reviews?                 |
-| 10  | [Notifications](10-notifications.md)                                      | reference   | What is sent, to whom, and how is it kept exactly-once?                                       |
-| 11  | [Schema and invariants](11-schema-and-invariants.md)                      | reference   | Every table and every invariant, with the enforcer behind it.                                 |
-| 12  | [Runbooks](12-runbooks.md)                                                | how-to      | Stuck refund, failed purge, stuck intervention seat, legal hold, sweep re-run, DDL end-phase. |
-| 13  | [Decision records](13-decision-records.md)                                | explanation | Why is it built this way?                                                                     |
+| #   | Page                                                                      | Answers                                                                  |
+| --- | ------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
+| 01  | [Intake, flows and deflection](01-intake-and-flows.md)                    | How does a request become a case, and when does a person take over?      |
+| 02  | [Case lifecycle](02-case-lifecycle.md)                                    | Which status moves happen, who makes them, and how are writes kept safe? |
+| 03  | [Decisions, appeals and supersede](03-decisions-appeals-and-supersede.md) | What does a decision do, and how is it corrected or appealed?            |
+| 04  | [Evidence requests and attachments](04-evidence-and-attachments.md)       | Who can be asked, and how is a file checked and served?                  |
+| 05  | [Money remedies](05-money-remedies.md)                                    | How does a case get money back or freeze pay?                            |
+| 06  | [Chat access and intervention](06-chat-access-and-intervention.md)        | When may staff read or join a booking chat?                              |
+| 07  | [The SLA sweep](07-sla-sweep.md)                                          | What does the background job finish, and what stops each part of it?     |
+| 08  | [Privacy and retention](08-privacy-and-retention.md)                      | What do export, erasure, the evidence purge and legal hold guarantee?    |
+| 09  | [Scopes and visibility](09-org-scopes-and-visibility.md)                  | Who can see which case, and where?                                       |
+| 10  | [Notifications](10-notifications.md)                                      | What is sent, to whom, and how is it kept exactly-once?                  |
+| 11  | [Schema and invariants](11-schema-and-invariants.md)                      | Which table and constraint holds each rule?                              |
+| 12  | [Runbooks](12-runbooks.md)                                                | What do I do when support is stuck?                                      |
+| 13  | [Booking help threads](13-booking-help-threads.md)                        | Which case does a help turn write to, and how does a report get counted? |
 
-Agents should read [`.claude/skills/support/SKILL.md`](../../.claude/skills/support/SKILL.md) for the terse rules.
+Agents start from [the support skill](../../.claude/skills/support/SKILL.md).
 
-## Module map
+## Patterns other subsystems copy
 
-| Concern                    | Main code                                                                                                                                                                              |
-| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Intake and guided flows    | `lib/support/service.ts`, `lib/support/flows.ts`, `lib/support/platform-flows.ts`, `lib/support/flow-walk.ts`, `lib/support/escalation.ts`                                             |
-| Case service and lifecycle | `lib/support/case-service.ts`, `lib/support/case-transitions.ts`, `lib/support/sla.ts`, `lib/support/deadline-policy.ts`                                                               |
-| Decisions, evidence, money | `lib/support/case-actions.ts`, `lib/support/refund-door.ts`, `lib/support/case-doors.ts`, `lib/support/money-policy.ts`, `lib/support/case-holds.ts`, `lib/support/appeal-reversal.ts` |
-| Access and visibility      | `lib/support/case-access.ts`, `lib/support/evidence-scope.ts`                                                                                                                          |
-| Attachments                | `lib/support/attachment-policy.ts`, `lib/support/case-attachments.ts`                                                                                                                  |
-| Background job             | `lib/support/sla-sweep.ts`, `lib/support/problem-cascade.ts`, `lib/support/evidence-retention.ts`                                                                                      |
-| Privacy                    | `lib/support/privacy-export.ts`, `lib/support/erasure.ts`                                                                                                                              |
-| Chat access                | `lib/support/chat-access.ts`, `lib/support/chat-doors.ts`, `lib/support/chat-sweep.ts`, `lib/stream/support-intervention.ts`                                                           |
-| Routes                     | `app/api/support/**`, `app/api/appointments/[appointmentId]/support/route.ts`, `app/api/staff/appointments/[appointmentId]/cancel/route.ts`                                            |
-| Schema                     | `prisma/schema.prisma` (`SupportCase*`, `SupportFinancialRecommendation`, `SupportFlowOutcome`), `prisma/sql/check-constraints.sql`                                                    |
-| Tests                      | `__tests__/support/`, `__tests__/db/support/`, `__tests__/backoffice/support-*`, `__tests__/compliance/support-*`                                                                      |
+A subsystem that must hear two sides before it acts can reuse these:
 
-## Status vocabulary
-
-Pages mark behaviour that is not on `dev` as **planned** with a priority from the support tracker (#2293): **P0** live breakage, a security hole or data loss now; **P1** a launch blocker; **P2** within about 30 days after launch (#2270); **P3** backlog; **P4** deferred by decision. Case-linked chat access and intervention (#2343) and the platform reschedule door are on `dev`.
+- Keep your own record, and change other domains only through their audited doors ([money remedies](05-money-remedies.md)).
+- One table of allowed moves, and a compare-and-set in every writer ([lifecycle](02-case-lifecycle.md)).
+- A client key and a unique index on every action, replayed only when the details match.
+- Outcomes as immutable rows, corrected by appending ([decisions](03-decisions-appeals-and-supersede.md)).
+- Privileged access as append-only grant rows, audited before the read ([chat access](06-chat-access-and-intervention.md)).
+- One sweep job with capped arms and one error report per run ([sweep](07-sla-sweep.md)).
+- Notices staged in the business transaction, and retention on a clock with holds.
 
 ## Back-office inbox layout
 
@@ -61,10 +53,12 @@ The case page reads top to bottom: the conversation and reply box, then **Put it
 
 A reply being typed is saved on the device per case and operator (`replyDraftStore.ts`), as private notes are, so moving to another case, going back or reloading keeps it.
 
-## Deprecated & Superseded Approaches
-
-The previous `docs/support/` set described separate tickets and appointment threads, a single production-architecture page and a short schema page. Those pages were replaced by this set, and links elsewhere in the docs were repointed to the new pages. Separate ticket and thread tables, import aliases and legacy API stubs were removed in the pre-MVP cleanup, and canonical cases are seeded directly.
-
 ## The public help centre
 
-`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support case for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
+`/support` lists every guide on one page and narrows the list as the reader types (`?q=`). Every help page ends the same way: a support case for a signed-in person, the contact form for everyone else, the refund and grievance pages, and the safety notice. A topic's `heading` in `app/support/_data/support-categories.ts` is its short name there; `title` names it in page titles and dashboard help panels.
+
+## Deprecated & Superseded Approaches
+
+- Separate tickets, appointment threads and their short schema page were replaced by one `SupportCase` and this set.
+- The inbox once held the admin support reports. The monthly grievance summary now sits on the back-office Compliance page.
+- The inbox once split by its own width, with a Details column beside the conversation. It now splits from 1280px, and the facts sit on the case page.

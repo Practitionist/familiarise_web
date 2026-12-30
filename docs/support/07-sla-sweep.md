@@ -4,195 +4,201 @@ type: reference
 band: domain
 audience: sde2
 status: live
-last-reviewed: 2026-11-12
+last-reviewed: 2026-12-29
 ---
 
 # The SLA sweep and its arms
 
-Support has one background job, `support-sla-sweep`, implemented by `runSupportSlaSweep()` in `lib/support/sla-sweep.ts`. Every 30 minutes it works through a fixed list of **arms**: deadline warnings, the 28-day auto-close, the problem-to-incident cascade, the evidence purge (files 1 year, text 3 years), the chat-access backstop, chargeback deadline alerts, moderation deadlines, and overdue evidence. Each arm handles a bounded slice per run, and each row commits in its own short transaction, so one bad row never blocks the rest and a crash leaves at most one row half-considered.
+This page answers one question: what does support's background job finish, and what stops each part of it?
 
-There is no second scheduler, no Redis lock and no `jobs/` wrapper (AGENTS.md §1.1, §1.4).
+Support has one job, `support-sla-sweep`, run by `runSupportSlaSweep()` in `lib/support/sla-sweep.ts`. Every 30 minutes it works through nine **arms**, one after another. Each arm takes a small slice of its work, and each row commits in its own short transaction. So one bad row never blocks the others, and a crash leaves at most one row half-considered, for the next run.
 
-## Scheduling and the lock
+## When it runs
 
-| Fact        | Value                                                                                                                                                                                                           | Where                                                                  |
-| ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Trigger     | The 5-minute ticker posts `/api/cleanup/support-sla-sweep?limit=20` every 30 minutes at offset 10 (UTC :10 and :40), on the active platform only.                                                               | `netlify/functions/cron-tick.mts`                                      |
-| Entry       | `CLEANUP_JOB_BUILDERS["support-sla-sweep"]`, bearer `CRON_SECRET`; 401 without it, 400 `INVALID_LIMIT`, limit capped at 500.                                                                                    | `lib/cron/cleanup-registry.ts`, `lib/cron/cleanup-route.ts`            |
-| Lock        | `withCronLock("support-sla-sweep", { failMode: "open" })`: a `SystemJobExecution` RUNNING row, unique per job name, requested lease 15 minutes; every host caps it at 90 seconds with renewal every 30 seconds. | `lib/cron/with-cron-lock.ts`, `SystemJobExecution_running_jobName_key` |
-| Maintenance | Blocked only in OFFLINE maintenance (503). It is not a financial job, so DEGRADED does not stop it; the money-moving parts check money doors themselves.                                                        | `lib/maintenance-cron.ts`, `lib/cron/financial-jobs.ts`                |
-| Result      | HTTP 200 when every row succeeded, 500 if any row errored (the body lists `errors`), 409 if a run is in flight.                                                                                                 | `lib/cron/cleanup-route.ts`                                            |
-| Errors      | Collected as strings and reported to Sentry once per run (`support-sla-sweep completed with N error(s)`).                                                                                                       | `runSupportSlaSweep()`                                                 |
+| Fact        | Value                                                                                                                                                                                                                                                                           |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trigger     | The ticker posts `/api/cleanup/support-sla-sweep?limit=20` at :10 and :40 UTC (`lib/cron/schedule.ts`), and skips the call when `hasSupportSlaSweepWork()` finds nothing to do ([idle jobs](../jobs/02-cron-and-reconciliation-reference.md#why-an-idle-job-is-not-dispatched)) |
+| Lock        | A `RUNNING` row in `SystemJobExecution`, one per job name (`SystemJobExecution_running_jobName_key`). The lease is 90 seconds, renewed every 30 ([the lease](../jobs/03-job-machinery-catalog.md#3-the-lease)). If the database cannot be reached the run stops with 503        |
+| Maintenance | `OFFLINE` stops it. `DEGRADED` does not, and the arms that release payout holds first ask whether the money doors (the admin money actions) are open                                                                                                                            |
+| Answer      | 200 when every row succeeded, 500 when any row failed (the body lists `errors`), 409 while another run is going                                                                                                                                                                 |
+| By hand     | An admin runs it from System health with a reason and the word REFUND, because a lapsed removal sends money ([runbook](12-runbooks.md#re-running-the-support-sweep))                                                                                                            |
 
-An admin can run it from the All jobs tab of System health, with a reason and the typed word REFUND, because a lapsed conduct removal is refunded (`POST /api/admin/system-jobs/run`). To re-run it from a terminal, see the [runbook](12-runbooks.md#re-running-the-support-sweep).
+Row failures are collected and reach Sentry as one report per run.
 
-## The arms, in order
+## The nine arms
+
+Look for the caps: each arm has its own, so a backlog in one never takes another's share.
 
 ```mermaid
 flowchart TD
-    T["Ticker: POST /api/cleanup/support-sla-sweep?limit=20"] --> L{"withCronLock acquired?"}
-    L -- "no, a run is in flight" --> R409["409"]
-    L -- yes --> A1["1. SLA warn and breach notices (cap: limit)"]
-    A1 --> A2["2. Auto-close RESOLVED older than 28 days (cap: limit)"]
-    A2 --> A3["3. Problem to incident cascade (cap: 10)"]
-    A3 --> A4["4. Evidence purge: files 1 year, text 3 years (cap: 5)"]
-    A4 --> A5["5. Chat-access backstop (cap: 10 per step)"]
-    A5 --> A6["6. Chargeback deadline alerts (window up to 500, sends capped by limit)"]
-    A6 --> A7["7. Moderation deadlines (cap: limit)"]
-    A7 --> A8["8. Overdue evidence requests (cap: limit)"]
-    A8 --> A9["9. Conduct removal review deadline (cap: 5)"]
-    A9 --> F["Flush staged bells and emails after the response"]
-    F --> S{"Any row errors?"}
-    S -- yes --> E["One Sentry report, HTTP 500, SystemJobExecution FAILED"]
-    S -- no --> OK["HTTP 200, SystemJobExecution COMPLETED"]
+  accTitle: The nine arms of the support sweep
+  accDescr: One run takes the lease, then warns about deadlines, closes old cases, resolves incidents of solved problems, purges old evidence, finishes chat access, warns about chargebacks, moderation reports and evidence, and lapses undecided removals.
+  T["Ticker, limit 20"] --> L{"Lease free?"}
+  L -->|no| R["409"]
+  L -->|yes| A1["1. Deadline notices: 20"]
+  A1 --> A2["2. Auto-close: 20"]
+  A2 --> A3["3. Problem to incident: 10"]
+  A3 --> A4["4. Evidence purge: 5"]
+  A4 --> A5["5. Chat access: 10 a step"]
+  A5 --> A6["6. Chargeback alerts: 20"]
+  A6 --> A7["7. Moderation deadlines: 20"]
+  A7 --> A8["8. Overdue evidence: 20"]
+  A8 --> A9["9. Removal review: 5"]
+  A9 --> F["Send the staged bells<br/>and emails"]
 ```
 
-Every per-row transaction uses `ALLOCATION_TX_MAX_WAIT_MS` (8 s) and `ALLOCATION_TX_TIMEOUT_MS` (30 s) at default isolation; the purge uses a 60 s timeout. Rows run one after another on one connection.
+A notice is staged in the outbox with a key that names what it is about, so a later run finds the key and does not send it again ([notifications](10-notifications.md)).
 
-### 1. SLA warn and breach notices
+## 1. Deadline notices
 
-Candidates are open cases with an acknowledgement target breached in the last 30 days or due within 2 hours, a resolution target breached in the last 30 days or due within 24 hours, or a statutory deadline breached in the last 30 days or due within 24 hours (`slaNoticeCaseWhere()`). A case awaiting the customer is not a resolution candidate, because its resolution clock is paused; the statutory arm never pauses, so such a case can still fire on its statutory deadline. Breach state is pause-aware (`slaStateOf()` in `lib/support/sla.ts`).
+An open case gets a notice when a deadline is near or was missed in the last 30 days: 2 hours before the first-reply deadline, and 24 hours before the resolution or statutory one (`slaNoticeCaseWhere()`). While a case waits for the customer its resolution clock is paused, so only its statutory date can fire.
 
-Each notice has its own identity, used as the bell's dedupe key and outbox `entityRef` (`slaNoticeKey()`). Every notice carries the deadline it was raised for: an acknowledgement notice is `sla:<caseId>:ack:<warn|breach>:<deadline in epoch milliseconds>`, taken from `ackDueAt`, and a resolution notice is `sla:<caseId>:res:<warn|breach>:<deadline in epoch milliseconds>`, taken from the resolution target or, if there is none, the statutory deadline. A reopen's new deadline, or a priority raise that tightens one, therefore gets a fresh notice instead of being suppressed by the earlier one, while an unchanged deadline keeps its key and is noticed once. Example: a MEDIUM case whose first reply was due at 11:00 IST on Sat 24 Oct 2026 got its breach notice under a key naming that time; resolved with no public reply and reopened at 15:00 IST on Thu 12 Nov 2026, it has a new first-reply deadline of 15:00 IST on Fri 13 Nov, and its warn and breach notices fire again under keys naming the new time. The sweep preloads the staged keys of the last 35 days (the newest 5,000 outbox rows) and skips a row whose key is already there, in memory.
+- **Who hears.** A bell and a `support-sla-alert` email go to the assignee, or to every operator when nobody is assigned. On a breach of an organisation's case, its escalation contact also gets `support-sla-alert-org`. A personal case never emails an organisation.
+- **Once per deadline.** The key is `sla:<caseId>:<ack or res>:<warn or breach>:<deadline in milliseconds>` (`slaNoticeKey()`), where the deadline is the first-reply one, or the resolution target, or the statutory date when there is no target. An unchanged deadline is noticed once. A reopen, or a raised priority, makes a new deadline and so a new notice.
 
-**How the run reads candidates** (`stageSlaNotices()`). The query pages candidates in id order, 200 at a time (`SLA_SCAN_PAGE_SIZE`), and stops when it has staged `limit` notices, when the candidates run out, when the 16-second start budget is spent, or after 10 pages (`SLA_SCAN_PAGE_CAP`). Every run starts again from the lowest id. A matched case that fires nothing (already noticed, or paused) is skipped in memory, so it does not block the cases behind it inside those pages. Two limits follow, stated plainly:
+**Example.** Priya's `HIGH` case is resolved on Thursday 12 November 2026, and she reopens it at 09:00 IST on Friday 20 November. A `HIGH` case has 3 days, so its new resolution deadline is 09:00 IST on Monday 23 November. The warning can fire from 09:00 on Sunday and the breach after 09:00 on Monday, even if the case was noticed before, because both keys name the new time. The first-reply notices do not fire again: the receipt sent at intake already counts as the acknowledgement ([clocks](01-intake-and-flows.md#references-and-clocks)).
 
-- One run reads at most 2,000 candidate rows. A noticed case stays a candidate until it is resolved or leaves the notice window, and it still takes a row. If more than 2,000 open cases sit in the window at once, the cases whose ids sort after the first 2,000 are not read on any run until earlier ones leave. No state is kept between runs; lifting this limit needs a stored marker on the case for the notice it last received, which is a schema change.
-- Reading in id order no longer puts statutory deadlines first within a run. A statutory deadline that is due can wait behind lower-id cases for a run or more when the backlog exceeds one run's reach. The bell (`support-ticket-activity` workflow) goes to the assignee, or every operator if unassigned; operators also get a `support-sla-alert` email. On a breach of an organization-owned case, the organization's escalation contact gets a `support-sla-alert-org` email. Personal cases never email an organization.
+### Why the sweep pages by id
 
-### 2. Auto-close
+**Decided** 12 November 2026. **Enforced by** `stageSlaNotices()`.
 
-RESOLVED cases with `resolvedAt` at least 28 days old move to CLOSED with `closedAt = now`, each through its own compare-and-set and AUTO_CLOSED event. In the same transaction, `releaseAutoClosedCaseTx()` releases permitted payout holds and ends live chat-access grants. A case with an open recommendation or closed money doors stays RESOLVED, and so does an appeal with no recorded decision (`NOT_UNDECIDED_APPEAL`, in the scan and in the closing write): staff reopen and decide it. A case the customer wrote to after it was resolved, with no staff answer since (`lastMessageAt` later than `resolvedAt` and no open customer wait), also stays RESOLVED and sits in Needs reply until staff answer it (`noFollowUpPendingWhere()`, in the scan and in the closing write; the idle probe reads the wider candidate set). No customer notice is sent. The closed timestamp starts the evidence-purge clocks; polling progress does not shorten them.
+The run reads candidates in id order, 200 at a time, and skips in memory those whose notice is already in the outbox (the last 35 days, newest 5,000 rows). It stops when it has staged its 20 notices, runs out of candidates, has used 16 seconds, or has read 10 pages. A noticed case therefore no longer blocks those behind it.
 
-The auto-close arm examines at most `limit * HELD_OPEN_SCAN_FACTOR` candidates and
-closes at most `limit` cases. It selects never-attempted cases first, then the
-oldest `autoCloseLastAttemptAt`, with `resolvedAt` and ID as stable tie breakers.
-A conditional Prisma `updateMany` stamp commits before each closing transaction,
-checking the selected attempt time, fetched `updatedAt`, RESOLVED status, cutoff
-and tombstone. A held case or failed transaction rotates across later runs and
-process restarts. A stale claim, reopened case or tombstone cannot take that attempt. The stamp changes
-only polling metadata; `resolvedAt` and `updatedAt` retain their business meaning.
+So one run reads up to 2,000 candidates, in id order from the lowest id. A noticed case stays a candidate until it is resolved or leaves the window, so a larger backlog is reached as earlier cases leave. Order is by id and not by urgency, so in a backlog a statutory deadline can be noticed a run or more after it is due.
 
-The existing payout-hold and recommendation checks still decide whether closing
-is allowed. An open recommendation or intentional maintenance leaves the case
-resolved and appears in
-`autoCloseHeldOpen` with at most ten `{ caseId, reason }` samples in
-`autoCloseHolds`; these holds do not make the run fail or send a Sentry error.
-Unreadable maintenance (`MAINTENANCE_UNKNOWN`), unexpected refusal codes and genuine
-exceptions still enter `errors` and the single aggregated error report.
-`autoClosedCount` remains the number closed. `autoCloseHasMore` conservatively
-reports holds, failures, unstarted selected rows or a cap-sized sample, so a
-successful sweep does not mean the resolved backlog is drained.
+| Considered                                    | Why not                                                               |
+| --------------------------------------------- | --------------------------------------------------------------------- |
+| Store on each case the last notice it got     | It needs a new column on the case                                     |
+| Exclude noticed cases with an `id notIn` list | This was the earlier way. The list was cut at 500 cases for each kind |
 
-Auto-close admits no new attempt after 16 seconds from the invocation's start.
-It checks before reading candidates and before each progress stamp; reaching the
-close limit also leaves later candidates unstamped. This is a start budget for
-this arm, not cancellation of in-flight work or a deadline for the complete SLA
-sweep. Other arms retain their existing bounds.
+## 2. Auto-close
 
-### Auto-close schema rollout
+A `RESOLVED` case closes 28 days after `resolvedAt`. Look for the three things that keep it resolved instead.
 
-Before deploying these readers, an operator must apply
-`prisma/sql/support-auto-close-progress.sql` to add the nullable polling column
-and its compound index. No backfill is needed: existing rows start unattempted.
-Run it with `psql -v ON_ERROR_STOP=1 -f prisma/sql/support-auto-close-progress.sql`
-using the operator's configured direct/session connection. The script sets a
-five-second lock timeout, commits the column addition, then builds the index
-concurrently outside a transaction. A final catalog gate rejects an invalid or
-unready index, including an invalid prior build skipped by `IF NOT EXISTS`.
-If a build or gate fails, inspect `pg_index.indisvalid`; use `DROP INDEX CONCURRENTLY`
-on that invalid index outside a transaction, rerun the file, and verify the gate
-passes before deploying. Do not wrap the complete script in a transaction. Treat rollout as held until the owner confirms the column and valid index exist;
-check the live catalog read-only before every handoff.
-The reviewed B-tree uses default ascending nulls-last ordering, while the polling query asks for ascending nulls-first. PostgreSQL may sort eligible candidates before applying the returned-row cap; the cap is not a bound on physical scans or sort work. This is a known capacity limitation, not a cursor-correctness guarantee. Benchmark the actual cohort before choosing a null/non-null query split or a dedicated nulls-first sidecar index, keeping the cursor semantics and Prisma/sidecar ownership consistent. See [PostgreSQL index ordering](https://www.postgresql.org/docs/17/indexes-ordering.html).
+```mermaid
+flowchart TD
+  accTitle: Whether the sweep closes a resolved case
+  accDescr: A case resolved for twenty-eight days stays resolved while it is an undecided appeal, while a customer follow-up waits for staff, or while its payout holds may not be released. Otherwise it closes.
+  A["RESOLVED for 28 days"] --> B{"Appeal with<br/>no decision?"}
+  B -->|yes| K1["Stays: staff reopen<br/>it and decide"]
+  B -->|no| C{"Customer wrote since,<br/>no staff answer?"}
+  C -->|yes| K2["Stays in Needs reply"]
+  C -->|no| S["Attempt time stamped"]
+  S --> D{"Holds payouts?"}
+  D -->|no| X["CLOSED"]
+  D -->|yes| E{"Open refund<br/>recommendation?"}
+  E -->|yes| K3["Stays, counted as held"]
+  E -->|no| M{"Money doors open?"}
+  M -->|no| K3
+  M -->|yes| X
+```
 
-### 3. Problem-to-incident cascade
+Closing writes `AUTO_CLOSED`, releases the case's payout holds and ends its live chat grants in one transaction (`releaseSystemClosedCaseTx()`). The customer is not told. `closedAt` starts the [purge clocks](08-privacy-and-retention.md#the-evidence-purge). The write checks again that the case is still resolved, is not an undecided appeal and has no new follow-up.
 
-A **problem** case (`caseKind = PROBLEM`) groups many customers' **incident** cases about one platform failure. Resolving the problem does not touch its incidents in the same transaction. This arm (`cascadeResolvedProblems()` in `lib/support/problem-cascade.ts`) then resolves up to 10 open incidents per run, oldest first, each in its own transaction. An appeal linked to the problem that has no decision is left open and linked (`NOT_UNDECIDED_APPEAL` in `CASCADE_INCIDENT_WHERE` and in the resolving write): an appeal ends only with its decision.
+- **Rotation.** The arm looks at up to 40 cases to close 20, never-tried first, then the one tried longest ago (`autoCloseLastAttemptAt`). The stamp is a compare-and-set that commits before the attempt and leaves `updatedAt` alone. So a held case moves to the back even after a crash, and no business clock moves.
+- **Time.** It starts no new attempt once the run is 16 seconds old. That bounds this arm, not the whole sweep.
+- **What the run says.** `autoClosedCount` is the number closed. `autoCloseHeldOpen` counts cases kept back by a recommendation or planned maintenance, which are not errors, with up to ten named in `autoCloseHolds`. Any other refusal, such as a maintenance state nobody can read, is an error. `autoCloseHasMore` is careful: it is true whenever something was held, failed, not reached or possibly not read, so a successful run does not prove the backlog is empty.
+
+## 3. Problem-to-incident cascade
+
+A **problem** case groups many customers' **incident** cases about one platform fault. Resolving it changes only the problem. This arm (`cascadeResolvedProblems()` in `lib/support/problem-cascade.ts`) then resolves up to 10 incidents a run, least recently updated first.
 
 ```mermaid
 sequenceDiagram
-    autonumber
-    participant Op as Operator
-    participant DB as Postgres
-    participant SW as Sweep (cascade arm)
-    participant C as Each affected customer
-    Op->>DB: PATCH problem to RESOLVED with closingMessage (step-up if incidents hold payments)
-    Note over DB: incidents untouched in this transaction
-    SW->>DB: scan open incidents of RESOLVED problems (2 x cap, oldest first)
-    loop each incident, own transaction
-        SW->>DB: hold placed after the problem resolved? keep open (HOLD_AFTER_PROBLEM_RESOLVED)
-        SW->>DB: open recommendation? keep open. Money doors closed? keep open (MAINTENANCE)
-        SW->>DB: CAS incident to RESOLVED (problem still RESOLVED)
-        SW->>DB: closing message as AGENT, STATUS_CHANGED "Resolved via problem FAM-...", release holds, end chat grants
-        SW->>DB: stage resolved bell and email, stage CSAT prompt (+24 h)
+  accTitle: A resolved problem reaching its incidents
+  accDescr: Staff resolve the problem with a message. The sweep takes each open incident in its own transaction, leaves it open if its payout holds may not be released, and otherwise resolves it with the message and its notices.
+  autonumber
+  participant O as Operator
+  participant D as Postgres
+  participant W as SLA sweep
+  participant C as Each customer
+  O->>D: resolve the problem, with a closing message
+  Note over D: incidents unchanged
+  W->>D: read up to 20 open incidents of resolved problems
+  loop each incident, own transaction
+    alt its payout holds may not be released
+      W-->>D: nothing written, incident stays open
+    else
+      W->>D: resolve it if the problem is still RESOLVED
+      W->>D: message, event, holds released, chat grants ended, notices staged
     end
-    SW-->>C: bells and emails flushed after the response
+  end
+  W-->>C: bell, email, and a rating prompt a day later
 ```
 
-The compare-and-set also requires the problem to still be RESOLVED, so a problem reopened mid-run stops its cascade (`__tests__/db/support/problem-cascade.db.test.ts`). Incidents kept open are counted in `incidentsHeldOpen` but are not errors and raise no alert. Problems cannot be decided, and incidents cannot be linked to a RESOLVED or CLOSED problem; see [case lifecycle](02-case-lifecycle.md). Refunds stay per customer through the refund door.
+An incident that holds payouts stays open when a hold was placed after the problem was resolved (its resolver never saw it), when a recommendation is open, or when the money doors are closed. These are counted in `incidentsHeldOpen` and are not errors. An undecided appeal linked to the problem is skipped, because only its decision ends an appeal. A problem reopened in the middle of a run stops its own cascade, since every write checks the problem's status.
 
-### 4. Evidence purge
+Problems cannot be decided, incidents cannot be linked to a resolved one ([case lifecycle](02-case-lifecycle.md)), and refunds stay per customer.
 
-A closed case's files are deleted 1 year after its latest `closedAt` and its free text is scrubbed 3 years after, unless a legal hold, an open or recent appeal, or a live chargeback holds it (`purgeExpiredSupportEvidence()` in `lib/support/evidence-retention.ts`). At most 5 cases per run across both stages. The full rules are in [privacy and retention](08-privacy-and-retention.md#the-evidence-purge).
+### Why the cascade is bounded
 
-### 5. Chat-access backstop
+**Enforced by** `PROBLEM_CASCADE_CAP` and one transaction per incident.
 
-`sweepSupportChatAccess()` (`lib/support/chat-sweep.ts`) runs five bounded steps, 10 rows each: end grants that expired or whose case is resolved, closed or deleted; retry Stream leaves for ended interventions still seated; re-sync the channel lock for channels whose grants started or ended in the last hour; retry joins for live interventions unseated after 2 minutes (ending them `CHANNEL_GONE` if the channel is gone); and send the post-decision "we reviewed messages" notice once per case. See [chat access](06-chat-access-and-intervention.md#ending-the-sweep-and-the-review-notice).
+Resolving a problem used to resolve every incident in one long transaction and stage the notices after the commit, where they were easily lost. Deciding a problem also sent its explanation to other people's customers. Now each customer's case changes together with its own notices, and a slow or failing one delays nobody else.
 
-### 6. Chargeback deadline alerts
+## 4. Evidence purge
 
-Gateway disputes in `NEEDS_RESPONSE` or `WARNING_NEEDS_RESPONSE` with `dueAt` between 24 hours ago and 72 hours ahead are read, up to 500. Each gets one admin alert at the 72-hour window and one at the 24-hour window, keyed `dispute-due:<disputeId>:<72|24>` (bell on `DISPUTE_UPDATED`, email `dispute-deadline-alert`), with already-sent pairs matched on outbox `entityRef` so they never consume the send limit. Disputes due within 12 hours or past due are a money exception to the escalations-only policy: `reportStandingFinding()` writes one `SystemEvent` (key `dispute-deadline:critical`) and sends one Sentry warning per run that holds a dispute not paged before. Its seven-day window outlives the 36-hour critical span, so each dispute pages once. The bells and emails above still go out.
+A closed case loses its files 1 year after its latest close and its free text 3 years after, at most 5 cases a run. The rules, holds and failure are in [privacy and retention](08-privacy-and-retention.md#the-evidence-purge).
 
-### 7. Moderation deadlines
+## 5. Chat-access backstop
 
-Open moderation reports whose `resolutionDueAt` is due within 24 hours or breached in the last 30 days get a bell keyed `moderation-deadline:<reportId>:<warn|breach>` to the assignee or all operators.
+`sweepSupportChatAccess()` in `lib/support/chat-sweep.ts` finishes what the [chat doors](06-chat-access-and-intervention.md#ending-the-sweep-and-the-review-notice) could not. Up to 10 rows a step, in this order:
 
-### 8. Overdue evidence
+1. End grants that expired, or whose case is resolved, closed or deleted.
+2. Remove Familiarise Support from chats whose intervention has ended.
+3. Set or clear the chat lock for interventions that started or ended in the last hour.
+4. Retry joins older than 2 minutes, and end the grant as `CHANNEL_GONE` if the chat was deleted.
+5. Send the review notice, once per case.
 
-Unanswered, uncancelled evidence requests past `dueAt` (within the last 30 days) on unresolved cases get one bell to the operator who asked, keyed `evidence-overdue:<requestId>`. An overdue request also makes `EVIDENCE_OVERDUE` a verified basis for a chat intervention.
+The lock comes before the joins, so that Support is seated in a chat that is already locked.
 
-### 9. Conduct removal review deadline
+## 6. Chargeback deadline alerts
 
-A host's conduct removal opens a `CONDUCT_REMOVAL` case that support must decide (`UPHELD` or `OVERTURNED`) within 72 hours (`DEADLINE_HOURS.CONDUCT_REMOVAL`, which also sets the case's `statutoryDueAt`, so arm 1 warns staff before it). `sweepConductRemovalDeadlines()` (`lib/support/conduct-removal-case.ts`) reads up to 5 removal cases created 72 hours ago or more with no `REMOVAL_REVIEW_LAPSED` event and no decision made within the 72 hours (a later decision does not cancel the refund; raw SQL, since it compares each case's first decision with its own deadline). For each, one transaction locks the case row before it re-reads eligibility, writes that event, stamps a refund-owed marker keyed `conduct-removal:<caseId>:pay:<paymentId>` for the sessions the seat was not delivered (nothing for a free seat, and nothing when every session was delivered) and posts a message to the attendee; after the commit `driveRefundOwed` refunds that amount, on the rails it was paid by, and a failed refund joins the run's `errors` (one Sentry report a run) while the marker stays owed for `retry-auto-refunds`. The lock and the event make the arm fire once per case, even when two runs overlap; an overturn's own refund, sent first through the bounded review, and the lapse each re-read the balance, so neither sends the other's money twice. The call block stays until support decides.
+Chargebacks waiting for our answer, due between 24 hours ago and 72 hours ahead, get one admin bell and `dispute-deadline-alert` email at 72 hours and one at 24. Up to 500 are read, and only unsent alerts count against the limit. One due within 12 hours or already late also raises the standing finding `dispute-deadline:critical`, and each such chargeback reaches Sentry once ([chargebacks](../finance/30-refunds-disputes/02-chargebacks.md)).
 
-**What the lapse refunds.** Undelivered sessions only, measured at the removal (the case's review start, `removalReviewStart`), not at the lapse, because the class keeps running without the removed learner. `releasedSeatOwedTx` (`lib/payments/operations/event-refunds.ts`) reads the seat's series ledger through `releasedSeatRefundPaise` (`lib/booking/class-series.ts`): the seat's amount less one unit for each session it holds that had ended before the removal. One unit is the amount divided by the sessions the seat was sold, a count fixed at purchase: `AppointmentParticipant.sessionsPurchased`, which class checkout stamps, or for a seat without one (a webinar seat, or a class seat the capture fallback created) what checkout would have sold at its purchase (`classEnrolmentFrom` read at the seat's join time: the plan's sessions less those already begun). The same count caps the delivered sessions, so the refund does not move when sessions are placed after the removal. A session under way at the removal is not delivered, so it is refunded with the rest: support did not rule against the learner in time, and a host cannot keep a session's pay by removing someone five minutes in. Sessions already refunded one by one are netted (`sessionsOwedPaiseFrom`) and the result is capped at the refundable balance. A credit-funded seat is restored whole when nothing was delivered; once a session was delivered the credits rail cannot split, so the lapse queues a `partial-credit:<paymentId>` row for a person instead of stamping a marker. An overturn is unchanged: it still returns whatever is unrefunded on the seat through the refund-first review. Examples: Rohan Mehta's ₹8,000 seat on an 8-session class is removed after session 3, or during session 4, and the case lapses: he is refunded ₹5,000 and the host keeps the pay for the three sessions taught. Removed before session 1, he is refunded ₹8,000. A late joiner who paid ₹6,000 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000. A ₹1,000 webinar seat removed mid-webinar on Monday at 10:00 and still undecided on Thursday at 10:00 is refunded ₹1,000 on the next run; removed after the webinar ended, it is refunded nothing. See [leaving and removal](../booking/27-leaving-removal-and-freezes.md).
+## 7. Moderation deadlines
 
-## Invariants
+An open moderation report whose `resolutionDueAt` is within 24 hours, or was missed in the last 30 days, gets one bell for the warning and one for the breach. It goes to the assignee, or to every operator.
 
-| Rule                                                                                                | Enforcer                                                                                                                                                        | Test                                                 |
-| --------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| One owned RUNNING lease per sweep; unavailable fail-open admission or lease loss can overlap cores. | The database: `SystemJobExecution_running_jobName_key`; `withCronLock()`.                                                                                       | `__tests__/maintenance/with-cron-lock.test.ts`       |
-| Each arm is bounded per run.                                                                        | App: `PROBLEM_CASCADE_CAP` (10), `EVIDENCE_PURGE_CAP` (5), `CHAT_ACCESS_CAP` (10), `CONDUCT_REMOVAL_CAP` (5), the limit.                                        | `__tests__/support/sla-sweep-lifecycle-arms.test.ts` |
-| A conduct removal's deadline refund fires once, at 72 hours.                                        | The `REMOVAL_REVIEW_LAPSED` event in the arm's transaction; the marker key on the removal case.                                                                 | `__tests__/db/booking/conduct-removal.db.test.ts`    |
-| Each threshold notifies once.                                                                       | App: outbox `entityRef` identities from `slaNoticeKey()` (each notice includes its deadline) checked against the preloaded keys; outbox `transactionId` unique. | `__tests__/support/dispute-deadline-alerts.test.ts`  |
-| A cascade never resolves an incident of a problem that was reopened.                                | App: compare-and-set includes the problem's status.                                                                                                             | `__tests__/db/support/problem-cascade.db.test.ts`    |
-| One failing row never stops the run, and Sentry hears about it once.                                | App: per-row transactions, collected `errors`, one `reportSentryError()`.                                                                                       | `__tests__/support/sla-sweep-lifecycle-arms.test.ts` |
+## 8. Overdue evidence
 
-The auto-close regressions are in `__tests__/support/sla-sweep-auto-close.test.ts`; they cover held-prefix progress, refusal classification, stamp races, unchanged business clocks and admission bounds. Moderation-deadline and overdue-evidence coverage remains separate work.
+An evidence request that is unanswered, not cancelled and past its deadline (within the last 30 days), on an unresolved case, gets one bell to the operator who asked. It also becomes a verified reason for a [chat intervention](06-chat-access-and-intervention.md#which-cases-qualify-and-on-what-basis).
+
+## 9. Conduct removal review deadline
+
+When a host removes someone from a webinar or class for conduct, a `CONDUCT_REMOVAL` case opens and support has 72 hours to decide it. The deadline is the case's `statutoryDueAt`, so arm 1 warns staff before it. A second removal that joins the same case restarts it.
+
+`sweepConductRemovalDeadlines()` in `lib/support/conduct-removal-case.ts` takes up to 5 cases past that deadline. A case qualifies when it has no lapse and no decision made between its latest removal and the deadline. A decision made later does not cancel the refund.
+
+1. One transaction locks the case row, checks again, and writes `REMOVAL_REVIEW_LAPSED`. It also changes the case's version, so a decision made from the old page is refused as stale.
+2. When something is owed, the same transaction marks the refund under the key `conduct-removal:<caseId>:pay:<paymentId>` and tells the attendee in the case. If an older refund is already owed on the payment, this one is recorded as a [held top-up](12-runbooks.md#a-refund-held-by-another-refund) for a person.
+3. After the commit the refund is sent the way the seat was paid. If that fails, the run reports it and `retry-auto-refunds` tries again.
+
+The row lock and the event make this fire once for each removal, even when two runs overlap. The lapse does not unblock the learner: only an overturn, or lifting the block, does.
+
+**What is refunded** is every session that had not ended when the learner was removed, measured at the removal and not at the lapse, because the class carries on without them. A session under way counts as not delivered. A class session that ended before the removal and still waits for its verdict is left out, and refunded on its own if it is confirmed as not held ([a learner who left](../booking/30-pay-for-a-session-not-held.md#a-learner-who-left)). A free seat, or one whose sessions were all delivered, gets nothing. A seat paid by credits is restored whole if nothing was delivered; otherwise a person decides (`partial-credit:<paymentId>`), because credits cannot be split. For example, a late joiner who paid ₹6,000.00 for sessions 3 to 8 and is removed after session 4 is refunded ₹4,000.00. More examples, and what an overturned removal owes, are in [removal for conduct](../booking/27-leaving-removal-and-freezes.md#4-removal-for-conduct).
 
 ## Failure modes
 
-| Symptom                                        | Likely cause                                                                                                       | Where to look                                                                                               |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| No SLA notices, no auto-close                  | The ticker is not firing on the active platform, or every run fails.                                               | `SystemJobExecution` rows for `support-sla-sweep` ([runbook](12-runbooks.md#re-running-the-support-sweep)). |
-| HTTP 500 every run with the same error         | One row fails repeatedly, for example a purge whose files are not confirmed deleted.                               | The Sentry event's error list ([runbook](12-runbooks.md#failed-evidence-purge)).                            |
-| Incidents stay open after the problem resolved | Held open by a newer hold, an open recommendation or maintenance; 20 or more held incidents can starve newer ones. | `incidentsHeldOpen` in the run log; the incident's holds and recommendations.                               |
-| Purge does nothing                             | 2,000 or more live disputes skip the arm; or every candidate is held.                                              | The run's errors (`evidence-purge: 2000+ live disputes`).                                                   |
+| Symptom                                                   | Likely cause                                                                                                         | Where to look                                                                                  |
+| --------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| No notices and no auto-close                              | The ticker does not run on the active platform, or every run fails                                                   | `SystemJobExecution` rows for the job ([runbook](12-runbooks.md#re-running-the-support-sweep)) |
+| 500 on every run with the same error                      | One row keeps failing, such as a purge whose files are not confirmed gone                                            | The error list in Sentry ([runbook](12-runbooks.md#failed-evidence-purge))                     |
+| Incidents stay open after the problem is resolved         | A newer hold, an open recommendation or maintenance. Twenty held incidents fill the read and keep newer ones waiting | `incidentsHeldOpen` in the run log, then the incident's holds                                  |
+| Chat arm errors `chat-access join`, `leave` or `boundary` | Stream refused or did not answer                                                                                     | [Intervention seat stuck](12-runbooks.md#intervention-seat-stuck)                              |
+| The purge does nothing                                    | 2,000 or more live chargebacks, or every candidate is on hold                                                        | The run's errors (`evidence-purge: 2000+ live disputes`)                                       |
+
+The counters are in the HTTP answer and the log of that run. The stored `SystemJobExecution` row says only how the run ended.
 
 ## Where in code
 
-- `lib/support/sla-sweep.ts`: `runSupportSlaSweep()`, `stageSlaNotices()`, `slaNoticeKey()`, `autoCloseResolvedRows()`, `processDisputeDeadlineAlerts()`, `pageCriticalDisputeDeadlines()`.
-- `lib/support/problem-cascade.ts`, `lib/support/evidence-retention.ts`, `lib/support/chat-sweep.ts`, `lib/support/conduct-removal-case.ts`.
-- `lib/cron/cleanup-registry.ts`, `lib/cron/with-cron-lock.ts`, `netlify/functions/cron-tick.mts`.
+- `lib/support/sla-sweep.ts`: `runSupportSlaSweep()`, `stageSlaNotices()`, `slaNoticeKey()`, `autoCloseResolvedRows()`, `processDisputeDeadlineAlerts()`, `hasSupportSlaSweepWork()`.
+- `lib/support/`: `problem-cascade.ts`, `evidence-retention.ts`, `chat-sweep.ts`, `conduct-removal-case.ts`, `system-case-close.ts`.
+- `lib/cron/`: `cleanup-registry.ts`, `schedule.ts`, `with-cron-lock.ts`.
+- Tests: `__tests__/support/sla-sweep-auto-close.test.ts`, `sla-sweep-lifecycle-arms.test.ts`, `sla-sweep-chat-arm.test.ts`, `dispute-deadline-alerts.test.ts`; `__tests__/db/support/problem-cascade.db.test.ts`; `__tests__/db/booking/conduct-removal.db.test.ts`; `__tests__/maintenance/with-cron-lock.test.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **In-transaction cascade.** Resolving a problem used to resolve every linked incident inside one long, sometimes Serializable transaction, with notices staged after commit and easily lost. The cascade is now a bounded sweep arm with one short transaction per incident and notices staged in that transaction.
-- **Mixed-table queues.** The sweep once read both the old ticket table and appointment threads; when those tables were dropped, the deployed sweep failed on every run. It now reads only `SupportCase` and related rows.
-- **Repeated overdue notices.** Old overdue rows could re-qualify every run and consume the batch. Notice identities in the durable outbox stop the repeat, and the sweep skips noticed rows in memory while paging by id. The earlier fix, trimmed `id notIn` lists of up to 500 cases per notice kind built from the preloaded outbox rows, is gone, as is ordering by statutory deadline first.
-- **Storage-reconcile purge.** The design first put the 180-day purge in the storage reconciliation job. It runs as a sweep arm instead, and reconciliation only removes objects whose rows are tombstoned.
-- The ticker's comment for this target still lists only three arms; the list above is current.
-- **Counters only in the response.** The sweep's per-arm counters live in the HTTP body and the run log; `withCronLock()` does not store them in `SystemJobExecution`, so history has only COMPLETED or FAILED.
-
-The former fixed oldest-resolution sample could revisit held cases forever. Durable last-attempt ordering now rotates admitted cases across invocations; an in-memory cursor cannot preserve that progress after a crash.
+- The auto-close once took the oldest resolved cases every time, so held ones came back forever. The stored attempt time rotates them.
+- The sweep once read separate ticket and thread tables, and failed on every run when those were dropped.
+- Old overdue rows once qualified again on every run and used up the batch. Notice keys stop that.

@@ -258,13 +258,13 @@ privacy and retention.
 - [04-evidence-and-attachments.md](./support/04-evidence-and-attachments.md) - Evidence requests to the other party, private attachments and their limits
 - [05-money-remedies.md](./support/05-money-remedies.md) - Refund recommendations, the refund doors, staff caps and payout holds
 - [06-chat-access-and-intervention.md](./support/06-chat-access-and-intervention.md) - Case-linked chat read grants, transcripts and visible Familiarise Support intervention
-- [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its arms: notices, auto-close, cascade, purge and the chat backstop
+- [07-sla-sweep.md](./support/07-sla-sweep.md) - The leased sweep and its nine arms, and what stops each one
 - [08-privacy-and-retention.md](./support/08-privacy-and-retention.md) - Export, erasure, the evidence purge (files 1 year, text 3 years) and legal hold
 - [09-org-scopes-and-visibility.md](./support/09-org-scopes-and-visibility.md) - Ownership scopes, who can see which record, and support beside feedback and reviews
 - [10-notifications.md](./support/10-notifications.md) - The durable outbox, recipients and guarded delivery
 - [11-schema-and-invariants.md](./support/11-schema-and-invariants.md) - Every support table, each invariant and the enforcer behind it
-- [12-runbooks.md](./support/12-runbooks.md) - Stuck refund, failed purge, stuck intervention seat, legal hold, DDL end-phase checklist
-- [13-decision-records.md](./support/13-decision-records.md) - Short records of the owner decisions that shaped the system
+- [12-runbooks.md](./support/12-runbooks.md) - Stuck refund, failed purge, stuck intervention seat, legal hold, re-running the sweep
+- [13-booking-help-threads.md](./support/13-booking-help-threads.md) - Which case a booking help turn writes to, and how a no-show report reaches the verdict
 
 ---
 
