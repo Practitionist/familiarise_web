@@ -65,12 +65,12 @@ const SKIP_SOURCE_MAPS =
 
 /**
  * CSP violations go straight to Sentry's security-report endpoint, derived
- * from the DSN (`https://<key>@<host>/<project>` →
- * `https://<host>/api/<project>/security/?sentry_key=<key>`). Without a DSN
- * (local dev) the policy simply carries no report directive.
+ * from their own DSN, `CSP_REPORT_DSN` (`https://<key>@<host>/<project>` →
+ * `https://<host>/api/<project>/security/?sentry_key=<key>`). Without it
+ * the policy carries no report directive; the app's own DSN is never used.
  */
 function sentryCspReportUrl() {
-  const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+  const dsn = process.env.CSP_REPORT_DSN;
   if (!dsn) return undefined;
   try {
     const { username: key, host, pathname } = new URL(dsn);
@@ -92,7 +92,8 @@ const CSP_ENFORCE = process.env.ENABLE_CSP_ENFORCE === "true";
 
 // Browsers post violations straight to Sentry, bypassing every SDK hook, and
 // each report is a billable event on a 5,000/month error quota. A report-only
-// policy would spend it on noise, so reports are sent only once enforced.
+// policy would spend it on noise, so reports are sent only once enforced, on a
+// key of their own that can be switched off in Sentry without a deploy.
 const CSP_REPORT_URL = CSP_ENFORCE ? sentryCspReportUrl() : undefined;
 const CSP_REPORT_GROUP = "csp-endpoint";
 
