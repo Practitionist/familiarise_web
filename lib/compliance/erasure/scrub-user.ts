@@ -88,6 +88,7 @@ import {
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { assertAnotherAdminStays } from "@/lib/auth/operator-role";
+import { verificationsOf } from "@/lib/auth/account-lifecycle";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   detachSessionAccessLogs,
@@ -1488,7 +1489,8 @@ async function scrubAsRead(
     const wasAdmin = existing.role === "ADMIN";
     if (wasAdmin) await assertAnotherAdminStays(tx, userId);
     const { role } = await tx.user.update({
-      where: { id: userId },
+      // The address the steps below scrub; one changed since the read rolls back for the next run.
+      where: { id: userId, email: existing.email },
       data: {
         name: `Erased User ${shortHash}`,
         email: scrubbedEmail,
@@ -1718,6 +1720,7 @@ async function scrubAsRead(
     endedSessions = (await revokeAllUserSessions(tx, userId)).ended;
     await detachSessionAccessLogs(tx, userId);
     await tx.account.deleteMany({ where: { userId } });
+    await tx.verification.deleteMany({ where: verificationsOf(userId) });
     // Sign-in secrets the account rows do not cover.
     await tx.passkey.deleteMany({ where: { userId } });
     await tx.twoFactor.deleteMany({ where: { userId } });

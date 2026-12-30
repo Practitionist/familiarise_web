@@ -30,7 +30,8 @@ The design is in `docs/authentication/README.md`; read the page it names for you
 6. **A session token never reaches a JSON body or a readable header.** The one exception is `signedInAnswer` in `lib/mobile/v1/auth-answer.ts`.
 7. **A failed session read is a 503, never a sign-out.**
 8. **Staff use password plus authenticator, or a passkey.** No SMS, no email code, no social sign-in (owner decision).
-9. **A throw inside a `before` hook skips every `after` hook.** Count a failure where you throw it.
+9. **An email changes only through `lib/auth/email-change.ts`**, which proves the new address, tells the old one and ends every session (`docs/authentication/email-change.md`).
+10. **A throw inside a `before` hook skips every `after` hook.** Count a failure where you throw it.
 
 ## The app's doors
 

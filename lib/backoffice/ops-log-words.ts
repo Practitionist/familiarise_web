@@ -169,6 +169,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "user.background.update": "Changed someone’s background",
   "user.profile.update": "Changed someone’s details",
   "user.revoke-sessions": "Signed someone out everywhere",
+  "user.unlink-sso-identity": "Removed someone’s old company sign-in",
   "user.view-dashboard": "Opened someone’s dashboard",
   "verification.review": "Decided on an expert’s application",
   "videoConfig.update": "Changed call quality",
