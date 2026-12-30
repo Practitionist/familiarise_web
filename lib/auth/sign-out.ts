@@ -62,10 +62,15 @@ export async function signOutEverywhere(redirectTo = "/auth/signin") {
   });
   // An answer that is an error, late or missing changes nothing here: the next
   // page re-establishes or rejects the session honestly.
-  await Promise.race([
-    Promise.resolve(request).catch(() => undefined),
-    pause(ANSWER_WAIT_MS),
+  const answered = await Promise.race([
+    Promise.resolve(request).then(
+      () => true,
+      () => true,
+    ),
+    pause(ANSWER_WAIT_MS).then(() => false),
   ]);
+  // The session may have ended unheard, and this page can no longer say so once it has left.
+  if (!answered) broadcastSignedOut();
   window.location.replace(redirectTo);
 }
 

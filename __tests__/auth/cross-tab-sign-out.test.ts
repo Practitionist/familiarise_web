@@ -4,7 +4,7 @@
 
 /**
  * Sign-out across tabs is one BroadcastChannel message: the signing-out tab
- * posts it once, after the server confirmed, and a receiving tab only clears
+ * posts it after the server confirmed, or before it leaves without an answer, and a receiving tab only clears
  * local state and navigates; it never calls sign-out again.
  */
 
@@ -102,6 +102,21 @@ describe("cross-tab sign-out", () => {
     mockSignOut.mockResolvedValue({ error: { status: 500 } });
     await signOutEverywhere("/auth/signin");
     expect(posted).toEqual([]);
+  });
+
+  it("tells the other tabs before leaving when the server has not answered in time", async () => {
+    vi.useFakeTimers();
+    try {
+      mockSignOut.mockReturnValue(new Promise(() => {}));
+      const done = signOutEverywhere("/auth/signin");
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(posted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(100);
+      await done;
+      expect(posted).toEqual([{ type: "signed-out" }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ignores unrelated messages on the channel", () => {
