@@ -61,11 +61,11 @@ vi.mock("../../lib/auth/dormant-accounts", () => ({
   eraseDueDormantAccount: async () => ({ erased: 0, failure: null }),
 }));
 
+import { purgeUnverifiedUsers } from "../../lib/auth/purge-unverified-users";
 import {
-  purgeUnverifiedUsers,
   unfinishedUserPurgeWhere,
   unverifiedUserPurgeWhere,
-} from "../../lib/auth/purge-unverified-users";
+} from "../../lib/auth/unfinished-account-rules";
 
 const NOW = new Date("2026-10-09T03:00:00Z");
 
@@ -128,7 +128,22 @@ describe("unfinishedUserPurgeWhere", () => {
       ...sparedUnverified
     } = unverifiedUserPurgeWhere(NOW);
     expect(accounts).toBeDefined();
-    expect(rest).toEqual(sparedUnverified);
+    expect(rest).toEqual({
+      ...sparedUnverified,
+      // One its owner chose to keep is left alone for 12 months more.
+      erasureRequests: {
+        none: {
+          OR: [
+            { status: { not: "WITHDRAWN" } },
+            {
+              retryAfter: null,
+              status: { in: ["WITHDRAWN", "REJECTED"] },
+              completedAt: { gte: new Date("2025-10-09T03:00:00Z") },
+            },
+          ],
+        },
+      },
+    });
   });
 });
 

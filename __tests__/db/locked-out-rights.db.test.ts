@@ -204,6 +204,25 @@ describe("opening an erasure", () => {
     expect(res.ok).toBe(true);
   });
 
+  it("leaves the clean-up's request to the clean-up, until an erasure has started", async () => {
+    const { id } = await prisma.erasureRequest.create({
+      data: {
+        userId,
+        openedByCleanUp: true,
+        processAfter: new Date(Date.now() + ERASURE_WAIT_MS),
+      },
+    });
+    const params = { params: Promise.resolve({ id }) };
+    const refused = await process(eraseRequest(id), params);
+    expect(await refused.json()).toMatchObject({ code: "ERASURE_BY_CLEAN_UP" });
+
+    await prisma.erasureRequest.update({
+      where: { id },
+      data: { status: "IN_PROGRESS" },
+    });
+    expect((await process(eraseRequest(id), params)).ok).toBe(true);
+  });
+
   it("opens one request at a time, and none for a colleague or by staff", async () => {
     const checked = {
       identity: "FACTS_AND_CALL",

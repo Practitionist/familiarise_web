@@ -1,5 +1,6 @@
 import { Prisma, type SessionEndReason } from "@prisma/client";
 import { z } from "zod";
+import { withdrawUnusedRequestTx } from "@/lib/compliance/erasure/keep-account";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { CLIENT_IP_HEADER } from "@/lib/request-ip";
@@ -116,12 +117,21 @@ export async function recordSessionStart(
   return live;
 }
 
-/** Keeps when the account was last signed in to. A failure is reported and never stops the sign-in. */
+/**
+ * Keeps when the account was last signed in to, and ends a clean-up of it as an unused account, which
+ * would block its bookings. A failure is reported and never stops the sign-in.
+ */
 export async function recordSignIn(userId: string): Promise<void> {
   try {
-    await prisma.user.updateMany({
-      where: { id: userId, erasedAt: null },
-      data: { lastSignInAt: new Date() },
+    await prisma.$transaction(async (tx) => {
+      const [user] = await tx.user.updateManyAndReturn({
+        where: { id: userId, erasedAt: null },
+        data: { lastSignInAt: new Date() },
+        select: { onboardingCompleted: true },
+      });
+      if (user && !user.onboardingCompleted) {
+        await withdrawUnusedRequestTx(tx, userId);
+      }
     });
   } catch (error) {
     reportSentryError(error, {

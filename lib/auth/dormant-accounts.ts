@@ -1,9 +1,9 @@
 /** Accounts that never finished onboarding and that nobody signs in to: docs/compliance/07-contacts-invitations-and-sign-in-data.md. */
-import type { Prisma } from "@prisma/client";
 import {
   DORMANT_ACCOUNT_MONTHS,
   DORMANT_NOTICE_DAYS,
 } from "@/lib/auth/unfinished-account";
+import { dormantAccountWhere } from "@/lib/auth/unfinished-account-rules";
 import {
   clearOpeningNoticeTx,
   sendNotice,
@@ -13,8 +13,6 @@ import {
 import {
   completeErasureRequestIfSettled,
   ErasureRequestClosedError,
-  OPEN_ERASURE_STATUSES,
-  returnUnscrubbedRequest,
 } from "@/lib/compliance/erasure/request-completion";
 import {
   ErasureBlockedByBookingsError,
@@ -38,60 +36,13 @@ import prisma, { type Tx } from "@/lib/prisma";
 const DAY_MS = 24 * 3_600_000;
 const BLOCKED_RETRY_DAYS = 7;
 const FOLLOWED_PER_RUN = 200;
+/** A warning still unsent after this is given up. */
+const UNSENT_DAYS = 7;
+/** When the job looks again at an account it could not warn for a reason of ours. */
+const NOT_SENT_RETRY_DAYS = 30;
 
 const daysAfter = (now: Date, days: number) =>
   new Date(now.getTime() + days * DAY_MS);
-
-function dormantSince(now: Date): Date {
-  const since = new Date(now);
-  since.setUTCMonth(since.getUTCMonth() - DORMANT_ACCOUNT_MONTHS);
-  return since;
-}
-
-/**
- * Verified, never finished onboarding and no sign-in for 12 months. A payment, support case, report or
- * privacy complaint, open or closed, keeps the account for good. `ownRequestId` is the request being carried out.
- */
-export function dormantAccountWhere(
-  now: Date,
-  ownRequestId?: string,
-): Prisma.UserWhereInput {
-  const since = dormantSince(now);
-  return {
-    role: "USER",
-    erasedAt: null,
-    emailVerified: true,
-    onboardingCompleted: false,
-    sessions: { none: {} },
-    payments: { none: {} },
-    consumerInvoices: { none: {} },
-    supportCasesRequested: { none: {} },
-    supportCasesSubmitted: { none: {} },
-    reportsSubmitted: { none: {} },
-    reportsReceived: { none: {} },
-    digitalProductReports: { none: {} },
-    dpdpGrievances: { none: {} },
-    orgMemberships: { none: { role: "OWNER", status: "ACTIVE" } },
-    erasureRequests: {
-      none: {
-        ...(ownRequestId ? { id: { not: ownRequestId } } : {}),
-        OR: [
-          { status: { in: OPEN_ERASURE_STATUSES } },
-          // They want to keep it, an admin refused it, or no warning reached them.
-          {
-            status: { in: ["WITHDRAWN", "REJECTED"] },
-            completedAt: { gte: since },
-          },
-        ],
-      },
-    },
-    banned: false,
-    OR: [
-      { lastSignInAt: { lt: since } },
-      { lastSignInAt: null, createdAt: { lt: since } },
-    ],
-  };
-}
 
 /** The rule on a locked account: everything `dormantAccountWhere` asks, and no invitation waiting for its address. */
 async function stillDormant(
@@ -176,26 +127,38 @@ async function postpone(
   now: Date,
   notes: string,
 ): Promise<void> {
-  await returnUnscrubbedRequest(prisma, request, notes);
-  await prisma.erasureRequest.updateMany({
-    where: { id: request.id, status: "PENDING" },
-    data: { notes, processAfter: daysAfter(now, BLOCKED_RETRY_DAYS) },
+  await prisma.$transaction(async (tx) => {
+    await tx.erasureRequest.updateMany({
+      where: { id: request.id, status: "PENDING" },
+      data: { notes },
+    });
+    await moveErasureWaitTx(tx, request, daysAfter(now, BLOCKED_RETRY_DAYS));
   });
 }
 
-/** Closes a request without an erasure and keeps the reason for an admin. The account is left alone for 12 months. */
+function aYearAfter(now: Date): Date {
+  const then = new Date(now);
+  then.setUTCMonth(then.getUTCMonth() + DORMANT_ACCOUNT_MONTHS);
+  return then;
+}
+
+/**
+ * Closes a request nobody has started, with the reason for an admin; the account is left alone until
+ * `retryAfter`. One the person has meanwhile turned into their own deletion stays theirs.
+ */
 async function drop(
   requestId: string,
   now: Date,
-  notes: string,
+  { notes, retryAfter }: { notes: string; retryAfter: Date },
 ): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.erasureRequest.updateMany({
-      where: { id: requestId, status: { in: OPEN_ERASURE_STATUSES } },
+      where: { id: requestId, status: "PENDING", openedByCleanUp: true },
       data: {
         status: "WITHDRAWN",
         completedAt: now,
         notes,
+        retryAfter,
       },
     });
     if (count > 0) await clearOpeningNoticeTx(tx, requestId);
@@ -208,27 +171,55 @@ const warningEnds = (warning: OpeningWarning, now: Date): Date =>
     DORMANT_NOTICE_DAYS,
   );
 
+/** Why a request whose mail reached nobody closes, and when to try again; null while it may still arrive. */
+function unwarned(
+  warning: OpeningWarning,
+  requestedAt: Date,
+  now: Date,
+): { notes: string; retryAfter: Date } | null {
+  const soon = daysAfter(now, NOT_SENT_RETRY_DAYS);
+  switch (warning.state) {
+    case "sent":
+      return null;
+    case "waiting":
+      return daysAfter(requestedAt, UNSENT_DAYS) > now
+        ? null
+        : {
+            notes: `Not erased: the warning reached nobody, it was still unsent after ${UNSENT_DAYS} days. Check that email sending works.`,
+            retryAfter: soon,
+          };
+    case "undelivered":
+      return {
+        notes: `Not erased: the warning reached nobody, ${warning.why}`,
+        retryAfter: warning.ourFault ? soon : aYearAfter(now),
+      };
+    case "unrecorded":
+      return {
+        notes:
+          "Not erased: the warning is too old, so the account gets a new one",
+        retryAfter: soon,
+      };
+  }
+}
+
 /** Starts the 14 days when the mail was really sent, and closes a request whose mail reached nobody. */
 async function followWarnings(now: Date): Promise<void> {
   const requests = await prisma.erasureRequest.findMany({
     where: { status: "PENDING", openedByCleanUp: true, userId: { not: null } },
     orderBy: [{ processAfter: "asc" }, { id: "asc" }],
     take: FOLLOWED_PER_RUN,
-    select: { id: true, userId: true, processAfter: true },
+    select: { id: true, userId: true, requestedAt: true, processAfter: true },
   });
   const warnings = await readOpeningWarnings(
     prisma,
     requests.map(({ id }) => id),
   );
-  for (const { id, userId, processAfter } of requests) {
+  for (const { id, userId, requestedAt, processAfter } of requests) {
     const warning = warnings.get(id);
     if (!warning || !userId || !processAfter) continue;
-    if (warning.state === "undelivered" || warning.state === "unrecorded") {
-      const why =
-        warning.state === "undelivered"
-          ? warning.why
-          : "we have no record that it was sent";
-      await drop(id, now, `Not erased: the warning reached nobody, ${why}`);
+    const close = unwarned(warning, requestedAt, now);
+    if (close) {
+      await drop(id, now, close);
       continue;
     }
     // Never earlier: a request put off for another reason keeps its later date.
@@ -289,11 +280,11 @@ export async function eraseDueDormantAccount(
     return { erased: 1, failure: null };
   } catch (error) {
     if (error instanceof ErasureNoLongerAppliesError) {
-      await drop(
-        request.id,
-        now,
-        "Not erased: the account is in use, has something that must stay, or its warning bounced",
-      );
+      await drop(request.id, now, {
+        notes:
+          "Not erased: the account is in use, has something that must stay, or its warning bounced",
+        retryAfter: aYearAfter(now),
+      });
       return { erased: 0, failure: null };
     }
     if (error instanceof ErasureRequestClosedError) {

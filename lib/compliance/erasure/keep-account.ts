@@ -63,3 +63,20 @@ export async function withdrawErasuresSinceTx(
   if (started > 0) return "under-way";
   return stopped.length > 0 ? "stopped" : "none";
 }
+
+/** Ends the clean-up's request for an account nobody used: its person is back. */
+export async function withdrawUnusedRequestTx(
+  tx: Tx,
+  userId: string,
+): Promise<void> {
+  const ended = await tx.erasureRequest.updateManyAndReturn({
+    where: { userId, status: "PENDING", openedByCleanUp: true },
+    data: {
+      status: "WITHDRAWN",
+      completedAt: new Date(),
+      notes: "Not erased: somebody signed in",
+    },
+    select: { id: true },
+  });
+  for (const { id } of ended) await clearOpeningNoticeTx(tx, id);
+}

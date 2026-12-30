@@ -11,6 +11,7 @@
 
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { withdrawUnusedRequestTx } from "@/lib/compliance/erasure/keep-account";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { soleOwnedOrganizations } from "@/lib/compliance/erasure/scrub-user";
@@ -60,6 +61,8 @@ export async function POST(req: Request) {
       where: {
         userId,
         status: { in: ["PENDING", "IN_PROGRESS"] },
+        // The clean-up's own request becomes the person's below.
+        NOT: { status: "PENDING", openedByCleanUp: true },
       },
     }),
     soleOwnedOrganizations(prisma, userId),
@@ -77,6 +80,7 @@ export async function POST(req: Request) {
 
   // The receipt is staged with the request, so a request that rolls back sends none.
   const { created, notice } = await prisma.$transaction(async (tx) => {
+    await withdrawUnusedRequestTx(tx, userId);
     const request = await tx.erasureRequest.create({
       data: {
         userId,

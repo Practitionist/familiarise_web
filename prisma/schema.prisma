@@ -8922,6 +8922,8 @@ model ErasureRequest {
   openedByCleanUp         Boolean                 @default(false)
   /// A request staff or the clean-up opened is not processed before this, so its account holder can still stop it.
   processAfter            DateTime? @db.Timestamptz(3)
+  /// Set when the clean-up closes its own request: it does not look at the account again before this.
+  retryAfter              DateTime? @db.Timestamptz(3)
   /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
   noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.

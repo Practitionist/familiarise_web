@@ -42,6 +42,25 @@ vi.mock("../../lib/compliance/erasure/notices", async () => ({
     });
   },
 }));
+/** Runs between the job's read of the warnings and what it does with them. */
+const meanwhile = vi.hoisted(() => ({
+  run: null as (() => Promise<unknown>) | null,
+}));
+vi.mock("../../lib/compliance/erasure/opening-warning", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/compliance/erasure/opening-warning")
+  >("../../lib/compliance/erasure/opening-warning");
+  return {
+    ...actual,
+    readOpeningWarnings: async (
+      ...args: Parameters<typeof actual.readOpeningWarnings>
+    ) => {
+      const warnings = await actual.readOpeningWarnings(...args);
+      await meanwhile.run?.();
+      return warnings;
+    },
+  };
+});
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
   ...(await vi.importActual<typeof import("../../lib/cron/with-cron-lock")>(
     "../../lib/cron/with-cron-lock",
@@ -99,6 +118,7 @@ async function runAt(now: Date, sends = true) {
 
 beforeEach(async () => {
   mail.length = 0;
+  meanwhile.run = null;
   // Requests other tests left would take the one erasure of a run.
   await prisma.erasureRequest.updateMany({
     where: { status: "PENDING", processAfter: { not: null } },
@@ -289,6 +309,8 @@ it("stops when they sign in on day 13", async () => {
   } finally {
     vi.useRealTimers();
   }
+  // At once, because an open request blocks their bookings.
+  expect(await requestOf(userId)).toMatchObject({ status: "WITHDRAWN" });
   await runAt(later(14));
   expect(await erased(userId)).toBe(false);
   expect(await requestOf(userId)).toMatchObject({ status: "WITHDRAWN" });
@@ -321,36 +343,35 @@ describe("a warning that did not arrive", () => {
       status: "WITHDRAWN",
       notes: expect.stringContaining("the warning reached nobody"),
     });
-    // One request, not a new one every day.
-    await runAt(later(40));
-    expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
+  };
+  const requestsAt = async (day: number) => {
+    await runAt(later(day));
+    return prisma.erasureRequest.count({ where: { userId } });
   };
 
   it("starts the 14 days only once it was sent, and moves the link with them", async () => {
     await runAt(NOW, false);
-    await runAt(later(14), false);
-    await runAt(later(20), false);
-    expect(await erased(userId)).toBe(false);
+    await runAt(later(4), false);
 
     const { id } = await openingMail();
     await prisma.emailOutbox.update({
       where: { id },
-      data: { status: "SENT", sentAt: later(25), resendId: `re_${id}` },
+      data: { status: "SENT", sentAt: later(6), resendId: `re_${id}` },
     });
-    await runAt(later(26));
+    await runAt(later(7));
     const request = await requestOf(userId);
     expect(request).toMatchObject({
       status: "PENDING",
-      processAfter: later(39),
+      processAfter: later(20),
     });
     const [link] = await prisma.verification.findMany({
       where: { value: `${userId}:${request!.id}` },
     });
-    expect(link.expiresAt).toEqual(later(39));
+    expect(link.expiresAt).toEqual(later(20));
 
-    await runAt(later(38));
+    await runAt(later(19));
     expect(await erased(userId)).toBe(false);
-    await runAt(later(39));
+    await runAt(later(20));
     expect(await erased(userId)).toBe(true);
   });
 
@@ -364,6 +385,7 @@ describe("a warning that did not arrive", () => {
     await runAt(NOW);
     await runAt(later(14));
     await spared();
+    expect(await requestsAt(45)).toBe(1);
   });
 
   it.each(["held:pre-launch", "gave up"])(
@@ -376,6 +398,9 @@ describe("a warning that did not arrive", () => {
       });
       await runAt(later(14));
       await spared();
+      // The address may be fine, so the account is warned again after 30 days.
+      expect(await requestsAt(40)).toBe(1);
+      expect(await requestsAt(45)).toBe(2);
     },
   );
 
@@ -395,8 +420,38 @@ describe("a warning that did not arrive", () => {
       });
       await runAt(later(14));
       await spared();
+      expect(await requestsAt(45)).toBe(1);
     },
   );
+
+  it("gives up a warning still unsent after 7 days, and warns again 30 days later", async () => {
+    await runAt(NOW, false);
+    await runAt(later(6), false);
+    expect(await requestOf(userId)).toMatchObject({ status: "PENDING" });
+    await runAt(later(8), false);
+    await spared();
+    expect((await openingMail()).status).toBe("DEAD_LETTER");
+    expect(await requestsAt(37)).toBe(1);
+    expect(await requestsAt(39)).toBe(2);
+  });
+
+  it("never closes a request the person turned into their own deletion meanwhile", async () => {
+    await runAt(NOW, false);
+    await prisma.emailOutbox.update({
+      where: { id: (await openingMail()).id },
+      data: { status: "DEAD_LETTER", lastError: "gave up" },
+    });
+    meanwhile.run = () =>
+      prisma.erasureRequest.updateMany({
+        where: { userId, status: "PENDING" },
+        data: { status: "IN_PROGRESS" },
+      });
+    await runAt(later(1));
+    expect(await requestOf(userId)).toMatchObject({
+      status: "IN_PROGRESS",
+      completedAt: null,
+    });
+  });
 
   it("opens no new request the day after an admin refused one", async () => {
     await runAt(NOW);
@@ -406,5 +461,38 @@ describe("a warning that did not arrive", () => {
     });
     await runAt(later(2));
     expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
+  });
+});
+
+describe("beside the 30-day rule", () => {
+  const leaveOrganisation = () =>
+    prisma.orgMembership.deleteMany({ where: { userId } });
+  const exists = async () =>
+    (await prisma.user.count({ where: { id: userId } })) === 1;
+
+  it("mails no account that rule covers, even while its turn has not come", async () => {
+    await leaveOrganisation();
+    provider.takesAt = NOW;
+    await purgeUnverifiedUsers({ now: NOW, limit: 0 });
+    expect(await exists()).toBe(true);
+    expect(await requestOf(userId)).toBeNull();
+
+    await runAt(NOW);
+    expect(await exists()).toBe(false);
+  });
+
+  it("spares an account its owner kept for 12 months, also once nothing is attached", async () => {
+    await runAt(NOW);
+    for (const { text } of mail) {
+      const token = /#token=([\w-]+)/.exec(text)?.[1];
+      if (token) await keepAccountByLink(token);
+    }
+    expect(await requestOf(userId)).toMatchObject({ status: "WITHDRAWN" });
+    await leaveOrganisation();
+
+    await runAt(later(300));
+    expect(await exists()).toBe(true);
+    await runAt(later(370));
+    expect(await exists()).toBe(false);
   });
 });

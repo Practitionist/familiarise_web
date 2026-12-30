@@ -215,8 +215,9 @@ function ErasureActions({
   };
   // The door refuses it too: until then the account's owner can stop the request.
   const waiting =
-    erasure.openedFor === "unused" ||
-    (!!erasure.processAfter && new Date(erasure.processAfter) > new Date());
+    erasure.status === "PENDING" &&
+    (erasure.openedFor === "unused" ||
+      (!!erasure.processAfter && new Date(erasure.processAfter) > new Date()));
   const asksFor = {
     requireReason: { label: "Reason, without personal details" },
     requireTyped: TYPED_CONFIRM_WORDS.erase,
@@ -282,7 +283,8 @@ function ErasureActions({
 }
 
 /** What an admin must know before erasing when the account's owner may not have been told; null when they were. */
-function notWarned({ warning }: Erasure): string | null {
+function notWarned({ status, warning }: Erasure): string | null {
+  if (status !== "PENDING") return null;
   switch (warning?.state) {
     case "undelivered":
       return `Warning not delivered: ${warning.why}. The account's owner may not know about this request.`;
@@ -346,10 +348,10 @@ function ErasureRow({
               {erasure.notes && <>. {erasure.notes}</>}
             </span>
           )}
-          {open && notWarned(erasure) && (
+          {notWarned(erasure) && (
             <span className="block font-medium">{notWarned(erasure)}</span>
           )}
-          {open && erasure.processAfter && (
+          {erasure.status === "PENDING" && erasure.processAfter && (
             <span className="block">
               {erasure.openedFor === "unused"
                 ? "Nobody uses this account; it is erased by itself after"

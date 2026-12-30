@@ -7,8 +7,8 @@ import { ERASURE_RECEIVED_EMAIL } from "./notices";
 export type OpeningWarning =
   | { state: "sent"; sentAt: Date }
   | { state: "waiting" }
-  /** Refused, given up or reported undelivered; `why` is a sentence for an admin. */
-  | { state: "undelivered"; why: string }
+  /** `why` is for an admin; `ourFault` when the address itself may be fine. */
+  | { state: "undelivered"; why: string; ourFault: boolean }
   /** The mail's row is gone: sent ones are deleted after 30 days. */
   | { state: "unrecorded" };
 
@@ -68,13 +68,14 @@ export async function readOpeningWarnings(
           ? {
               state: "undelivered",
               why: "it bounced or was reported as spam",
+              ourFault: false,
             }
           : { state: "sent", sentAt: mail.sentAt },
       );
     } else if (mail.status === "DEAD_LETTER" || mail.status === "FAILED") {
       warnings.set(id, {
         state: "undelivered",
-        why: whyNotSent(mail.lastError),
+        ...whyNotSent(mail.lastError),
       });
     } else {
       warnings.set(id, { state: "waiting" });
@@ -83,10 +84,17 @@ export async function readOpeningWarnings(
   return warnings;
 }
 
-function whyNotSent(lastError: string | null): string {
-  if (lastError === HELD_PRE_LAUNCH) return "email was on hold";
+function whyNotSent(lastError: string | null): {
+  why: string;
+  ourFault: boolean;
+} {
+  if (lastError === HELD_PRE_LAUNCH)
+    return { why: "email was on hold", ourFault: true };
   if (lastError?.startsWith("suppressed:")) {
-    return "we may not write to this address, because earlier mail bounced or was reported as spam";
+    return {
+      why: "we may not write to this address, because earlier mail bounced or was reported as spam",
+      ourFault: false,
+    };
   }
-  return "it could not be sent";
+  return { why: "it could not be sent", ourFault: true };
 }

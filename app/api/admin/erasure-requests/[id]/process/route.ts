@@ -116,6 +116,8 @@ async function openRequestUserId(id: string): Promise<string> {
       "The account has already been removed. The retry sweep closes this request on its next run.",
     );
   }
+  // Once started, whoever opened it, an admin may retry the steps still owed.
+  if (request.status !== "PENDING") return request.userId;
   if (request.openedByCleanUp) {
     throw new OpsRefusal(
       "ERASURE_BY_CLEAN_UP",

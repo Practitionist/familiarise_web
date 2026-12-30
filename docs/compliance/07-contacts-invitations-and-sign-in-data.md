@@ -63,9 +63,31 @@ flowchart TD
 | An invitation waiting for the address, or an open erasure request                                         | Something is already under way              |
 | Somebody who kept the account in the last 12 months                                                       | They answered                               |
 
-The 14 days start when our mail provider took the email, not when we wrote it. If it is held, refused, bounces or is reported as spam, nobody was warned, so nothing is erased: the request closes with the reason, which an admin sees on the Compliance page, and the job looks at the account again after 12 months.
+The 14 days start when our mail provider took the email, not when we wrote it. The rule is judged when the mail is written and once more on the locked account, in the same transaction as the erasure.
 
-The rule is judged when the mail is sent and once more on the locked account, in the same transaction as the erasure. A booking or money still moving stops it as well: the request notes why, and the job tries again 7 days later. An admin sees these requests on the Compliance page and can refuse one, but cannot run it.
+### Which rule wins
+
+The 30-day rule, whenever nothing hangs off the account: it needs no mail, and the 12-month rule never picks such an account. There is one exception. When the owner chose to keep the account, the 30-day rule also leaves it alone for 12 months.
+
+### The life of a request
+
+| State                                 | What moves it on                                | What happens                                                     | Looked at again                                |
+| ------------------------------------- | ----------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------- |
+| Opened, mail not sent yet (`PENDING`) | The mail provider takes the mail                | The 14 days start, and the link in the mail follows them         | Daily                                          |
+|                                       | 7 days pass, or the mail is held or given up    | Closed by the job, with the reason for an admin                  | After 30 days                                  |
+|                                       | The address refuses our mail                    | Closed by the job, with the reason                               | After 12 months                                |
+| Warned (`PENDING`)                    | The mail bounces or is reported as spam         | Closed by the job, with the reason                               | After 12 months                                |
+|                                       | The owner presses the link                      | Closed (`WITHDRAWN`)                                             | After 12 months                                |
+|                                       | The owner signs in                              | Closed at once, so they can book                                 | After 12 months without a sign-in              |
+|                                       | An admin refuses it                             | Closed (`REJECTED`)                                              | After 12 months                                |
+|                                       | Something that keeps the account appears        | Closed by the job when the 14 days are over                      | After 12 months, if the rule fits then         |
+|                                       | A booking or money still moving on the last day | Put off by 7 days with a note; the link keeps working            | After 7 days; after 30 days a new mail is sent |
+|                                       | 14 days pass                                    | The job erases the account (`IN_PROGRESS`)                       |                                                |
+| Any of these                          | The owner deletes the account or asks us to     | It becomes their own request, and the job never touches it again |                                                |
+| Erasing (`IN_PROGRESS`)               | Every service confirms                          | `COMPLETED`, by the erasure retry sweep                          |                                                |
+|                                       | A service keeps failing                         | An admin retries it on the Compliance page                       |                                                |
+
+An admin sees these requests on the Compliance page. They can refuse one, but cannot start its erasure.
 
 `User.lastSignInAt` holds when a session was last created. Sessions and the access log are too short-lived to answer this.
 
@@ -74,7 +96,7 @@ The rule is judged when the mail is sent and once more on the locked account, in
 ## Where in code
 
 - `scripts/cleanup/prune-system-job-executions.ts` (`leadPruneWhere`, `invitationPruneWhere`), `lib/enterprise/mask-address.ts`, `lib/enterprise/audit-sanitize.ts`.
-- `lib/auth/dormant-accounts.ts`.
+- `lib/auth/unfinished-account-rules.ts` (both rules), `lib/auth/dormant-accounts.ts`, `lib/compliance/erasure/opening-warning.ts`.
 - Tests: `__tests__/db/dormant-accounts.db.test.ts`, `__tests__/db/lead-and-invitation-retention.db.test.ts`, `__tests__/db/erasure-mail-footprint.db.test.ts`, `__tests__/enterprise/audit-address.test.ts`.
 
 ## Deprecated & Superseded Approaches
