@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        variant: [now, slow-cpu, wait]
+        variant: [now, next-15-5-31, patched]
         shard: [1, 2]
     env:
       REPRO_VARIANT: ${{ matrix.variant }}
@@ -21,10 +21,23 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-app
+      - if: matrix.variant == 'next-15-5-31'
+        run: npm install --no-save --ignore-scripts next@15.5.31
+      - if: matrix.variant == 'patched'
+        run: |
+          python3 - <<'PY'
+          import glob
+          old = "? 0 === (executionContext & 2) && prepareFreshStack(root, 0)"
+          new = "? 0 === (executionContext & 2) ? prepareFreshStack(root, 0) : (workInProgressRootPingedLanes |= pingedLanes)"
+          for f in glob.glob("node_modules/next/dist/compiled/react-dom*/cjs/react-dom-*.production.js") + glob.glob("node_modules/next/dist/compiled/react-dom*/cjs/react-dom-profiling.profiling.js"):
+              s = open(f).read()
+              n = s.count(old)
+              print("PATCH", f, n)
+              if n: open(f, "w").write(s.replace(old, new))
+          PY
+      - run: grep '"version"' node_modules/next/package.json
       - run: node_modules/.bin/playwright install --only-shell chromium
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: .next/cache
-          key: next-e2e-repro-${{ github.sha }}-${{ matrix.variant }}-${{ matrix.shard }}
-          restore-keys: next-e2e-${{ runner.os }}-
       - run: scripts/dev/e2e-local.sh billing-tab-repro
+      - if: always()
+        run: |
+          grep -ohE '.{90}prepareFreshStack\(.{60}|0===\(2&[a-zA-Z_$]+\)&&.{40}|0==\(2&[a-zA-Z_$]+\)[?&].{60}|pingCache;.{420}' -r .next/static/chunks | head -5 | sed 's/^/BUILT /'
