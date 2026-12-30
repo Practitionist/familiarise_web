@@ -11,6 +11,8 @@ import { CancelAppointmentSchema } from "./appointments";
  */
 export const SeatLeaveBodySchema = CancelAppointmentSchema.pick({
   expectedRefundPaise: true,
+  expectedMemberRefundPaise: true,
+  expectedMemberCancelledPaise: true,
   expectedCreditRestoresInFull: true,
   expectedPaid: true,
 }).extend({
@@ -35,6 +37,11 @@ export const SeatLeavePreviewSchema = z.union([
     refused: z.boolean(),
     message: z.string().nullable(),
     estimatedRefundPaise: z.number(),
+    /** The learner pays the seat whole past their limit, so all that goes back is theirs. */
+    paidByMember: z.boolean().optional(),
+    /** Beside the refund: what the learner paid themselves past their limit and gets back, and what they no longer owe. */
+    memberRefundPaise: z.number().optional(),
+    memberCancelledPaise: z.number().optional(),
     remainingSessions: z.number().nullable(),
     currency: z.string(),
     freeBooking: z.boolean(),

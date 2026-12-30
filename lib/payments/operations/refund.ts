@@ -37,6 +37,10 @@
  * the paise.
  */
 
+import {
+  askedRefundPaise,
+  sentRefundPaise,
+} from "@/lib/payments/billing/member-paid-record";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import {
   oweCreditBack,
@@ -326,7 +330,7 @@ export async function findDedupedRefund(
   return {
     refundId: row.id,
     paymentId: row.paymentId,
-    amountRefundedPaise: Number(row.amountPaise),
+    amountRefundedPaise: sentRefundPaise(row),
     legsReversed: 0,
     expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
@@ -384,13 +388,14 @@ export function assertRefundReplayMatches(
     paymentId: string;
     amountPaise: number | bigint;
     purpose: RefundPurpose | null;
+    metadata: unknown;
   },
   request: RefundReplayRequest,
 ): void {
   if (
     stored.paymentId === request.paymentId &&
     (request.amountPaise === undefined ||
-      Number(stored.amountPaise) === request.amountPaise) &&
+      askedRefundPaise(stored) === request.amountPaise) &&
     (request.purpose === undefined || stored.purpose === request.purpose)
   )
     return;

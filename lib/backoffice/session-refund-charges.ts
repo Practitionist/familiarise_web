@@ -10,6 +10,10 @@ import {
   planPricing,
   type PlanPricing,
 } from "@/lib/payments/billing/plan-payers-read";
+import {
+  atSessionPrice,
+  type PaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -124,11 +128,12 @@ async function readBookingMoney(db: Tx, appointmentId: string) {
       },
     },
   });
-  const payments = await db.payment.findMany({
+  const orders = await db.payment.findMany({
     relationLoadStrategy: "join",
     where: { appointmentId, paymentStatus: "SUCCEEDED", deletedAt: null },
     select: PAYMENT_SELECT,
   });
+  const payments = await atSessionPrice(db, orders);
   const sessions = await db.appointmentOccurrence.findMany({
     where: { appointmentId },
     select: SESSION_SELECT,
@@ -350,6 +355,9 @@ async function unsentOn(
   };
 }
 
+const memberPaymentOf = ({ charges }: PaidByMember): string | null =>
+  charges.find((charge) => charge.paid)?.paid?.paymentId ?? null;
+
 /** What one payment already gave back or still owes, whoever decided it. */
 export interface CommittedRefund {
   paidPaise: number;
@@ -363,6 +371,8 @@ export interface CommittedRefund {
   member: { missed: MemberReturn[]; owed: MemberReturn[] };
   /** A member paid for a session past the limit here, so a refund can give money back beside it. */
   hasPaidCharges: boolean;
+  /** The member pays all of it: a door's refund is of the session's price, and only the member's payment is judged. */
+  paidByMember: { paymentId: string | null } | null;
 }
 
 /** Unsent money is read first, so a refund a job sends meanwhile is counted twice for a moment, never missed. */
@@ -389,6 +399,9 @@ async function committedOn(
         paidPaise: payment.amountPaise,
         returnedPaise: returned.get(payment.id) ?? 0,
         hasPaidCharges: money.withPaidCharges.has(payment.id),
+        paidByMember: payment.paidByMember
+          ? { paymentId: memberPaymentOf(payment.paidByMember) }
+          : null,
       },
     ]),
   );
@@ -426,6 +439,7 @@ export async function readCommittedRefunds(
     owedPaise: payment ? unsentMarkerPaise(payment) : 0,
     member: NO_MEMBER,
     hasPaidCharges: false,
+    paidByMember: null,
   };
 }
 
@@ -446,6 +460,8 @@ export function chargeOn(
   newPaise: number,
   pays: "none" | "owed" | "all",
 ): RefundCharge {
+  // The member's own payment carries the money and its limit.
+  if (committed.paidByMember) return { paymentId, newPaise: 0, priorPaise: 0 };
   const { paidPaise, returnedPaise, missedPaise, owedPaise } = committed;
   const left = (paise: number) => Math.max(0, paise - newPaise);
   const unsent = {
@@ -507,7 +523,7 @@ export async function refundCharges(
   refund: { paymentId: string; newPaise: number; pays: Pays },
   opts: { on: CommittedRefund; isGoodwill?: boolean; member?: MemberReturn[] },
 ): Promise<RefundCharge[]> {
-  const { appointment, ...payment } = await db.payment.findUniqueOrThrow({
+  const row = await db.payment.findUniqueOrThrow({
     relationLoadStrategy: "join",
     where: { id: refund.paymentId },
     select: {
@@ -515,6 +531,7 @@ export async function refundCharges(
       appointment: { select: { mentorshipId: true } },
     },
   });
+  const [{ appointment, ...payment }] = await atSessionPrice(db, [row]);
   const beside = await memberReturnsBeside(db, payment, refund.newPaise, {
     isPlan: !!appointment?.mentorshipId,
     isGoodwill: opts.isGoodwill,

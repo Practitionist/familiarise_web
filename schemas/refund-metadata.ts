@@ -59,6 +59,13 @@ export const refundMetadataSchema = z
     paysSession: paidSessionPartSchema,
     /** Session credit a ₹0 credit return restored, in paise. */
     restoredPaise: z.number(),
+    /** On a booking its member paid whole: how much of the session's price this ₹0 refund gave back, and the member's money a person named. */
+    memberPaid: z.object({
+      pricePaise: z.number().int().nonnegative(),
+      /** What went back to the member's own payment for it. */
+      sentPaise: z.number().int().nonnegative(),
+      askedPaise: z.number().int().positive().optional(),
+    }),
     /** The gateway refund's whole amount when only the part the sale could still bear was booked on this row. */
     gatewayAmountPaise: z.number().int().positive(),
   })

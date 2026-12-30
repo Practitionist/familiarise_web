@@ -54,7 +54,11 @@ export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 /** Money a close owed that a goodwill refund stood in for, owed again because that refund failed; sent as goodwill, so no share moves twice. */
 const GOODWILL_OWED_KEY_PREFIX = "goodwill-owed:";
 
-/** Whether an owed key is a failed goodwill refund's own. */
+/** The key of goodwill a member is owed on their own payment, by the booking's refund row that gave it. */
+export const goodwillOwedKey = (refundRowId: string) =>
+  `${GOODWILL_OWED_KEY_PREFIX}${refundRowId}`;
+
+/** Whether an owed key is goodwill's own. */
 export const isGoodwillOwedKey = (owedKey: string): boolean =>
   owedKey.startsWith(GOODWILL_OWED_KEY_PREFIX);
 

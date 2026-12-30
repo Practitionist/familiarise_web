@@ -35,6 +35,7 @@
 
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { isLiveSession } from "@/lib/booking/misses";
+import { refundPaidByMember } from "./member-paid-refund";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
@@ -398,6 +399,23 @@ async function refundBookingPaymentOnRail(
         r.revocationGeneration ?? legacy?.revocationGeneration,
       ),
     };
+  }
+
+  if (payment.amountPaise === 0) {
+    const back = await refundPaidByMember(input);
+    if (back) {
+      return {
+        result: {
+          refundId: back.refundId,
+          amountRefundedPaise: back.memberPaise,
+          // It goes to the card the member paid with, once their own payment's refund is sent.
+          rail: "GATEWAY",
+          status: back.memberPaise > 0 ? "PENDING" : "SUCCEEDED",
+          ...(back.settledOwed ? { settledOwed: back.settledOwed } : {}),
+        },
+        revocation: endedFor(back.seat?.revocationGeneration),
+      };
+    }
   }
 
   let decided = null as SeatDecision | null;

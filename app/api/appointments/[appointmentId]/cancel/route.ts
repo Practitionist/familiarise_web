@@ -1,4 +1,8 @@
 import {
+  readPaidByMember,
+  shownRefundPaise,
+} from "@/lib/payments/billing/paid-by-member";
+import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
@@ -572,6 +576,8 @@ type AttendeesByRail = {
   gateway: string[];
   credits: string[];
   internal: string[];
+  /** Members who had not paid their own price yet, and no longer owe it. */
+  unpaid: string[];
   free: string[];
   /** Payment id → payer, so a failed seat refund can be told apart. */
   payerOf: Map<string, string>;
@@ -628,10 +634,12 @@ async function eventAttendeesByRail(
     gateway: [],
     credits: [],
     internal: [],
+    unpaid: [],
     free: [],
     payerOf: new Map(),
   };
   const paid = new Set<string>();
+  const paidByMember = await readPaidByMember(prisma, payments);
   for (const p of payments) {
     // A seat given back earlier was already told (and refunded) when it left.
     if (!seated.has(p.userId)) continue;
@@ -645,7 +653,11 @@ async function eventAttendeesByRail(
       continue;
     paid.add(p.userId);
     out.payerOf.set(p.id, p.userId);
-    if (isFreeCreditIntent(p.paymentIntent)) out.credits.push(p.userId);
+    const byMember = paidByMember.get(p.id);
+    if (byMember) {
+      const hasPaid = byMember.charges.some((charge) => charge.paid);
+      (hasPaid ? out.gateway : out.unpaid).push(p.userId);
+    } else if (isFreeCreditIntent(p.paymentIntent)) out.credits.push(p.userId);
     else if (isInternalFundedIntent(p.paymentIntent))
       out.internal.push(p.userId);
     else out.gateway.push(p.userId);
@@ -686,6 +698,10 @@ function attendeeEmailGroups(
       userIds: ok(a.internal),
       refundText:
         "The amount has been returned to the sponsoring organisation's balance.",
+    },
+    {
+      userIds: ok(a.unpaid),
+      refundText: "You no longer need to pay your extra charge for it.",
     },
     {
       userIds: Array.from(failed),
@@ -1130,7 +1146,12 @@ export async function POST(
                   paidPayment,
                   quote,
                 );
-                assertQuoteMatchesClick({ ...quote, member }, validatedData, {
+                const shown = {
+                  ...quote,
+                  refundPaise: shownRefundPaise(paidPayment, quote.refundPaise),
+                  member,
+                };
+                assertQuoteMatchesClick(shown, validatedData, {
                   sawUnpaid:
                     captureLanded || validatedData.expectedPaid === false,
                   priceFree: isPriceFreePayment(paidPayment),

@@ -3,6 +3,12 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
+import { sentRefundPaise } from "@/lib/payments/billing/member-paid-record";
+import {
+  asPersonRefunds,
+  memberPartOfPrice,
+  readPaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { storedSessionsSold } from "@/lib/booking/class-series";
 import { occurrenceRefundKey } from "@/lib/booking/seat-session-refund";
@@ -106,6 +112,16 @@ export async function ladderOverrideAmount(
     grossPaise: ctx.paidPayment.amountPaise,
     refundablePaise: ctx.paidPayment.refundablePaise,
   });
+  const { paidByMember } = ctx.paidPayment;
+  if (paidByMember) {
+    // The tier is of the session's price; what is sent is the same share of the member's money.
+    const inTheirMoney = (paise: number) =>
+      memberPartOfPrice(paidByMember, paise).refundPaise;
+    return {
+      amountPaise: inTheirMoney(quote.refundPaise),
+      proratedBasePaise: inTheirMoney(quote.proratedBasePaise),
+    };
+  }
   return {
     amountPaise: quote.refundPaise,
     proratedBasePaise: quote.proratedBasePaise,
@@ -247,6 +263,8 @@ async function assertSessionOnPayment(
     where: { id: paymentId, deletedAt: null },
     select: {
       appointmentId: true,
+      id: true,
+      paymentIntent: true,
       userId: true,
       amountPaise: true,
       createdAt: true,
@@ -291,6 +309,12 @@ async function assertSessionOnPayment(
       null
   ) {
     seat = await seatOf(false);
+  }
+  if (payment && (await readPaidByMember(prisma, [payment])).size > 0) {
+    throw new OpsRefusal(
+      "MEMBER_PAID_SEAT",
+      "The learner paid for this place themselves. Refund an amount of what they paid, without naming a session.",
+    );
   }
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
@@ -366,6 +390,7 @@ export async function assertSessionRefundable(args: {
       amountPaise: true,
       status: true,
       purpose: true,
+      metadata: true,
     },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
@@ -389,11 +414,16 @@ export async function refundablePaymentPaise(
 ): Promise<number> {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: {
+      id: true,
+      amountPaise: true,
+      paymentIntent: true,
+      ...REFUNDABLE_BALANCE_SELECT,
+    },
   });
-  return payment
-    ? refundableBalancePaise(Number(payment.amountPaise), payment)
-    : 0;
+  if (!payment) return 0;
+  const money = await asPersonRefunds(prisma, payment);
+  return refundableBalancePaise(money.amountPaise, money);
 }
 
 /** The most a non-replay refund run may send: what the door's pricing cleared. */
@@ -482,7 +512,7 @@ export async function refundUnderKeyOr(
   const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
   return {
     refundId: row.id,
-    amountRefundedPaise: Number(row.amountPaise),
+    amountRefundedPaise: sentRefundPaise(row),
     rail: fundingRailForIntent(row.payment.paymentIntent),
     status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
     ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),

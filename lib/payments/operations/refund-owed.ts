@@ -1,3 +1,4 @@
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   PaymentStatus,
   Prisma,
@@ -926,10 +927,18 @@ async function topUpOwedPaise(
   held: { key: string; paise: number | null },
 ): Promise<number> {
   if (held.paise === null) return 0;
-  const payment = await tx.payment.findUnique({
-    where: { id: marker.paymentId },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
-  });
+  const payment = await oneAtSessionPrice(
+    tx,
+    await tx.payment.findUnique({
+      where: { id: marker.paymentId },
+      select: {
+        id: true,
+        amountPaise: true,
+        paymentIntent: true,
+        ...REFUNDABLE_BALANCE_SELECT,
+      },
+    }),
+  );
   if (!payment) return 0;
   // A holding refund already sent (or in flight) is in the balance; never subtract it twice.
   const sent = await tx.refund.findFirst({

@@ -21,6 +21,7 @@ import {
   refundWholeEventPayments,
   stampClassEndedEarlyRefundsOwed,
   type EventSeatPlan,
+  seatCashPaise,
   type WholeEventRefundSummary,
 } from "@/lib/payments/operations/event-refunds";
 import { classEndedEarlyRefundReason } from "@/lib/payments/operations/refund-cause";
@@ -323,12 +324,15 @@ export function seatRefundWords(
   plan: EventSeatPlan | undefined,
   paymentIntent: string,
 ): string {
+  if (plan?.kind === "owe" && plan.member?.cancelledPaise) {
+    return "You no longer need to pay your extra charge for the sessions that didn't run.";
+  }
   if (plan?.kind === "owe") {
     return refundNoticeText(
-      plan.marker.amountPaise ?? 0,
+      seatCashPaise(plan),
       "INR",
       true,
-      fundingRailForIntent(paymentIntent),
+      !plan.member ? fundingRailForIntent(paymentIntent) : "GATEWAY",
     );
   }
   return plan?.kind === "parked" || plan?.kind === "escalate"

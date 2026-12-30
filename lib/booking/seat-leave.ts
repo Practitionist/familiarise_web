@@ -17,6 +17,7 @@
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { Prisma } from "@prisma/client";
 
@@ -150,8 +151,13 @@ async function webinarWindowHours(
  * The seat's paid order on this event, read once per transaction and passed to
  * the rule and the owed marker; a release never changes the payment row.
  */
-function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
-  return tx.payment.findFirst({
+async function seatPayment(
+  tx: Tx,
+  kind: EventKind,
+  eventId: string,
+  userId: string,
+) {
+  const payment = await tx.payment.findFirst({
     orderBy: { createdAt: "asc" },
     // One joined statement where "query" loads refunds, disputes and the policy
     // tiers separately. A free seat is read too: the refund door tells it apart.
@@ -168,10 +174,14 @@ function seatPayment(tx: Tx, kind: EventKind, eventId: string, userId: string) {
       originalAmountPaise: true,
       paymentIntent: true,
       createdAt: true,
-      ...REFUNDABLE_BALANCE_SELECT,
+      organizationId: true,
+      goodwillCoveredPaise: true,
+      disputes: REFUNDABLE_BALANCE_SELECT.disputes,
+      refunds: { select: { amountPaise: true, status: true, purpose: true } },
       appointment: { select: { cancellationPolicy: POLICY_TERMS_INCLUDE } },
     },
   });
+  return oneAtSessionPrice(tx, payment);
 }
 
 type SeatPayment = NonNullable<Awaited<ReturnType<typeof seatPayment>>>;
@@ -412,6 +422,11 @@ export type SeatLeaveQuote =
       refused: boolean;
       message: string | null;
       estimatedRefundPaise: number;
+      /** The learner pays the seat whole past their limit, so all that goes back is theirs. */
+      paidByMember?: true;
+      /** What the learner paid themselves past their limit and gets back beside it, and what they no longer owe. */
+      memberRefundPaise?: number;
+      memberCancelledPaise?: number;
       /** Class sessions the seat gives up; null for a webinar. */
       remainingSessions: number | null;
       currency: string;
@@ -489,6 +504,9 @@ export async function quoteSeatLeave(
         refused: false,
         message: null,
         estimatedRefundPaise: terms.refundPaise,
+        paidByMember: terms.paidByMember,
+        memberRefundPaise: terms.memberRefundPaise,
+        memberCancelledPaise: terms.memberCancelledPaise,
         creditRestoresInFull: terms.creditRestoresInFull,
         paid: terms.paid,
         supportDecides: terms.supportDecides,

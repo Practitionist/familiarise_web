@@ -25,6 +25,10 @@
  * and app/api/cleanup/settle-cancelled-sessions/route.ts (the ticker twin).
  */
 
+import {
+  atSessionPrice,
+  oneAtSessionPrice,
+} from "@/lib/payments/billing/paid-by-member";
 import { planPricing } from "@/lib/payments/billing/plan-payers-read";
 import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
@@ -419,7 +423,7 @@ async function settleOne(
   });
   if (madeUp) return true;
 
-  const payments = await prisma.payment.findMany({
+  const orders = await prisma.payment.findMany({
     where: paidSeatPaymentWhere(session),
     select: {
       id: true,
@@ -429,6 +433,7 @@ async function settleOne(
       paymentIntent: true,
     },
   });
+  const payments = await atSessionPrice(prisma, orders);
   let pending = 0;
   for (const payment of payments) {
     // Unstamped, the session stays due for the run that took the lease over.
@@ -520,10 +525,18 @@ async function alreadySpent(dedupeKey: string): Promise<boolean> {
 
 /** Never ask for more than the seat still has: an over-ask retries forever. */
 async function capToBalance(payment: SeatPayment, unitPaise: number) {
-  const balance = await prisma.payment.findUnique({
-    where: { id: payment.id },
-    select: REFUNDABLE_BALANCE_SELECT,
-  });
+  const balance = await oneAtSessionPrice(
+    prisma,
+    await prisma.payment.findUnique({
+      where: { id: payment.id },
+      select: {
+        id: true,
+        amountPaise: true,
+        paymentIntent: true,
+        ...REFUNDABLE_BALANCE_SELECT,
+      },
+    }),
+  );
   const left = balance
     ? refundableBalancePaise(payment.amountPaise, balance)
     : 0;
