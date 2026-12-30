@@ -59,17 +59,23 @@ vi.mock("@/lib/payments/billing/create-org-invoice", () => ({
 vi.mock("@/lib/payments/billing/org-invoice-void", () => ({
   voidOrgInvoice: vi.fn(async function () {
     return {
-      invoiceId: "inv-1",
-      invoiceNumber: "INV-1",
-      creditNoteId: "cn-1",
-      rebilledPaymentCount: 0,
-      receivableWrittenOffPaise: 118_000,
-      irnCorrectedByCreditNote: false,
+      voided: {
+        invoiceId: "inv-1",
+        invoiceNumber: "INV-1",
+        creditNoteId: "cn-1",
+        rebilledPaymentCount: 0,
+        receivableWrittenOffPaise: 118_000,
+        irnCorrectedByCreditNote: false,
+      },
+      settled: [],
     };
   }),
 }));
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
   outstandingPaiseByInvoice: vi.fn(async () => new Map([["inv-1", 18_000]])),
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
+}));
+vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   attemptSettledInvoiceNotices: vi.fn(),
   recordBankTransferReceipt: vi.fn(async function () {
     return {

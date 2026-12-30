@@ -1044,6 +1044,14 @@ erDiagram
     Dispute {
         string id
         string paymentId
+        string walletTopUpId
+        string invoiceReceiptId
+        string parkedCaptureId
+        string organizationId
+        string walletTopUpId
+        string invoiceReceiptId
+        string parkedCaptureId
+        string organizationId
         DisputeStatus status
         int amount
         datetime dueAt
@@ -1633,6 +1641,7 @@ erDiagram
     Organization ||--o{ CreditNote : "credit notes (Sec 34)"
     PurchaseOrder ||--o{ OrganizationInvoice : "covers invoice"
     OrganizationInvoice ||--o{ CreditNote : "adjusted by"
+    OrganizationInvoice ||--o{ InvoiceCreditUse : "credit used by a later invoice or sent back"
     Organization ||--o{ OrganizationEarnings : "earns (canHost)"
     Organization ||--o{ OrganizationPayout : "batch payouts"
     Organization ||--o| OrganizationPayoutAccount : "bank account"
@@ -1894,9 +1903,9 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `GstRegStatus`                      | REGULAR, COMPOSITION, UNREGISTERED                                                                                                                                                    |
 | `FundingSource`                     | PERSONAL, LICENSE, WALLET, INVOICE                                                                                                                                                    |
 | `WalletTopUpStatus`                 | PENDING, CONFIRMED, FAILED                                                                                                                                                            |
-| `LedgerAccountKind`                 | CASH, WALLET, PLATFORM_FEE, PLATFORM_PROMO, PLATFORM_GOODWILL, DISCOUNT, EXPERT_PAYABLE, ORG_PAYABLE, ORG_RECEIVABLE, EXPERT_RECEIVABLE, TDS_PAYABLE, GST_PAYABLE, UNAPPLIED_RECEIPTS |
+| `LedgerAccountKind`                 | The 20 kinds, each with its owner and normal side, are in [the chart of accounts](../finance/20-ledger/02-chart-of-accounts.md) and the journals behind each one are on the next page |
 | `LedgerDirection`                   | DEBIT, CREDIT                                                                                                                                                                         |
-| `LedgerTransactionKind`             | BOOKING, TOPUP, TOPUP_REFUND, INVOICE_ISSUED, INVOICE_PAID, PAYOUT, ORG_PAYOUT, REFUND, OVERAGE_MEMBER, UNAPPLIED_RECEIPT                                                             |
+| `LedgerTransactionKind`             | The kinds and their keys are in [journal postings](../finance/20-ledger/04-postings.md)                                                                                               |
 | `ContractStatus`                    | DRAFT, ACTIVE, EXPIRED, TERMINATED                                                                                                                                                    |
 | `ContractSupersessionReason`        | AMENDMENT, RENEWAL, TERMINATION_REPLACEMENT                                                                                                                                           |
 | `BillingCycle`                      | MONTHLY, QUARTERLY, ANNUAL                                                                                                                                                            |
@@ -1937,7 +1946,8 @@ Every enum value is stored under its own name, with no `@map`, except the lowerc
 | `PaymentStatus`                     | PENDING, SUCCEEDED, FAILED, EXPIRED                                                                                                                                                   |
 | `PaymentLegSource`                  | CARD, WALLET, REFERRAL_CREDIT, INVOICE_ACCRUAL, OVERAGE_INVOICE_ACCRUAL, LICENSE                                                                                                      |
 | `RefundStatus`                      | PENDING, SUCCEEDED, FAILED, CANCELLED                                                                                                                                                 |
-| `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST                                                                |
+| `DisputeStatus`                     | WARNING_NEEDS_RESPONSE, WARNING_UNDER_REVIEW, WARNING_CLOSED, NEEDS_RESPONSE, UNDER_REVIEW, CHARGE_REFUNDED, WON, LOST, CLOSED                                                        |
+| `DisputeFeePhase`                   | PRE_ARBITRATION, ARBITRATION                                                                                                                                                          |
 | `EarningStatus`                     | PENDING, HELD, READY, PAID, REFUNDED, PENDING_TRUST                                                                                                                                   |
 | `EarningReversalCause`              | REFUND, CREDIT_RETURN, CHARGEBACK, GOODWILL_COVERED                                                                                                                                   |
 | `GatewayPayoutStatus`               | PENDING, QUEUED, SCHEDULED, PROCESSING, PROCESSED, REVERSED, REJECTED, CANCELLED, FAILED                                                                                              |

@@ -10,7 +10,6 @@
 
 Recover revenue from failed payments without alienating users. This covers grace periods, dunning emails, payment method updates, and automated access revocation.
 
-
 ## Critical Rules
 
 1. **Don't retry payments yourself** — Razorpay auto-retries and custom retries will conflict
@@ -184,12 +183,12 @@ Send a sequence of emails during the grace period. Integrate with your email pro
 
 ### Email Schedule
 
-| Day | Trigger | Subject | Tone |
-|-----|---------|---------|------|
-| 0 | `subscription.halted` | "Payment failed — we'll keep trying" | Informational |
-| 3 | Cron job | "Action needed: update your payment method" | Urgent |
-| 5 | Cron job | "Last chance — access ends in 2 days" | Final warning |
-| 7 | Cron job (revocation) | "Access revoked — resubscribe to continue" | Post-revocation |
+| Day | Trigger               | Subject                                     | Tone            |
+| --- | --------------------- | ------------------------------------------- | --------------- |
+| 0   | `subscription.halted` | "Payment failed — we'll keep trying"        | Informational   |
+| 3   | Cron job              | "Action needed: update your payment method" | Urgent          |
+| 5   | Cron job              | "Last chance — access ends in 2 days"       | Final warning   |
+| 7   | Cron job (revocation) | "Access revoked — resubscribe to continue"  | Post-revocation |
 
 ### Dunning Email Sender (with dedup)
 
@@ -206,7 +205,7 @@ const DUNNING_SUBJECTS: Record<DunningStep, string> = {
 
 export async function sendDunningEmail(
   subscription: Subscription,
-  step: DunningStep
+  step: DunningStep,
 ) {
   // Dedup check — don't send the same email twice
   if (subscription.dunningEmailsSent?.includes(step)) {
@@ -256,7 +255,7 @@ export async function POST(request: Request) {
 
     // short_url persists — fetch it back from Razorpay
     const rzpSub = await razorpay.subscriptions.fetch(
-      current.razorpaySubscriptionId
+      current.razorpaySubscriptionId,
     );
 
     return Response.json({
@@ -294,8 +293,8 @@ export async function GET(request: Request) {
     .where(
       and(
         eq(subscriptions.status, "halted"),
-        isNotNull(subscriptions.gracePeriodEnd)
-      )
+        isNotNull(subscriptions.gracePeriodEnd),
+      ),
     );
 
   for (const sub of haltedSubs) {
@@ -304,7 +303,7 @@ export async function GET(request: Request) {
     haltedAt.setDate(haltedAt.getDate() - 7); // Reverse-calculate halt date
 
     const daysSinceHalt = Math.floor(
-      (now.getTime() - haltedAt.getTime()) / (1000 * 60 * 60 * 24)
+      (now.getTime() - haltedAt.getTime()) / (1000 * 60 * 60 * 24),
     );
 
     // 2. Send dunning emails based on schedule

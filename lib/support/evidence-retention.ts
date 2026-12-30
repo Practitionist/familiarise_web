@@ -117,16 +117,18 @@ async function liveDisputeLinks(): Promise<DisputeLinks | null> {
   });
   if (disputes.length >= LIVE_DISPUTE_CAP) return null;
   return {
-    paymentIds: [...new Set(disputes.map((d) => d.paymentId))],
+    paymentIds: [...new Set(disputes.flatMap((d) => d.paymentId ?? []))],
     appointmentIds: [
       ...new Set(
         disputes.flatMap((d) =>
-          d.payment.appointmentId ? [d.payment.appointmentId] : [],
+          d.payment?.appointmentId ? [d.payment.appointmentId] : [],
         ),
       ),
     ],
     refundIds: [
-      ...new Set(disputes.flatMap((d) => d.payment.refunds.map((r) => r.id))),
+      ...new Set(
+        disputes.flatMap((d) => d.payment?.refunds.map((r) => r.id) ?? []),
+      ),
     ],
   };
 }

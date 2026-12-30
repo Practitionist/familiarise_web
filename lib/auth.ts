@@ -1,7 +1,6 @@
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { prismaAdapter } from "better-auth/adapters/prisma";
-import { nextCookies } from "better-auth/next-js";
 import { admin, customSession, emailOTP, twoFactor } from "better-auth/plugins";
 import { adminAc, userAc, defaultAc } from "better-auth/plugins/admin/access";
 import { sso } from "@better-auth/sso";
@@ -34,7 +33,10 @@ import {
   welcomeVerifiedUser,
 } from "@/lib/auth/account-lifecycle";
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
+import { browserCookies } from "@/lib/auth/browser-cookies";
 import { corePolicy } from "@/lib/auth/core-policy";
+import { identityPolicy } from "@/lib/auth/identity-policy";
+import { verificationPassword } from "@/lib/auth/verification-password";
 import {
   codeRefusedLater,
   sendingStopPolicy,
@@ -60,7 +62,10 @@ import {
   refreshSessionLifetime,
   sessionMaxAgeMs,
 } from "@/lib/auth/session-lifetime";
-import { refuseErasedSession } from "@/lib/auth/refuse-erased-session";
+import {
+  refuseErasedSession,
+  removeErasedAccountLink,
+} from "@/lib/auth/refuse-erased-session";
 import { supersededSessionRevocation } from "@/lib/auth/supersede-session";
 import { breachedPasswordCheck } from "@/lib/auth/password-policy";
 import { networkPrefix, signInThrottle } from "@/lib/auth/account-throttle";
@@ -100,6 +105,7 @@ import {
   refusePasskeyOfEndedSession,
 } from "@/lib/auth/passkey-policy";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
+import { isMobileRequest } from "@/lib/mobile/v1/request-scope";
 import {
   isSentryIdentityEnabled,
   resolveSentryUserId,
@@ -110,6 +116,8 @@ import {
 const staffAc = defaultAc.newRole({
   user: ["list", "get"],
 });
+
+const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
@@ -217,6 +225,14 @@ export const auth = betterAuth({
           message: "organizationSlug is not supported",
         });
       }
+      // Only the app sends an ID token, through a door that requires its nonce and takes it once.
+      if (
+        ID_TOKEN_PATHS.has(ctx.path ?? "") &&
+        ctx.body?.idToken &&
+        !isMobileRequest()
+      ) {
+        throw new APIError("NOT_FOUND");
+      }
       await assertTwoFactorRequestPolicy(ctx);
       await assertOperatorMayEnableTwoFactor(ctx);
       await assertSensitiveAuthAction(ctx);
@@ -292,17 +308,17 @@ export const auth = betterAuth({
     },
   },
 
-  // The sender is emailOTP's (overrideDefaultEmailVerification): the code is
-  // typed into the tab that chose the password, so whoever verifies holds both.
+  // The sender is emailOTP's (overrideDefaultEmailVerification). Verifying
+  // needs the code and the sign-up password (lib/auth/verification-password.ts).
   emailVerification: {
     sendOnSignUp: true,
     // Only reached after the password matched, so it proves the password too.
     sendOnSignIn: true,
     autoSignInAfterVerification: true,
-    // Credential sign-ups get consent and the welcome mail only now.
+    // Credential sign-ups get the welcome mail only now.
     afterEmailVerification: async (user) => {
       if (isBackofficeRole(userFlags(user).role)) return;
-      await welcomeVerifiedUser(user, { stampConsent: true });
+      welcomeVerifiedUser(user);
     },
   },
 
@@ -321,7 +337,8 @@ export const auth = betterAuth({
       // users set an unverified email could take over any account. Without
       // it, BetterAuth only auto-links when the provider asserts
       // email_verified AND the local user's email is verified
-      // (requireLocalEmailVerified, default true).
+      // (requireLocalEmailVerified, default true), and identityPolicy
+      // narrows that to a provider that runs the mailbox itself.
     },
     // OAuth tokens are encrypted with the Better Auth secret; nothing in the
     // app reads them directly.
@@ -380,6 +397,7 @@ export const auth = betterAuth({
   },
 
   user: {
+    validateUserInfo: identityPolicy,
     additionalFields: {
       role: {
         type: "string",
@@ -424,18 +442,6 @@ export const auth = betterAuth({
             await assertSsoEmailOnDomain(ctx.params?.providerId, user.email);
             return { data: { emailVerified: true } };
           }
-          // requireEmailVerification covers email/password only. A social
-          // provider that reports the address unverified (GitHub can) must
-          // not mint a session that claims it.
-          if (
-            ctx?.path?.startsWith("/callback/") &&
-            user.emailVerified !== true
-          ) {
-            throw new APIError("FORBIDDEN", {
-              message: "Verify this email address with the provider first.",
-              code: "EMAIL_NOT_VERIFIED",
-            });
-          }
         },
         after: async (user, ctx) => {
           await provisionNewUser(user, ctx?.path);
@@ -475,6 +481,13 @@ export const auth = betterAuth({
             select: { email: true, role: true, twoFactorEnabled: true },
           });
 
+          // Before the row exists: the app has no second factor for staff.
+          if (isMobileRequest() && isBackofficeRole(user?.role)) {
+            throw new APIError("FORBIDDEN", {
+              message: "Staff and admin accounts sign in on the web.",
+              code: "OPERATOR_ACCOUNT_WEB_ONLY",
+            });
+          }
           if (refusesOperatorSession(user?.role, ctx?.path)) {
             throw new APIError("FORBIDDEN", {
               message:
@@ -590,6 +603,7 @@ export const auth = betterAuth({
           }
         },
         after: async (account) => {
+          if (await removeErasedAccountLink(account)) return;
           await notifyAccountLinked(account);
         },
       },
@@ -627,6 +641,9 @@ export const auth = betterAuth({
 
     // Display-name rules, OTP type restriction, sign-up race answer.
     corePolicy,
+
+    // The code alone does not activate a password somebody else chose.
+    verificationPassword,
 
     // While email sending is stopped, a code or reset link is refused honestly.
     sendingStopPolicy,
@@ -782,7 +799,7 @@ export const auth = betterAuth({
         session: publicSession(session),
       };
     }),
-    nextCookies(), // Must be last
+    browserCookies(), // Must be last
   ],
 });
 

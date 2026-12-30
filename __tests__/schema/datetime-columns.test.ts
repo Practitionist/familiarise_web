@@ -15,6 +15,7 @@ interface DateTimeField {
 const CALENDAR_DAYS = [
   "Certification.expiryDate",
   "Certification.issueDate",
+  "InvoiceCreditUse.transferredOn",
   "OrganizationInvoiceReceipt.receivedOn",
   "PurchaseOrder.poDate",
   "PurchaseOrder.validUntil",

@@ -11,6 +11,9 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 /** The quote a cancel click carries back, so the server charges what was shown. */
 export type ShownCancelQuote = {
   estimatedRefundPaise: number;
+  /** What goes back to a member for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
   creditRestoresInFull?: boolean;
   /** False when the dialog showed an unpaid booking. */
   expectedPaid?: boolean;
@@ -36,6 +39,12 @@ export function shownQuoteBody(quote: ShownCancelQuote | undefined) {
   if (!quote) return {};
   return {
     expectedRefundPaise: quote.estimatedRefundPaise,
+    ...(quote.memberRefundPaise === undefined
+      ? {}
+      : { expectedMemberRefundPaise: quote.memberRefundPaise }),
+    ...(quote.memberCancelledPaise === undefined
+      ? {}
+      : { expectedMemberCancelledPaise: quote.memberCancelledPaise }),
     ...(quote.creditRestoresInFull === undefined
       ? {}
       : { expectedCreditRestoresInFull: quote.creditRestoresInFull }),
@@ -97,6 +106,21 @@ export function applyRefundRequote(
             refundPct: requote.refundPct,
             lessEarlierRefunds: requote.lessEarlierRefunds,
             creditRestoresInFull: requote.creditRestoresInFull,
+            ...(requote.sessionsAwaitingResult === undefined
+              ? {}
+              : { sessionsAwaitingResult: requote.sessionsAwaitingResult }),
+            ...(requote.outageSessions === undefined
+              ? {}
+              : {
+                  outageSessions: requote.outageSessions,
+                  outageRefundPaise: requote.outageRefundPaise,
+                }),
+            ...(requote.memberRefundPaise === undefined
+              ? {}
+              : {
+                  memberRefundPaise: requote.memberRefundPaise,
+                  memberCancelledPaise: requote.memberCancelledPaise,
+                }),
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
           }

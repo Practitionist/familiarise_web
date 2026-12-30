@@ -55,6 +55,7 @@ vi.mock("../../lib/payments/billing/overage-transitions", () => ({
 vi.mock("../../lib/payments/billing/overage-base-carve", () => ({
   restoreOverageBaseCarve: vi.fn().mockResolvedValue("restored"),
   recarveOverageBase: vi.fn().mockResolvedValue("recarved"),
+  restoredBaseWasRefunded: vi.fn().mockResolvedValue(false),
   releaseOverageHeldParentEarnings: vi.fn().mockResolvedValue(undefined),
 }));
 vi.mock("../../lib/enterprise/system-events", () => {

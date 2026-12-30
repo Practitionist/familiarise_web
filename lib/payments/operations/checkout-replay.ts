@@ -8,6 +8,8 @@ import {
   isUnimplementedGateway,
 } from "@/lib/payments/constants";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { seatOrderAbandoned } from "@/lib/payments/checkout/request-deadline";
+import { exceedsShownTotal } from "@/lib/payments/checkout/shown-total";
 import { liveParticipant } from "@/lib/booking/participants";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import {
@@ -95,6 +97,18 @@ const UNBOOKED_REPLAY: Record<
   },
 };
 
+/** The key's own attempt is not this request, or died before its order: the caller checks out afresh. */
+export interface NewCheckoutAttempt {
+  newAttempt:
+    "inputs_changed" | "order_above_shown_total" | "order_never_created";
+  /** What the key's own payment charges: the last total this checkout asked the buyer for. */
+  lastTotalPaise: number;
+  /** The key's own payment. */
+  paymentId: string;
+  /** The attempt this read saw on it: a re-bought seat keeps the row and changes this. */
+  paymentIntent: string;
+}
+
 // #828 — replay the original checkout response for a duplicate attempt. The
 // stored Payment carries enough for the client to reopen the gateway with the
 // SAME order instead of minting (and possibly paying) a second one. Scoped to
@@ -104,7 +118,9 @@ export async function replayByIdempotencyKey(
   userId: string,
   key: string,
   fingerprint: string,
-): Promise<NextResponse | "fingerprint-mismatch" | null> {
+  /** The total the page shows now; an open order above it is never handed back. */
+  shownTotalPaise?: number,
+): Promise<NextResponse | NewCheckoutAttempt | null> {
   // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const existing = await prisma.payment.findFirst({
     where: { clientIdempotencyKey: key, userId },
@@ -139,12 +155,20 @@ export async function replayByIdempotencyKey(
     },
   });
   if (!existing) return null;
-  // Same key, different priced inputs: the caller mints a fresh attempt.
+  const lastTotalPaise = Number(existing.amountPaise);
+  const newAttempt = (
+    reason: NewCheckoutAttempt["newAttempt"],
+  ): NewCheckoutAttempt => ({
+    newAttempt: reason,
+    lastTotalPaise,
+    paymentId: existing.id,
+    paymentIntent: existing.paymentIntent,
+  });
   if (
     existing.requestFingerprint &&
     existing.requestFingerprint !== fingerprint
   ) {
-    return "fingerprint-mismatch";
+    return newAttempt("inputs_changed");
   }
   if (existing.paymentStatus === "SUCCEEDED") {
     const outcome = paidReplayOutcome({
@@ -175,6 +199,8 @@ export async function replayByIdempotencyKey(
     existing.paymentStatus === "PENDING" &&
     isPreMintIntent(existing.paymentIntent)
   ) {
+    // Its request died first: nothing is left to wait for.
+    if (seatOrderAbandoned(existing)) return newAttempt("order_never_created");
     return NextResponse.json(
       {
         error: "Your checkout is still being prepared. Try again in a moment.",
@@ -206,6 +232,10 @@ export async function replayByIdempotencyKey(
         },
         { status: 409 },
       );
+    }
+    // The price fell since this order was created; order reuse retires it for one at the shown total.
+    if (exceedsShownTotal(lastTotalPaise, shownTotalPaise)) {
+      return newAttempt("order_above_shown_total");
     }
     return NextResponse.json({
       success: true,
@@ -257,6 +287,8 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
   if (input.classSessionsShown) {
     priced.push(sessionNumberSet(input.classSessionsShown).join(","));
   }
+  // A replay would drop the confirmation; order reuse keeps it on the booking.
+  if (input.acceptSeatClash) priced.push("over-own-seat");
   return createHash("sha256").update(JSON.stringify(priced)).digest("hex");
 }
 

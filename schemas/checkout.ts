@@ -161,6 +161,8 @@ export const checkoutSchema = z
     // The class session numbers the checkout page showed the buyer; the seat
     // is sold exactly these or the checkout is refused. Required for a class.
     classSessionsShown: classSessionsShownSchema.optional(),
+    // The buyer confirmed this 1:1 over a class or webinar seat they hold at the same time.
+    acceptSeatClash: z.boolean().optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -361,6 +363,8 @@ export const discountPriceChangedSchema = z.object({
   code: z.literal("DISCOUNT_PRICE_CHANGED"),
   /** What the order costs now, in paise. */
   newTotalPaise: z.number().int().nonnegative(),
+  /** What the buyer last saw, in paise. */
+  previousTotalPaise: z.number().int().nonnegative().optional(),
   currency: z.string().min(1),
   /** True when the code can no longer be used, so the new total carries no code. */
   discountRemoved: z.boolean(),
@@ -371,6 +375,8 @@ export type DiscountPriceChanged = z.infer<typeof discountPriceChangedSchema>;
 
 // Type exports for use in components
 export type CheckoutInput = z.infer<typeof checkoutSchema>;
+/** A checkout being paid for: the client names its attempt, so a retry never mints a second order. */
+export type CheckoutRequest = CheckoutInput & { clientIdempotencyKey: string };
 export type SearchParams = z.infer<typeof searchParamsSchema>;
 export type ConsultationSearchParams = z.infer<
   typeof consultationSearchParamsSchema
@@ -421,6 +427,7 @@ export const createCheckoutData = (params: {
   renewsMentorshipId?: string;
   shownTotalPaise?: number;
   classSessionsShown?: number[];
+  acceptSeatClash?: boolean;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -441,5 +448,6 @@ export const createCheckoutData = (params: {
     renewsMentorshipId: params.renewsMentorshipId,
     shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
+    acceptSeatClash: params.acceptSeatClash,
   };
 };

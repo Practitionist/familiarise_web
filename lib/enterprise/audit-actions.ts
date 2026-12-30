@@ -85,6 +85,10 @@ export const AUDIT_ACTIONS = {
     WALLET_TOPUP_CONFIRMED: "WALLET_TOPUP_CONFIRMED",
     WALLET_REFUND: "WALLET_REFUND",
     WALLET_DEBIT_FAILED: "WALLET_DEBIT_FAILED",
+    // The bank took back a top-up on a lost dispute.
+    WALLET_TOPUP_TAKEN_BACK: "WALLET_TOPUP_TAKEN_BACK",
+    // A platform admin recorded a bank transfer that pays for it.
+    WALLET_DEBT_REPAID: "WALLET_DEBT_REPAID",
   },
   INVOICE: {
     PURCHASE_ORDER_CREATED: "PURCHASE_ORDER_CREATED",
@@ -113,9 +117,17 @@ export const AUDIT_ACTIONS = {
     INVOICE_PAID: "INVOICE_PAID",
     // A platform admin recorded a bank transfer (UTR) against an invoice.
     INVOICE_RECEIPT_RECORDED: "INVOICE_RECEIPT_RECORDED",
+    // Unused credit of earlier invoices paid part or all of a new one.
+    INVOICE_CREDIT_USED: "INVOICE_CREDIT_USED",
+    // Staff sent credit no next invoice will use back by bank transfer.
+    INVOICE_CREDIT_SENT: "INVOICE_CREDIT_SENT",
     INVOICE_CANCELLED: "INVOICE_CANCELLED",
     INVOICE_VOIDED: "INVOICE_VOIDED",
     INVOICE_REFUNDED: "INVOICE_REFUNDED",
+    // The bank took back an invoice payment on a lost dispute, so it is due again.
+    INVOICE_PAYMENT_TAKEN_BACK: "INVOICE_PAYMENT_TAKEN_BACK",
+    // A gateway refund returned money that had already gone back as credit, so it is due again.
+    INVOICE_REFUNDED_TWICE: "INVOICE_REFUNDED_TWICE",
     REFUND_DENIED: "REFUND_DENIED",
     // Emitted by the consolidated-invoice rollup cron when a parent org
     // rolls up its child orgs' unpaid invoices into a single parent
@@ -167,6 +179,8 @@ export const AUDIT_ACTIONS = {
     // A sign-in refused for SSO_REQUIRED or SSO_EMAIL_DOMAIN_MISMATCH; at most
     // one row per email, code and hour.
     SSO_SIGN_IN_REFUSED: "SSO_SIGN_IN_REFUSED",
+    // Support removed one person's stale identity at the provider, at an owner's request.
+    SSO_IDENTITY_UNLINKED: "SSO_IDENTITY_UNLINKED",
     DOMAIN_CLAIMED: "DOMAIN_CLAIMED",
     // Emitted by POST /organizations/[orgId]/domain-claims/[domain]/verify
     // after the DNS TXT record at `_familiarise-verify.<domain>` matches

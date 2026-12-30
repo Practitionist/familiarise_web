@@ -48,6 +48,7 @@ vi.mock("../../lib/prisma", () => {
     },
     // #1020 — the disbursement dispute guard probes for live disputes.
     expertEarnings: {
+      findMany: vi.fn(async () => []),
       updateMany: vi.fn(),
       findFirst: vi.fn().mockResolvedValue(null),
       aggregate: vi.fn().mockResolvedValue({

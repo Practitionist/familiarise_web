@@ -184,6 +184,7 @@ function assertTerms(ref: PlanRef, terms: Partial<CollaborationTerms>): void {
 const PLAN_STATE_SELECT = {
   archivedAt: true,
   expertProfileId: true,
+  organizationId: true,
 } as const;
 
 /** The plan, read after its lock. A missing plan and an archived one each refuse. */
@@ -213,24 +214,36 @@ type Standing =
   | {
       ok: false;
       reason:
-        "MISSING" | "INACTIVE" | "UNVERIFIED" | "SUSPENDED" | "NOT_PAYABLE";
+        | "MISSING"
+        | "INACTIVE"
+        | "UNVERIFIED"
+        | "SUSPENDED"
+        | "NOT_PAYABLE"
+        | "EXCLUSIVE";
     };
 
 /**
  * Whether an expert may hold a place on a team: a live, verified profile on
- * an account that is neither erased nor under an active ban, and resident in
- * India, because earnings cannot yet be paid out to a non-resident.
+ * an account that is neither erased nor under an active ban, resident in India,
+ * because earnings cannot yet be paid out to a non-resident, and not held
+ * exclusively by an organisation other than the plan's own.
  */
 async function readStanding(
   db: PrismaLike,
   expertProfileId: string,
+  plan: { organizationId: string | null },
 ): Promise<Standing> {
   const profile = await db.expertProfile.findUnique({
+    relationLoadStrategy: "join",
     where: { id: expertProfileId },
     select: {
       deletedAt: true,
       verificationStatus: true,
       taxInfo: { select: { isIndianResident: true } },
+      orgMemberships: {
+        where: { status: "ACTIVE", isExclusive: true },
+        select: { organizationId: true },
+      },
       user: {
         select: { id: true, banned: true, banExpires: true, erasedAt: true },
       },
@@ -249,6 +262,11 @@ async function readStanding(
   if (banActive) return { ok: false, reason: "SUSPENDED" };
   if (profile.taxInfo?.isIndianResident === false) {
     return { ok: false, reason: "NOT_PAYABLE" };
+  }
+  if (
+    profile.orgMemberships.some((m) => m.organizationId !== plan.organizationId)
+  ) {
+    return { ok: false, reason: "EXCLUSIVE" };
   }
   return { ok: true, userId: profile.user.id };
 }
@@ -364,7 +382,7 @@ export async function inviteCollaborator(
           "A plan's host cannot be its collaborator, and you cannot invite yourself.",
         );
       }
-      const standing = await readStanding(tx, expertProfileId);
+      const standing = await readStanding(tx, expertProfileId, plan);
       // One answer for every standing reason, so an invite tells nothing about another expert's account.
       if (!standing.ok) {
         throw new CollaborationError("INVITEE_INELIGIBLE", NOT_INVITABLE);
@@ -564,6 +582,10 @@ const ACCEPT_REFUSALS: Record<
     "NOT_PAYABLE",
     "Earnings cannot yet be paid to experts who are not resident in India, so this invitation cannot be accepted.",
   ],
+  EXCLUSIVE: [
+    "INVITEE_INELIGIBLE",
+    "Your organisation has you working only on its own plans, so you can't join this plan's team. Ask your organisation if you want to change that.",
+  ],
 };
 
 export type RespondToInvitationArgs = {
@@ -631,8 +653,8 @@ async function acceptInTx(
   heldWindows: SessionWindow[],
 ) {
   await lockPlanRow(tx, ref);
-  await readOpenPlan(tx, ref);
-  const standing = await readStanding(tx, args.expertProfileId);
+  const plan = await readOpenPlan(tx, ref);
+  const standing = await readStanding(tx, args.expertProfileId, plan);
   if (!standing.ok) {
     const [code, message] = ACCEPT_REFUSALS[standing.reason];
     throw new CollaborationError(code, message);

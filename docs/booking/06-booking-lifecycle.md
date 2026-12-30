@@ -91,7 +91,14 @@ The capture is applied by one writer, and a second delivery changes nothing ([ca
 | Cancelled                               | The cancel route                                              | [Cancellation](./08-cancellation-flow.md)                                           |
 | Moved                                   | Reschedule, re-time or move                                   | [Rescheduling](./07-rescheduling-flow.md)                                           |
 | Leaving a seat, removal, ban or dispute | Leave, organiser removal, moderation, dispute freeze          | [Leaving and freezes](./27-leaving-removal-and-freezes.md)                          |
+| Paid back in full                       | The refund that returns the last of the money                 | [Below](#a-full-refund-ends-a-11-booking)                                           |
 | Session missed                          | The outcome pass                                              | [Session outcomes](./26-session-outcomes.md)                                        |
+
+### A full refund ends a 1:1 booking
+
+A refund that ends the learner's place on a consultation, mentorship or trial also ends the booking, in the transaction that records the bank's confirmation (`endPaidBackBooking`, `lib/booking/paid-back-booking-end.ts`). It applies on every rail, credit included, once nothing paid for the booking is left with the platform; a refund still pending changes nothing. After goodwill of the whole price the expert keeps the share of the sessions already held ([goodwill](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#goodwill-is-the-platforms-own-cost)).
+
+The booking becomes `CANCELLED`, its sessions still to come are released, an open reschedule proposal is closed, people waiting for those times are told, and the expert gets a bell and an email. The learner's refund notice says the booking is over. The expert takes no strike, and the learner may book that expert's trial again. Sessions that have started stay as they are, so a consultation whose session has begun, or a plan with every session used, is not cancelled. A booking another door ended is left alone. A class or webinar goes on for its other learners.
 
 There is no "unschedule" action, on purpose: a learner moves a session, or returns a plan session. Parallel requests for one time, with automatic decline, were deferred.
 
@@ -108,6 +115,7 @@ The abandon door answers one 404 for a missing booking and for someone else's, a
 | The host joins the room                       | Paid learners                                                                   |
 | Completion                                    | Both for a 1:1, plan or trial; a webinar or class sends none unless ended early |
 | A plan week is used up and more can be placed | The learner, once per plan week                                                 |
+| A full refund ends a 1:1 booking or plan      | The expert; the learner gets the refund notice                                  |
 | A proposed negative verdict                   | Both, with the close of the report window                                       |
 
 A booking's notices are staged in the transaction that makes the change, so a committed booking has them owed and a replayed `Idempotency-Key` sends nothing. A plan's "week done" notice is claimed per plan week in the verdict's transaction, and is not sent when nothing could be placed. Events and templates are in [workflows and API](../notifications/02-workflows-and-api.md).
@@ -136,7 +144,7 @@ The stored statuses belong to four different machines, so one function, `booking
 
 ### The expert's Requests inbox
 
-One read, `readRequestsInbox` (`lib/data/requests-inbox.ts`), feeds the expert's Requests page, `/api/bookings/inbox` and Home's preview, so they agree; an organisation's Requests page shows the same component, scoped to that organisation's rows, to the expert who delivers them. It has a tab each for consultations, mentorships and trials, chips to narrow it (Answer today, Awaiting payment, Next cycle, Declined) and four buckets: **Answer today** (under 24 hours left or overdue), **This week**, **Later** and **Waiting on the client**, where the next step is the other side's.
+One read, `readRequestsInbox` (`lib/data/requests-inbox.ts`), feeds the expert's Requests page, `/api/bookings/inbox` and Home's preview, so they agree; an organisation's Requests page shows the same component, scoped to that organisation's rows, to the expert who delivers them. It has a tab each for consultations, mentorships and trials, chips to narrow it (Answer today, Awaiting payment, Next cycle, Declined) and four buckets: **Answer today** (under 24 hours left or overdue), **This week**, **Later** and **Waiting on the client**, where the next step is the other side's. A deleted order is left out, so a row never shows its amount. The refetch names the account the page was opened for, and is refused once another account signs in.
 
 A row's main action mirrors the detail page. A request offers Approve or the allocate page, with Decline behind a confirmation, and rows that need no dialog can be approved in a batch. An unpaid approval offers **Remind** only while a live pay order exists, once in 24 hours (429 `REMIND_RATE_LIMITED`, else 409 `NOT_AWAITING_PAYMENT`), and **Withdraw approval** always. A trial never waits on the expert, so only an unpaid paid trial is listed.
 
@@ -182,6 +190,7 @@ A request or trial holds its time from creation, so the held session already rec
 
 ## Deprecated & Superseded Approaches
 
+- Inbox rows that showed a deleted order's amount, and refetches that named no account.
 - A pending request priced from the live plan, and published hours re-checked at approval.
 - A plan approved before payment, with its own pay link, and a placeholder appointment per plan session.
 - A trial the expert accepted or declined.

@@ -15,6 +15,7 @@ import { PolicyPage } from "../_policy/PolicyPage";
 import { POLICY_BOX } from "../_policy/styles";
 
 export const metadata = {
+  alternates: { canonical: "/grievance" },
   title: `Grievance Redressal | ${COMPANY_INFO.name}`,
   description:
     "Designated Grievance Officer details, Indian statutory acknowledgement and resolution timelines, and external appellate routes.",

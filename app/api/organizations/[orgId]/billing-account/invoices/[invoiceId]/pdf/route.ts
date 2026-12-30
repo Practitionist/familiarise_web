@@ -38,6 +38,7 @@ import {
   createInvoicePdfSignedUrl,
 } from "@/lib/pdf/storage";
 import { billingEmail } from "@/lib/email/config";
+import { readCreditUses } from "@/lib/payments/billing/invoice-balance";
 import { untaxedLinesPaise } from "@/lib/compliance/gst";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
@@ -124,6 +125,7 @@ export async function GET(
       paymentId: row.paymentId,
       hsnCode: row.hsnCode,
     }));
+    const creditOf = await readCreditUses(prisma, [invoiceId]);
     const data: OrgInvoicePdfData = {
       invoiceNumber: invoice.invoiceNumber,
       status: invoice.status,
@@ -132,6 +134,7 @@ export async function GET(
       cgstPaise: invoice.cgstPaise,
       sgstPaise: invoice.sgstPaise,
       totalPaise: invoice.totalPaise,
+      creditTaken: creditOf(invoiceId).taken,
       untaxedPaise: untaxedLinesPaise(invoice.lineItems),
       lutNumber: invoice.lutNumber,
       hsnCode: invoice.hsnCode,

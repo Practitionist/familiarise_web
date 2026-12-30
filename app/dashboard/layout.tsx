@@ -3,7 +3,9 @@ import {
   QueryClient,
   dehydrate,
 } from "@tanstack/react-query";
+import { SocialProvidersProvider } from "@/components/auth/social-providers-context";
 import { requireOnboarded } from "@/lib/auth-guard";
+import { configuredSocialProviderIds } from "@/lib/auth/social-providers";
 import { getShellUserDetails } from "@/lib/data/user-details";
 import { toPlain } from "@/lib/data/serialize";
 import { ServerUserIdProvider } from "@/components/dashboard/ServerUserId";
@@ -82,7 +84,9 @@ export default async function DashboardLayout({
     >
       <StreamInitialTokensProvider tokens={streamTokens}>
         <HydrationBoundary state={dehydrate(queryClient)}>
-          {children}
+          <SocialProvidersProvider providers={configuredSocialProviderIds()}>
+            {children}
+          </SocialProvidersProvider>
         </HydrationBoundary>
       </StreamInitialTokensProvider>
     </ServerUserIdProvider>

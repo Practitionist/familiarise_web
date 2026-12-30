@@ -17,6 +17,7 @@ import { cn } from "@/utils/tailwind";
 import { contactNumberRows, getMailtoLink, getTelLink } from "../constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/about" },
   title: "About Familiarise | Someone to ask",
   description:
     "Some people have a cousin at the company or a mentor at work. Familiarise is for everyone else: live sessions with experts, with the price shown before you pay.",

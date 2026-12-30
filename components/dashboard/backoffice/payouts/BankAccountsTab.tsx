@@ -32,14 +32,19 @@ import { OperatorTime } from "@/lib/time/operator-time";
 import {
   frozenPayeesSchema,
   nameChecksSchema,
+  validationReadSchema,
+  validationWaitsSchema,
   type FrozenPayee,
   type NameCheckAccount,
+  type ValidationWait,
 } from "@/schemas/backoffice/payout-accounts";
 
 import { FROZEN_KEY, UnfreezeDialog } from "./UnfreezeDialog";
 
 const NAME_CHECKS = "/api/admin/payout-accounts/name-checks";
 const UNFREEZE = "/api/admin/payout-accounts/unfreeze";
+const WAITS = "/api/admin/payout-accounts/validation-waits";
+const WAITS_KEY = ["payout-validation-waits"] as const;
 const NAMES_KEY = ["payout-name-checks"] as const;
 const PAGE_SIZE = 20;
 
@@ -340,7 +345,133 @@ function FrozenPayees() {
   );
 }
 
-/** Accounts nothing is paid into until a person decides: whose they are, and which freezes to lift. */
+const waitingAccount = (w: ValidationWait): string => {
+  if (w.isUpi) return "UPI ID";
+  const bank = w.bankName ?? "Bank not recorded";
+  return w.last4 ? `${bank}, ends in ${w.last4}` : bank;
+};
+
+const ANSWER_TOAST = {
+  YES: "The bank confirmed the account",
+  NO: "The bank can’t confirm the account",
+  NOT_YET: "The bank still hasn’t answered",
+} as const;
+
+/** Reads the bank's answer on one account again; the answer is written as if it had just arrived. */
+function ReadAnswerDialog({
+  wait,
+  onClose,
+}: Readonly<{ wait: ValidationWait; onClose: () => void }>) {
+  const door = useDoor([WAITS_KEY, NAMES_KEY]);
+  return (
+    <ConfirmDialog
+      open
+      onOpenChange={(open) => !open && onClose()}
+      title={`Read the bank’s answer for ${wait.name ?? "this payee"}?`}
+      description={
+        wait.payee === "EXPERT"
+          ? "We ask RazorpayX what the bank said. No money moves. If there is still no answer, ask them to press Check again on their Get paid page."
+          : "We ask RazorpayX what the bank said. No money moves. If there is still no answer, ask an owner to save the bank account again."
+      }
+      confirmLabel="Read the answer"
+      requireReason={{ label: "Why" }}
+      onConfirm={async ({ reason }) => {
+        await door(
+          WAITS,
+          {
+            payee: wait.payee,
+            payoutAccountId: wait.payoutAccountId,
+            reason,
+          },
+          (data) => ANSWER_TOAST[validationReadSchema.parse(data).answer],
+        );
+      }}
+    >
+      <Facts
+        items={[
+          ["Account", waitingAccount(wait)],
+          [
+            "Waiting since",
+            <OperatorTime key="since" value={wait.waitingSince} />,
+          ],
+        ]}
+      />
+    </ConfirmDialog>
+  );
+}
+
+/** Accounts whose bank check has had no answer for more than a day, one page of them. */
+function WaitingForTheBank() {
+  const { basePath } = useBackofficeCapability();
+  const [page, setPage] = useState(1);
+  const [reading, setReading] = useState<ValidationWait | null>(null);
+  const query = useQuery({
+    queryKey: [...WAITS_KEY, page],
+    queryFn: async () =>
+      readListBody(
+        await fetch(`${WAITS}?page=${page}&limit=${PAGE_SIZE}`),
+        validationWaitsSchema,
+        "The accounts waiting for the bank could not be loaded",
+      ),
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  });
+  const waits = query.data?.waits ?? [];
+  return (
+    <>
+      <ListPanel
+        title="No answer from the bank for more than a day"
+        loading={query.isPending}
+        failed={query.isError && !query.data}
+        onRetry={() => void query.refetch()}
+        errorTitle="The accounts waiting for the bank could not be loaded"
+        stale={query.isPlaceholderData}
+        isEmpty={waits.length === 0}
+        empty={
+          <EmptyState
+            title="No account is stuck"
+            description="An account shows here when its check has had no answer for more than a day. Nothing is paid into it until then."
+          />
+        }
+        pagination={{
+          page,
+          pageSize: PAGE_SIZE,
+          total: query.data?.total ?? 0,
+          onPageChange: setPage,
+        }}
+      >
+        {waits.map((wait) => (
+          <ListRow
+            roomy
+            key={wait.payoutAccountId}
+            href={
+              wait.payee === "ORG"
+                ? `${basePath}/organizations/${wait.payeeId}`
+                : `${basePath}/users/${wait.payeeId}`
+            }
+            title={wait.name ?? "Removed user"}
+            detail={
+              <>
+                {waitingAccount(wait)} · waiting since{" "}
+                <OperatorTime value={wait.waitingSince} kind="date" />
+              </>
+            }
+            actions={
+              <Button variant="outline" onClick={() => setReading(wait)}>
+                Read the answer
+              </Button>
+            }
+          />
+        ))}
+      </ListPanel>
+      {reading && (
+        <ReadAnswerDialog wait={reading} onClose={() => setReading(null)} />
+      )}
+    </>
+  );
+}
+
+/** Accounts nothing is paid into until a person decides: whose they are, which checks got no answer, and which freezes to lift. */
 export function BankAccountsTab() {
   const { page, setPage } = useListParams();
   const [deciding, setDeciding] = useState<NameCheckAccount | null>(null);
@@ -401,6 +532,7 @@ export function BankAccountsTab() {
           />
         ))}
       </ListPanel>
+      <WaitingForTheBank />
       <FrozenPayees />
       {deciding && (
         <NameDecisionDialog

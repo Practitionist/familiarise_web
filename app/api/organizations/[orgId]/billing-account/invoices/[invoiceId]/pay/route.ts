@@ -13,25 +13,34 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
-  invoiceOutstandingPaise,
   type InvoiceCaptureOutcome,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   createRazorpayOrder,
   fetchRazorpayOrder,
-  readRazorpayOrderHolding,
 } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { applyRateLimit, moneyOpsLimiter } from "@/lib/rate-limit";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
 import { orderCapturesRefundedInFull } from "@/lib/payments/webhooks/unapplied-capture";
 
 const GATEWAY_BUDGET_MS = 20_000;
 const GATEWAY_CALL_TIMEOUT_MS = 5_000;
+
+const captureNeedsReview = () =>
+  NextResponse.json(
+    {
+      error: "Captured payment requires operator review",
+      code: "PAYMENT_CAPTURE_REQUIRES_REVIEW",
+    },
+    { status: 409 },
+  );
 
 function remainingGatewayTimeout(startedAt: number): number {
   return Math.min(
@@ -53,6 +62,7 @@ export async function POST(
   const access = await requireOrgAccess(orgId, {
     permission: "billing.manage",
     canSponsor: true,
+    onboarded: true,
   });
   if (access.error) return access.error;
   if (access.org.status === "SUSPENDED") {
@@ -454,7 +464,7 @@ async function inspectStoredOrder(args: {
   }
   let holding;
   try {
-    holding = await readRazorpayOrderHolding(orderId, holdingTimeoutMs);
+    holding = await readHoldingParkingForeign(orderId, holdingTimeoutMs);
   } catch (error) {
     Sentry.captureException(error, {
       tags: {
@@ -474,6 +484,9 @@ async function inspectStoredOrder(args: {
     };
   }
 
+  if (holding.kind === "foreign_parked") {
+    return { response: captureNeedsReview() };
+  }
   if (holding.kind === "captured") {
     let outcome: InvoiceCaptureOutcome;
     try {
@@ -533,13 +546,7 @@ async function inspectStoredOrder(args: {
     return {
       response:
         outcome.kind === "UNAPPLIED"
-          ? NextResponse.json(
-              {
-                error: "Captured payment requires operator review",
-                code: "PAYMENT_CAPTURE_REQUIRES_REVIEW",
-              },
-              { status: 409 },
-            )
+          ? captureNeedsReview()
           : NextResponse.json(
               {
                 error: "Invoice payment is already captured",

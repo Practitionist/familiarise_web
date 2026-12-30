@@ -84,6 +84,8 @@ export function requestDoorDb(
         isAcceptingRequests: profileOf().isAcceptingRequests,
         bookingMode: profileOf().bookingMode,
         maxOpenRequests: profileOf().maxOpenRequests,
+        // The same double answers the learner's account read.
+        closing: false,
       },
     ]),
     // The expert's request-cap advisory lock.

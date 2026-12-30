@@ -26,6 +26,7 @@ import {
 import { ContactForm } from "./ContactForm";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/contactus" },
   title: `${PAGE_META.contact.title} | Familiarise`,
   description: PAGE_META.contact.description,
 };

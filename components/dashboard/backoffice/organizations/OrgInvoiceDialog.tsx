@@ -8,6 +8,7 @@
 import { useState } from "react";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+import { CreditLines } from "@/components/dashboard/backoffice/invoices/InvoiceListView";
 import { rupees } from "@/components/dashboard/backoffice/money/money-parts";
 import {
   callOpsDoor,
@@ -56,7 +57,6 @@ export function OrgInvoiceDialog({
   orgId,
   orgName,
   invoice,
-  outstandingPaise,
   startWith = "",
   onClose,
   onDone,
@@ -65,10 +65,15 @@ export function OrgInvoiceDialog({
   orgName: string;
   invoice: Pick<
     OrgInvoiceRow,
-    "id" | "invoiceNumber" | "status" | "totalPaise" | "currency"
+    | "id"
+    | "invoiceNumber"
+    | "status"
+    | "totalPaise"
+    | "currency"
+    | "outstandingPaise"
+    | "creditTaken"
+    | "creditSent"
   >;
-  /** What it still owes, on a page that holds it: a transfer starts there and never goes past it. */
-  outstandingPaise?: number;
   startWith?: Action | "";
   onClose: () => void;
   /** Runs after any answer, since a refusal can mean the invoice moved on. */
@@ -76,10 +81,10 @@ export function OrgInvoiceDialog({
 }>) {
   const { can } = useBackofficeCapability();
   const { toast } = useToast();
+  /** What it still owes: a transfer starts there and never goes past it. */
+  const { outstandingPaise } = invoice;
   const [action, setAction] = useState<Action | "">(startWith);
-  const [amount, setAmount] = useState(() =>
-    outstandingPaise === undefined ? "" : paiseToRupees(outstandingPaise),
-  );
+  const [amount, setAmount] = useState(() => paiseToRupees(outstandingPaise));
   const [receivedOn, setReceivedOn] = useState("");
   const [utr, setUtr] = useState("");
   const [mode, setMode] = useState<"REBILL" | "FORGIVE" | "">("");
@@ -92,16 +97,8 @@ export function OrgInvoiceDialog({
   const draft = manage && invoice.status === "DRAFT";
   const total = formatCurrencyAmount(invoice.totalPaise, invoice.currency);
   const paise = rupeesToPaise(amount);
-  const amountOk =
-    paise !== null && paise > 0 && paise <= (outstandingPaise ?? paise);
-  const atMost =
-    outstandingPaise === undefined
-      ? ""
-      : `, at most ${rupees(outstandingPaise)}`;
-  const left =
-    amountOk && outstandingPaise !== undefined
-      ? outstandingPaise - paise
-      : null;
+  const amountOk = paise !== null && paise > 0 && paise <= outstandingPaise;
+  const left = amountOk ? outstandingPaise - paise : null;
   const today = istDateKey(new Date());
   const dayOk = receivedOn !== "" && receivedOn <= today;
   const utrOk = UTR.test(utr.trim());
@@ -173,10 +170,11 @@ export function OrgInvoiceDialog({
             <DialogTitle>Invoice {invoice.invoiceNumber}</DialogTitle>
             <DialogDescription>
               {total} for {orgName}. {orgInvoiceStatus(invoice.status).label}
-              {unpaid &&
-                outstandingPaise !== undefined &&
-                `, ${rupees(outstandingPaise)} still owed`}
-              .
+              {unpaid && `, ${rupees(outstandingPaise)} still owed`}.
+              <CreditLines
+                taken={invoice.creditTaken}
+                sent={invoice.creditSent}
+              />
             </DialogDescription>
           </DialogHeader>
           {/* A draft has no document until it is sent. */}
@@ -193,8 +191,9 @@ export function OrgInvoiceDialog({
           )}
           {draft && (
             <DestructiveNotice>
-              {orgName} is told, and owes {total}. Once it is sent, it can only
-              be cancelled, with a credit note.
+              {orgName} is told, and owes {total}, less any credit earlier
+              invoices left. Once it is sent, it can only be cancelled, with a
+              credit note.
             </DestructiveNotice>
           )}
           {unpaid && (
@@ -218,7 +217,7 @@ export function OrgInvoiceDialog({
                           onChange={setAmount}
                           problem={
                             amount !== "" && !amountOk
-                              ? `Enter rupees${atMost}.`
+                              ? `Enter rupees, at most ${rupees(outstandingPaise)}.`
                               : null
                           }
                         />

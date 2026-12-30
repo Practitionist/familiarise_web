@@ -14,8 +14,11 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 import { refundReasonLabel } from "@/lib/novu/humanize";
 import {
   cancelRefundReason,
+  EXTRA_NEVER_HELD_REFUND_REASON,
+  EXTRA_SHARE_REFUND_REASON,
   noticeReason,
   outageRefundNote,
+  refundNote,
   STAFF_CANCEL_REFUND_REASON,
 } from "@/lib/payments/operations/refund-cause";
 
@@ -181,6 +184,15 @@ describe("the sentence for sessions a platform problem took", () => {
       "cancellation (50% per booking-time policy, learner-initiated)",
     );
   });
+
+  it.each([EXTRA_NEVER_HELD_REFUND_REASON, EXTRA_SHARE_REFUND_REASON])(
+    "a hand refund that settles the owed part of an extra charge still says what it is for: %s",
+    (owed) => {
+      const said = noticeReason({ reason: owed, settledPaise: 335_400 }, "ops");
+      expect(said).toBe(owed);
+      expect(refundNote(said, 335_400)).toMatch(/^This is /);
+    },
+  );
 
   it("a hand refund takes over the owed refund's cause only when it settles all of it", () => {
     const own = "support refund";

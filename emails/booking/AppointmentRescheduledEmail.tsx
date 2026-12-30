@@ -1,10 +1,11 @@
 import * as React from "react";
-import { Button, Section, Text } from "react-email";
+import { Button, Link, Section, Text } from "react-email";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
   buttonContainer,
   heading,
+  link,
   paragraph,
 } from "@/emails/components/styles";
 
@@ -32,6 +33,8 @@ export interface AppointmentRescheduledEmailProps {
   /** A series move: the listed sessions (at most ten, recipient's zone) and how many more moved. */
   moves?: { fromText: string; toText: string }[];
   moreMoves?: number;
+  /** MOVED, learners only: the signed .ics that moves the entry they already have. */
+  calendarUrl?: string | null;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -61,7 +64,7 @@ function informationalBody(props: AppointmentRescheduledEmailProps): string {
         .filter(Boolean)
         .join(" ");
     case "RELEASED":
-      return `The ${appointmentType}${oldStartsAtText ? ` on ${oldStartsAtText}` : ""} was released. You will be told once a new time is set.`;
+      return `The ${appointmentType}${oldStartsAtText ? ` on ${oldStartsAtText}` : ""} was released. The expert sets the new time next.`;
     case "DECLINED":
       return `The proposed new time for your ${appointmentType} was declined${stays}.`;
     // #1846 — nobody answered, so the original booking was restored.
@@ -152,6 +155,16 @@ export default function AppointmentRescheduledEmail(
       ) : (
         <Text style={paragraph}>{informationalBody(props)}</Text>
       )}
+      {props.calendarUrl ? (
+        <Text style={paragraph}>
+          Is it in your calendar?{" "}
+          <Link href={props.calendarUrl} style={link}>
+            Open this calendar file (.ics)
+          </Link>{" "}
+          to move it to the new time. If you added it with our Google Calendar
+          link, change that entry yourself.
+        </Text>
+      ) : null}
       <Section style={buttonContainer}>
         <Button style={button} href={dashboardUrl}>
           {outcome === "PROPOSED" ? "Review the new time" : "View booking"}

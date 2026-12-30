@@ -12,7 +12,10 @@ import {
 
 import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
-import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
+import {
+  completeInvoiceIssue,
+  type InvoiceCreditTaken,
+} from "@/lib/payments/billing/invoice-credit";
 import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
 import {
   buyerAddressComplete,
@@ -97,6 +100,8 @@ export interface MintedLicenceInvoice {
   dueDate: Date;
   /** Why it waits as a draft for the platform to issue; null once issued. */
   heldFor: "po" | "address" | null;
+  /** What unused credit paid of it at issue; null while it is a draft. */
+  credit: InvoiceCreditTaken | null;
 }
 
 export async function mintLicenceInvoice(
@@ -205,14 +210,14 @@ export async function mintLicenceInvoice(
     dueDate,
   };
   if (!issue) {
-    return { ...minted, heldFor: poCovered ? "address" : "po" };
+    return { ...minted, heldFor: poCovered ? "address" : "po", credit: null };
   }
   // A licence fee is billed once, so its GST is booked here and nowhere else.
   await postInvoiceIssuedJournal(tx, invoice.id);
-  await dispatchInvoiceIssued(tx, org.id, {
+  const credit = await completeInvoiceIssue(tx, org.id, {
     ...minted,
     purchaseOrderId,
     contractId: args.contractId,
   });
-  return { ...minted, heldFor: null };
+  return { ...minted, heldFor: null, credit };
 }

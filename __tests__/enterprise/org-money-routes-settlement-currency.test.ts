@@ -159,10 +159,15 @@ vi.mock("@/lib/enterprise/config-lock", () => ({
   }),
 }));
 vi.mock("@/lib/payments/payouts/clawback-recovery", () => ({
+  CLAWBACK_VOID_KEY_PREFIX: "clawback-void:",
+  DISPUTE_FEE_KEY_FAMILY: "dispute-fee",
+  DISPUTE_FEE_SENT_KEY_PREFIX: "dispute-fee-sent:",
+  ORG_CLAWBACK_KEY_PREFIX: "clawback:",
   clawbackRecoveredByPayout: vi.fn(async () => new Map()),
   clawbackRecoveredPaise: vi.fn(async () => 0),
 }));
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
   invoiceOutstandingPaise: vi.fn(async () => 0),
   outstandingPaiseByInvoice: vi.fn(async () => new Map()),
 }));

@@ -1,5 +1,5 @@
 /**
- * What an org invoice still owes, and the one ISSUED/OVERDUE → PAID transition.
+ * The one ISSUED/OVERDUE → PAID transition of an org invoice.
  * The gateway webhook and the admin bank-transfer door both settle through
  * `settleOrgInvoicePaid`, so the downstream of a paid invoice cannot drift.
  */
@@ -20,10 +20,17 @@ import {
   attemptStaged,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { billingNoticeUrl } from "@/lib/payments/billing/credit-notices";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import {
+  invoiceOutstandingPaise,
+  readCreditUses,
+} from "@/lib/payments/billing/invoice-balance";
+import type { Tx } from "@/lib/prisma";
+import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { walletDebtRepaymentKey } from "@/lib/payments/ledger/wallet-debt";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   hasUnappliedReceipt,
@@ -35,58 +42,9 @@ import {
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
-import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
-
-/** Per invoice: total less issued credit notes and receipts, never below zero. */
-export async function outstandingPaiseByInvoice(
-  db: PrismaLike,
-  invoices: { id: string; totalPaise: number }[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (invoices.length === 0) return out;
-  const ids = invoices.map((i) => i.id);
-  // Aggregations bypass the money extension, hence sumPaise.
-  const credits = await db.creditNote.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids }, status: "ISSUED" },
-    _sum: { totalPaise: true },
-  });
-  const receipts = await db.organizationInvoiceReceipt.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids } },
-    _sum: { amountPaise: true },
-  });
-  const credited = new Map(
-    credits.map((c) => [c.invoiceId, sumPaise(c._sum.totalPaise)]),
-  );
-  const received = new Map(
-    receipts.map((r) => [r.invoiceId, sumPaise(r._sum.amountPaise)]),
-  );
-  for (const inv of invoices) {
-    const owed =
-      inv.totalPaise -
-      (credited.get(inv.id) ?? 0) -
-      (received.get(inv.id) ?? 0);
-    out.set(inv.id, Math.max(0, owed));
-  }
-  return out;
-}
-
-/** What `/pay` charges and what a capture must equal to settle the invoice. */
-export async function invoiceOutstandingPaise(
-  db: PrismaLike,
-  invoiceId: string,
-): Promise<number> {
-  const invoice = await db.organizationInvoice.findUniqueOrThrow({
-    where: { id: invoiceId },
-    select: { id: true, totalPaise: true },
-  });
-  const owed = await outstandingPaiseByInvoice(db, [invoice]);
-  return owed.get(invoiceId) ?? 0;
-}
 
 /** Row-locks a payable invoice; false when it is no longer ISSUED or OVERDUE. */
 export async function lockPayableInvoice(
@@ -148,14 +106,19 @@ export async function settleOrgInvoicePaid(
       invoiceNumber: true,
       totalPaise: true,
       organizationId: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, status: true } },
     },
   });
   const organizationId = invoice.organizationId;
   const received = await tx.organizationInvoiceReceipt.aggregate({
     where: { invoiceId },
-    _sum: { amountPaise: true },
+    _sum: { amountPaise: true, returnedPaise: true },
   });
+  const receivedPaise =
+    sumPaise(received._sum.amountPaise) - sumPaise(received._sum.returnedPaise);
+  const { taken: creditTaken } = (await readCreditUses(tx, [invoiceId]))(
+    invoiceId,
+  );
 
   await dispatchWebhookEvent({
     prisma: tx,
@@ -164,7 +127,8 @@ export async function settleOrgInvoicePaid(
     payload: {
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
-      paidPaise: sumPaise(received._sum.amountPaise),
+      paidPaise: receivedPaise,
+      creditPaise: creditTaken.reduce((sum, use) => sum + use.amountPaise, 0),
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
@@ -172,7 +136,11 @@ export async function settleOrgInvoicePaid(
   });
 
   const orgName = invoice.organization.name;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing/invoices/${invoiceId}`;
+  const dashboardUrl = billingNoticeUrl(
+    organizationId,
+    invoice.organization.status,
+    `/invoices/${invoiceId}`,
+  );
   const bells =
     (await notifyOrgInvoicePaid(
       organizationId,
@@ -198,6 +166,8 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
+          receivedPaise,
+          creditTaken,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
@@ -240,6 +210,54 @@ export async function settleOrgInvoicePaid(
   };
 }
 
+/**
+ * PAID → ISSUED: the bank took back a payment on a lost dispute, so the invoice
+ * is due again under its own due date, and dunning starts from its first notice.
+ * Its overage charges are owed with it; experts' pay already released stays
+ * released. An invoice still owed for another reason keeps its state. Answers whether it is due again.
+ */
+export async function reopenInvoiceTx(
+  tx: Tx,
+  invoiceId: string,
+): Promise<boolean> {
+  // Held first, so an invoice issued now can't take credit this one is about to need.
+  const held = await tx.organizationInvoice.updateMany({
+    where: { id: invoiceId, status: "PAID" },
+    data: { updatedAt: new Date() },
+  });
+  // Its own unused credit can cover what the bank took; then nothing is due.
+  if (
+    held.count === 0 ||
+    (await invoiceOutstandingPaise(tx, invoiceId)) === 0
+  ) {
+    return false;
+  }
+  const reopened = await tx.organizationInvoice.updateMany({
+    where: { id: invoiceId, status: "PAID" },
+    data: {
+      status: "ISSUED",
+      paidAt: null,
+      markedOverdueAt: null,
+      dunningReminderCount: 0,
+      lastDunningReminderAt: null,
+      dunningSuspendedAt: null,
+      // The next GET …/pdf regenerates, so it no longer reads as paid.
+      pdfStoragePath: null,
+      pdfGeneratedAt: null,
+    },
+  });
+  if (reopened.count === 0) return false;
+  await tx.overageEvent.updateMany({
+    where: {
+      overageBehavior: "CHARGE_ORG",
+      chargeStatus: "CHARGED",
+      invoiceLineItem: { invoiceId },
+    },
+    data: { chargeStatus: "ACCRUED" },
+  });
+  return true;
+}
+
 /** After commit: attempt the paid invoice's staged bell and owner email. */
 export async function attemptSettledInvoiceNotices(
   settled: SettledOrgInvoice,
@@ -253,6 +271,56 @@ export async function attemptSettledInvoiceNotices(
       budgetMs,
     ),
   ]);
+}
+
+/**
+ * Counts one booked gateway refund against the invoice payment it returned, up to what a lost dispute has left of it.
+ * The rest was paid twice and is owed back by the gateway. Answers what the refund still books; a payment with no
+ * receipt books all of it.
+ */
+export async function takeInvoiceRefundTx(
+  tx: Tx,
+  refund: { gatewayPaymentId: string; refundId: string; amountPaise: number },
+): Promise<number> {
+  const receipt = await tx.organizationInvoiceReceipt.findFirst({
+    where: { reference: refund.gatewayPaymentId, method: "GATEWAY" },
+    select: {
+      id: true,
+      invoiceId: true,
+      amountPaise: true,
+      returnedPaise: true,
+    },
+  });
+  if (!receipt) return refund.amountPaise;
+  const bookedPaise = Math.min(
+    refund.amountPaise,
+    receipt.amountPaise - receipt.returnedPaise,
+  );
+  if (bookedPaise > 0) {
+    const counted = await tx.organizationInvoiceReceipt.updateMany({
+      where: { id: receipt.id, returnedPaise: receipt.returnedPaise },
+      data: { returnedPaise: receipt.returnedPaise + bookedPaise },
+    });
+    if (counted.count !== 1) {
+      throw new Error(`Receipt ${receipt.id} moved while its refund booked`);
+    }
+  }
+  const twicePaise = refund.amountPaise - bookedPaise;
+  if (twicePaise > 0) {
+    const twice = formatCurrencyAmount(twicePaise, SETTLEMENT_CURRENCY);
+    await raiseTakenMoney(
+      tx,
+      refund.refundId,
+      twicePaise,
+      `${twice} of gateway refund ${refund.refundId} went out after the bank had already taken this invoice payment back, so the organisation has that ${twice} twice. Ask Razorpay to return it, with proof of the refund and of the dispute.`,
+      {
+        invoiceId: receipt.invoiceId,
+        refundId: refund.refundId,
+        takenTwicePaise: twicePaise,
+      },
+    );
+  }
+  return bookedPaise;
 }
 
 export type InvoiceCaptureOutcome =
@@ -402,8 +470,15 @@ export async function applyOrgInvoiceCapture(
       receivedOn: istCalendarDay(capturedAt ?? paidAt),
     },
   });
+  // An invoice paid again after a lost dispute has its first payment's journal already.
+  const firstPayment = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: `invoicepaid:${invoiceId}` },
+    select: { id: true },
+  });
   await postLedgerTxn(tx, {
-    idempotencyKey: `invoicepaid:${invoiceId}`,
+    idempotencyKey: firstPayment
+      ? `invoicepaid:${invoiceId}:${gatewayPaymentId}`
+      : `invoicepaid:${invoiceId}`,
     kind: "INVOICE_PAID",
     invoiceId,
     postings: [
@@ -479,7 +554,12 @@ export async function recordBankTransferReceipt(
     where: { organizationId_reference: { organizationId, reference: utr } },
     select: { invoiceId: true },
   });
-  if (duplicate) {
+  // A transfer staff recorded for a lost top-up is spent as well.
+  const paidDebt = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: walletDebtRepaymentKey(utr) },
+    select: { id: true },
+  });
+  if (duplicate || paidDebt) {
     throw new OpsRefusal(
       "RECEIPT_DUPLICATE_UTR",
       "This UTR is already recorded for this organisation.",

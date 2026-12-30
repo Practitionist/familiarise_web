@@ -3,7 +3,7 @@ title: Authorization guards
 type: reference
 audience: engineers adding a route or a page
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Authorization
@@ -32,7 +32,7 @@ Each guard in `lib/auth-helpers.ts` returns `{ session }` or `{ error }`. Return
 | `resolveEventHostActor(session, type, id)`           | Who acts for the host: `staff`, `expert`, `host-org` or `null`            | The caller decides                                 |
 | `isPrivileged(role)`, `checkOwnership(...)`          | Booleans for a branch inside a handler                                    | The caller decides                                 |
 
-`requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth` first. A back-office route names a **surface**, never a role. On a group event a collaborator is admitted for `GET` only.
+`requireBackofficeSurface` and `requireOrgAccess` call `requireApiAuth` first. The middleware only checks that a session cookie is there, so every handler calls a guard itself: `__tests__/security/every-route-has-a-guard.test.ts` follows each exported handler and fails on one that reaches none, unless its list names the handler with the reason it needs none. A back-office route names a **surface**, never a role. On a group event a collaborator is admitted for `GET` only.
 
 **Operator 2FA gate.** A `STAFF` or `ADMIN` session with no authenticator gets 428 `TWO_FACTOR_REQUIRED` with `X-Auth-Action: enroll-2fa`. A route that calls `getSession()` directly and checks the role inline gets `null` for such a session and answers 401, so it fails closed. Designated QA operators are the one exception, off production only ([staff onboarding](../authentication/staff-onboarding.md#9-two-factor-policy-seeds-and-qa-operators)).
 

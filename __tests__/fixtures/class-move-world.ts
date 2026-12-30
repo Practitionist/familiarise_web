@@ -66,6 +66,7 @@ vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentRescheduledEmail: vi.fn(async () => []),
   stageAppointmentCancelledEmail: vi.fn(async () => []),
   stageAppointmentCompletedEmails: vi.fn(async () => []),
+  stageClassDatesAddedEmails: vi.fn(async () => []),
 }));
 
 import prisma from "@/lib/prisma";
@@ -184,7 +185,13 @@ export function buildWorld(
         deletedAt: null,
         scheduleType: hours.toUpperCase(),
       },
-      { id: HOST.profileId, deletedAt: null, scheduleType: "WEEKLY" },
+      {
+        id: HOST.profileId,
+        userId: HOST.userId,
+        user: { name: "Hannah" },
+        deletedAt: null,
+        scheduleType: "WEEKLY",
+      },
     ]),
     availabilityWindowWeekly: memTable([
       {
@@ -220,6 +227,7 @@ export function buildWorld(
         status: "SCHEDULED",
         schedulingTimezone: "Asia/Kolkata",
       }),
+      findUniqueOrThrow: async () => ({ retimeDeadlineAt: OPEN }),
     },
     appointment: {
       findUnique: async () => ({

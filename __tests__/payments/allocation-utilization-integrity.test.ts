@@ -56,6 +56,7 @@ vi.mock("../../lib/api/organizations/program-helpers", () => ({
 }));
 
 const mockNotifyOverageDue = vi.hoisted(() => vi.fn());
+// What goes back for removed sessions has its own suite on Postgres.
 vi.mock("../../lib/payments/billing/overage-settlement", () => ({
   __esModule: true,
   recordOverageAtCheckout: vi.fn(async function () {
@@ -287,12 +288,8 @@ describe("#1132 — a dead assignment cannot be debited at allocation time", () 
   });
 });
 
-describe("removed mentorship sessions return the engagement", () => {
-  /**
-   * Three sessions were metered; this allocation replaces them with one. The
-   * substitution below cancels exactly one of them out — the other two were
-   * removed and never re-created, and used to stay debited forever.
-   */
+describe("a new session takes the use of one that is gone", () => {
+  /** Three sessions were metered, and this allocation leaves one new row in their place. */
   function trackedThreeSessions() {
     mockTx.programAssignment.findFirst.mockResolvedValue({ id: "assign-live" });
     mockTx.bookingUtilization.findUnique.mockResolvedValue({
@@ -301,24 +298,18 @@ describe("removed mentorship sessions return the engagement", () => {
     });
   }
 
-  it("reverses the net removal when 3 sessions become 1", async () => {
+  it("three gone and one set: one use is taken over, the other two stay counted until the plan closes", async () => {
     trackedThreeSessions();
-    // Post-delete/post-create state: only the new session is still live on
-    // the wrapper, so all three tracked ids are stale.
     wrapperAfterWrite([occurrence("occ-new-1", 4)]);
 
     const result = await allocateOneSession();
 
     expect(result.error).toBeUndefined();
-    expect(reverseBookingUtilization).toHaveBeenCalledWith(
-      mockTx,
-      expect.objectContaining({
-        paymentId: "pay-1",
-        engagementsToReverse: 2,
-      }),
-    );
-    // One stale id was substituted by the new session, so nothing new is
-    // debited on top of the reversal.
+    expect(mockTx.bookingUtilization.update).toHaveBeenCalledWith({
+      where: { id: "util-1" },
+      data: { appointmentIds: ["occ-new-1", "occ-old-2", "occ-old-3"] },
+    });
+    expect(reverseBookingUtilization).not.toHaveBeenCalled();
     expect(recordBookingUtilization).not.toHaveBeenCalled();
   });
 
@@ -336,6 +327,24 @@ describe("removed mentorship sessions return the engagement", () => {
     // One out, one in: the substitution absorbs it entirely.
     expect(reverseBookingUtilization).not.toHaveBeenCalled();
     expect(recordBookingUtilization).not.toHaveBeenCalled();
+  });
+
+  it("puts a replacement where the session it replaces stood, so each batch keeps its own sessions", async () => {
+    trackedThreeSessions();
+    wrapperAfterWrite([
+      occurrence("occ-old-2", 2),
+      occurrence("occ-old-3", 3),
+      occurrence("occ-new-1", 4),
+    ]);
+
+    const result = await allocateOneSession();
+
+    expect(result.error).toBeUndefined();
+    expect(mockTx.bookingUtilization.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { appointmentIds: ["occ-new-1", "occ-old-2", "occ-old-3"] },
+      }),
+    );
   });
 
   it("reverses nothing when no tracked session went away", async () => {

@@ -139,9 +139,11 @@ describe("the aged-park predicate", () => {
     expect(where.status).toEqual({ in: ["APPROVED"] });
     expect(where.appointment).toMatchObject({
       payments: { some: { paymentStatus: "SUCCEEDED", deletedAt: null } },
-      rescheduleRequests: { none: { status: { in: ["PENDING_REVIEW"] } } },
     });
     const json = JSON.stringify(where);
+    expect(json).toContain(
+      '"rescheduleRequests":{"none":{"status":{"in":["PENDING_REVIEW"]}}}',
+    );
     // 48 h past the released start, or 7 days past the park.
     expect(json).toContain(new Date(NOW.getTime() - 48 * HOUR).toISOString());
     expect(json).toContain(

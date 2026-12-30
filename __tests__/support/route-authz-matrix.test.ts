@@ -182,6 +182,7 @@ vi.mock("../../lib/support/case-actions", async () => ({
       rail: "GATEWAY",
       blocked: null,
       committedPaise: 0,
+      memberCharges: [],
     };
   }),
 }));

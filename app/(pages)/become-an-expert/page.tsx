@@ -22,6 +22,7 @@ import { EarningsExample } from "./_components/EarningsExample";
 import { CARE, CTA, faqs, FORMATS, needs, STEPS } from "./data";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/become-an-expert" },
   title: "Become an Expert | Familiarise",
   description:
     "Teach what you know on Familiarise. You set the price and the hours. Free to apply, with no listing fee and no minimum hours.",

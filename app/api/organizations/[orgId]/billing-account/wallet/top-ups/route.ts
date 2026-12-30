@@ -29,6 +29,7 @@ import { initiateTopUp } from "@/lib/api/organizations/wallet";
 import { holdFundingSource } from "@/lib/enterprise/funding-switch";
 import { Prisma } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { createRazorpayOrder } from "@/lib/payments/core/razorpay";
 import { PaymentError } from "@/lib/payments/core/types";
 import { refusalJson } from "@/lib/errors/refusal-json";
@@ -165,6 +166,7 @@ export async function POST(
     permission: "billing.manage",
     canSponsor: true,
     requireActive: true,
+    onboarded: true,
   });
   if (access.error) return access.error;
 
@@ -384,7 +386,7 @@ export async function POST(
     });
     razorpayOrderId = order.id;
   } catch (err) {
-    // Razorpay refused: reap a row this request created, or release a reused
+    // Razorpay refused or did not answer: reap a row this request created, or release a reused
     // row's claim so a retry can take it. Both match only while this request
     // still holds the claim, so a row another request took over is untouched.
     const held = {
@@ -404,6 +406,8 @@ export async function POST(
         cleanupErr,
       ),
     );
+    const timedOut = orderTimeoutAnswer(err);
+    if (timedOut) return timedOut;
     if (
       err instanceof PaymentError &&
       err.code === "RAZORPAY_NOT_INITIALIZED"

@@ -14,6 +14,8 @@ export class DiscountPriceChangedError extends Error {
     readonly discountRemoved: boolean,
     /** True when the buyer still pays the priced total: only what the discount and credits each cover moved. */
     readonly totalUnchanged: boolean,
+    /** The total the buyer last saw, in paise; absent when no page named one. */
+    readonly previousTotalPaise?: number,
   ) {
     super(
       `Discount code no longer gives the priced total: the order now costs ${newTotalPaise} paise ${

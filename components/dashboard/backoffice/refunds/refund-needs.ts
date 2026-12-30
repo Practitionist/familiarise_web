@@ -23,6 +23,8 @@ export const refundNeedsSchema = z.object({
           "seat-share-unrecorded",
           "dispute-figure-mismatch",
           "dispute-awaiting-figure",
+          "fee-credit",
+          "org-credit",
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
@@ -36,8 +38,27 @@ export const refundNeedsSchema = z.object({
       holdRef: z.string().nullish(),
       releasable: z.boolean().optional(),
       caseId: z.string().nullish(),
-      /** A refund waiting seven days for a dispute's missing figure: the dispute an operator records it on. */
+      /** Something waiting for a dispute's missing figure: the dispute an operator records it on. */
       disputeRowId: z.string().nullish(),
+      /** Money the bank took twice, still owed back by Razorpay: the key an operator closes it by. */
+      receivableRef: z.string().nullish(),
+      /** A bank fee to send back by hand: to whom, and what we owe them now. */
+      feeCredit: z
+        .object({
+          rail: z.enum(["EXPERT", "ORG"]),
+          payeeId: z.string(),
+          name: z.string(),
+          amountPaise: z.number(),
+        })
+        .nullish(),
+      /** An organisation's credit to send back by hand, less the invoices it still owes. */
+      orgCredit: z
+        .object({
+          organizationId: z.string(),
+          name: z.string(),
+          amountPaise: z.number(),
+        })
+        .nullish(),
       /** A refund left to a person: the row's own figure, before any refund. */
       sharePaise: z.number().nullish(),
       /** The payment as it stands for such a row, and the most the row's refund may send now. */
@@ -78,6 +99,37 @@ export interface RefundDialogRequest {
 const rupees = (paise: number | null | undefined) =>
   typeof paise === "number" ? (paise / 100).toFixed(2) : undefined;
 
+/** A transfer an admin makes by hand and then records: to whom, how much, and the door that records it. */
+export interface TransferToRecord {
+  name: string;
+  amountPaise: number;
+  door: string;
+  /** What the door is told beside the transfer. */
+  payee: Record<string, string>;
+}
+
+export function transferToRecord(item: RefundNeed): TransferToRecord | null {
+  if (item.feeCredit) {
+    const { rail, payeeId, name, amountPaise } = item.feeCredit;
+    return {
+      name,
+      amountPaise,
+      door: "/api/admin/dispute-fee-credits",
+      payee: { rail, payeeId },
+    };
+  }
+  if (item.orgCredit) {
+    const { organizationId, name, amountPaise } = item.orgCredit;
+    return {
+      name,
+      amountPaise,
+      door: "/api/admin/invoice-credits",
+      payee: { organizationId },
+    };
+  }
+  return null;
+}
+
 /** A held seat opens the refund dialog keyed to its session, at its unit. */
 export function refundDialogFor(item: RefundNeed): RefundDialogRequest {
   const paymentId = item.paymentId ?? undefined;
@@ -114,6 +166,8 @@ const NO_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "incident-undated-seat",
   "dispute-figure-mismatch",
   "dispute-awaiting-figure",
+  "fee-credit",
+  "org-credit",
 ]);
 
 const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([

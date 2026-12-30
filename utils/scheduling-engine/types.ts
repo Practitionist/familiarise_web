@@ -72,13 +72,11 @@ export function isReleasedForReschedule(slot: {
 /**
  * Request structure for slot allocation
  */
-/** What an allocation freed and placed, handed to `inTx` in the same transaction. */
+/** What an allocation freed, handed to `inTx` in the same transaction. */
 export interface AllocationMove {
   expertProfileId: string;
   /** Released windows the allocation replaced (a reschedule); empty otherwise. */
   freedWindows: { startsAt: Date; endsAt: Date }[];
-  /** The occurrences the allocation wrote. */
-  placed: { startsAt: Date; endsAt: Date }[];
 }
 
 export interface AllocationRequest {
@@ -240,6 +238,7 @@ export type AllocationErrorCode =
   | "IDEMPOTENCY_KEY_REUSE" // same Idempotency-Key, different payload — 422
   | "ILLEGAL_TRANSITION" // event left the approvable state mid-allocation (#836) — 409
   | "PROGRAM_CAP_EXHAUSTED" // org's per-cycle overage ceiling vetoed it — 402
+  | "ORGANISATION_PAYMENT_FAILED" // the org's wallet could not pay for a session past its limit — 402
   | "NO_AVAILABILITY" // expert has no published availability — 400
   | "PERIOD_ENDED" // scheduling period is in the past — 400
   | "SLOT_SHORTAGE" // not enough free slots in the window — 400

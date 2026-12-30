@@ -122,6 +122,7 @@ import type { Tx } from "@/lib/prisma";
 import { applyDisputeVerdictToBooking } from "@/lib/booking/dispute-freeze";
 import { bookingIsFrozen } from "@/lib/payments/dispute-guard";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
+import { freezeDateAt } from "../fixtures/frozen-date";
 
 const DAY_MS = 86_400_000;
 const NOW = new Date("2027-03-20T00:00:00.000Z");
@@ -448,7 +449,13 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     } as unknown as Tx;
   }
 
-  it("lost: the seat ends in the verdict's transaction, its room access goes, and its place opens", async () => {
+  it("lost: the seat ends in the verdict's transaction, its room access goes, and its place opens as of the release", async () => {
+    // The verdict's own instant, NOW, is long past by the time the seat's row is free.
+    const releasedAt = new Date(NOW.getTime() + 60_000);
+    releaseParticipant.mockImplementationOnce(async () => {
+      freezeDateAt(releasedAt.toISOString());
+      return 1;
+    });
     await verdict(seatTx({ id: "seat-1", status: "CONFIRMED" }), "lost");
     expect(releaseParticipant).toHaveBeenCalledWith(
       expect.anything(),
@@ -470,8 +477,9 @@ describe("a class or webinar seat's half of a dispute verdict", () => {
     expect(stageSeatOpenedNotices).toHaveBeenCalledWith(
       expect.anything(),
       "apt-class",
-      NOW,
+      releasedAt,
     );
+    vi.useRealTimers();
   });
 
   const lostInPart = {

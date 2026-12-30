@@ -196,7 +196,8 @@ session, and each session released for a move, at its original start and capped
 by the same floor, before and after it gets a new time. A released session is
 never "never scheduled", so releasing a session and then cancelling the plan
 cannot refund it at 100 %; an expert's release or unanswered proposal leaves the
-session priced at its original start. A booking with no live session left gets no notice
+session priced at its original start. A plan session awaiting its verdict keeps its
+row and counts as held (`awaitingVerdictIds`); `oweCancelledPlanVoidTx` owes it later. A booking with no live session left gets no notice
 figure at all, so it never falls back to the floor; the window refuses it first
 (`resolveBookingRefundContext` in `lib/booking/cancellation-scope.ts`). Preview
 and POST resolve the actor through one function, `resolveCancelActor`
@@ -211,10 +212,7 @@ Cancelling a paid booking counts against your reliability.", with the buttons
 **The tiers are typed rows, not a Json snapshot (#1499).** `CancellationPolicy` +
 `CancellationPolicyTier` hold one published, immutable version of a ladder;
 `Appointment.cancellationPolicyId` points at the version that governed the sale.
-`Appointment.cancellationPolicySnapshot` was FROZEN and has since been **dropped** —
-it is no longer a column on `Appointment`, so there is nothing left to add a reader
-to. The only surviving trace of the name is a cross-reference comment in the
-`SupportTicket` SLA block of `prisma/schema.prisma`. Refund terms come from the
+Refund terms come from the
 typed rows via `cancellationPolicyId` alone. Loading and publishing live
 in `lib/payments/operations/cancellation-policy-store.ts`
 (`POLICY_TERMS_INCLUDE`, `termsFromPolicyRow`, `ensurePlatformCancellationPolicy`,
@@ -370,14 +368,16 @@ gate a concurrent writer walked through:
 - Slot conflicts, via `validateSlotAvailability`, checkout's own in-transaction
   re-check. It subtracts `buildDeadHoldFilter(new Date())` from the occupancy
   query so a lapsed hold no longer blocks, and the learner-side conflict reads
-  beside it use the same subtraction for parity. (`revalidateConflicts` on
-  `ScheduleValidationService` is the allocator's equivalent, not checkout's — do not
-  cite it here.)
+  beside it use the same subtraction for parity.
 - The buyer's own calendar for a webinar or class seat, under the lock and again
   in the commit (the one that closes the race). `seatSessionsToClear`
   (`lib/payments/checkout/seat-sessions.ts`) names the sessions: those the seat
   is sold. The capture reads the seat's stored
   `sessionsSold` and asks about the same ones.
+- A consultation or trial over the buyer's own seat (`lib/booking/seat-clash.ts`)
+  answers 409 `SEAT_CLASH_UNCONFIRMED` until the body carries `acceptSeatClash`;
+  capture reads that yes from the opening history row. See
+  `docs/finance/10-money-in/01-checkout-and-pricing.md`.
   `findLearnerOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
   (`heldSeatRefusal`) refuses: the buyer would pay and be refunded.
@@ -390,10 +390,8 @@ gate a concurrent writer walked through:
   payment refunded in full. Rules: `docs/booking/24-late-joiners.md`.
 - The lock grant, renewed at the top of every Serializable attempt; lost
   ownership aborts the attempt.
-- As of wave 5 (#1319, B2B gap 3) the **org funding context** — the org's
-  `status` and `canSponsor` and the caller's membership status, re-read by id
-  under the lock, because an org suspended or a membership revoked between the
-  gate and the write previously still got a sponsored booking. The credit limit
+- The **org funding context**: the org's `status` and `canSponsor` and the
+  caller's membership status, re-read by id under the lock. The credit limit
   is re-checked inside the Serializable booking transaction.
 
 ## 9. The pay-link mint is its own atom
@@ -553,7 +551,7 @@ so a reopened plan never offers it. A void older than the plan's close is owed
 nothing more, since a plan end or an expert-side cancel returns its full share
 (`closePricedVoid`); a learner's cancel stores its quote (`recordPlanCancelQuote`),
 and `lateOutageShortfall` (`lib/booking/late-outage.ts`) pays what that quote left
-short once a session void or not judged at the cancel is named an outage, less every
+short once a session void at the cancel is named an outage, less every
 advance live at that moment. What counts as an advance has one reader,
 `lib/booking/plan-advances.ts`, for the cancel, the plan end and a late outage: a
 refund marked `GOODWILL` never does, one with no purpose does. A plan's close
@@ -562,14 +560,13 @@ payments by id, the plan, its sessions and earnings), and a hand refund's
 insert waits on that lock and restarts; neither holds one across a gateway call. Goodwill is
 the platform's cost, so a door that caps what a plan owes at its balance also calls
 `coverWithGoodwill` with the uncapped figure, in the same transaction, or the expert
-keeps the share of sessions never held. Match a refund to
+keeps the share of sessions never held; goodwill of the whole price is such a close
+itself (`endPaidBackBooking`). Match a refund to
 a session through `refundPaidForPaise`, never by its outer key alone: a hand
-refund keeps an `ops:` key and names the session in its record. A class
-seat's counterpart is `releasedSeatsOwed` (`lib/booking/released-seat-outage.ts`): every
-door that names a class session a `PLATFORM_OUTAGE` calls it, since a released seat
-gets no make-up. It prices every seat of a cancelled class too, as released at the
-cancel, and each seat on its own payment: never skip an occurrence because one
-payment was refunded for it (`answeredSeats`). A session of a cancelled class
+refund keeps an `ops:` key and names the session in its record. A class seat's
+counterpart is `oweReleasedSeats` (`lib/booking/released-seat-outage.ts`): every
+door that makes a class session's void final calls it, and each seat is priced on
+its own payment (`docs/booking/30-pay-for-a-session-not-held.md`). A session of a cancelled class
 judged `HOST_ABSENT` or `CUT_SHORT` is never refunded automatically: every door that
 writes or confirms a class verdict calls `settleCancelledClassMissTx`
 (`lib/booking/cancelled-class-miss.ts`), which leaves each seat's share to a person
@@ -579,6 +576,8 @@ delivered must leave that session's row live, or no later door can find it
 door that ends a plan on its own terms stores its quote too. The plan-end
 settlement nets the incident's refund. A plan session's refund keeps the
 seat while money is left (`keepSeatIfPartial`).
+Once nothing stays paid on a consultation, mentorship or trial, the booking ends too: a path that
+stamps a learner `REFUNDED` calls `endPaidBackBooking` in the same transaction, with no strike.
 Never add a refund-key family without teaching `returnsUndeliveredSessionsOf`
 (per session and per seat: `occ:`, `seat-leave:`, `seat-exit:`, `class-end:`) or
 `namesKnownObligation`: a key neither knows counts as an advance on a plan.
@@ -738,10 +737,10 @@ session") with `POST
 parsed by `SessionDropSchema`). It shares the return's read, guards and release
 (the appointment lock, a Serializable transaction, no open reschedule, no active
 dispute), refuses once the session has started (re-checked on the database clock as the
-release lands, `releaseToPlan`, whose one reading also decides the strike), and spends one of two drops
-(`Mentorship.sessionsDroppedByExpert`, CHECK
-`mentorship_sessions_dropped_by_expert_range`) in the write that moves `planEndsAt`
-seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, and
+release lands, `releaseToPlan`, whose one reading also decides the strike), and counts the drop
+(`Mentorship.sessionsDroppedByExpert`) in the write that moves `planEndsAt`
+seven days. A drop less than 24 hours ahead records an `EXPERT_SHORT_NOTICE_DROP` strike, a plan's
+third and later one an `EXPERT_REPEAT_DROP` strike whatever the notice (`dropStrike`), and either
 is refused (`SESSION_DROP_STRIKE_UNCONFIRMED`) unless the confirm the expert saw
 named it. Both sides get a bell and an email (`PLAN_SESSION_DROPPED`). No money
 moves; the session is undelivered and dates no tranche.
@@ -808,7 +807,8 @@ returns `PLATFORM_OUTAGE` first when the booked interval overlaps a declared
 window at all (`overlapsDeclaredIncident` in `lib/booking/session-outcome.ts`);
 the no-show detector claims only `HOST_ABSENT`, and `countExpertStrikes` and
 `readOwnStrikes` drop any strike on an appointment that has a session
-overlapping a declared incident, even one recorded before the declaration.
+overlapping a declared incident, even one recorded before the declaration,
+but never a strike for a drop (`DROP_STRIKE_CAUSES`).
 
 ## 12. A doubtful session holds its money for a human
 

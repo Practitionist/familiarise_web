@@ -13,6 +13,7 @@ import { CONSULTATION_HOST_NO_SHOW_ANSWER } from "@/lib/support/session-outcome-
 import { cn } from "@/utils/tailwind";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/how-it-works" },
   title: "How It Works | Familiarise",
   description:
     "Choose an expert, see the price, pick a time and meet on video. What happens at each step, how each way of learning differs, and what you get back if plans change.",

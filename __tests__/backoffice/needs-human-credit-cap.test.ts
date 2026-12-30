@@ -50,12 +50,18 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     systemEvent: {
       findMany: async (args: {
-        where: { OR?: unknown };
+        where: { OR?: object[] };
         orderBy?: { createdAt: "asc" | "desc" };
         take?: number;
-      }) => (args.where.OR ? answer(args) : []),
+      }) =>
+        JSON.stringify(args.where.OR ?? []).includes("partial-credit:")
+          ? answer(args)
+          : [],
     },
     refund: { findMany: async () => [] },
+    ledgerEntry: { findMany: async () => [] },
+    disputeFee: { findMany: async () => [] },
+    creditNote: { findMany: async () => [] },
     referralCreditUsage: {
       findMany: async () => [{ paymentId: "pay-open", amountPaise: 59_000 }],
     },

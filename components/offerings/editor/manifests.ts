@@ -208,6 +208,9 @@ const priceField = (
 /** When a mentorship's expert is paid: the mentorship hold, and the new-expert days on top. */
 const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
+/** When a class's expert is paid: for each session held, and the new-expert days on top. */
+const CLASS_PAY_NOTE = `You're paid for each session after it is held and a ${PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
+
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
   kind: "number",
@@ -481,7 +484,9 @@ export const CLASS_MANIFEST: OfferingManifest = {
       title: "Pricing & cadence",
       icon: IndianRupee,
       fields: [
-        priceField(2),
+        priceField(2, {
+          description: `${FREE_OFFERING_HINT} ${CLASS_PAY_NOTE}`,
+        }),
         durationMonthsField,
         maxParticipantsField,
         sessionsPerWeekField,

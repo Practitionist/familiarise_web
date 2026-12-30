@@ -2,10 +2,13 @@ import * as Sentry from "@sentry/nextjs";
 import type { ReactElement } from "react";
 import { WelcomeEmail } from "@/emails/auth/WelcomeEmail";
 import { PasswordResetEmail } from "@/emails/auth/PasswordResetEmail";
+import { PasswordResetCodeEmail } from "@/emails/auth/PasswordResetCodeEmail";
 import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { EmailChangeCodeEmail } from "@/emails/auth/EmailChangeCodeEmail";
+import { EmailChangeUndoEmail } from "@/emails/auth/EmailChangeUndoEmail";
 import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
@@ -31,7 +34,8 @@ import { REDACTED_CREDENTIAL_BODY } from "./classify";
 import { renderEmail } from "./render";
 import { attemptEach } from "./send-to-recipients";
 import { listUnsubscribeHeaders } from "./unsubscribe";
-import { absolute } from "./senders/shared";
+import { zoneOfAddress } from "./preferences";
+import { absolute, whenText } from "./senders/shared";
 
 export { DEFAULT_FROM_ADDRESS, EMAIL_BUDGET_MS, SENDERS } from "./config";
 export {
@@ -130,16 +134,21 @@ export async function attemptStagedEmail(
   await attemptStagedEmails(staged ? [staged] : [], budgetMs);
 }
 
+interface DirectEmail {
+  emailType: string;
+  element: ReactElement;
+  envelope: Omit<RenderedEmail, "html" | "text">;
+  defaults: DeliverOptions;
+}
+
 function defineDirectEmailSender<TArgs>(
-  build: (args: TArgs) => {
-    emailType: string;
-    element: ReactElement;
-    envelope: Omit<RenderedEmail, "html" | "text">;
-    defaults: DeliverOptions;
-  },
+  build: (args: TArgs) => DirectEmail | Promise<DirectEmail>,
 ) {
-  return (args: TArgs, opts: SendOptions = {}): Promise<DeliverResult> => {
-    const spec = build(args);
+  return async (
+    args: TArgs,
+    opts: SendOptions = {},
+  ): Promise<DeliverResult> => {
+    const spec = await build(args);
     return send(spec.emailType, spec.element, spec.envelope, {
       ...spec.defaults,
       ...opts,
@@ -191,6 +200,23 @@ export const sendPasswordResetEmail = defineDirectEmailSender<{
     subject: invite
       ? "Set your Familiarise staff password"
       : "Reset your Familiarise password",
+  },
+  defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
+}));
+
+/** The app's reset: a code instead of a link, on the reset link's own daily cap. */
+export const sendPasswordResetCodeEmail = defineDirectEmailSender<{
+  email: string;
+  otp: string;
+  expiresInMinutes: number;
+  userId: string;
+}>(({ email, otp, expiresInMinutes, userId }) => ({
+  emailType: "PASSWORD_RESET",
+  element: PasswordResetCodeEmail({ code: otp, expiresInMinutes }),
+  envelope: {
+    from: SENDERS.security,
+    to: email,
+    subject: "Your Familiarise password reset code",
   },
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));
@@ -316,7 +342,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
   paymentId?: string;
   reminder?: boolean;
 }>(
-  ({
+  async ({
     email,
     name,
     expertName,
@@ -336,7 +362,7 @@ export const sendPaymentLinkEmail = defineDirectEmailSender<{
       amount,
       currency,
       paymentUrl: emailPayUrl(paymentId, paymentUrl),
-      expiresAt: expiresAt.toISOString(),
+      expiresAtText: whenText(expiresAt, await zoneOfAddress(email)),
       reminder,
     }),
     envelope: {
@@ -405,7 +431,6 @@ export interface PaymentFailedEmailArgs {
   currency: string;
   retryUrl: string;
   failureReason?: string;
-  expiresAt?: Date;
   paymentId?: string;
 }
 
@@ -418,7 +443,6 @@ export async function renderPaymentFailedEmail({
   currency,
   retryUrl,
   failureReason = "Payment could not be processed",
-  expiresAt,
 }: PaymentFailedEmailArgs): Promise<RenderedEmail> {
   const rendered = await renderEmail(
     PaymentFailedEmail({
@@ -429,7 +453,6 @@ export async function renderPaymentFailedEmail({
       currency,
       retryUrl: absolute(retryUrl),
       failureReason,
-      expiresAt: expiresAt?.toISOString(),
     }),
   );
   return {
@@ -473,6 +496,46 @@ export async function stageOrgInvitationEmail(
       subject: orgInvitationSubject(orgName),
     },
     opts,
+  );
+}
+
+/** To the address an account asks to move to, before it is proven, so it names nobody. */
+export async function stageEmailChangeCodeEmail(
+  {
+    email,
+    code,
+    expiresInMinutes,
+    userId,
+  }: { email: string; code: string; expiresInMinutes: number; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_CODE",
+    EmailChangeCodeEmail({ code, expiresInMinutes }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Confirm your new Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
+  );
+}
+
+export async function stageEmailChangeUndoEmail(
+  { email, token, userId }: { email: string; token: string; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_UNDO",
+    EmailChangeUndoEmail({
+      undoLink: `${getAppUrl()}/auth/email-change/undo?token=${encodeURIComponent(token)}`,
+    }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Undo the change of your Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
   );
 }
 

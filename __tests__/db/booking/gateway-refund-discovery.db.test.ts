@@ -4,9 +4,14 @@
  * webhook end as one row whichever comes first. The gateway list is mocked.
  */
 import { beforeEach, expect, it } from "vitest";
-import { never, seedCapturedConsultation } from "./harness-discovery";
+import {
+  CONSULTATION_PRICE_PAISE,
+  never,
+  seedCapturedConsultation,
+} from "./harness-discovery";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { CREDIT_PAISE, seedSpentCredit } from "./harness-consumed";
 import { gatewayReads } from "./harness-edges";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { discoverGatewayRefunds } from "../../../lib/payments/discovery/refund-discovery";
@@ -266,4 +271,33 @@ it("writes no refund and no refusal for a refund whose payment the database does
       JSON.stringify(finding.context).includes(gatewayRefundId),
     ),
   ).toBe(true);
+});
+
+it("gives back an expired credit as a new one when our team refunds the order in the Razorpay dashboard", async () => {
+  const { payment, gatewayPaymentId } = await seedCapturedConsultation();
+  const { creditId } = await seedSpentCredit(payment.userId, payment.id);
+  const expiresAt = new Date(Date.now() - 24 * 3_600_000);
+  await prisma.referralCredit.update({
+    where: { id: creditId },
+    data: { state: "EXPIRED", expiresAt },
+  });
+  gatewayReads.listRefunds.mockResolvedValue([
+    listedRefund(`rfnd_dbtier_${randomUUID()}`, gatewayPaymentId, {
+      amount: CONSULTATION_PRICE_PAISE,
+    }),
+  ]);
+
+  await discoverGatewayRefunds(never);
+  await discoverGatewayRefunds(never);
+
+  const restored = await prisma.referralCredit.findMany({
+    where: { sourceCreditId: creditId },
+    select: { remainingAmountPaise: true, state: true, expiresAt: true },
+  });
+  expect(restored).toHaveLength(1);
+  expect(Number(restored[0].remainingAmountPaise)).toBe(CREDIT_PAISE);
+  expect(restored[0].state).toBe("VESTED");
+  expect(restored[0].expiresAt!.getTime()).toBeGreaterThan(
+    Date.now() + 29 * 24 * 3_600_000,
+  );
 });

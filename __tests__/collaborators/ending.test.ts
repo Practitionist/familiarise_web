@@ -557,6 +557,7 @@ describe("the invitation expiry sweep", () => {
     const [{ where, data }] =
       mockTx.collaborator.updateManyAndReturn.mock.calls[0];
     expect(where).toEqual({
+      NOT: expect.anything(),
       updatedAt: { lt: expect.any(Date) },
       id: "lapsed",
       status: { in: ["PENDING"] },
@@ -575,7 +576,11 @@ describe("the invitation expiry sweep", () => {
   it("lists only pending rows older than the invitation window, oldest first", async () => {
     await expireStaleCollaboratorInvites(500);
     expect(mockTx.collaborator.findMany).toHaveBeenCalledWith({
-      where: { status: "PENDING", updatedAt: { lt: expect.any(Date) } },
+      where: {
+        NOT: expect.anything(),
+        status: "PENDING",
+        updatedAt: { lt: expect.any(Date) },
+      },
       take: 50,
       orderBy: { updatedAt: "asc" },
       select: { id: true },

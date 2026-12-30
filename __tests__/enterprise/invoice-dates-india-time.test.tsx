@@ -97,7 +97,8 @@ vi.mock("@/lib/pdf/supplier", () => {
     platformSupplierForJob: supplier,
   };
 });
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
   invoiceOutstandingPaise: async () => 118_000,
 }));
@@ -498,6 +499,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
         summary={{
           walletFrozen: false,
           dunningSuspended: false,
+          unusedCreditPaise: 0,
           fundingSource: "INVOICE",
           monthToDate: { net: 0, paymentCount: 0 },
           outstanding: { amount: 118_000, invoiceCount: 1 },
@@ -506,6 +508,8 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
           creditUsedPaise: null,
           pendingCharges: null,
           walletLeftPaise: 0,
+          walletHeldPaise: 0,
+          disputePause: null,
           memberPaid: false,
           invoiceAddressProblem: null,
           licenseContract: null,
@@ -555,7 +559,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
       invoiceId: "inv-1",
       invoiceNumber: "WIPRO-2026-0001",
       orgName: "Wipro Limited",
-      totalPaise: 118_000,
+      owedPaise: 118_000,
       currency: "INR",
       dueDate: DUE,
       daysLate: 3,

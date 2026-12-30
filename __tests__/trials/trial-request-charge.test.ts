@@ -82,6 +82,11 @@ class MockTrialDailyLimitError extends Error {
     super("You've reached today's trial request limit.");
   }
 }
+class MockFreeTrialLimitError extends Error {
+  constructor(readonly againAt: Date) {
+    super("limit");
+  }
+}
 vi.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockPick(...(a as [])),
   lockTrialPickInTx: vi.fn(async () => undefined),
@@ -91,6 +96,9 @@ vi.mock("../../lib/trials/book-trial", () => ({
   TrialPairHeldError: class extends Error {},
   get TrialDailyLimitError() {
     return MockTrialDailyLimitError;
+  },
+  get FreeTrialLimitError() {
+    return MockFreeTrialLimitError;
   },
 }));
 
@@ -104,6 +112,9 @@ const membershipFindFirst = vi.hoisted(() =>
   vi.fn(async (..._args: unknown[]) =>
     sponsor.learnerMembership ? { id: "m-1" } : null,
   ),
+);
+const queryRaw = vi.hoisted(() =>
+  vi.fn(async (_statement: unknown): Promise<unknown> => []),
 );
 const executeRaw = vi.hoisted(() =>
   vi.fn(async (..._statement: unknown[]) => 0),
@@ -148,7 +159,7 @@ vi.mock("../../lib/prisma", () => ({
     // The locks, the standing read under a share lock and the membership re-read.
     $transaction: vi.fn(async (fn: (t: unknown) => unknown) =>
       fn({
-        $queryRaw: vi.fn(async () => []),
+        $queryRaw: (statement: unknown) => queryRaw(statement),
         $executeRaw: (...a: unknown[]) => executeRaw(...a),
         orgMembership: {
           findFirst: (...a: unknown[]) => membershipFindFirst(...a),
@@ -191,6 +202,7 @@ vi.mock("../../lib/booking/request-caps", async () => {
 import { NextRequest } from "next/server";
 import { POST } from "../../app/api/trials/route";
 import { freezeDateAt } from "../fixtures/frozen-date";
+import { closingAccountRead } from "../fixtures/closing-account";
 import { isOrganisationRowLock } from "../fixtures/organisation-row-lock";
 
 const DAY_MS = 86_400_000;
@@ -231,6 +243,18 @@ it("a paused expert takes no paid trial request: 409 NOT_ACCEPTING_BOOKINGS, not
   expect(createIntent).not.toHaveBeenCalled();
 });
 
+it("a learner whose account is being erased gets no trial: 409 ACCOUNT_CLOSING, nothing written or minted", async () => {
+  plan.trialPricePaise = 50_000;
+  queryRaw.mockImplementation(closingAccountRead());
+  const res = await post();
+  queryRaw.mockImplementation(async () => []);
+  expect(res.status).toBe(409);
+  expect((await res.json()).code).toBe("ACCOUNT_CLOSING");
+  expect(bookTrial).not.toHaveBeenCalled();
+  expect(createIntent).not.toHaveBeenCalled();
+  expect(release).toHaveBeenCalledTimes(1);
+});
+
 it("a request with no picked time is refused before anything is read or locked", async () => {
   const res = await post({ slot: undefined });
   expect(res.status).toBe(400);
@@ -243,6 +267,19 @@ it("a window that is not the trial's length answers 400 WINDOW_DURATION_MISMATCH
   expect(res.status).toBe(400);
   expect((await res.json()).code).toBe("WINDOW_DURATION_MISMATCH");
   expect(bookTrial).not.toHaveBeenCalled();
+});
+
+it("a learner past the month's free trials is told when they can book again and that buying resets it: 409", async () => {
+  const againAt = new Date("2027-01-07T20:00:00Z");
+  bookTrial.mockRejectedValueOnce(new MockFreeTrialLimitError(againAt));
+  const res = await post();
+  expect(res.status).toBe(409);
+  expect(await res.json()).toMatchObject({
+    code: "FREE_TRIAL_LIMIT",
+    error: expect.stringMatching(/after 8 Jan 2027, or as soon as you've paid/),
+    retryAt: againAt.toISOString(),
+  });
+  expect(release).toHaveBeenCalledTimes(1);
 });
 
 it("a learner past today's trial limit is told so, and when to try again: 429, nothing minted", async () => {

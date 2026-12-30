@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
+import { companySignInOf } from "@/lib/sso/company-sign-in";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, adminSessionAccessLimiter } from "@/lib/rate-limit";
 import { sessionRouteError } from "@/lib/auth/session-response";
@@ -82,7 +83,10 @@ export async function GET(_req: Request, { params }: RouteParams) {
     // No `isCurrent` here: "current" is meaningless for an operator
     // looking at someone else's sessions.
     return NextResponse.json(
-      { sessions: rows.map((row) => toPublicSession(row)) },
+      {
+        sessions: rows.map((row) => toPublicSession(row)),
+        companySignIn: await companySignInOf(userId),
+      },
       { status: 200 },
     );
   } catch (error) {

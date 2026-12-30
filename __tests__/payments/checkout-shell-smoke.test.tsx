@@ -634,6 +634,7 @@ describe("a discount code that changed before the order was created", () => {
     newTotalPaise: number,
     discountRemoved: boolean,
     totalUnchanged = false,
+    previousTotalPaise?: number,
   ) => ({
     description: "The price changed because your discount code changed.",
     code: "DISCOUNT_PRICE_CHANGED",
@@ -641,6 +642,7 @@ describe("a discount code that changed before the order was created", () => {
     body: {
       code: "DISCOUNT_PRICE_CHANGED",
       newTotalPaise,
+      previousTotalPaise,
       currency: "INR",
       discountRemoved,
       totalUnchanged,
@@ -812,12 +814,13 @@ describe("a discount code that changed before the order was created", () => {
 
   it("says the price was updated when no code was applied, and confirms the server's total", async () => {
     await renderWithoutCode();
-    mockPay.refusals.push(priceChanged(130_000, false));
+    mockPay.refusals.push(priceChanged(130_000, false, false, 117_941));
 
     fireEvent.click(button(PAY));
 
+    // Both prices, so the buyer sees what moved before confirming.
     expect(
-      await screen.findByText("The price changed. New total ₹1,300.00."),
+      await screen.findByText("The price changed from ₹1,179.41 to ₹1,300.00."),
     ).toBeTruthy();
     expect(
       screen.getByText(

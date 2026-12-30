@@ -1,10 +1,9 @@
 /**
  * "I can't make this session" through the drop route on real Postgres: a drop
  * frees the time, moves the plan's end 7 days and tells both sides once; inside
- * 24 hours, on the clock reading the release lands on, it records a strike. A
- * third drop, a drop while a reschedule or a payment dispute is open or on a
- * plan no longer active, and the loser of two concurrent drops at the cap are
- * refused.
+ * 24 hours, on the clock reading the release lands on, or from the plan's third
+ * drop on, it records a strike. A drop while a reschedule or a payment dispute
+ * is open or on a plan no longer active is refused.
  */
 import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
@@ -19,7 +18,7 @@ vi.mock("../../../lib/email/render", () => ({
   __esModule: true,
   renderEmail: async () => ({ html: "<p>rendered</p>", text: "rendered" }),
 }));
-// Both racers reach their transactions, so Postgres alone arbitrates the cap.
+// Both racers reach their transactions, so Postgres alone arbitrates the count.
 vi.mock("../../../utils/appointmentlock", async () => ({
   ...(await vi.importActual<typeof import("../../../utils/appointmentlock")>(
     "../../../utils/appointmentlock",
@@ -39,13 +38,18 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { POST as dropRoute } from "../../../app/api/appointments/[appointmentId]/occurrences/[occurrenceId]/drop/route";
 import { dropRequest } from "../../../lib/booking/plan-session-request";
-import { DROP_BLOCK_COPY } from "../../../lib/booking/session-drop-rules";
+import { DROP_STRIKE_COPY } from "../../../lib/booking/session-drop-rules";
 import {
   dbNow,
   readPlanSession,
   releaseToPlan,
 } from "../../../lib/booking/session-return";
+import {
+  countExpertStrikes,
+  recordExpertStrike,
+} from "../../../lib/booking/expert-reliability";
 import { HOUR_MS, seedLearner, seedOneToOne } from "./harness";
+import { incidentOver } from "./harness-incident";
 import { sessionUser } from "./harness-session";
 import {
   planAfter,
@@ -148,21 +152,48 @@ it("refuses a drop inside 24 hours whose confirm named no strike, and moves noth
   });
 });
 
-it("refuses a third drop with the cap's reason, and while a reschedule is open", async () => {
-  const plan = await seedLivePlan([30, 60, 90].map(hoursAhead));
-  const [a, b, c] = plan.occurrenceIds;
-  expect((await drop(plan, a)).status).toBe(200);
-  expect((await drop(plan, b)).status).toBe(200);
+it("allows a third drop with 60 hours' notice, only with its strike named, and still moves the plan end 7 days", async () => {
+  const plan = await seedLivePlan([30, 60, 90, 120].map(hoursAhead));
+  const [a, b, c, d] = plan.occurrenceIds;
+  expect(await drop(plan, a)).toMatchObject({
+    status: 200,
+    body: { strike: false },
+  });
+  expect(await drop(plan, b)).toMatchObject({
+    status: 200,
+    body: { strike: false },
+  });
+  expect(await planAfter(plan)).toMatchObject({
+    extendedDays: 14,
+    dropped: 2,
+    strikes: [],
+  });
 
   expect(await drop(plan, c)).toEqual({
     status: 409,
     body: expect.objectContaining({
-      code: "SESSION_DROP_CAP_REACHED",
-      error: DROP_BLOCK_COPY.CAP_REACHED,
+      code: "SESSION_DROP_STRIKE_UNCONFIRMED",
+      error: DROP_STRIKE_COPY.PAST_FREE,
     }),
   });
   expect(await planAfter(plan)).toMatchObject({ extendedDays: 14, dropped: 2 });
 
+  expect(await drop(plan, c, true)).toMatchObject({
+    status: 200,
+    body: { sessionsDropped: 3, strike: true },
+  });
+  expect(await drop(plan, d, true)).toMatchObject({
+    status: 200,
+    body: { sessionsDropped: 4, strike: true },
+  });
+  expect(await planAfter(plan)).toMatchObject({
+    extendedDays: 28,
+    dropped: 4,
+    strikes: ["EXPERT_REPEAT_DROP", "EXPERT_REPEAT_DROP"],
+  });
+});
+
+it("refuses a drop while a reschedule is open", async () => {
   const open = await seedLivePlan([hoursAhead(30)]);
   await prisma.rescheduleRequest.create({
     data: {
@@ -231,7 +262,7 @@ it.each([
   },
 );
 
-it("lets only one of two concurrent drops spend the last one left", async () => {
+it("judges the second of two concurrent drops on the first one's count, so only one of them is free", async () => {
   const plan = await seedLivePlan([30, 60].map(hoursAhead));
   await prisma.mentorship.update({
     where: { id: plan.mentorshipId },
@@ -244,9 +275,13 @@ it("lets only one of two concurrent drops spend the last one left", async () => 
 
   expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
   expect(answers.find((a) => a.status === 409)?.body.code).toBe(
-    "SESSION_DROP_CAP_REACHED",
+    "SESSION_DROP_STRIKE_UNCONFIRMED",
   );
-  expect(await planAfter(plan)).toMatchObject({ extendedDays: 7, dropped: 2 });
+  expect(await planAfter(plan)).toMatchObject({
+    extendedDays: 7,
+    dropped: 2,
+    strikes: [],
+  });
 });
 
 it("re-checks the start on the database clock as the release lands, not on a time read earlier", async () => {
@@ -324,4 +359,28 @@ describe("a drop whose first clock read is just outside 24 hours and whose relea
       strikes: ["EXPERT_SHORT_NOTICE_DROP"],
     });
   });
+});
+
+it("an outage at a dropped session's old time keeps the drop's strike and removes only the one for not coming", async () => {
+  const at = new Date(Date.now() - 400 * 24 * HOUR_MS);
+  const plan = await seedLivePlan([at]);
+  for (const cause of [
+    "EXPERT_REPEAT_DROP",
+    "EXPERT_SHORT_NOTICE_DROP",
+    "EXPERT_NO_SHOW",
+  ] as const) {
+    await recordExpertStrike(prisma, {
+      expertProfileId: plan.host.expertProfileId,
+      cause,
+      appointmentId: plan.appointmentId,
+      occurrenceIds: [plan.occurrenceIds[0]],
+    });
+  }
+  const since = new Date(at.getTime() - HOUR_MS);
+  expect(await countExpertStrikes(plan.host.expertProfileId, since)).toBe(3);
+
+  const { id } = await incidentOver(at, plan.host.userId);
+
+  expect(await countExpertStrikes(plan.host.expertProfileId, since)).toBe(2);
+  await prisma.platformIncident.delete({ where: { id } });
 });

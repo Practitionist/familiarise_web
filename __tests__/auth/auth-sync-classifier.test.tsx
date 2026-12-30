@@ -43,8 +43,10 @@ const mockLeaveEndedSession = vi.hoisted(() => vi.fn(async () => {}));
 const mockFollowSignOutElsewhere = vi.hoisted(() => vi.fn(async () => {}));
 const mockReload = vi.hoisted(() => vi.fn());
 let broadcastHandler: (() => void) | null = vi.hoisted(() => null);
+let signingOut = vi.hoisted(() => false);
 vi.mock("../../lib/auth/sign-out", () => ({
   __esModule: true,
+  isSigningOut: () => signingOut,
   leaveEndedSession: (...a: unknown[]) => mockLeaveEndedSession(...(a as [])),
   followSignOutElsewhere: () => mockFollowSignOutElsewhere(),
   reloadAsSignedInUser: () => mockReload(),
@@ -97,6 +99,7 @@ describe("AuthSyncProvider", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-01T00:00:00Z"));
     vi.clearAllMocks();
+    signingOut = false;
     mockSessionData = { user: { id: "u1" }, session: { id: "s-current" } };
     fetchMock = vi.fn();
     global.fetch = fetchMock as unknown as typeof fetch;
@@ -178,6 +181,26 @@ describe("AuthSyncProvider", () => {
       );
     },
   );
+
+  it("leaves the destination to this tab's own sign-out, even when the check began before it", async () => {
+    let answer: (res: unknown) => void = () => {};
+    fetchMock.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    await mount();
+    await fire(window, new Event("focus"));
+
+    signingOut = true;
+    answer({ ok: false, status: 401 });
+    await settle();
+    mockSessionData = null;
+    await act(async () => root?.render(<AuthSyncProvider />));
+    await settle();
+
+    expect(mockLeaveEndedSession).not.toHaveBeenCalled();
+  });
 
   it("revalidates on window focus and on a bfcache restore", async () => {
     fetchMock.mockResolvedValue(okFor("u1"));

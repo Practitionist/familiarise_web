@@ -20,6 +20,7 @@ import { BRING, CTA, FAQS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/use-cases/early-career" },
   title: "Salary, Offers and Growth in Your First Years | Familiarise",
   description:
     "Read your offer letter with someone who has seen a few, and practise the appraisal talk before you have it. 1:1 video calls with experts you choose, priced in rupees.",

@@ -6,8 +6,9 @@
  * from the ruling, and releases once that passes; ruled expert absent, it
  * stays undated. A cancel dates the parked week, and the release run still
  * holds it while the session waits for a person. A held session voided or
- * sent back unverified before release re-dates the weeks from the sessions
- * still held, so no week releases on the voided session's clock.
+ * sent back unverified re-dates the weeks from the sessions still held, a
+ * released week no payout holds included, so no week is paid on the voided
+ * session's clock.
  */
 import { expect, it } from "vitest";
 import type { OccurrenceOutcome } from "@prisma/client";
@@ -244,15 +245,17 @@ it.each<[string, (plan: HeldWeeks) => Promise<unknown>]>([
   },
 );
 
-it("a week released before Sunday's session is voided keeps its date", async () => {
+it("a week released before Sunday's session is voided is taken back while no payout holds it, and dated from Monday's session", async () => {
   const plan = await seedTwoHeldWeeks();
   await releaseEarningsFromHold();
-  const [released] = await weeks(plan.paymentId);
+  expect((await weeks(plan.paymentId))[0].status).toBe("READY");
   await ruled("PLATFORM_OUTAGE")(plan);
 
   expect(await weeks(plan.paymentId)).toEqual([
-    released,
+    {
+      status: "PENDING",
+      holdUntilAt: plan.mondayEndsAt.getTime() + PLAN_HOLD_MS,
+    },
     { status: "PENDING", holdUntilAt: undefined },
   ]);
-  expect(released.status).toBe("READY");
 });

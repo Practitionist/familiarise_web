@@ -24,7 +24,7 @@ export const CONTACT_CAPTCHA_COPY = {
 } as const;
 
 export const POLICY_DATES = {
-  privacyLastUpdated: "December 24, 2026",
+  privacyLastUpdated: "December 29, 2026",
   termsLastUpdated: "December 24, 2026",
   refundLastUpdated: "December 24, 2026",
   grievanceLastUpdated: "December 28, 2026",

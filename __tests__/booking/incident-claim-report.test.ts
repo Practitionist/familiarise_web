@@ -11,15 +11,18 @@ vi.mock("../../lib/prisma", async () => {
     await vi.importActual<typeof import("../fixtures/mem-db")>(
       "../fixtures/mem-db",
     );
-  return {
-    __esModule: true,
-    default: {
-      appointmentOccurrence: memTable([], "occ"),
-      systemEvent: memTable([], "ev"),
-      $queryRaw: vi.fn(async () => []),
-    },
+  const db = {
+    appointmentOccurrence: memTable([], "occ"),
+    systemEvent: memTable([], "ev"),
+    $queryRaw: vi.fn(async () => []),
+    $transaction: async (fn: (tx: unknown) => unknown) => fn(db),
   };
+  return { __esModule: true, default: db };
 });
+// Where a corrected ruling's money goes is on real Postgres (`corrected-fault.db.test.ts`).
+vi.mock("../../lib/booking/corrected-ruling", () => ({
+  followSessionRuling: async () => undefined,
+}));
 
 import prisma from "@/lib/prisma";
 import { type memTable, type Row } from "../fixtures/mem-db";

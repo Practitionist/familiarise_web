@@ -43,6 +43,7 @@ export const WALLET_REASON_LABEL = {
   TOPUP: "Top-up",
   BOOKING: "Session booked",
   OVERAGE_SURCHARGE: "Extra-session surcharge",
+  OVERAGE_SURCHARGE_RETURNED: "Extra session never held, returned",
   REFUND: "Refund or chargeback",
   TOPUP_REFUND: "Top-up refunded",
   TOPUP_REFUND_SHORTFALL:
@@ -53,6 +54,7 @@ export const WALLET_REASON_LABEL = {
   OVERAGE_MEMBER_UNPAID:
     "Paid by the wallet: a member's extra-session charge went unpaid",
   WALLET_ADJUSTMENT: "Adjustment by our team",
+  TOPUP_TAKEN_BACK: "Top-up taken back by your bank",
 } as const satisfies Record<string, string>;
 
 export type WalletEntryReason = keyof typeof WALLET_REASON_LABEL;
@@ -60,10 +62,17 @@ export type WalletEntryReason = keyof typeof WALLET_REASON_LABEL;
 /** Key prefix of the part of a top-up refund the wallet could not cover, booked as owed by the org. */
 export const TOPUP_REFUND_SHORTFALL_KEY_PREFIX = "topup-refund-shortfall:";
 
+/** Key prefix of what goes back of an extra charge on its booking's own payment when its session leaves the plan. */
+export const ORG_CHARGE_OFF_BOOKING_KEY_PREFIX = "overage-accrual-off-booking:";
+
 /** The stored facts that name one line on an organisation's WALLET journal. */
 export interface WalletJournalLine {
   direction: LedgerDirection;
-  transaction: { kind: LedgerTransactionKind; idempotencyKey: string };
+  transaction: {
+    kind: LedgerTransactionKind;
+    idempotencyKey: string;
+    paymentId?: string | null;
+  };
 }
 
 /**
@@ -77,11 +86,18 @@ export function walletEntryReason(
   if (kind === "BOOKING" && idempotencyKey.startsWith("overage-accrual:")) {
     return "OVERAGE_SURCHARGE";
   }
+  if (idempotencyKey.startsWith(ORG_CHARGE_OFF_BOOKING_KEY_PREFIX)) {
+    return "OVERAGE_SURCHARGE_RETURNED";
+  }
   if (
     kind === "TOPUP_REFUND" &&
     idempotencyKey.startsWith(TOPUP_REFUND_SHORTFALL_KEY_PREFIX)
   ) {
     return "TOPUP_REFUND_SHORTFALL";
+  }
+  // A lost dispute on a booking debits the wallet under the same key, but names its payment.
+  if (idempotencyKey.startsWith("chargeback:") && !line.transaction.paymentId) {
+    return "TOPUP_TAKEN_BACK";
   }
   if (kind === "OVERAGE_MEMBER") {
     return line.direction === "CREDIT"
@@ -146,6 +162,8 @@ export const LEDGER_ACCOUNT_LABEL: Record<LedgerAccountKind, string> = {
   GATEWAY_FEE: "Gateway fees",
   GST_INPUT_CREDIT: "GST input credit",
   EXPERT_DEBT_WRITE_OFF: "Expert debt written off",
+  GATEWAY_RECEIVABLE: "Owed by Razorpay",
+  DISPUTE_COST: "Bank dispute costs",
 };
 
 /** Mentorship plan statuses come off the wire in lower case. */

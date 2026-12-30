@@ -28,7 +28,16 @@ const disputesSchema = z.object({
       reason: z.string().nullable(),
       dueAt: z.string().nullable(),
       createdAt: z.string(),
-      relationship: z.enum(["BUYER", "HOST", "BUYER_AND_HOST"]),
+      relationship: z.enum([
+        "BUYER",
+        "HOST",
+        "BUYER_AND_HOST",
+        "WALLET_TOP_UP",
+        "INVOICE",
+      ]),
+      invoiceNumber: z.string().nullable().default(null),
+      walletHeldPaise: z.number().default(0),
+      walletOwedPaise: z.number().default(0),
     }),
   ),
   pagination: z.object({ total: z.number() }),
@@ -53,10 +62,24 @@ const ROLE: Record<Dispute["relationship"], string> = {
   BUYER: "A member’s booking",
   HOST: "You hosted the session",
   BUYER_AND_HOST: "A member’s booking that you hosted",
+  WALLET_TOP_UP: "Money you added to your wallet",
+  INVOICE: "Your payment for an invoice",
 };
 
+const inr = (paise: number) =>
+  formatCurrencyAmountDroppingZeroFraction(paise, "INR");
+
 function lineFor(d: Dispute): string {
-  const parts = [ROLE[d.relationship], `raised ${longDay(d.createdAt)}`];
+  const what = d.invoiceNumber
+    ? `Your payment for invoice ${d.invoiceNumber}`
+    : ROLE[d.relationship];
+  const parts = [what, `raised ${longDay(d.createdAt)}`];
+  if (d.walletHeldPaise > 0) {
+    parts.push(`${inr(d.walletHeldPaise)} of your wallet is on hold`);
+  }
+  if (d.walletOwedPaise > 0) {
+    parts.push(`${inr(d.walletOwedPaise)} still to pay`);
+  }
   if (d.reason)
     parts.push(`reason given: ${humanizeEnum(d.reason).toLowerCase()}`);
   const waits = STATUS[d.status]?.label === "We’re replying";

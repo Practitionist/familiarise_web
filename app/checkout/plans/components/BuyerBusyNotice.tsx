@@ -1,5 +1,6 @@
 import Link from "next/link";
 
+import { SeatClashConfirm } from "@/components/booking/SeatClashConfirm";
 import { goHref } from "@/lib/dashboard/go";
 import { timeRange } from "@/lib/time/time-range";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
@@ -17,13 +18,15 @@ const LINK = "font-medium underline underline-offset-4";
 
 /**
  * Beside the time on sale: the buyer is already busy then. It opens with the
- * sentence checkout refuses with, and never stops them from confirming.
+ * sentence checkout refuses with. Over a class or webinar seat of theirs the
+ * page may ask them to confirm; checkout refuses until they do.
  */
 export function BuyerBusyNotice({
   clashes,
   zone,
   many = false,
   another = null,
+  confirm = null,
 }: Readonly<{
   clashes: readonly Clash[];
   zone: string;
@@ -31,6 +34,11 @@ export function BuyerBusyNotice({
   many?: boolean;
   /** Where another time or batch can be picked; absent when there is none. */
   another?: { label: string; href: string } | null;
+  /** Given only when the overlap is a class or webinar seat, which they may book over. */
+  confirm?: {
+    checked: boolean;
+    onChange: (checked: boolean) => void;
+  } | null;
 }>) {
   if (clashes.length === 0) return null;
   const day = (at: string | Date) =>
@@ -63,12 +71,20 @@ export function BuyerBusyNotice({
         </>
       ) : (
         <p>
-          You already have a session booked during this time: {mine(clashes[0])}
-          .{" "}
+          {confirm
+            ? "You have a seat in a class or webinar during this time"
+            : "You already have a session booked during this time"}
+          : {mine(clashes[0])}.{" "}
           <Link href={open(clashes[0])} className={LINK}>
             Open that booking
           </Link>
         </p>
+      )}
+      {confirm && (
+        <SeatClashConfirm
+          checked={confirm.checked}
+          onChange={confirm.onChange}
+        />
       )}
       {another && (
         <p>

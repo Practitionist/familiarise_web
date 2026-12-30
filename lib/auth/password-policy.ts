@@ -14,6 +14,7 @@ export const CHECKED_PATHS = [
   "/sign-up/email",
   "/change-password",
   "/reset-password",
+  "/email-otp/reset-password",
 ];
 const TIMEOUT_MS = 2000;
 

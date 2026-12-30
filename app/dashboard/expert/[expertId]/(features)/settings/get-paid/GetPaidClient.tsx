@@ -82,23 +82,16 @@ const REASON_LINE: Record<PayoutEligibilityReason, string> = {
   BELOW_MINIMUM: `Payouts go out once your available balance reaches ${MINIMUM_PAYOUT_TEXT}.`,
 };
 
-export function accountFaceOf(
-  account: PayoutAccountView | null,
-  lastCheckFailed: boolean,
-): AccountFace {
+/** The first gate's line when it is the bank's own no on the default account. */
+const BANK_REFUSED_LINE =
+  "Payouts can't start until the bank confirms your account. See below for what to do.";
+
+function accountFaceOf(account: PayoutAccountView | null): AccountFace {
   if (!account) return "NONE";
   if (account.isVerified) return "VERIFIED";
   const held = heldNameCheck(account.nameCheck);
   if (held) return held;
-  return lastCheckFailed ? "FAILED" : "PENDING";
-}
-
-/** The detail line shown under the account card after a reverify check. */
-function describeReverifyResult(r: { accountStatus: string }): string | null {
-  if (r.accountStatus === "invalid") {
-    return "The bank reported this account as invalid.";
-  }
-  return null;
+  return account.bankRefused ? "FAILED" : "PENDING";
 }
 
 function StepList({
@@ -165,8 +158,8 @@ function SectionCard({
 
 /**
  * The account card: none → the two ways in; pending → the penny-drop copy and
- * "Check again"; verified → the masked tail and "Change"; failed → the reason
- * and a retry. The full account number is never in this component's props.
+ * "Check again"; verified → the masked tail and "Change"; failed, as the
+ * account stores it → what to do next. The full account number is never in this component's props.
  */
 function AccountCard({
   expertId,
@@ -174,12 +167,8 @@ function AccountCard({
 }: Readonly<{ expertId: string; setup: PayoutSetup }>) {
   const defaultAccount =
     setup.accounts.find((a) => a.isDefault) ?? setup.accounts[0] ?? null;
-  const [lastCheck, setLastCheck] = useState<{
-    failed: boolean;
-    detail: string | null;
-  }>({ failed: false, detail: null });
   const [changing, setChanging] = useState(false);
-  const face = accountFaceOf(defaultAccount, lastCheck.failed);
+  const face = accountFaceOf(defaultAccount);
   const heldFace = heldNameCheck(face);
   const showForms = face === "NONE" || changing;
 
@@ -245,14 +234,15 @@ function AccountCard({
       )}
       {face === "PENDING" && !changing && (
         <p className="mb-3 text-sm text-muted-foreground">
-          {lastCheck.detail ??
-            "We are confirming this account with a ₹1 test deposit. That usually takes a minute; check again below."}
+          We are confirming this account with a ₹1 test deposit. That usually
+          takes a minute; check again below.
         </p>
       )}
       {face === "FAILED" && !changing && (
         <p className="mb-3 text-sm text-amber-700">
-          {lastCheck.detail ??
-            "The bank did not confirm this account. Check the details and try again."}
+          The bank couldn&apos;t confirm this account, so we can&apos;t pay into
+          it. Press Change to check the details and enter them again. If they
+          are right, press Check again.
         </p>
       )}
       {(face === "PENDING" || face === "FAILED") &&
@@ -261,12 +251,6 @@ function AccountCard({
           <ReverifyAccountButton
             expertId={expertId}
             accountId={defaultAccount.id}
-            onResult={(r) =>
-              setLastCheck({
-                failed: r.accountStatus === "invalid",
-                detail: describeReverifyResult(r),
-              })
-            }
           />
         )}
 
@@ -407,6 +391,9 @@ export function GetPaidView({
   setup,
 }: Readonly<{ expertId: string; setup: PayoutSetup }>) {
   const { requirements, eligibilityReason } = setup;
+  const bankRefused =
+    eligibilityReason === "UNVERIFIED" &&
+    setup.accounts.some((a) => a.isDefault && a.bankRefused);
   const stillNeeded =
     requirements.currentlyDue.length + requirements.eventuallyDue.length;
   return (
@@ -417,7 +404,7 @@ export function GetPaidView({
       >
         {eligibilityReason && (
           <p className="border-b border-border px-4 py-3 text-sm sm:px-5">
-            {REASON_LINE[eligibilityReason]}
+            {bankRefused ? BANK_REFUSED_LINE : REASON_LINE[eligibilityReason]}
           </p>
         )}
         <StepList

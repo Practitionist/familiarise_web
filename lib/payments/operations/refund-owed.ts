@@ -23,10 +23,7 @@ import {
   owedBalancePaise,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
-import {
-  holdPaymentEarnings,
-  touchBatchedEarnings,
-} from "@/lib/payments/payouts/payment-hold";
+import { holdForPersonsAnswer } from "@/lib/payments/payouts/payment-hold";
 import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
 import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
 import {
@@ -620,8 +617,9 @@ const STAMPABLE = {
 export const REFUND_NEEDS_SUPPORT = "REFUND_NEEDS_SUPPORT";
 export const REFUND_IN_PROGRESS = "REFUND_IN_PROGRESS";
 
-/** What the refused door was changing: a whole booking, one seat in it, or a whole class or webinar. */
-export type HeldMarkerSubject = "booking" | "seat" | "class" | "webinar";
+/** What the refused door was changing: a whole booking, one seat in it, a whole class or webinar, or one session's outcome. */
+export type HeldMarkerSubject =
+  "booking" | "seat" | "class" | "webinar" | "session";
 
 const HELD_MARKER_COPY: Record<
   HeldMarkerSubject,
@@ -650,6 +648,12 @@ const HELD_MARKER_COPY: Record<
       "This webinar couldn't be cancelled yet: a refund on one of its seats needs our support team. We've been notified and will be in touch.",
     inProgress:
       "This webinar couldn't be cancelled yet: a refund on one of its seats is still being processed. Try again once it completes.",
+  },
+  session: {
+    needsSupport:
+      "The outcome was not changed: another refund on this booking needs a person first.",
+    inProgress:
+      "The outcome was not changed: another refund on this booking is still being sent. Try again in a few minutes.",
   },
 };
 
@@ -697,6 +701,11 @@ export async function heldMarkerRefusal(
   });
 }
 
+/** Another door's refund still owns the payment, so this one waits: a job leaves its work undone and tries again on its next pass. */
+export const waitsForOtherRefund = (error: unknown): boolean =>
+  error instanceof Refusal &&
+  (error.code === REFUND_IN_PROGRESS || error.code === REFUND_NEEDS_SUPPORT);
+
 /**
  * The held-marker refusal as an operator reads it (ADMIN or STAFF): which
  * payment holds which refund, and the next step; `retry` names the operator's
@@ -717,6 +726,11 @@ export function opsHeldMarkerMessage(
   const heldKey = refusal.context?.heldKey;
   const from = typeof heldKey === "string" ? ` (${heldKey})` : "";
   const subject = refusal.context?.subject;
+  if (subject === "session") {
+    return refusal.code === REFUND_NEEDS_SUPPORT
+      ? `The outcome was not changed: payment ${paymentId} has another refund${from} that needs a person. Settle it from Refunds → Needs human, then try again.`
+      : `The outcome was not changed: payment ${paymentId} has another refund${from} still being sent. Try again in a few minutes.`;
+  }
   const event = subject === "class" || subject === "webinar";
   const payment =
     event || subject === "seat"
@@ -762,8 +776,8 @@ const OWED_REFUND_PAYOUT_CANCEL =
 /**
  * Stamps one marker on the caller's transaction. The first writer wins: a
  * payment that already owes a refund keeps its marker and this returns false.
- * A stamp cancels the unsent payouts that batched the payment's earnings, in
- * the same transaction; the earnings return to READY for the next batch.
+ * In the same transaction every payout of the payment whose send has not started
+ * is cancelled; the marker keeps this payment's earnings out of the next batch.
  */
 export async function stampRefundOwed(
   tx: Tx,
@@ -970,14 +984,13 @@ async function reportHeld(
       strict: true,
     });
   }
-  await holdPaymentEarnings(tx, [
+  await holdForPersonsAnswer(tx, [
     {
       paymentId: marker.paymentId,
       sourceRef: correlationId,
       note: handTopUpCopy(owedPaise, true),
     },
   ]);
-  await touchBatchedEarnings(tx, [marker.paymentId]);
   return held;
 }
 
@@ -1022,6 +1035,7 @@ export async function stampRefundsOwed(
   const keys = due.map((m) => m.key);
   const owed = due.map((m) => m.amountPaise);
   const reasons = due.map((m) => m.reason);
+  // The rows are locked in id order, as every door and mint locks them.
   const stamped = await tx.$executeRaw(Prisma.sql`
     UPDATE "Payment" AS p
     SET "refundOwedKey" = v.key,
@@ -1033,7 +1047,9 @@ export async function stampRefundsOwed(
         "updatedAt" = now()
     FROM unnest(${ids}::text[], ${keys}::text[], ${owed}::bigint[], ${reasons}::text[])
       AS v(id, key, owed, reason)
-    WHERE p."id" = ANY(${ids}) AND p."id"::text = v.id
+    WHERE p."id" IN (
+        SELECT "id" FROM "Payment" WHERE "id" = ANY(${ids}) ORDER BY "id" FOR UPDATE
+      ) AND p."id"::text = v.id
       AND p."refundOwedKey" IS NULL
       AND p."paymentStatus" = 'SUCCEEDED'
       AND p."deletedAt" IS NULL`);

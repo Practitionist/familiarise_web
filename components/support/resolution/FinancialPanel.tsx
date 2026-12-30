@@ -16,6 +16,7 @@ import {
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { useToast } from "@/hooks/use-toast";
+import { refundDetailLines } from "@/lib/appointments/payment-display";
 import { throwSupportError } from "@/lib/support/error-copy";
 import { STAFF_REFUND_ROLLING_PAISE } from "@/lib/support/staff-refund-limits";
 import { TYPED_CONFIRM_WORDS, typedWordFor } from "@/lib/ui/typed-confirm";
@@ -26,7 +27,6 @@ import {
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
-import { sessionShareOf } from "@/lib/booking/entitlement";
 import { RefundPurposeField } from "@/components/dashboard/backoffice/RefundPurposeField";
 import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
 import {
@@ -57,13 +57,18 @@ function sessionRefundCopy(
   sessions: number,
   amountPaise: number,
 ) {
-  const each = inr(Math.floor(plan.amountPaise / plan.sessionsTotal));
+  const share = plan.shares[sessions - 1];
+  const each = inr(Math.floor(share.paise / sessions));
   const capped =
-    amountPaise < sessionShareOf(plan.amountPaise, sessions, plan.sessionsTotal)
+    amountPaise < share.paise
       ? ` (capped at the ${inr(plan.refundablePaise)} still refundable)`
       : "";
   const left = plan.sessionsTotal - plan.sessionsRefunded - sessions;
-  return `${sessions} of ${plan.sessionsTotal} sessions × about ${each} each = ${inr(amountPaise)}${capped}. These sessions come off the plan when the refund is approved; ${left} stay on it.`;
+  const member =
+    share.memberPaise > 0
+      ? ` The member also gets ${inr(share.memberPaise)} back for the extra charge they paid.`
+      : "";
+  return `${sessions} of ${plan.sessionsTotal} sessions × about ${each} each = ${inr(amountPaise)}${capped}.${member} These sessions come off the plan when the refund is approved; ${left} stay on it.`;
 }
 
 /** Mirrors the server's send grace: an approval this recent may still be sending its refund. */
@@ -78,6 +83,10 @@ const Preview = z.object({
     /** Plain copy for a remedy that moves no money, e.g. a 100% discount booking. */
     note: z.string().nullable(),
     committedPaise: z.number(),
+    /** What it also gives back on each payment a member made for a session past the limit. */
+    memberCharges: z.array(
+      z.object({ newPaise: z.number(), priorPaise: z.number() }),
+    ),
     /** What a staff reviewer may still refund before their rolling limit; null for an admin. */
     roomLeftPaise: z.number().nullable(),
     /** What a money-only refund on a plan is for; null on any other. */
@@ -277,16 +286,27 @@ function ReviewDialog({
   const word = preview
     ? typedWordFor(TYPED_CONFIRM_WORDS.refund, preview.amountPaise)
     : undefined;
+  const givesBackAll =
+    preview !== null &&
+    preview.blockedReason === null &&
+    (preview.rail === "CREDITS" ||
+      preview.amountPaise >= preview.refundablePaise);
+  const memberCharges = preview?.memberCharges ?? [];
+  const memberPaise = memberCharges.reduce((sum, c) => sum + c.newPaise, 0);
+  // Each payment is held to the limit by itself.
   const overLimit =
     preview !== null &&
     limitPaise !== null &&
-    preview.committedPaise + preview.amountPaise > limitPaise;
-  // The cash amount against the staff rolling room; the approval refuses above it.
+    [
+      preview.committedPaise + preview.amountPaise,
+      ...memberCharges.map((c) => c.priorPaise + c.newPaise),
+    ].some((paise) => paise > limitPaise);
+  // All the cash it sends against the staff rolling room; the approval refuses above it.
   const roomLeftPaise = preview?.roomLeftPaise ?? null;
   const overRoom =
     preview !== null &&
     roomLeftPaise !== null &&
-    preview.amountPaise > roomLeftPaise;
+    preview.amountPaise + memberPaise > roomLeftPaise;
   return (
     <AlertDialog
       open={preview !== null}
@@ -316,6 +336,21 @@ function ReviewDialog({
           This sends the refund to the buyer the way they paid. A refund cannot
           be undone.
         </DestructiveNotice>
+        {givesBackAll && (
+          <p className="text-sm">
+            This gives back everything left, so it ends what they booked: a 1:1,
+            mentorship or trial with sessions still to come is cancelled, and a
+            class or webinar place is taken away.
+          </p>
+        )}
+        {memberPaise > 0 && (
+          <p className="text-sm">
+            {refundDetailLines({
+              currency: "INR",
+              memberRefundPaise: memberPaise,
+            }).trim()}
+          </p>
+        )}
         {preview !== null && preview.committedPaise > 0 && (
           <p className="text-xs text-muted-foreground">
             Already refunded or committed on this payment:{" "}
@@ -389,6 +424,7 @@ function ReviewDialog({
                     approve: true,
                     reason: reason.trim(),
                     expectedRefundablePaise: preview.refundablePaise,
+                    expectedMemberPaise: memberPaise,
                     ...(word ? { confirm: typed } : {}),
                   },
                   () => {
@@ -435,10 +471,7 @@ function RecommendForm({
   const sessions = plan ? parseSessions(sessionsText, plan) : null;
   const sessionAmount =
     plan && sessions !== null
-      ? Math.min(
-          sessionShareOf(plan.amountPaise, sessions, plan.sessionsTotal),
-          plan.refundablePaise,
-        )
+      ? Math.min(plan.shares[sessions - 1].paise, plan.refundablePaise)
       : null;
   const bySessions = plan !== null && sessionsText.trim() !== "";
   const amountPaise = bySessions ? sessionAmount : rupeesToPaise(amount);
@@ -602,10 +635,10 @@ function RecommendForm({
           >
             {creditFunded
               ? "Always on for credits. "
-              : "Unticked, only money goes back. "}
+              : "Unticked, they keep their place, unless this gives back everything left: that ends a 1:1, mentorship or trial, or their class or webinar place. "}
             Ticked, they lose the sessions and recordings once the refund is
-            sent, and someone else can take a class or webinar seat. It does not
-            cancel the booking.
+            sent, and someone else can take a class or webinar seat. A part
+            refund does not cancel the booking.
           </p>
         </div>
       </div>

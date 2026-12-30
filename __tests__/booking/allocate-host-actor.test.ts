@@ -45,7 +45,10 @@ vi.mock("../../lib/rate-limit", () => ({
   applyRateLimit: async () => null,
   eventMutationLimiter: {},
 }));
+const expertHasLeftOrg = vi.hoisted(() => vi.fn(async () => false));
 vi.mock("../../lib/booking/org-actor", () => ({
+  EXPERT_LEFT_ORG_MESSAGE: "left",
+  expertHasLeftOrg,
   isActForOrgBooking: () => true,
   isOrgFundedByOrg: async () => true,
 }));
@@ -248,7 +251,7 @@ describe("allocate rule-waiving flags", () => {
     const orgAuditLog = { create: vi.fn() };
     await request.inTx(
       { orgAuditLog },
-      { expertProfileId: "cp-host", freedWindows: [], placed: [] },
+      { expertProfileId: "cp-host", freedWindows: [] },
     );
     expect(orgAuditLog.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
@@ -315,7 +318,10 @@ const APPROVED_BOOKING = {
   organizationId: "org-payer",
   consultationId: "c1",
   mentorshipId: null,
-  consultation: { status: "APPROVED" },
+  consultation: {
+    status: "APPROVED",
+    consultationPlan: { expertProfileId: "cp-host" },
+  },
   mentorship: null,
 };
 const SPONSOR_PARAMS = {
@@ -331,7 +337,7 @@ describe("sponsor-org allocate", () => {
   const post = (status: string) => {
     appointmentFindFirst.mockResolvedValue({
       ...APPROVED_BOOKING,
-      consultation: { status },
+      consultation: { ...APPROVED_BOOKING.consultation, status },
     });
     return orgAllocate(
       sponsorRequest({ isAuto: true, overrideReason: "ops request" }),
@@ -344,6 +350,17 @@ describe("sponsor-org allocate", () => {
     expect(res.status).toBe(409);
     expect(await res.json()).toMatchObject({
       code: "EXPERT_APPROVAL_REQUIRED",
+    });
+    expect(allocate).not.toHaveBeenCalled();
+  });
+
+  it("sets no time once the expert has left the organisation that paid", async () => {
+    expertHasLeftOrg.mockResolvedValueOnce(true);
+    const res = await post("APPROVED");
+    expect(expertHasLeftOrg).toHaveBeenCalledWith("org-payer", "cp-host");
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "EXPERT_LEFT_ORGANISATION",
     });
     expect(allocate).not.toHaveBeenCalled();
   });
@@ -378,7 +395,7 @@ describe("sponsor-org allocate", () => {
 
   describe("the organisation's audit row", () => {
     type InTx = (tx: unknown, moved: unknown) => Promise<void>;
-    const MOVED = { expertProfileId: "cp-host", freedWindows: [], placed: [] };
+    const MOVED = { expertProfileId: "cp-host", freedWindows: [] };
     const txAudit = vi.fn();
     const tx = { orgAuditLog: { create: (...a: unknown[]) => txAudit(...a) } };
     beforeEach(() => {
@@ -495,7 +512,6 @@ describe("a booking re-placed through the allocate route", () => {
         await req.inTx?.(tx, {
           expertProfileId: "cp-host",
           freedWindows: [FREED],
-          placed: [PLACED],
         });
         return { success: true, appointments: [] };
       },
@@ -511,7 +527,7 @@ describe("a booking re-placed through the allocate route", () => {
     );
 
     expect(res.status).toBe(200);
-    expect(stageFreed).toHaveBeenCalledWith(tx, "cp-host", [FREED], [PLACED]);
+    expect(stageFreed).toHaveBeenCalledWith(tx, "cp-host", [FREED]);
     expect(flushFreed).toHaveBeenCalledWith({
       bells: [{ id: "bell_1" }],
       emails: [],

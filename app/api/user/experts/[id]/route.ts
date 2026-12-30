@@ -2,6 +2,7 @@ import {
   dropUnchangedPastWindows,
   hasCustomWindowEnded,
 } from "@/lib/scheduling/past-windows";
+import { lockExpertPayoutDefault } from "@/lib/payments/payouts/payout-account-change";
 import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import {
@@ -121,6 +122,35 @@ async function authorizeOwner(
     return NextResponse.json({ error: "Unauthorized" }, { status: 403 });
   }
   return owner;
+}
+
+const SITE_LINK_FIELDS = ["linkedinUrl", "twitterUrl", "githubUrl"] as const;
+
+/**
+ * The form sends every field, so a link stored before its rule would refuse each
+ * save. One that comes back as it is stored is dropped, and an absent link is left alone.
+ */
+async function withoutUnchangedLinks(id: string, body: unknown) {
+  const sent = z.record(z.string(), z.unknown()).safeParse(body);
+  if (!sent.success || !SITE_LINK_FIELDS.some((field) => sent.data[field]))
+    return body;
+  const stored = await prisma.expertProfile.findUniqueOrThrow({
+    where: { id },
+    select: {
+      twitterUrl: true,
+      githubUrl: true,
+      user: { select: { linkedinUrl: true } },
+    },
+  });
+  const links = { ...stored, linkedinUrl: stored.user.linkedinUrl };
+  return Object.fromEntries(
+    Object.entries(sent.data).filter(
+      ([key, value]) =>
+        !SITE_LINK_FIELDS.some(
+          (field) => field === key && value && value === links[field],
+        ),
+    ),
+  );
 }
 
 /** The hours an expert read carries, enough to name them with a digest. */
@@ -313,13 +343,16 @@ export async function PUT(
 
     const read = await readJsonBody(request);
     if (read.error) return read.error;
-    const requestData = read.body;
+    const requestData = await withoutUnchangedLinks(id, read.body);
 
     const validationResult = expertSettingsSaveSchema.safeParse(requestData);
     if (!validationResult.success) {
+      const link = validationResult.error.issues.find(({ path }) =>
+        SITE_LINK_FIELDS.some((field) => field === path[0]),
+      );
       return NextResponse.json(
         {
-          error: "Validation failed",
+          error: link?.message ?? "Validation failed",
           details: validationResult.error.format(),
         },
         { status: 400 },
@@ -358,8 +391,8 @@ export async function PUT(
           tags: { set: tagIds.map((id: string) => ({ id })) },
           headline: headline ?? null,
           websiteUrl: websiteUrl || null,
-          twitterUrl: twitterUrl || null,
-          githubUrl: githubUrl || null,
+          twitterUrl: twitterUrl === undefined ? undefined : twitterUrl || null,
+          githubUrl: githubUrl === undefined ? undefined : githubUrl || null,
           videoIntroUrl: videoIntroUrl || null,
           languages: languages ?? [],
           toolsAndTechnologies: toolsAndTechnologies ?? [],
@@ -855,6 +888,8 @@ export async function DELETE(
     // transaction as the deletes, before the profile goes (#1580).
     const hardRemoved = await prisma
       .$transaction(async (tx) => {
+        // The expert row first, as every payout-account writer takes it, so the two never deadlock.
+        await lockExpertPayoutDefault(tx, id);
         const removed = await endCollaborationsForUser(tx, session.user.id, {
           endedByUserId: session.user.id,
         });

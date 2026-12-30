@@ -14,8 +14,16 @@ vi.mock("../../lib/prisma", () => ({
     $transaction: vi.fn(),
     // The plan's advisory lock, taken before a void re-reads its sessions.
     $executeRaw: vi.fn(),
-    $queryRaw: vi.fn(),
-    appointment: { findUnique: vi.fn() },
+    $queryRaw: vi.fn(async () => []),
+    appointment: {
+      findUnique: vi.fn(),
+      // No payment of its own to move when a session is ruled again.
+      findUniqueOrThrow: vi.fn(async () => ({
+        classId: null,
+        mentorship: null,
+        payments: [],
+      })),
+    },
     appointmentOccurrence: {
       findFirst: vi.fn(),
       findMany: vi.fn(),
@@ -28,8 +36,11 @@ vi.mock("../../lib/prisma", () => ({
       create: vi.fn(),
       findFirst: vi.fn(async () => null),
     },
-    expertEarnings: { updateMany: vi.fn() },
-    organizationEarnings: { updateMany: vi.fn() },
+    expertEarnings: { updateMany: vi.fn(), findMany: vi.fn(async () => []) },
+    organizationEarnings: {
+      updateMany: vi.fn(),
+      findMany: vi.fn(async () => []),
+    },
     incidentRemedy: {
       createMany: vi.fn(),
       updateMany: vi.fn(),
@@ -149,7 +160,7 @@ const db = prisma as unknown as {
     "findFirst" | "findMany" | "updateMany" | "updateManyAndReturn",
     Fn
   >;
-  expertEarnings: Record<"updateMany", Fn>;
+  expertEarnings: Record<"updateMany" | "findMany", Fn>;
   organizationEarnings: Record<"updateMany", Fn>;
   incidentRemedy: Record<
     "createMany" | "updateMany" | "findMany" | "groupBy" | "count",
@@ -281,9 +292,9 @@ function occ(
     endsAt: at(60),
     completionStatus: "COMPLETED",
     outcome: "HELD",
+    outcomeConfirmedAt: null,
     voidedAt: null,
     seatsSettledAt: null,
-    deletedAt: null,
     ...over,
     appointment: {
       organizationId: null,
@@ -453,6 +464,23 @@ describe("the retroactive void", () => {
     ]);
     db.incidentRemedy.createMany.mockResolvedValue({ count: 1 });
     db.expertEarnings.updateMany.mockResolvedValue({ count: 1 });
+    db.expertEarnings.findMany.mockImplementation(
+      async ({ where }: { where: { cycleOrdinal?: unknown } }) =>
+        where.cycleOrdinal
+          ? [
+              {
+                id: "week-0",
+                paymentId: "pay-1",
+                expertProfileId: "cp-1",
+                cycleOrdinal: 0,
+                holdUntilAt: at(0),
+                refundedSharePaise: 0,
+                status: "PENDING",
+                payout: null,
+              },
+            ]
+          : [],
+    );
     db.organizationEarnings.updateMany.mockResolvedValue({ count: 1 });
     // 12 sessions at 4 a week: the void leaves 3 of the first cycle's 4 delivered.
     const session = (completionStatus: string, i: number) => ({
@@ -495,24 +523,13 @@ describe("the retroactive void", () => {
     const out = await voidScanned(livePlan, "inc-1", NOW);
 
     expect(out.outcome).toBe("voided");
-    const unreleased = {
-      paymentId: { in: ["pay-1"] },
-      holdUntilAt: { not: null },
-      OR: [
-        { status: { in: ["PENDING", "PENDING_TRUST"] } },
-        {
-          status: "HELD",
-          preHoldStatus: { in: ["PENDING", "PENDING_TRUST"] },
-        },
-      ],
-    };
     expect(db.expertEarnings.updateMany).toHaveBeenCalledWith({
-      where: { ...unreleased, cycleOrdinal: { gt: -1 } },
+      where: expect.objectContaining({ id: { in: ["week-0"] } }),
       data: { holdUntilAt: null },
     });
     // The plan is no longer delivered in full, so its organisation earning waits again too.
     expect(db.organizationEarnings.updateMany).toHaveBeenCalledWith({
-      where: unreleased,
+      where: expect.objectContaining({ paymentId: { in: ["pay-1"] } }),
       data: { holdUntilAt: null },
     });
   });
@@ -627,7 +644,7 @@ describe("the retroactive void", () => {
     expect(rolledBack).toBe(true);
   });
 
-  it("skips a void that already carries a refund", async () => {
+  it("rules a refunded void as the platform's miss and owes no second refund", async () => {
     db.refund.findMany.mockResolvedValue([
       incidentRefundRow("incident:inc-1:occ-1:u1"),
     ]);
@@ -635,11 +652,11 @@ describe("the retroactive void", () => {
       { consultationId: "c" },
       { completionStatus: "VOIDED", outcome: "CUT_SHORT" },
     );
+    db.appointmentOccurrence.updateMany.mockResolvedValue({ count: 1 });
     await expect(voidScanned(voided, "inc-1", NOW)).resolves.toEqual({
-      outcome: "skipped",
+      outcome: "relabelled",
       created: 0,
     });
-    // Decided from the row read under the booking lock, with nothing written.
     expect(db.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
     expect(db.incidentRemedy.createMany).not.toHaveBeenCalled();
   });

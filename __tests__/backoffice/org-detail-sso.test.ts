@@ -9,6 +9,7 @@ const mockPrisma = vi.hoisted(() => ({
   organization: { findUnique: vi.fn() },
   ssoProvider: { findMany: vi.fn() },
   orgDomainClaim: { findMany: vi.fn() },
+  creditNote: { findMany: vi.fn(async () => []) },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,

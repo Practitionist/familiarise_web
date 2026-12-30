@@ -2,6 +2,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import { captureToApply } from "@/lib/payments/webhooks/order-holding";
 import {
   autoRefundMoneyState,
   HOLD_RELEASED_NOTE,
@@ -304,8 +305,11 @@ export async function GET(req: NextRequest) {
             () => razorpayClient.orders.fetchPayments(paymentIntent),
             paymentsWait,
           );
-          const captured = orderPayments.items?.find(
-            (p) => p.status === "captured",
+          const captured = await captureToApply(
+            paymentIntent,
+            (orderPayments.items ?? [])
+              .filter((p) => p.status === "captured")
+              .map((p) => ({ ...p, amount: Number(p.amount) })),
           );
 
           // A capture refunded at the gateway before any door confirmed it is closed as refunded by the reconcile job.
@@ -317,10 +321,7 @@ export async function GET(req: NextRequest) {
                 Object.keys(orderNotes).length > 0
                   ? orderNotes
                   : razorpayNotesSchema.parse(captured.notes),
-              amountPaise:
-                captured.amount !== undefined
-                  ? Number(captured.amount)
-                  : undefined,
+              amountPaise: captured.amount,
               refundedAtGatewayPaise: 0,
               currency: captured.currency,
               gatewayPaymentId: captured.id,
@@ -365,7 +366,8 @@ export async function GET(req: NextRequest) {
           );
         }
         console.warn(
-          `Failed to sync payment status from Razorpay for ${paymentIntent}:`,
+          "Failed to sync payment status from Razorpay:",
+          paymentIntent,
           syncError,
         );
       }

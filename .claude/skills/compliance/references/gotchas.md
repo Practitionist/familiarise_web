@@ -172,9 +172,9 @@ exactly like a compensating control.
 system. Verify it exists before relying on it, and do not restore the reference
 until it does.
 
-**The check.** `grep` for the claimed artefact. There are exactly four write
-paths for `ConsentArtifact`: the auth hook, the org grant route, invite-accept,
-and the seed.
+**The check.** `grep` for the claimed artefact: `consentArtifact.create` and
+`ensureConsentPurposes` list every write path of `ConsentArtifact`. No auth hook
+is among them.
 
 ---
 

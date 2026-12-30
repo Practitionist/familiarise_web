@@ -1,0 +1,74 @@
+{
+  "state": "WIZARD",
+  "allowedPaths": ["LEARNER", "EXPERT"],
+  "canAddExpert": false,
+  "steps": [
+    {
+      "key": "personal",
+      "complete": true
+    },
+    {
+      "key": "professional",
+      "complete": true
+    },
+    {
+      "key": "availability",
+      "complete": false
+    },
+    {
+      "key": "agreement",
+      "complete": false
+    },
+    {
+      "key": "review",
+      "complete": false
+    }
+  ],
+  "missing": [
+    {
+      "field": "weeklySlots",
+      "step": "availability",
+      "code": "REQUIRED",
+      "message": "Add at least one availability window for the chosen schedule"
+    },
+    {
+      "field": "termsAccepted",
+      "step": "agreement",
+      "code": "REQUIRED",
+      "message": "Accept the terms of service to continue"
+    },
+    {
+      "field": "privacyAccepted",
+      "step": "agreement",
+      "code": "REQUIRED",
+      "message": "Accept the privacy policy to continue"
+    }
+  ],
+  "seed": {
+    "name": "Lena Rao",
+    "email": "lena@example.com",
+    "image": null,
+    "phone": null,
+    "timezone": "Asia/Kolkata",
+    "dateOfBirth": null,
+    "gender": null,
+    "city": null,
+    "country": null,
+    "bio": null,
+    "linkedinUrl": null
+  },
+  "rules": {
+    "minimumAge": 18,
+    "nameMaxLength": 80,
+    "bioMaxLength": 160,
+    "textMaxLength": 2000,
+    "verificationNotesMaxLength": 500,
+    "verificationDocumentsMax": 5,
+    "termsVersion": 5
+  },
+  "draft": {
+    "version": 3,
+    "path": "EXPERT",
+    "step": "availability"
+  }
+}

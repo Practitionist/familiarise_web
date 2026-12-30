@@ -3,7 +3,8 @@
  *
  * Reconciles payment status with Razorpay.
  * Finds PENDING payments and queries gateways for actual status, and re-reads
- * orders we closed in the last 72 hours so a capture there is refunded.
+ * orders closed in the last 72 hours so a capture there is refunded, or
+ * settled by the overage rail when it paid a member's charge.
  *
  * This catches cases where:
  * - Payment webhook was missed or delayed
@@ -30,6 +31,7 @@ import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
 import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
 import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
+import { captureToApply } from "@/lib/payments/webhooks/order-holding";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { returnDiscountUse } from "@/lib/payments/checkout/discount-use";
@@ -109,20 +111,22 @@ function stalePendingPaymentWhere(
   };
 }
 
+// EXPIRED by a deadline or a cancel, or FAILED by one attempt while another on the same order may have paid.
+const CLOSED_ORDER_STATUSES = [PaymentStatus.EXPIRED, PaymentStatus.FAILED];
 // Razorpay late authorisation polls the bank for up to 3 days, so an order we closed is re-read that long.
 const CLOSED_ORDER_REREAD_MS = 72 * 60 * 60 * 1000;
 // An order past its 72 hours still gets one read after them, if it comes within this grace.
 const CLOSED_ORDER_FINAL_READ_GRACE_MS = 24 * 60 * 60 * 1000;
 
 /**
- * Real gateway orders we closed (EXPIRED) with no capture recorded: closed in the last 72 hours, or past
- * them but not read since. `updatedAt` is never earlier than the close: every EXPIRED writer is a Prisma
- * write, and the poll stamp is raw SQL.
+ * Real gateway orders we closed (EXPIRED or FAILED) with no capture recorded: closed in the last 72 hours, or
+ * past them but not read since. `updatedAt` is never earlier than the close: every writer of either status is a
+ * Prisma write, and the poll stamp is raw SQL.
  */
 function closedOrderSql(now: Date): Prisma.Sql {
   const horizon = new Date(now.getTime() - CLOSED_ORDER_REREAD_MS);
   const floor = new Date(horizon.getTime() - CLOSED_ORDER_FINAL_READ_GRACE_MS);
-  return Prisma.sql`"paymentStatus" = 'EXPIRED'
+  return Prisma.sql`"paymentStatus" IN ('EXPIRED', 'FAILED')
     AND "paymentGateway" = 'RAZORPAY'
     AND starts_with("paymentIntent", ${RAZORPAY_ORDER_PREFIX})
     AND "capturedAt" IS NULL
@@ -138,7 +142,7 @@ function closedOrderSql(now: Date): Prisma.Sql {
 /** A superset of {@link closedOrderSql} for the idle probe. */
 function closedOrderProbeWhere(now: Date): Prisma.PaymentWhereInput {
   return {
-    paymentStatus: PaymentStatus.EXPIRED,
+    paymentStatus: { in: CLOSED_ORDER_STATUSES },
     paymentGateway: PaymentGateway.RAZORPAY,
     paymentIntent: { startsWith: RAZORPAY_ORDER_PREFIX },
     capturedAt: null,
@@ -355,18 +359,15 @@ async function getRazorpayPaymentStatus(
       );
 
       if (paymentsResponse.ok) {
-        const payments = await paymentsResponse.json();
-        const capturedPayment = payments.items?.find(
-          (p: { status: string; captured?: unknown }) =>
-            wasCaptured(p.status, p.captured),
+        const { items } = orderPaymentsSchema.parse(
+          await paymentsResponse.json(),
+        );
+        const capturedPayment = await captureToApply(
+          orderId,
+          items.filter((p) => wasCaptured(p.status, p.captured)),
         );
         // An authorisation Razorpay refunded uncaptured moved no money: the row is left alone.
-        if (
-          !capturedPayment &&
-          payments.items?.some(
-            (p: { status: string }) => p.status === "refunded",
-          )
-        ) {
+        if (!capturedPayment && items.some((p) => p.status === "refunded")) {
           return { kind: "status", status: "refunded" };
         }
         if (capturedPayment) {
@@ -379,33 +380,16 @@ async function getRazorpayPaymentStatus(
             notes:
               Object.keys(orderNotes).length > 0
                 ? orderNotes
-                : razorpayNotesSchema.parse(capturedPayment.notes),
-            amountPaise: Number(capturedPayment.amount),
+                : capturedPayment.notes,
+            amountPaise: capturedPayment.amount,
             refundedPaise:
-              z
-                .number()
-                .int()
-                .nonnegative()
-                .optional()
-                .parse(capturedPayment.amount_refunded) ??
+              capturedPayment.amount_refunded ??
               (capturedPayment.status === "refunded"
-                ? Number(capturedPayment.amount)
+                ? capturedPayment.amount
                 : undefined),
-            currency: gatewayCurrencySchema
-              .optional()
-              .parse(capturedPayment.currency),
-            method: z
-              .string()
-              .optional()
-              .catch(undefined)
-              .parse(capturedPayment.method),
-            paymentStartedAt: gatewayPaymentTime(
-              z
-                .number()
-                .optional()
-                .catch(undefined)
-                .parse(capturedPayment.created_at),
-            ),
+            currency: capturedPayment.currency,
+            method: capturedPayment.method,
+            paymentStartedAt: gatewayPaymentTime(capturedPayment.created_at),
           };
         }
       }
@@ -437,6 +421,8 @@ const orderPaymentsSchema = z.object({
         // Absent on one listed attempt never fails the read; the capture handler counts none as INR.
         currency: gatewayCurrencySchema.optional(),
         amount_refunded: z.number().int().nonnegative().optional(),
+        method: z.string().optional().catch(undefined),
+        created_at: z.number().optional().catch(undefined),
         notes: razorpayNotesSchema,
       })
       .passthrough(),
@@ -445,7 +431,7 @@ const orderPaymentsSchema = z.object({
 
 /** What a closed order holds at the gateway; an authorisation alone is left to Razorpay's own auto-refund. */
 type ClosedOrderLookup =
-  | ({ kind: "captured" } & GatewayHeldCapture)
+  | ({ kind: "captured"; method?: string } & GatewayHeldCapture)
   | { kind: "authorized" }
   | { kind: "nothing" }
   | { kind: "gateway_error"; detail: string };
@@ -462,7 +448,10 @@ async function readClosedOrder(
     );
     if (body === null) return { kind: "nothing" };
     const { items } = orderPaymentsSchema.parse(body);
-    const captured = items.find((p) => wasCaptured(p.status, p.captured));
+    const captured = await captureToApply(
+      orderId,
+      items.filter((p) => wasCaptured(p.status, p.captured)),
+    );
     if (captured) {
       return {
         kind: "captured",
@@ -470,6 +459,7 @@ async function readClosedOrder(
         notes: captured.notes,
         amountPaise: captured.amount,
         currency: captured.currency,
+        method: captured.method,
         refundedPaise:
           captured.amount_refunded ??
           (captured.status === "refunded" ? captured.amount : 0),
@@ -484,6 +474,31 @@ async function readClosedOrder(
       detail: error instanceof Error ? error.message : String(error),
     };
   }
+}
+
+/**
+ * Routes a capture found on a member's closed overage charge as its webhook would: the overage rail keeps it or
+ * returns it in full, and one not in INR is parked. `untaken` when the rail left the row closed.
+ */
+async function settleClosedSidePayment(
+  payment: { id: string; paymentIntent: string },
+  held: GatewayHeldCapture & { method?: string },
+): Promise<"settled" | "parked" | "untaken"> {
+  const disposition = await routeCapturedPayment({
+    orderId: payment.paymentIntent,
+    notes: held.notes,
+    amountPaise: held.amountPaise,
+    // A refunded capture never reaches here.
+    refundedAtGatewayPaise: 0,
+    currency: held.currency,
+    gatewayPaymentId: held.paymentId,
+    method: held.method,
+  });
+  if (isParkedOutcome(disposition)) return "parked";
+  const stillClosed = await prisma.payment.count({
+    where: { id: payment.id, paymentStatus: { in: CLOSED_ORDER_STATUSES } },
+  });
+  return stillClosed === 0 ? "settled" : "untaken";
 }
 
 // Notes naming a rail that settles rows other than a booking's Payment contradict a closed booking order: nothing is refunded on them here.
@@ -660,7 +675,7 @@ async function reconcilePaymentStatusUnlocked(
       }
 
       if (
-        payment.paymentStatus === PaymentStatus.EXPIRED &&
+        payment.paymentStatus !== PaymentStatus.PENDING &&
         closedOrderIds.has(payment.id)
       ) {
         if (!razorpayConfigured) {
@@ -683,19 +698,35 @@ async function reconcilePaymentStatusUnlocked(
           skippedCount++;
           continue;
         }
-        // The row decides: a side payment still linked to its booking payment is
-        // not refunded here. A parentless row (a booking order, or the tombstone
-        // of a replaced order) is, whatever the capture's notes say.
+        // The row decides: a side payment still linked to its booking payment goes to the
+        // overage rail. A parentless row (a booking order, or the tombstone of a
+        // replaced order) is refunded, whatever the capture's notes say.
         const flow = held.notes.type;
         const isSidePayment = Boolean(payment.parentPaymentId);
-        if ((flow && NON_BOOKING_CAPTURE_TYPES.has(flow)) || isSidePayment) {
+        if (
+          isSidePayment
+            ? held.refundedPaise > 0
+            : flow && NON_BOOKING_CAPTURE_TYPES.has(flow)
+        ) {
           errors.push(
-            `Payment ${payment.id}: closed order ${payment.paymentIntent} holds a ${isSidePayment ? "overage side payment" : flow} capture no handler refunds here; refund by hand`,
+            `Payment ${payment.id}: closed order ${payment.paymentIntent} holds a ${isSidePayment ? "partly or fully refunded overage side payment" : flow} capture no handler refunds here; refund by hand`,
           );
           continue;
         }
         try {
-          if (
+          if (isSidePayment) {
+            const outcome = await settleClosedSidePayment(payment, held);
+            if (outcome === "parked") {
+              skippedCount++;
+            } else if (outcome === "settled") {
+              reconciledCount++;
+              succeededCount++;
+            } else {
+              errors.push(
+                `Payment ${payment.id}: closed order ${payment.paymentIntent} holds an overage side payment capture the overage rail did not take; refund by hand`,
+              );
+            }
+          } else if (
             await refundClosedOrderCapture(payment, held, gatewayDeadlineAt)
           ) {
             lateCaptures.push(payment.id);
@@ -714,7 +745,7 @@ async function reconcilePaymentStatusUnlocked(
           }
           const msg = err instanceof Error ? err.message : String(err);
           errors.push(
-            `Payment ${payment.id}: late capture not refunded: ${msg}`,
+            `Payment ${payment.id}: late capture not ${isSidePayment ? "settled" : "refunded"}: ${msg}`,
           );
           rowFailures.push({ id: payment.id, error: err });
         }
@@ -917,47 +948,6 @@ async function reconcilePaymentStatusUnlocked(
               notes.appointmentType = payment.appointment.appointmentType;
             }
           }
-          // Only a booking the capture must create needs its notes; a side
-          // payment settles on its own rows.
-          if (
-            !payment.parentPaymentId &&
-            !payment.appointment?.id &&
-            !notes.appointmentType
-          ) {
-            const msg = `Cannot reconcile booking payment ${payment.id} to SUCCEEDED without linked appointment or creation notes`;
-            console.error(`   ${msg}`);
-            const missingCtxCorrelationId = `reconcile-missing-context:${payment.id}`;
-            const alreadyReportedMissingCtx =
-              typeof prisma.systemEvent?.findFirst === "function"
-                ? await prisma.systemEvent
-                    .findFirst({
-                      where: {
-                        correlationId: missingCtxCorrelationId,
-                        createdAt: {
-                          gte: new Date(Date.now() - 24 * 60 * 60 * 1000),
-                        },
-                      },
-                      select: { id: true },
-                    })
-                    .catch(() => null)
-                : null;
-            if (!alreadyReportedMissingCtx) {
-              await recordSystemEvent({
-                category: "PAYMENT",
-                severity: "ERROR",
-                message: `PAYMENT_RECONCILE_MISSING_BOOKING_CONTEXT: ${msg}`,
-                correlationId: missingCtxCorrelationId,
-                context: {
-                  paymentId: payment.id,
-                  paymentGateway: payment.paymentGateway,
-                  paymentIntent: payment.paymentIntent,
-                },
-              });
-            }
-            if (!outsideWindow) errors.push(`Payment ${payment.id}: ${msg}`);
-            rowFailures.push({ id: payment.id, error: msg });
-            continue;
-          }
           try {
             const disposition = await routeCapturedPayment({
               orderId: payment.paymentIntent,
@@ -1081,7 +1071,7 @@ async function reconcilePaymentStatusUnlocked(
   console.log("\n📊 Payment Reconciliation Summary:");
   console.log(`   Total processed: ${cohort.length}`);
   console.log(`   Reconciled: ${reconciledCount}`);
-  console.log(`   Succeeded (needs review): ${succeededCount}`);
+  console.log(`   Succeeded: ${succeededCount}`);
   console.log(`   Failed: ${failedCount}`);
   console.log(`   Expired: ${expiredCount}`);
   console.log(`   Skipped: ${skippedCount}`);
@@ -1136,13 +1126,6 @@ async function reconcilePaymentStatusUnlocked(
           extra: { unresolvable },
         }),
     );
-  }
-
-  if (succeededCount > 0) {
-    console.log(
-      `\n⚠️ WARNING: ${succeededCount} payments were found to have succeeded!`,
-    );
-    console.log("   These may need manual appointment creation.");
   }
 
   if (credsSkipped > 0) {

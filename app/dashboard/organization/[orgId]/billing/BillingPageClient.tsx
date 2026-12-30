@@ -27,6 +27,7 @@ import {
 import { rupees } from "@/lib/dashboard/org-commerce/days";
 import { orgApi } from "@/lib/dashboard/org-commerce/request";
 import type { OrgReceivablesPayload } from "@/lib/data/org-receivables";
+import { isInvoiced } from "@/lib/payments/org-funded";
 import { DisputesPanel } from "../disputes/DisputesPanel";
 import { PurchaseOrdersPanel } from "../purchase-orders/PurchaseOrdersPanel";
 import { MemberSpendPanel } from "../reimbursements/MemberSpendPanel";
@@ -77,7 +78,7 @@ export function billingTabs(
   return tabs.filter((t) => t !== false);
 }
 
-/** Money or bookings held up for the whole organisation, whichever tab is open. */
+/** Money or bookings held up, or credit waiting, for the whole organisation, whichever tab is open. */
 function Held({
   orgId,
   summary,
@@ -104,6 +105,9 @@ function Held({
       <PaymentsHeld
         walletFrozen={summary.walletFrozen}
         dunningSuspended={summary.dunningSuspended}
+        walletHeldPaise={summary.walletHeldPaise}
+        disputePause={summary.disputePause}
+        fundingSource={summary.fundingSource}
         help={ask}
       />
       {status === "SUSPENDED" && (
@@ -112,6 +116,16 @@ function Held({
             This organisation is suspended.
           </strong>{" "}
           Paying invoices and adding money are off until that’s settled.
+        </Note>
+      )}
+      {summary.unusedCreditPaise > 0 && (
+        <Note>
+          <strong className="font-semibold">
+            {rupees(summary.unusedCreditPaise)} credit
+          </strong>
+          {isInvoiced(summary.fundingSource)
+            ? ", used on your next invoice."
+            : ". No next invoice will use it, so we’ll send it back by bank transfer, less anything you still owe on invoices."}
         </Note>
       )}
       {summary.walletLeftPaise > 0 && (

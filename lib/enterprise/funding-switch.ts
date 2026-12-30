@@ -6,18 +6,19 @@
  */
 import type { FundingSource, Prisma } from "@prisma/client";
 
-import { openShortfallReceivablePaise } from "@/lib/api/organizations/wallet";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { RELEASED_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
 import {
   fundingBlockersText,
   type FundingBlocker,
 } from "@/lib/enterprise/funding-blockers";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   fundingSourceChangedError,
   readUnbilledAccrualPaise,
 } from "@/lib/payments/checkout/org-funding";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import type { PrismaLike, Tx } from "@/lib/prisma";
@@ -171,7 +172,25 @@ async function walletBlockers(
       amountPaise: topUps.reduce((sum, t) => sum + sumPaise(t.amountPaise), 0),
     });
   }
-  const shortfall = await openShortfallReceivablePaise(db, account.ownerOrgId);
+  // A loss would be owed by a wallet that only a top-up can settle.
+  const disputed = await db.dispute.findMany({
+    where: {
+      organizationId: account.ownerOrgId,
+      walletTopUpId: { not: null },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
+    },
+    select: { amountPaise: true },
+  });
+  if (disputed.length > 0) {
+    out.push({
+      code: "WALLET_TOP_UP_DISPUTED",
+      amountPaise: disputed.reduce((sum, d) => sum + d.amountPaise, 0),
+    });
+  }
+  const { totalPaise: shortfall } = await readWalletDebt(
+    db,
+    account.ownerOrgId,
+  );
   if (shortfall > 0) {
     out.push({ code: "WALLET_SHORTFALL_OPEN", amountPaise: shortfall });
   }

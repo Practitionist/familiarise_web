@@ -28,6 +28,13 @@ const recordSystemError = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 );
 
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 vi.mock("../../lib/enterprise/system-events", () => {
   const recordSystemEvent = vi.fn().mockResolvedValue(undefined);
   return {
@@ -115,6 +122,7 @@ vi.mock("../../lib/stream/revocation-intents", () => ({
 
 import prisma from "../../lib/prisma";
 import type { PaymentStatus, RefundStatus } from "@prisma/client";
+import { refundInitiatedByBuyer } from "../../lib/referrals/refund-cause";
 import { recordSystemEvent } from "../../lib/enterprise/system-events";
 
 /** The refund fields the handler reads and the assertions pin. */
@@ -239,13 +247,21 @@ function txStub() {
       updateMany: mockMoveMarker,
     },
     creditNote: {
+      groupBy: vi.fn(async () => []),
       findUnique: vi.fn(async () => null),
       aggregate: vi.fn(async function () {
         return { _sum: { totalPaise: null } };
       }),
     },
     walletTopUp: { findFirst: vi.fn(async () => null) },
+    invoiceCreditUse: { findMany: vi.fn(async () => []) },
+    // An invoice payment from before receipts were kept: its refund books in full.
+    organizationInvoiceReceipt: {
+      findFirst: vi.fn(async () => null),
+      groupBy: vi.fn(async () => []),
+    },
     organizationInvoice: {
+      findUniqueOrThrow: vi.fn(async () => ({ id: "inv-1", totalPaise: 0 })),
       findUnique: vi.fn(async () => null),
       update: vi.fn(async function () {
         return {};
@@ -827,6 +843,27 @@ describe("a booking refund's seat is decided as its webhook settles it", () => {
       refundId: "0190a000-0000-7000-8000-000000000001",
       payerUserId: "user_1",
     });
+  });
+
+  test("a refund made in the Razorpay dashboard is recorded as ours; one of ours with a lost reservation is not judged", async () => {
+    await handleRefundCreated("rfnd_1", "order_1", 20_000, "INR", "processed");
+    await handleRefundCreated(
+      "rfnd_2",
+      "order_1",
+      10_000,
+      "INR",
+      "processed",
+      undefined,
+      { reservationId: "0190a000-0000-7000-8000-0000000000ff" },
+    );
+
+    const [dashboard, ours] = store.refunds;
+    expect(refundInitiatedByBuyer(dashboard.metadata as never, "user_1")).toBe(
+      false,
+    );
+    // The back office finds dashboard refunds by the source no app door left out.
+    expect(dashboard.metadata).not.toHaveProperty("source");
+    expect(ours.metadata).toBeUndefined();
   });
 
   test("a dashboard refund with no stored intent leaves the seat alone", async () => {

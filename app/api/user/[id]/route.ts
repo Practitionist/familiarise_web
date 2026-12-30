@@ -9,15 +9,18 @@ import { LastAdminError } from "@/lib/auth/operator-role";
 import { getSession } from "@/lib/auth-server";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { persistProfessionalBackground } from "@/utils/onboarding-server";
+import { isAllowedProfileImage } from "@/lib/profiles/profile-image";
 import { deleteRemovedCertificateFiles } from "@/lib/profiles/certificate-file";
 import {
   erasureBookingBlock,
   ErasureBlockedByBookingsError,
+  ErasureBlockedBySoleOwnerError,
   hasMoneyInFlight,
   moneyInFlightForUser,
   scrubUser,
   soleOwnerOrganizationsForUser,
   type ErasureBookingBlock,
+  type SoleOwnerOrganization,
 } from "@/lib/compliance/erasure/scrub-user";
 import { isUnerasedUser } from "@/lib/compliance/erasure/live-owner";
 import { selfServiceErasureState } from "@/lib/compliance/erasure/request-completion";
@@ -26,6 +29,8 @@ import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
+import { DisplayNameSchema } from "@/schemas/auth";
+import { siteLinkSchema } from "@/schemas/url";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -34,6 +39,12 @@ import { optionalE164PhoneSchema } from "@/schemas/phone";
 function emptyToUndefined(value: unknown): string | undefined {
   if (typeof value !== "string" || value.trim() === "") return undefined;
   return value;
+}
+
+/** An optional column's new value: blank text clears it, anything absent leaves it. */
+function clearableText(value: unknown): string | null | undefined {
+  if (typeof value !== "string") return undefined;
+  return value.trim() === "" ? null : value;
 }
 
 function parseEnumOrUndefined<T extends Record<string, string>>(
@@ -49,6 +60,16 @@ function parseEnumOrUndefined<T extends Record<string, string>>(
 }
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** The photo already stored saves unchanged, whatever it is; a new one must be allowed. */
+async function mayKeepOrSetImage(id: string, image: string): Promise<boolean> {
+  if (isAllowedProfileImage(id, image)) return true;
+  const stored = await prisma.user.findUnique({
+    where: { id },
+    select: { image: true },
+  });
+  return stored?.image === image;
 }
 
 /** The owner edits their own profile; an ADMIN edits another's only on a fresh session. */
@@ -193,6 +214,32 @@ export async function PUT(
       );
     }
 
+    const parsedName = name ? DisplayNameSchema.safeParse(name) : null;
+    if (parsedName && !parsedName.success) {
+      return NextResponse.json(
+        {
+          error: parsedName.error.issues[0]?.message ?? "Check your name.",
+          code: "VALIDATION",
+          field: "name",
+        },
+        { status: 400 },
+      );
+    }
+
+    const parsedLinkedin = siteLinkSchema("linkedin")
+      .nullish()
+      .safeParse(linkedinUrl);
+    if (!parsedLinkedin.success) {
+      return NextResponse.json(
+        {
+          error: parsedLinkedin.error.issues[0]?.message,
+          code: "VALIDATION",
+          field: "linkedinUrl",
+        },
+        { status: 400 },
+      );
+    }
+
     // The form sends "" while no zone is chosen: the stored one stays.
     const parsedTimezone = currentTimezone
       ? timeZoneSchema.safeParse(currentTimezone)
@@ -210,18 +257,30 @@ export async function PUT(
       );
     }
 
+    const newImage = emptyToUndefined(image);
+    if (newImage && !(await mayKeepOrSetImage(id, newImage))) {
+      return NextResponse.json(
+        {
+          error: "Upload a photo instead of linking to one.",
+          code: "VALIDATION",
+          field: "image",
+        },
+        { status: 400 },
+      );
+    }
+
     const data = {
-      name: emptyToUndefined(name),
-      image: emptyToUndefined(image),
-      phone: parsedPhone.data,
-      address: emptyToUndefined(address),
+      name: parsedName?.data,
+      image: newImage,
+      phone: clearableText(phone) === null ? null : parsedPhone.data,
+      address: clearableText(address),
       timezone: parsedTimezone?.data,
       dateOfBirth: parsedDateOfBirth?.data,
       gender: parseEnumOrUndefined(gender, Gender),
-      city: emptyToUndefined(city),
-      country: emptyToUndefined(country),
-      linkedinUrl: emptyToUndefined(linkedinUrl),
-      bio: emptyToUndefined(bio),
+      city: clearableText(city),
+      country: clearableText(country),
+      linkedinUrl: clearableText(parsedLinkedin.data),
+      bio: clearableText(bio),
     };
     const select = {
       id: true,
@@ -345,6 +404,19 @@ function bookingBlockResponse(block: ErasureBookingBlock): NextResponse {
   );
 }
 
+/** The 409 the only active owner of an organisation gets. */
+function soleOwnerResponse(organizations: SoleOwnerOrganization[]) {
+  return NextResponse.json(
+    {
+      error:
+        "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
+      code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
+      organizations,
+    },
+    { status: 409 },
+  );
+}
+
 /** The refusal the account's money, organisations or bookings call for; null when it can be deleted. */
 async function deletionBlocker(id: string): Promise<NextResponse | null> {
   const [soleOwnedOrgs, inFlight] = await Promise.all([
@@ -364,17 +436,7 @@ async function deletionBlocker(id: string): Promise<NextResponse | null> {
     );
   }
 
-  if (soleOwnedOrgs.length > 0) {
-    return NextResponse.json(
-      {
-        error:
-          "Cannot delete account while you are the sole active owner of an organization. Transfer ownership or deactivate the organization first.",
-        code: "ERASURE_BLOCKED_SOLE_ORG_OWNER",
-        organizations: soleOwnedOrgs,
-      },
-      { status: 409 },
-    );
-  }
+  if (soleOwnedOrgs.length > 0) return soleOwnerResponse(soleOwnedOrgs);
 
   const block = await erasureBookingBlock(prisma, id);
   return block ? bookingBlockResponse(block) : null;
@@ -438,6 +500,10 @@ export async function DELETE(
     // A booking landed after the checks above: the scrub rolled back whole.
     if (error instanceof ErasureBlockedByBookingsError) {
       return bookingBlockResponse(error.block);
+    }
+    // A co-owner left after the checks above: the scrub rolled back whole.
+    if (error instanceof ErasureBlockedBySoleOwnerError) {
+      return soleOwnerResponse(error.organizations);
     }
     if (error instanceof LastAdminError) {
       return NextResponse.json(

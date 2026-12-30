@@ -32,6 +32,7 @@ describe("org Library query", () => {
       kind: null,
       from: null,
       to: null,
+      zone: "UTC",
       source: "mine",
       person: null,
       status: null,

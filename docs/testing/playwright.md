@@ -16,7 +16,18 @@ A browser journey drives the built app the way a person does, then reads the row
 | Razorpay | A stand-in on this machine, `tests/e2e/support/razorpay.ts`, with made-up keys. See [Paying](#paying).               |
 | Vendors  | All others off. No Stream, Resend, Novu, Supabase, Turnstile or Sentry key is set, and storage points at `.invalid`. |
 
+The one build is served twice, because the platform launches without a GST registration and organisation billing needs one:
+
+| Run          | Folder           | `PLATFORM_GSTIN`                          | What it covers                                            |
+| ------------ | ---------------- | ----------------------------------------- | --------------------------------------------------------- |
+| Unregistered | `local/`         | Not set, so no GST is charged             | Learners, experts and staff                               |
+| Registered   | `organisations/` | A made-up number, so prices carry 18% GST | Organisations that pay, and what their members pay on top |
+
+Both runs use the same database, one after the other. `E2E_GST_REGISTERED=true` selects the second (`playwright.config.ts`).
+
 The browser may only reach `localhost`; any other request is aborted (`tests/e2e/support/test.ts`). The run refuses to start when a database or Redis variable names another machine, or when the database is not called `ci` (`assertLocalTargets` in `tests/e2e/support/local-env.ts`, tested in `__tests__/e2e/local-guard.test.ts`).
+
+Every journey comes from one address, so the fixture clears the rate limits' counters before each of them. Within a journey the limits apply as they do for a real visitor.
 
 ## The journeys
 
@@ -36,8 +47,28 @@ The browser may only reach `localhost`; any other request is aborted (`tests/e2e
 | `take-and-leave-a-webinar-seat.spec.ts`     | Takes a free webinar seat, finds it and leaves it.                                                                                 | The seat `CONFIRMED`, then `CANCELLED`, with no refund.                                                       |
 | `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                                                                    | A confirmed seat for every session, on a zero-amount payment.                                                 |
 | `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                                                                               | An `ACTIVE` membership and an `ACCEPTED` invitation.                                                          |
+| `sign-in-with-a-work-account.spec.ts`       | An owner proves a domain and adds the organisation's sign-in service, an admin approves it, and a colleague joins through it.      | One onboarded account with that service's link only, and a learner membership.                                |
+| `accessibility-check.spec.ts`               | Reads a small page of its own with pale and with readable text.                                                                    | Nothing: it tests the check itself.                                                                           |
+| `public-pages-are-accessible.spec.ts`       | Opens the password reset pages and Explore.                                                                                        | Nothing: axe reads the page.                                                                                  |
 | `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                                                                               | The case, its two messages and its assignee.                                                                  |
 | `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                                                                    | The learner is not an operator; a session only after the code.                                                |
+
+### Journeys that move money
+
+Each one reads the double-entry ledger too (`support/ledger.ts`), and compares every account the journal touched, so an unbalanced or misplaced line fails it. The figures are the ones the screen must show.
+
+| Spec                                   | What the person does                                                                                                             | What is read in Postgres                                                                                       |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------- |
+| `buy-and-leave-a-class-seat.spec.ts`   | Pays ₹2,000 for a class of four sessions whose first is 12 hours away, then leaves: ₹250 of that one and ₹1,500 of the rest.     | The seat `CONFIRMED`, then `REFUNDED`; one refund of ₹1,750; the expert keeps ₹200.                            |
+| `cancel-a-mentorship-part-way.spec.ts` | Pays ₹4,000 for four sessions; the expert places the first; once it was held, the learner stops and gets ₹3,000 back.            | The plan `APPROVED`, then `CANCELLED`; one refund of ₹3,000; the expert keeps ₹800.                            |
+| `host-cancels-a-webinar.spec.ts`       | Pays ₹800, can no longer leave 12 hours before; then the expert cancels.                                                         | The event `CANCELLED` and the seat `REFUNDED`; ₹800 back; nothing owed to the expert.                          |
+| `pay-for-an-approved-request.spec.ts`  | Asks for a ₹1,000 session, and pays from the bookings page once the expert has said yes.                                         | No payment until the yes, then one order; `APPROVED` once it is paid.                                          |
+| `add-money-to-the-wallet.spec.ts`      | An owner starts a ₹5,000 payment into the wallet and closes the page; later the wallet holds ₹5,000.                             | The top-up `PENDING`, then `CONFIRMED` by the webhook alone; the stored balance and the ledger agree.          |
+| `book-on-the-wallet.spec.ts`           | A member books a ₹1,180 session on the organisation's wallet; the owner sees it go from ₹5,000 to ₹3,820; cancelling returns it. | One payment with one `WALLET` leg and no gateway; the same balance in the account and the ledger at each step. |
+| `pay-for-an-extra-session.spec.ts`     | A member's ₹2,360 session goes past the ₹1,360 the program covers. They read ₹1,118 before they book, and pay it after.          | The charge `PENDING`, then `CHARGED`, on a payment of its own; the organisation still owes ₹1,360.             |
+| `pay-an-invoice.spec.ts`               | An owner pays an ₹11,800 invoice online, and it reads "Paid" at once.                                                            | The invoice `PAID` with its receipt; nothing is owed any more.                                                 |
+
+A run cannot wait for a session to take place. `cancel-a-mentorship-part-way.spec.ts` writes what the hourly check leaves of a session that was held, and everything around it is done on the screens.
 
 ## Paying
 
@@ -52,15 +83,21 @@ sequenceDiagram
     A->>S: Create the order
     S-->>A: order_…
     A-->>B: The sheet shows the order and its amount
-    Note over B: The page closes
-    B->>S: The journey pays the order
+    Note over B: The buyer presses "Pay now", or the page closes first
+    B->>S: The order is paid
     S->>A: Signed payment.captured webhook
     A->>A: Confirm the payment and the booking
     B->>A: Cancel the booking
     A->>S: Refund, with an idempotency key
 ```
 
+The sheet has one button, "Pay now". It pays the order and hands the page what Razorpay's sheet would: the order, the payment and a signature made with the run's made-up secret. The app checks that signature and asks the stand-in about the payment, as it would ask Razorpay. A journey that closes the page instead calls `payOrder`, and then only the webhook speaks.
+
 The stand-in refuses an unknown id, a currency other than INR and a refund above the captured amount, and it answers a repeated idempotency key with the refund it already made. It proves our side of the exchange only. That Razorpay itself behaves this way is checked with a test payment on the deploy preview.
+
+## Signing in with a work account
+
+The app believes that the organisation's sign-in service is at `login.e2e.example.invalid`. `identity-provider-to-stand-in.mjs`, loaded before the server starts, sends the server's calls for that host to `identity-provider.ts` and answers its DNS questions: a public address, so the guard against private hosts runs, and the TXT records that a journey published with `publishTxt`. `support/test.ts` does the same for the browser. The stand-in knows one person, who is signed in there already. Like Okta, it says that an email is verified on `/userinfo` only. Real providers are tried by hand, with [the connection guide](../enterprise/20-iam-and-security/06-connect-okta-or-entra.md#test-it).
 
 ## Running them
 
@@ -73,7 +110,9 @@ scripts/dev/e2e-local.sh
 scripts/dev/e2e-local.sh sign-in.spec.ts --headed
 ```
 
-The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100, 8079 and 8081). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
+A spec named this way runs in whichever of the two runs has it, and the other run passes with no tests, so check the count when you type a name.
+
+The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100, 8079, 8081 and 8082). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
 
 When a journey fails in CI, the job log prints the page as the journey last saw it, and the `browser-journeys` artifact holds the trace. Open it with `npx playwright show-trace <trace.zip>`.
 
@@ -82,9 +121,10 @@ When a journey fails in CI, the job log prints the page as the journey last saw 
 ```text
 playwright.config.ts
 tests/e2e/
-├── local/      journeys that write data (*.spec.ts)
-├── screens/    one helper per screen; selectors live only here
-└── support/    environment and guard, fixture, database, Redis and Razorpay stand-ins, the shared `test`
+├── local/          journeys before GST registration (*.spec.ts)
+├── organisations/  journeys that need it: organisation billing (*.spec.ts)
+├── screens/        one helper per screen; selectors live only here
+└── support/        environment and guard, fixture, database and ledger, Redis, Razorpay and identity provider stand-ins, the shared `test`
 ```
 
 A new journey takes its people from `support/people.ts`, drives screens only through `screens/`, and imports `test` and `expect` from `support/test.ts`.
@@ -99,6 +139,10 @@ A journey says what a person does and reads. It does not say how the page looks.
 - **A redesign that keeps the journey** changes the screen helper only, in the same pull request as the design. The spec stays as it is.
 - **A redesign that changes the journey** (a new step, a removed one, a different outcome) changes the spec first, and the pull request description says that the journey changed and why.
 - A red journey is never fixed by deleting it, skipping it or loosening what it asserts.
+
+## Accessibility
+
+`expectAccessible(page)` (`support/accessibility.ts`) runs [axe](https://github.com/dequelabs/axe-core) on the page, against WCAG 2.2 A and AA, once its entrance animations have ended: text that is still fading in has no contrast to judge. The public pages also ask for reduced motion and wait for their results, because a skeleton has nothing to read. `accessibility-check.spec.ts` proves that the check waits and still finds text that is too light. The sign-in, sign-up, verification, onboarding and gate steps call it inside their journeys, so it also reads an error state and the second onboarding step. It runs here and not in jsdom, which has no colours to measure. Axe finds missing names, poor contrast and broken structure. It does not find a confusing order or an unhelpful message.
 
 ## When a browser test is the wrong tool
 

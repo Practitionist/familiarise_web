@@ -2,7 +2,7 @@ import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { releaseHeldEarnings } from "@/lib/payments/payouts/earnings-hold-ops";
 
 /**
- * #1771 K-3 — release the operator and moderation holds on one earning; refused
+ * Release the operator and moderation holds on one earning; refused
  * while its payment has an open refund or dispute. The earning leaves HELD only
  * when no other hold remains, and the audit row records the status that landed.
  */
@@ -30,4 +30,5 @@ export const POST = withOpsAction(
       };
     },
   },
+  { stepUp: true },
 );

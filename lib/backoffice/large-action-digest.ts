@@ -46,6 +46,10 @@ function paiseAt(side: Json, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** What a recorded bank transfer moved; the same reference again moved nothing. */
+const sentTransferPaise = ({ after }: LogSides): number | null =>
+  sideAt(after, "status") === "replayed" ? null : paiseAt(after, "amountPaise");
+
 /** The object at `key` of one side of an ops-log row, else null. */
 function sideAt(side: Json, key: string): Json {
   return side && typeof side === "object" && !Array.isArray(side)
@@ -177,6 +181,14 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
       return paise === null ? null : Math.abs(paise);
     },
   },
+  "wallet.record-repayment": {
+    label: "Bank transfer recorded for a lost top-up",
+    amount: (row) =>
+      difference(
+        paiseAt(row.before, "owedPaise"),
+        paiseAt(row.after, "owedPaise"),
+      ),
+  },
   "billing-account.update": {
     label: "Credit limit raised",
     amount: (row) =>
@@ -204,6 +216,18 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   "dispute.record-deduction": {
     label: "Dispute deduction recorded",
     amount: afterKey("deductedAmountPaise"),
+  },
+  "gatewayReceivable.settle": {
+    label: "Money taken twice settled",
+    amount: afterKey("amountPaise"),
+  },
+  "disputeFeeCredit.sent": {
+    label: "Returned bank fee sent",
+    amount: sentTransferPaise,
+  },
+  "invoiceCredit.sent": {
+    label: "Unused invoice credit sent back",
+    amount: sentTransferPaise,
   },
   "expertDebt.writeOff": {
     label: "Expert debt written off",

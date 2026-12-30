@@ -18,6 +18,7 @@ import { CTA, FAQS, REMEDIES } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/classes" },
   title: "Live Group Classes With a Teacher | Familiarise",
   description:
     "Classes run on set dates with a set number of seats. See every session, the full price and who’s teaching before you join.",

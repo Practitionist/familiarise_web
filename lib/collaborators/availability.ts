@@ -8,6 +8,11 @@ import {
   timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
+  EXTENSION_READ,
+  heldUntil,
+  holdsTimeDuring,
+} from "@/utils/scheduling-engine/extendedTime";
+import {
   findUncoveredAtomIn,
   loadPublishedCoverage,
   windowAtoms,
@@ -504,10 +509,7 @@ export async function assertExpertAvailableForWindows(
 
   const conflict = await db.appointmentOccurrence.findFirst({
     where: {
-      OR: windows.map((w) => ({
-        startsAt: { lt: w.endsAt },
-        endsAt: { gt: w.startsAt },
-      })),
+      OR: windows.map(holdsTimeDuring),
       ...OCCUPYING_OCCURRENCE_WHERE,
       ...(excluded.length > 0 ? { appointmentId: { notIn: excluded } } : {}),
       appointment: buildExpertOccupancyWhere(
@@ -516,14 +518,16 @@ export async function assertExpertAvailableForWindows(
         now,
       ),
     },
-    select: { id: true, startsAt: true, endsAt: true },
+    select: { id: true, startsAt: true, endsAt: true, ...EXTENSION_READ },
     orderBy: { startsAt: "asc" },
   });
 
   if (conflict) {
     throw new ExpertScheduleConflictError(
       undefined,
-      earliestClash(params.windows, [conflict]),
+      earliestClash(params.windows, [
+        { startsAt: conflict.startsAt, endsAt: heldUntil(conflict) },
+      ]),
     );
   }
 }

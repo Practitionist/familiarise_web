@@ -23,7 +23,8 @@ import {
 import { orgActorStatus } from "@/lib/appointments/org-actor-status";
 import { humanizeEnum } from "@/lib/ui/tone";
 import {
-  outageRefundLine,
+  awaitingResultLine,
+  refundDetailLines,
   refundTermsNote,
 } from "@/lib/appointments/payment-display";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -98,6 +99,8 @@ export interface OrgActorDetailProps {
   /** A sold webinar or class on this organisation's plan, when this member may move it. */
   eventMove?: OrgEventMove | null;
   canAllocate?: boolean;
+  /** It still needs a time, and only the expert, who has left, can set it. */
+  expertLeft?: boolean;
   isMentorship: boolean;
   /** A trial is quoted and cancelled at its own door, keyed by this id. */
   trialId?: string | null;
@@ -208,7 +211,10 @@ function RefundQuote({
       </span>
       {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
       {wholeEvent ? "." : refundTermsNote(quote.data)}
-      {outageRefundLine(quote.data)}
+      {refundDetailLines(quote.data)}
+      {quote.data.sessionsAwaitingResult
+        ? ` ${awaitingResultLine(quote.data)}`
+        : ""}
     </p>
   );
 }
@@ -227,6 +233,7 @@ export function OrgActorDetail({
   reschedule: rescheduleTarget,
   eventMove = null,
   canAllocate = false,
+  expertLeft = false,
   isMentorship,
   trialId = null,
   opsHref = null,
@@ -274,6 +281,8 @@ export function OrgActorDetail({
         ...shownQuoteBody(
           quote && {
             estimatedRefundPaise: quote.estimatedRefundPaise,
+            memberRefundPaise: quote.memberRefundPaise,
+            memberCancelledPaise: quote.memberCancelledPaise,
             creditRestoresInFull: quote.creditRestoresInFull,
             expectedPaid: quote.expectedPaid,
           },
@@ -443,6 +452,13 @@ export function OrgActorDetail({
           <p className="text-sm text-muted-foreground">
             Changes you make here are recorded under your name as {orgName}
             ’s decision, and the attendee and expert are told.
+          </p>
+        )}
+
+        {expertLeft && (
+          <p className="text-sm text-muted-foreground">
+            {meta.expertName ?? "The expert"} has left {orgName}, so only they
+            can set the time.
           </p>
         )}
 

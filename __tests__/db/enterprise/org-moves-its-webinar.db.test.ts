@@ -1,7 +1,7 @@
 /**
  * The retime route, on the database: an operator of the organisation that owns
- * the plan sets the one new date of a missed webinar, as its expert can. A
- * member without the right and another organisation's operator cannot.
+ * the plan sets the one new date of a missed webinar, inside its expert's
+ * published hours. A member without the right and another organisation's operator cannot.
  */
 import { expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
@@ -97,6 +97,20 @@ it("takes a missed webinar's new date from the organisation that owns the plan, 
   await prisma.orgMembership.update({
     where: { id: org.ownerMembershipId },
     data: { role: "MANAGER" },
+  });
+  const closed = await setDate(org.ownerUserId, appointmentId, startsAt);
+  expect(closed.status).toBe(409);
+  expect(await closed.json()).toMatchObject({ code: "HOST_OUTSIDE_HOURS" });
+  await prisma.expertProfile.update({
+    where: { id: webinar.host.expertProfileId },
+    data: { scheduleType: "CUSTOM" },
+  });
+  await prisma.availabilityWindowCustom.create({
+    data: {
+      expertProfileId: webinar.host.expertProfileId,
+      startsAt,
+      endsAt: new Date(startsAt.getTime() + 2 * 3_600_000),
+    },
   });
   const accepted = await setDate(org.ownerUserId, appointmentId, startsAt);
   expect(accepted.status, await accepted.clone().text()).toBe(200);

@@ -8,9 +8,22 @@ const funding = z.enum(["PERSONAL", "WALLET", "INVOICE", "LICENSE"]);
 export const billingSummarySchema = z.object({
   walletFrozen: z.boolean().default(false),
   dunningSuspended: z.boolean().default(false),
+  /** Wallet money on hold while the bank decides about a top-up. */
+  walletHeldPaise: z.number().default(0),
+  /** Why a lost dispute pauses new bookings: what is owed again, or an amount the bank has not given. */
+  disputePause: z
+    .object({
+      walletPaise: z.number(),
+      invoiceNumbers: z.array(z.string()),
+      awaitingAmount: z.boolean(),
+    })
+    .nullable()
+    .default(null),
   fundingSource: funding.nullable(),
   monthToDate: z.object({ net: z.number(), paymentCount: z.number() }),
   outstanding: z.object({ amount: z.number(), invoiceCount: z.number() }),
+  /** Credit earlier invoices left; the next one uses it by itself. */
+  unusedCreditPaise: z.number().default(0),
   nextToPay: z
     .object({
       id: z.string(),
@@ -91,6 +104,16 @@ const invoicesPage = z.object({
   }),
 });
 
+const creditUses = z
+  .array(
+    z.object({
+      invoiceId: z.string(),
+      invoiceNumber: z.string(),
+      amountPaise: z.number(),
+    }),
+  )
+  .default([]);
+
 const invoiceDetailSchema = z.object({
   invoice: orgInvoiceSchema.extend({
     subtotalPaise: z.number(),
@@ -120,6 +143,19 @@ const invoiceDetailSchema = z.object({
         effectiveTo: z.string().nullable(),
       })
       .nullable(),
+    /** Earlier invoices' credit that paid part of it, and its own credit that paid later ones. */
+    creditTaken: creditUses,
+    creditGiven: creditUses,
+    /** Its own credit that went back by bank transfer. */
+    creditSent: z
+      .array(
+        z.object({
+          amountPaise: z.number(),
+          reference: z.string(),
+          sentOn: z.string(),
+        }),
+      )
+      .default([]),
     creditNotes: z.array(
       z.object({
         id: z.string(),

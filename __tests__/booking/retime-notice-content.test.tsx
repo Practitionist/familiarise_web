@@ -16,6 +16,7 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { NOVU_WORKFLOW_TEMPLATES } from "@/lib/novu/templates";
+import ClassDatesAddedEmail from "@/emails/booking/ClassDatesAddedEmail";
 import AppointmentRescheduledEmail from "@/emails/booking/AppointmentRescheduledEmail";
 
 const engine = new Liquid();
@@ -112,6 +113,45 @@ describe("make-up bell", () => {
     expect(body).toBe(
       `The make-up session of Algebra 101 is on Sat, 19 Sep 2026 · 4:30 PM IST. You already have a session then. Keep your seat — nothing to do. Can't make it? Leave the class with a full refund of the sessions still to come until ${LEAVE_BY}.`,
     );
+  });
+});
+
+describe("new dates of a sold class", () => {
+  const plain = { planTitle: "Algebra 101", dates: "A; B" };
+
+  it("the bell names a clash and its deadline only to the learner it hits", () => {
+    const bell = (clashes: string, giveBackBy: string) =>
+      bodyOf(NOVU_WORKFLOWS.CLASS_DATES_ADDED, {
+        ...plain,
+        clashes,
+        giveBackBy,
+      });
+    expect(bell("", "")).toBe("New sessions of Algebra 101: A; B.");
+    expect(bell("B", LEAVE_BY)).toBe(
+      `New sessions of Algebra 101: A; B. You already have a booking on B. You can give back a session you are busy for, with its refund, until ${LEAVE_BY}.`,
+    );
+  });
+
+  it("the email marks the clashing date and offers it back until the deadline", () => {
+    const email = (giveBackByText?: string) =>
+      renderToStaticMarkup(
+        React.createElement(ClassDatesAddedEmail, {
+          recipientName: "Asha",
+          planTitle: "Algebra 101",
+          dates: [
+            { text: "Date A", clash: false },
+            { text: "Date B", clash: giveBackByText !== undefined },
+          ],
+          giveBackByText,
+          dashboardUrl: "https://app.test/dashboard",
+        }),
+      );
+    expect(email(LEAVE_BY)).toContain(
+      "Date B (you already have a booking then)",
+    );
+    expect(email(LEAVE_BY)).not.toContain("Date A (you");
+    expect(email(LEAVE_BY)).toContain(`refunded until ${LEAVE_BY}`);
+    expect(email()).not.toContain("refunded");
   });
 });
 

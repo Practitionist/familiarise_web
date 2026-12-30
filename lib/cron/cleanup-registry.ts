@@ -412,9 +412,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "appointment-reminders": {
     meta: {
       title: "Appointment reminders",
-      description: "Send the 24-hour, 1-hour and 15-minute session reminders",
+      description:
+        "Send the 24-hour, 1-hour and 15-minute session reminders, each host's daily seats-sold summary and the reminder that a class's dates run low",
       operatorDescription:
-        "Sends session reminders 24 hours, 1 hour and 15 minutes before a session",
+        "Sends session reminders, each host's daily count of people who joined, and a reminder when a class is running out of dates",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -422,7 +423,13 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       hasWork: async (db, now, outOfTime) => {
         const { hasAppointmentReminderWork } =
           await import("@/scripts/appointments/send-appointment-reminders");
-        return hasAppointmentReminderWork(db, now, outOfTime);
+        if (await hasAppointmentReminderWork(db, now, outOfTime)) return true;
+        const { hasSeatsSoldSummaryWork } =
+          await import("@/lib/booking/seats-sold-summary");
+        if (await hasSeatsSoldSummaryWork(db, now, outOfTime)) return true;
+        const { hasClassDatesLowWork } =
+          await import("@/lib/booking/class-dates-low");
+        return hasClassDatesLowWork(db, now, outOfTime);
       },
     },
     build: () =>
@@ -440,9 +447,16 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           reminders24h: r.reminders24h,
           reminders1h: r.reminders1h,
           reminders15m: r.reminders15m,
+          seatsSoldSummaries: r.seatsSoldSummaries,
+          classDatesReminders: r.classDatesReminders,
         }),
         items: (r) => ({
-          processed: r.reminders24h + r.reminders1h + r.reminders15m,
+          processed:
+            r.reminders24h +
+            r.reminders1h +
+            r.reminders15m +
+            r.seatsSoldSummaries +
+            r.classDatesReminders,
         }),
         failureMessage: "Failed to send appointment reminders",
       }),
@@ -1072,6 +1086,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           mentorshipNudgesSent: r.mentorshipNudgesSent,
           requestExpiryAlertsSent: r.requestExpiryAlertsSent,
           paymentPendingExpired: r.paymentPendingExpired,
+          backupInterestExpired: r.backupInterestExpired,
+          eventWaitlistExpired: r.eventWaitlistExpired,
           unallocatedHasMore: r.unallocatedHasMore,
           unallocatedRefundsDeferred: r.unallocatedRefundsDeferred,
         }),
@@ -1080,7 +1096,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.consultationsExpired +
             r.parkedConsultationsCancelled +
             r.mentorshipsExpired +
-            r.paymentPendingExpired,
+            r.paymentPendingExpired +
+            r.backupInterestExpired +
+            r.eventWaitlistExpired,
         }),
         failureMessage: "Failed to expire stale requests",
       }),
@@ -1112,8 +1130,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             maxTrials: parseLimitParamOrDefault(req, MAX_UNPAID_TRIALS),
           });
         },
-        summarize: (r) => ({ trialsExpired: r.trialsExpired }),
-        items: (r) => ({ processed: r.trialsExpired }),
+        summarize: (r) => ({
+          trialsExpired: r.trialsExpired,
+          parkedTrialsEnded: r.parkedTrialsEnded,
+        }),
+        items: (r) => ({ processed: r.trialsExpired + r.parkedTrialsEnded }),
         failureMessage: "Failed to expire unpaid trial sessions",
       }),
   },
@@ -1123,9 +1144,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Expire collaborator invites",
       description:
-        "Expire collaborator invitations nobody answered, and remind each invitee once before theirs lapses",
+        "Expire collaborator invitations nobody answered, remind each invitee once before theirs lapses, and end teams left on a closed organisation's plans",
       operatorDescription:
-        "Expires collaborator invitations nobody answered, after one reminder to the invitee",
+        "Expires collaborator invitations nobody answered, after one reminder to the invitee, and ends teams left on a closed organisation's plans",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1136,18 +1157,18 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       cleanupRoute({
         job: "expire-stale-collaborator-invites",
         run: async (req) => {
-          const { expireStaleCollaboratorInvites } =
+          const { sweepCollaborations } =
             await import("@/lib/collaborators/cleanup");
-          return expireStaleCollaboratorInvites(
-            parseLimitParamOrDefault(req, 50),
-          );
+          return sweepCollaborations(parseLimitParamOrDefault(req, 50));
         },
         summarize: (r) => ({
           expired: r.expired,
           reminded: r.reminded,
+          closedTeams: r.closedTeams,
           scanned: r.scanned,
           failed: r.failed,
           hasMore: r.hasMore,
+          checkpoint: r.checkpoint,
         }),
         failureMessage: "Failed to expire stale collaborator invites",
       }),
@@ -1590,8 +1611,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "purge-unverified-users": {
     meta: {
       title: "Purge unverified users",
-      description: "Delete accounts that never verified their email",
-      operatorDescription: "Deletes accounts that never verified their email",
+      description:
+        "Delete accounts that never verified their email or never finished onboarding",
+      operatorDescription:
+        "Deletes accounts that never verified their email (after 7 days) or never finished setting up (after 30 days)",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1979,9 +2002,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "reconcile-orphaned-payments": {
     meta: {
       title: "Fix payments with no booking",
-      description: "Link, refund or escrow succeeded payments with no booking",
+      description: "Refund or escrow succeeded payments with no booking",
       operatorDescription:
-        "Links successful payments that have no booking to one, or refunds or holds them",
+        "Refunds successful payments that have no booking, or lists the old ones for a person",
       category: "Payments",
       manualRun: "inline",
     },
@@ -2005,8 +2028,6 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           scanned: r.scanned,
-          linked: r.linked,
-          refused: r.refused,
           refunded: r.refunded,
           escrowed: r.escrowed,
           nonGatewaySkipped: r.nonGatewaySkipped,

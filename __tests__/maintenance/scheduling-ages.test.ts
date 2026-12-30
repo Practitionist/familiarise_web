@@ -54,7 +54,13 @@ function recordingDb(rows: Record<string, object> = {}) {
           },
       },
     );
-  const db = new Proxy({}, { get: (_target, name: string) => model(name) });
+  const db = new Proxy(
+    {},
+    {
+      get: (_target, name: string) =>
+        name === "$queryRaw" ? async () => [] : model(name),
+    },
+  );
   return { db: db as never, reads };
 }
 
@@ -268,6 +274,19 @@ describe("readSchedulingAges", () => {
     ]);
     warn.mockRestore();
   });
+});
+
+it("expire-stale-requests: with nothing else due, the probe asks for plans whose week closed short", async () => {
+  const { db, reads } = recordingDb();
+
+  expect(await hasStaleRequestWork(db, NOW, never)).toBe(false);
+  expect(reads).toContainEqual(
+    expect.objectContaining({
+      model: "expertProfile",
+      method: "count",
+      where: { mentorshipPlans: expect.anything() },
+    }),
+  );
 });
 
 describe("each gauge reads its sweep's own cohort", () => {

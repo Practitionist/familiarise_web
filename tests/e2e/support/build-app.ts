@@ -29,7 +29,9 @@ async function main(): Promise<void> {
   }
   // CI restores `.next/cache`, and its data cache still lists the previous database's experts.
   rmSync(".next/cache/fetch-cache", { recursive: true, force: true });
+  run("tsx", ["scripts/ci/next-react-ping.ts"]);
   run("next", ["build", "--turbopack"]);
+  run("tsx", ["scripts/ci/next-react-ping.ts", "--built"]);
 }
 
 void main().catch((error: unknown) => {

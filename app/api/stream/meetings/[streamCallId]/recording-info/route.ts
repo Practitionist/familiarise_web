@@ -118,6 +118,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     // shows the button to exactly the people the mutations admit (#1580 C-P1-4).
     if (
       !hasAccess &&
+      session.user.expertProfileId &&
       (session.user.expertProfileId === expertProfileId ||
         isAppointmentOwner(
           appointment,

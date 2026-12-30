@@ -11,7 +11,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const InvoiceStatusSchema = z.enum([

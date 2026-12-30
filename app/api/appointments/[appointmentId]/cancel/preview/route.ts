@@ -28,6 +28,7 @@ import {
   fundingRailForIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
@@ -185,7 +186,9 @@ async function quoteIndividualBooking(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    payers: ctx.payers,
     outageVoids: ctx.outageVoids,
+    expertAbsentVoids: ctx.expertAbsentVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
     isMentorship: !!appointment.mentorshipId,
     isExpertInitiated,
@@ -199,6 +202,12 @@ async function quoteIndividualBooking(
     refundablePaise: ctx.paidPayment?.refundablePaise ?? 0,
   });
 
+  const member = await quoteMemberPart(
+    prisma,
+    appointment,
+    ctx.paidPayment,
+    quote,
+  );
   const fundingRail = fundingRailForIntent(bookingPayment?.paymentIntent);
   // A `free_` intent covers a ₹0 booking and a credit-funded one; only the
   // referral credit still held tells them apart.
@@ -213,6 +222,11 @@ async function quoteIndividualBooking(
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
     outageRefundPaise: quote.outage.paise,
+    // What a member paid for a session past their programme's limit, returned beside the booking's own refund.
+    memberRefundPaise: member.refundPaise,
+    memberCancelledPaise: member.cancelledPaise,
+    // Ended and not judged yet: the cancel leaves them, and their verdict settles them.
+    sessionsAwaitingResult: ctx.awaitingVerdictIds.length,
     // #1500 — the dialog must say "your credit comes back in full" rather than show
     // a ₹0 refund next to a 100% tier, which is what a credit-funded quote looks
     // like when only the money fields are read.

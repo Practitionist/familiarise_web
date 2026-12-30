@@ -13,6 +13,7 @@
 
 import { z } from "zod";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { endClosedOrganisationTeams } from "@/lib/collaborators/closed-organisation";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { purgeOrgSurfaces } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -22,6 +23,11 @@ import {
   IllegalTransitionError,
   transitionOrganization,
 } from "@/lib/enterprise/transitions";
+import { payOpenInvoicesWithCredit } from "@/lib/payments/billing/invoice-credit";
+import {
+  attemptSettledInvoiceNotices,
+  type SettledOrgInvoice,
+} from "@/lib/payments/billing/org-invoice-settlement";
 import {
   releaseSponsorTrustPark,
   type TrustParkRelease,
@@ -106,6 +112,7 @@ export const POST = withOpsAction(
 
       let nextStatus = current.status;
       let released: TrustParkRelease | null = null;
+      let paidWithCredit: SettledOrgInvoice[] = [];
       if (body.action === "REJECT") {
         // #779 §A — REJECT stamps the resubmit sub-state, not a status move.
         // Guarded on still-PENDING so a concurrent VERIFY can't be overwritten
@@ -174,6 +181,10 @@ export const POST = withOpsAction(
         if (body.action === "VERIFY") {
           released = await releaseSponsorTrustPark(tx, orgId);
         }
+        // No next invoice will use its credit, so that pays what it still owes; staff send back the rest.
+        if (body.action === "DEACTIVATE") {
+          paidWithCredit = await payOpenInvoicesWithCredit(tx, orgId);
+        }
       }
 
       // updateMany returns no row — re-read in-tx for the response body.
@@ -190,7 +201,15 @@ export const POST = withOpsAction(
         response: { organization: updated },
         // ACTIVE is half the public gate: VERIFY/REACTIVATE put the org into
         // the directory, SUSPEND/DEACTIVATE take it out.
-        afterCommit: () => purgeOrgSurfaces(updated.slug),
+        afterCommit: async () => {
+          purgeOrgSurfaces(updated.slug);
+          if (nextStatus === "DEACTIVATED") {
+            await endClosedOrganisationTeams({ organizationId: orgId });
+          }
+          for (const paid of paidWithCredit) {
+            await attemptSettledInvoiceNotices(paid);
+          }
+        },
       };
     },
   },

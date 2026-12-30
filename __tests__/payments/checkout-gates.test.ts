@@ -17,11 +17,14 @@ import {
 } from "../booking/repro/checkout-harness/mocks/setup";
 
 const mockRecordBookingUtilization = vi.hoisted(() => vi.fn());
+const mockRecordMemberPaidBooking = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/api/organizations/program-helpers", () => ({
   __esModule: true,
   ProgramAssignmentLimitError: class extends Error {},
   recordBookingUtilization: (...a: unknown[]) =>
     mockRecordBookingUtilization(...a),
+  recordMemberPaidBooking: (...a: unknown[]) =>
+    mockRecordMemberPaidBooking(...a),
   reverseBookingUtilization: vi.fn(),
 }));
 const mockReportSentryError = vi.hoisted(() => vi.fn());
@@ -40,7 +43,7 @@ vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 
 import { handleCheckout } from "../../lib/payments/checkout";
 import {
-  learnerHasOverlappingSession,
+  learnerClashRefusal,
   validateSlotAvailability,
 } from "../../lib/payments/checkout/occupancy-validate";
 import { db, resetDouble } from "../booking/repro/checkout-harness/setup";
@@ -120,6 +123,7 @@ const classInstance = {
 
 beforeEach(() => {
   mintOrder("order_1");
+  mockRecordMemberPaidBooking.mockReset();
   mockRecordBookingUtilization.mockReset();
   mockRecordBookingUtilization.mockResolvedValue({
     wasOverage: false,
@@ -266,12 +270,11 @@ describe("a draft class's session at checkout", () => {
   };
   /** Whether an expert buying any booking at that hour is busy on their own calendar. */
   const buyerBusy = (draftClass: Row, buyer: typeof HOST) =>
-    learnerHasOverlappingSession(occupancyDb([draftClass]) as unknown as Tx, {
+    learnerClashRefusal(occupancyDb([draftClass]) as unknown as Tx, {
       userId: buyer.userId,
-      startsAt: at(0),
-      endsAt: at(1),
+      windows: [{ startsAt: at(0), endsAt: at(1) }],
       selfHoldAppointmentIds: [],
-    });
+    }).then((refusal) => refusal === "BUSY");
 
   it.each([
     ["its host", HOST],
@@ -374,10 +377,13 @@ it("org-funded checkout refuses a non-ACTIVE membership with a typed 403", async
   expect(createPaymentIntent).not.toHaveBeenCalled();
 });
 
-describe("checkout names the appointments it meters", () => {
-  const metered = () => mockRecordBookingUtilization.mock.calls[0]?.[1];
+describe("checkout names the appointments of a booking the member pays for, and meters none", () => {
+  const recorded = () => {
+    expect(mockRecordBookingUtilization).not.toHaveBeenCalled();
+    return mockRecordMemberPaidBooking.mock.calls[0]?.[1];
+  };
 
-  it("a webinar seat meters the one appointment it joined", async () => {
+  it("a webinar seat names the one appointment it joined", async () => {
     resetDouble({
       "user.findUnique": () => buyerRow(),
       "webinar.findUnique": () => webinar,
@@ -392,14 +398,14 @@ describe("checkout names the appointments it meters", () => {
       }),
       "buyer",
     );
-    expect(metered()).toMatchObject({
+    expect(recorded()).toMatchObject({
       programAssignmentId: "pa-1",
-      engagementsConsumed: 1,
+      engagements: 1,
       appointmentIds: ["appt-webinar"],
     });
   });
 
-  it("a class seat meters every class session, not the wrapper", async () => {
+  it("a class seat names every class session, not the wrapper", async () => {
     resetDouble({
       "user.findUnique": () => buyerRow(),
       "class.findUnique": () => classInstance,
@@ -416,9 +422,9 @@ describe("checkout names the appointments it meters", () => {
       }),
       "buyer",
     );
-    expect(metered()).toMatchObject({
+    expect(recorded()).toMatchObject({
       programAssignmentId: "pa-1",
-      engagementsConsumed: 2,
+      engagements: 2,
       appointmentIds: ["s-1", "s-2"],
     });
   });

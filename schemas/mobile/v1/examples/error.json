@@ -1,0 +1,10 @@
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "message": "Check the marked fields.",
+    "fields": {
+      "email": ["Enter an email address."]
+    }
+  },
+  "requestId": "019b5c21-44e7-7d90-9c2b-a1f5e0736b66"
+}

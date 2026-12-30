@@ -8,13 +8,20 @@ import {
   CLASS_END_REFUND_KEY_PREFIX,
   SEAT_SHARE_REFUND_KEY_PREFIX,
 } from "@/lib/booking/class-series";
-import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/late-outage";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "@/lib/booking/plan-cancel-quote";
+import { DISPUTE_FIGURE_MISMATCH_PREFIX } from "@/lib/payments/dispute-status";
 import {
   CLASS_END_UNRECORDED_PREFIX,
   MISSED_SESSION_UNDECIDED_PREFIX,
   SEAT_SHARE_UNRECORDED_PREFIX,
   UNRECORDED_SHARE_CLOSED_PREFIX,
 } from "@/lib/payments/operations/refund-purpose";
+import {
+  TOP_UP_NETTED_PREFIX,
+  TOP_UP_SETTLED_PREFIX,
+} from "@/lib/payments/operations/top-up-attribution";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
+import { SESSION_PAY_PREFIX } from "@/lib/payments/payouts/session-pay-keys";
 
 const RETENTION_DAYS = 400;
 const DEFAULT_LIMIT = 100;
@@ -40,8 +47,12 @@ const STATE_BEARING_EVENT_PREFIXES = [
   "double-booking-blocked:",
   "capture-unseated-seat:",
   "unapplied-capture:",
+  // Money the bank took twice, raised once and listed until a person says what became of it.
+  DISPUTE_FIGURE_MISMATCH_PREFIX,
   // What a learner's plan cancel priced; an outage found later is paid against it (`lateOutageShortfall`).
   PLAN_CANCEL_QUOTE_PREFIX,
+  // What a refund took of a session's pay the bank had; a corrected ruling gives it back (`readSessionPay`).
+  SESSION_PAY_PREFIX,
   // One per plan session: its no-show's effects were applied (`applyPlanNoShowTx`).
   "plan-no-show:",
   // One per webinar or trial session: the expert's absence was applied (`applyEventHostMissTx`).
@@ -78,7 +89,18 @@ function openUnrecordedShare(): Prisma.Sql {
         END))`;
 }
 
-/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event, every unanswered refund left to a person and every row-failure report Sentry has not accepted. */
+/** What a held top-up's release reads while its hold is active, at any age: the event that recorded it and what settled or netted it. */
+function holdsAnActiveTopUp(): Prisma.Sql {
+  return Prisma.sql`EXISTS (
+    SELECT 1 FROM "EarningsHold" h
+    WHERE h."releasedAt" IS NULL AND h."reason" = 'OPERATOR'
+      AND h."sourceRef" LIKE ${likePattern(OWED_ALREADY_HELD_PREFIX)}
+      AND (e."correlationId" = h."sourceRef"
+        OR e."correlationId" = ${TOP_UP_SETTLED_PREFIX} || h."sourceRef"
+        OR starts_with(e."correlationId", ${TOP_UP_NETTED_PREFIX} || h."sourceRef" || ':')))`;
+}
+
+/** Oldest-first ids past the cutoff, skipping each state-bearing key's newest event, every unanswered refund left to a person, what an active top-up hold is released by and every row-failure report Sentry has not accepted. */
 function prunableIds(cutoff: Date, take: number): Prisma.Sql {
   const patterns = STATE_BEARING_EVENT_PREFIXES.map(likePattern);
   return Prisma.sql`
@@ -93,6 +115,7 @@ function prunableIds(cutoff: Date, take: number): Prisma.Sql {
             AND n."category" = e."category"
             AND (n."createdAt", n."id") > (e."createdAt", e."id")))
       AND NOT COALESCE(${openUnrecordedShare()}, false)
+      AND NOT COALESCE(${holdsAnActiveTopUp()}, false)
     ORDER BY e."createdAt", e."id"
     LIMIT ${take}`;
 }

@@ -14,10 +14,13 @@
  *     fundingSource: FundingSource | null,
  *     monthToDate: { net: number, paymentCount: number },
  *     outstanding: { amount: number, invoiceCount: number },
+ *     unusedCreditPaise: number,
  *     nextToPay: { id, invoiceNumber, status, dueDate, amountPaise } | null,
  *     creditUsedPaise: number | null,
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     walletLeftPaise: number,
+ *     walletHeldPaise: number,
+ *     disputePause: { walletPaise: number, invoiceNumbers: string[], awaitingAmount: boolean } | null,
  *     memberPaid: boolean,
  *     paymentTermsDays: number,
  *     invoiceAddressProblem: string | null,
@@ -30,12 +33,17 @@
  * payments: the figure the invoice list and the Pay button use. `nextToPay` is the
  * one due first. `creditUsedPaise` is the exposure checkout holds against the limit.
  *
+ * `unusedCreditPaise` is credit that earlier invoices left, which the next one uses by itself.
+ *
  * `pendingCharges` is non-null only for an org billed by invoice, which accrues
  * until the monthly rollup; a licence accrues its extra sessions the same way.
  * Its amount is net of refund reversal legs, as the credit-limit exposure is.
  *
  * `walletLeftPaise` is wallet money on an org that pays another way (a refund that
  * came back later), and `memberPaid` keeps the pay-back list in reach after one.
+ *
+ * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputePause` why a lost one stops new bookings
+ * on the org's money: what is owed again, or that the bank has not said how much it took.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -63,7 +71,14 @@ import {
   memberPaidPaymentWhere,
   orgFundedPaymentWhere,
 } from "@/lib/data/org-sponsored-seats";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readUnusedCreditPaise,
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
+import {
+  heldForOpenDisputesPaise,
+  readDisputePause,
+} from "@/lib/payments/wallet-dispute";
 import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
@@ -151,6 +166,7 @@ export async function GET(
             legs: {
               some: {
                 source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
+                amountPaise: { gt: 0 },
               },
             },
           },
@@ -209,6 +225,7 @@ export async function GET(
   ]);
 
   const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const unusedCreditPaise = await readUnusedCreditPaise(prisma, orgId);
   const next = unpaidInvoices.find((i) => (owed.get(i.id) ?? 0) > 0);
   const org = await prisma.organization.findUnique({
     where: { id: orgId },
@@ -240,7 +257,16 @@ export async function GET(
       : Promise.resolve(null),
   ]);
 
+  const disputePause = await readDisputePause(prisma, orgId);
+  const walletHeldPaise = await heldForOpenDisputesPaise(
+    prisma,
+    orgId,
+    billingAccount?.walletBalancePaise ?? 0,
+  );
+
   return NextResponse.json({
+    disputePause,
+    walletHeldPaise,
     walletFrozen,
     dunningSuspended: suspendingInvoice !== null,
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
@@ -257,6 +283,7 @@ export async function GET(
       amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
       invoiceCount: unpaidInvoices.length,
     },
+    unusedCreditPaise,
     nextToPay: next
       ? {
           id: next.id,

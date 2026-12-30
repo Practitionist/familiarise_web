@@ -33,6 +33,7 @@ import {
 } from "@/lib/payments/ledger/post";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { stageClawbackNotice } from "./clawback-notifications";
+import { GIVEN_SESSION_PAY_KEY_PREFIX } from "./session-pay-keys";
 
 /** The org clawback journal `clawback:<driver>:<payoutId>[:<orgEarningsId>]` written by the reversal engine. */
 export const ORG_CLAWBACK_KEY_PREFIX = "clawback:";
@@ -46,9 +47,20 @@ export const EXPERT_DEBT_REPAYMENT_KEY_PREFIX = "expert-debt-repayment:";
 /** `expert-debt-write-off:<uuid>`: part or all of a debt an administrator cancelled. */
 export const EXPERT_DEBT_WRITE_OFF_KEY_PREFIX = "expert-debt-write-off:";
 
+/** Every bank-fee journal's key starts with this: charged, moved or given back. */
+export const DISPUTE_FEE_KEY_FAMILY = "dispute-fee";
+/** `dispute-fee-sent:<payeeId>:<UTR>`: staff's bank transfer of fees a payee had paid and the bank gave back. */
+export const DISPUTE_FEE_SENT_KEY_PREFIX = `${DISPUTE_FEE_KEY_FAMILY}-sent:`;
+
 /** What one journal did to what a payee owes. */
 export type ReceivableJournalKind =
-  "OWED" | "RECOVERED" | "RELEASED" | "VOIDED" | "REPAID" | "WRITTEN_OFF";
+  | "OWED"
+  | "RECOVERED"
+  | "RELEASED"
+  | "VOIDED"
+  | "REPAID"
+  | "WRITTEN_OFF"
+  | "SENT";
 
 /**
  * Names one journal on a payee's receivable by its key, and by direction for a key no prefix names: on the
@@ -65,16 +77,21 @@ export function classifyReceivableJournal(
   if (key.startsWith(CLAWBACK_VOID_KEY_PREFIX)) return "VOIDED";
   if (key.startsWith(EXPERT_DEBT_REPAYMENT_KEY_PREFIX)) return "REPAID";
   if (key.startsWith(EXPERT_DEBT_WRITE_OFF_KEY_PREFIX)) return "WRITTEN_OFF";
+  if (key.replace(/^clawback:/, "").startsWith(DISPUTE_FEE_SENT_KEY_PREFIX)) {
+    return "SENT";
+  }
   if (rail === "EXPERT") return direction === "DEBIT" ? "OWED" : "RECOVERED";
   return direction === "CREDIT" ? "OWED" : "RECOVERED";
 }
 
-/** What drove a debt, read from its `clawback:<driver>:<payoutId>` key. */
+/** What drove a debt, read from its `clawback:<driver>:<payoutId>` or `dispute-fee…` key, which an organisation's twin prefixes. */
 export function clawbackDriverOf(
   key: string,
-): "REFUND" | "DISPUTE" | "SHORTFALL" | null {
+): "REFUND" | "DISPUTE" | "DISPUTE_FEE" | "SHORTFALL" | null {
+  if (key.startsWith(DISPUTE_FEE_KEY_FAMILY)) return "DISPUTE_FEE";
   if (!key.startsWith(ORG_CLAWBACK_KEY_PREFIX)) return null;
   const driver = key.slice(ORG_CLAWBACK_KEY_PREFIX.length);
+  if (driver.startsWith(DISPUTE_FEE_KEY_FAMILY)) return "DISPUTE_FEE";
   if (driver.startsWith("shortfall:")) return "SHORTFALL";
   if (driver.startsWith("dispute:")) return "DISPUTE";
   return "REFUND";
@@ -124,7 +141,7 @@ function recoveryJournalKeys(payoutId: string): string[] {
   ];
 }
 
-function payableAccount(payee: ClawbackPayee): AccountRef {
+export function payableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "EXPERT"
     ? {
         kind: "EXPERT_PAYABLE",
@@ -134,7 +151,7 @@ function payableAccount(payee: ClawbackPayee): AccountRef {
 }
 
 /** The account a recovery credits: the payee's receivable the clawback debited. */
-function receivableAccount(payee: ClawbackPayee): AccountRef {
+export function receivableAccount(payee: ClawbackPayee): AccountRef {
   return payee.rail === "EXPERT"
     ? {
         kind: "EXPERT_RECEIVABLE",
@@ -159,8 +176,16 @@ export async function outstandingClawbackPaise(
   db: PrismaLike,
   payee: ClawbackPayee,
 ): Promise<number> {
+  return Math.max(0, await clawbackBalancePaise(db, payee));
+}
+
+/** The same with its sign: below zero, the payee has paid more than they owe and the platform owes them. */
+export async function clawbackBalancePaise(
+  db: PrismaLike,
+  payee: ClawbackPayee,
+): Promise<number> {
   if (payee.rail === "EXPERT") {
-    return Math.max(0, await ledgerBalancePaise(db, receivableAccount(payee)));
+    return ledgerBalancePaise(db, receivableAccount(payee));
   }
   const rows = await db.ledgerEntry.groupBy({
     by: ["direction"],
@@ -175,7 +200,7 @@ export async function outstandingClawbackPaise(
     const paise = sumPaise(r._sum.amountPaise);
     owed += r.direction === "CREDIT" ? paise : -paise;
   }
-  return Math.max(0, owed);
+  return owed;
 }
 
 /**
@@ -407,18 +432,44 @@ function payeeOf(txn: MirroredTxn): ClawbackPayee | null {
   return null;
 }
 
-/** Entries that raise what the payee owes: receivable debits, or clawback-journal credits on ORG_PAYABLE. */
-function owedRaisingEntries(payee: ClawbackPayee) {
+/** Where a payee's debt lives, and the side that raises it: receivable debits, or clawback-journal credits on ORG_PAYABLE. */
+function debtEntries(payee: ClawbackPayee) {
   return payee.rail === "EXPERT"
     ? {
-        accountId: ledgerAccountId(receivableAccount(payee)),
-        direction: "DEBIT" as const,
+        where: { accountId: ledgerAccountId(receivableAccount(payee)) },
+        raisedBy: "DEBIT" as const,
       }
     : {
-        accountId: ledgerAccountId(payableAccount(payee)),
-        direction: "CREDIT" as const,
-        transaction: ORG_CLAWBACK_KEY_FILTER,
+        where: {
+          accountId: ledgerAccountId(payableAccount(payee)),
+          transaction: ORG_CLAWBACK_KEY_FILTER,
+        },
+        raisedBy: "CREDIT" as const,
       };
+}
+
+/** Every move of what a payee owes, oldest first; `paise` is above zero when it raises the debt. */
+export async function readDebtMoves(
+  db: PrismaLike,
+  payee: ClawbackPayee,
+): Promise<{ key: string; paise: number; at: Date }[]> {
+  const { where, raisedBy } = debtEntries(payee);
+  const entries = await db.ledgerEntry.findMany({
+    relationLoadStrategy: "join",
+    where,
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+    select: {
+      direction: true,
+      amountPaise: true,
+      createdAt: true,
+      transaction: { select: { idempotencyKey: true } },
+    },
+  });
+  return entries.map((e) => ({
+    key: e.transaction.idempotencyKey,
+    paise: (e.direction === raisedBy ? 1 : -1) * sumPaise(e.amountPaise),
+    at: e.createdAt,
+  }));
 }
 
 /**
@@ -442,14 +493,26 @@ export async function voidClawbacksRaisedOnPayout(
     select: { id: true, ...MIRRORED_TXN_SELECT },
   });
   if (raised.length === 0) return { voidedPaise: 0, alreadyRecoveredPaise: 0 };
+  // A corrected ruling may have lifted these debts already, so nothing of that is owed back here.
+  const lifted = await tx.ledgerTransaction.findMany({
+    where: {
+      payoutId,
+      idempotencyKey: {
+        startsWith: `${CLAWBACK_VOID_KEY_PREFIX}${GIVEN_SESSION_PAY_KEY_PREFIX}`,
+      },
+    },
+    select: MIRRORED_TXN_SELECT,
+  });
+  const liftedPaise = lifted.reduce((sum, txn) => sum + debitPaise(txn), 0);
 
   const payee: ClawbackPayee =
     "expertProfileId" in input
       ? { rail: "EXPERT", expertProfileId: input.expertProfileId }
       : { rail: "ORG", organizationId: input.organizationId };
   const balance = await outstandingClawbackPaise(tx, payee);
+  const owed = debtEntries(payee);
   const debits = await tx.ledgerEntry.findMany({
-    where: owedRaisingEntries(payee),
+    where: { ...owed.where, direction: owed.raisedBy },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: { transactionId: true, amountPaise: true },
   });
@@ -498,7 +561,10 @@ export async function voidClawbacksRaisedOnPayout(
       amountPaise: newlyVoidedPaise,
     });
   }
-  return { voidedPaise, alreadyRecoveredPaise };
+  return {
+    voidedPaise,
+    alreadyRecoveredPaise: Math.max(0, alreadyRecoveredPaise - liftedPaise),
+  };
 }
 
 /**

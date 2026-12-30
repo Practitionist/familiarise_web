@@ -9,6 +9,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -21,7 +22,10 @@ import {
   releaseInvoiceBookings,
   releaseLicenceDays,
 } from "@/lib/payments/billing/invoice-bookings-release";
-import { invoiceOutstandingPaise } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readCreditUses,
+  invoiceOutstandingPaise,
+} from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();
@@ -89,6 +93,7 @@ export async function GET(
     return NextResponse.json({ error: "Invoice not found" }, { status: 404 });
   }
   const outstandingPaise = await invoiceOutstandingPaise(prisma, invoice.id);
+  const credit = (await readCreditUses(prisma, [invoice.id]))(invoice.id);
   const [lineGroups, term] = await Promise.all([
     readInvoiceLineGroups(prisma, invoice.id, {
       namesPrograms: hasOrgPermission(access.member, "programs.read"),
@@ -110,6 +115,10 @@ export async function GET(
       billedPayments: invoice.billedPayments.map(withSettlementCurrency),
       payment: invoice.payment && withSettlementCurrency(invoice.payment),
       outstandingPaise,
+      // Earlier invoices' credit that paid part of it, its own credit that paid later ones, and what of it was sent back.
+      creditTaken: credit.taken,
+      creditGiven: credit.given,
+      creditSent: credit.sent,
       lineGroups,
       contractTerm: term,
     },
@@ -145,79 +154,82 @@ export async function PATCH(
   }
 
   try {
-    const updated = await prisma.$transaction(async (tx) => {
-      const current = await tx.organizationInvoice.findFirst({
-        where: { id: invoiceId, organizationId: orgId },
-      });
-      if (!current) {
-        throw Object.assign(new Error("Invoice not found"), {
-          httpStatus: 404,
+    // A member retrying an overage locks the booking before its invoice, so a deadlock is retried.
+    const updated = await withSerializableRetry(() =>
+      prisma.$transaction(async (tx) => {
+        const current = await tx.organizationInvoice.findFirst({
+          where: { id: invoiceId, organizationId: orgId },
         });
-      }
-      // The friendly error; the CAS below is the race-safe enforcement.
-      if (current.status !== "DRAFT") {
-        throw Object.assign(
-          new Error(
-            `Cannot transition invoice from ${current.status} to CANCELLED`,
-          ),
-          { httpStatus: 409 },
-        );
-      }
+        if (!current) {
+          throw Object.assign(new Error("Invoice not found"), {
+            httpStatus: 404,
+          });
+        }
+        // The friendly error; the CAS below is the race-safe enforcement.
+        if (current.status !== "DRAFT") {
+          throw Object.assign(
+            new Error(
+              `Cannot transition invoice from ${current.status} to CANCELLED`,
+            ),
+            { httpStatus: 409 },
+          );
+        }
 
-      await transitionOrgInvoice(tx, {
-        where: { id: invoiceId, organizationId: orgId },
-        to: "CANCELLED",
-        // The next GET …/pdf regenerates so the watermark shows the status.
-        data: { pdfStoragePath: null, pdfGeneratedAt: null },
-        audit: {
-          organizationId: orgId,
-          actorOrgMembershipId: access.member.id,
-          category: "INVOICE",
-          action: AUDIT_ACTIONS.INVOICE.INVOICE_CANCELLED,
-          description: `Invoice ${current.invoiceNumber}: ${ORG_INVOICE_STATUS_LABEL[current.status]} → ${ORG_INVOICE_STATUS_LABEL.CANCELLED}`,
-          details: {
-            invoiceId,
-            from: current.status,
-            to: "CANCELLED",
-            ...(current.purchaseOrderId !== null && {
-              purchaseOrderId: current.purchaseOrderId,
-              restoredPaise: current.totalPaise,
-            }),
-          },
-        },
-      });
-
-      // A cancelled draft bills nothing: its bookings go to the next rollup, its
-      // licence days to a later licence invoice.
-      const released = await releaseInvoiceBookings(tx, invoiceId);
-      if (
-        released === 0 &&
-        !(await releaseLicenceDays(tx, current, new Date()))
-      ) {
-        throw Object.assign(
-          new Error(
-            "This draft can't be cancelled: licence billing has moved past its days, or its contract has been replaced or has ended, so they would not be billed again. Contact Familiarise support.",
-          ),
-          { httpStatus: 409 },
-        );
-      }
-
-      // CANCELLED is terminal and the CAS above runs once, so this returns
-      // exactly the PO budget the invoice drew down at creation.
-      if (current.purchaseOrderId) {
-        await tx.purchaseOrder.update({
-          where: { id: current.purchaseOrderId },
-          data: {
-            remainingAmountPaise: { increment: current.totalPaise },
+        await transitionOrgInvoice(tx, {
+          where: { id: invoiceId, organizationId: orgId },
+          to: "CANCELLED",
+          // The next GET …/pdf regenerates so the watermark shows the status.
+          data: { pdfStoragePath: null, pdfGeneratedAt: null },
+          audit: {
+            organizationId: orgId,
+            actorOrgMembershipId: access.member.id,
+            category: "INVOICE",
+            action: AUDIT_ACTIONS.INVOICE.INVOICE_CANCELLED,
+            description: `Invoice ${current.invoiceNumber}: ${ORG_INVOICE_STATUS_LABEL[current.status]} → ${ORG_INVOICE_STATUS_LABEL.CANCELLED}`,
+            details: {
+              invoiceId,
+              from: current.status,
+              to: "CANCELLED",
+              ...(current.purchaseOrderId !== null && {
+                purchaseOrderId: current.purchaseOrderId,
+                restoredPaise: current.totalPaise,
+              }),
+            },
           },
         });
-      }
 
-      // updateMany returns no row — re-read in-tx for the response body.
-      return tx.organizationInvoice.findUniqueOrThrow({
-        where: { id: invoiceId },
-      });
-    });
+        // A cancelled draft bills nothing: its bookings go to the next rollup, its
+        // licence days to a later licence invoice.
+        const released = await releaseInvoiceBookings(tx, invoiceId);
+        if (
+          released === 0 &&
+          !(await releaseLicenceDays(tx, current, new Date()))
+        ) {
+          throw Object.assign(
+            new Error(
+              "This draft can't be cancelled: licence billing has moved past its days, or its contract has been replaced or has ended, so they would not be billed again. Contact Familiarise support.",
+            ),
+            { httpStatus: 409 },
+          );
+        }
+
+        // CANCELLED is terminal and the CAS above runs once, so this returns
+        // exactly the PO budget the invoice drew down at creation.
+        if (current.purchaseOrderId) {
+          await tx.purchaseOrder.update({
+            where: { id: current.purchaseOrderId },
+            data: {
+              remainingAmountPaise: { increment: current.totalPaise },
+            },
+          });
+        }
+
+        // updateMany returns no row — re-read in-tx for the response body.
+        return tx.organizationInvoice.findUniqueOrThrow({
+          where: { id: invoiceId },
+        });
+      }),
+    );
 
     return NextResponse.json({ invoice: withSettlementCurrency(updated) });
   } catch (err) {

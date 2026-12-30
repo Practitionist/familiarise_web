@@ -254,3 +254,51 @@ describe("org appointments filter row", () => {
     );
   });
 });
+
+it("lists a trial on the organisation's plan with who, when, which plan and the status", async () => {
+  fetchMock.mockResolvedValue({
+    ok: true,
+    status: 200,
+    headers: new Headers({ "content-type": "application/json" }),
+    json: async () => ({
+      items: [
+        {
+          id: "appt-trial",
+          appointmentType: "TRIAL",
+          createdAt: "2026-11-01T00:00:00Z",
+          organizationId: null,
+          occurrences: [
+            {
+              id: "occ-1",
+              startsAt: "2099-11-10T04:30:00Z",
+              endsAt: "2099-11-10T05:00:00Z",
+              isTentative: false,
+              completionStatus: "SCHEDULED",
+            },
+          ],
+          consultation: null,
+          mentorship: null,
+          webinar: null,
+          class: null,
+          trial: {
+            status: "SCHEDULED",
+            mentorshipPlan: { title: "Career mentorship" },
+            expertProfile: { user: { name: "Arjun" } },
+            learnerProfile: {
+              user: { id: "u-1", name: "Riya", email: "riya@example.com" },
+            },
+          },
+        },
+      ],
+      total: 1,
+      page: 1,
+      perPage: 20,
+    }),
+  });
+  renderWithQuery(<AppointmentsPageClient orgId="org-1" />);
+
+  expect(await screen.findByText("Career mentorship")).toBeInTheDocument();
+  expect(screen.getByText("Trial · Riya, with Arjun")).toBeInTheDocument();
+  expect(screen.getByText("10 Nov 2099")).toBeInTheDocument();
+  expect(screen.getByText("Confirmed")).toBeInTheDocument();
+});

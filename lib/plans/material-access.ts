@@ -1,4 +1,8 @@
 import type { AppointmentStatus, Prisma, TrialStatus } from "@prisma/client";
+import {
+  managedByExpertUserWhere,
+  notSuspendedByPlanOrgWhere,
+} from "@/lib/enterprise/membership-guards";
 
 /**
  * Who may open a plan material: the plan's owner, its accepted co-hosts, org
@@ -104,12 +108,17 @@ export const NO_LEARNER_ENTITLED = {
   } satisfies Prisma.ClassPlanWhereInput,
 };
 
-/** Materials a host reaches as the plan's owner or an accepted co-host. */
+/**
+ * Materials a host reaches as the plan's owner or an accepted co-host; on an
+ * organisation's plan the owner only while its active expert, and a co-host
+ * unless it has suspended them.
+ */
 export function hostMaterialWhere(
   userId: string,
 ): Prisma.PlanMaterialWhereInput {
-  const owns = { expertProfile: { userId } };
+  const owns = managedByExpertUserWhere(userId);
   const cohost = {
+    ...notSuspendedByPlanOrgWhere(userId),
     collaborators: {
       some: { status: "ACCEPTED" as const, expertProfile: { userId } },
     },

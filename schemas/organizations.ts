@@ -632,7 +632,10 @@ export type UpdateProgramPayload = z.infer<typeof UpdateProgramSchema>;
 export const CheckoutPreviewQuerySchema = z.object({
   planType: CoveredPlanTypeSchema,
   planId: z.string().min(1),
-  sessions: z.coerce.number().int().min(1).max(1000).default(1),
+  /** The class batch being bought: its sessions left and their price are read from it. */
+  eventId: z.string().min(1).optional(),
+  /** The code the page has applied, so the quote takes the same discount as checkout. */
+  discountCode: z.string().min(1).optional(),
 });
 
 /** The preview fields the payer picker reads; `fundingRefusal` is checkout's own refusal for this payer. */
@@ -643,6 +646,8 @@ export const CheckoutPreviewResponseSchema = z.object({
   willExceedCap: z.boolean(),
   willBlock: z.boolean(),
   chargeTo: z.enum(["MEMBER", "ORG"]).nullable(),
+  /** How many of a mentorship's sessions a programme that blocks takes now; null when no limit applies. */
+  sessionsFit: z.object({ now: z.number(), total: z.number() }).nullable(),
   fundingRefusal: z
     .object({ code: z.string(), message: z.string() })
     .nullable(),

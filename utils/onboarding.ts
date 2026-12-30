@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DisplayNameSchema } from "@/schemas/auth";
 import {
   ScheduleType,
   OnboardingPath,
@@ -186,8 +187,10 @@ const VerificationDocumentsSchema = z
 
 // #endregion
 
+export const BIO_MAX = 160;
+
 export const OnboardingBaseSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: DisplayNameSchema,
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),
@@ -199,7 +202,7 @@ export const OnboardingBaseSchema = z.object({
   city: z.string().optional(),
   country: z.string().optional(),
   linkedinUrl: linkedinProfileUrlFormSchema,
-  bio: z.string().max(160).optional(),
+  bio: z.string().max(BIO_MAX).optional(),
   verificationLinkedinUrl: linkedinProfileUrlFormSchema,
   verificationNotes: z.string().max(VERIFICATION_NOTES_MAX).optional(),
   verificationDocuments: VerificationDocumentsSchema,
@@ -250,7 +253,7 @@ export const OnboardingDataSchema = z.discriminatedUnion("path", [
 // ============================================================================
 
 export const PersonalInfoAndRoleFormSchema = z.object({
-  name: z.string().min(1, "Name is required"),
+  name: DisplayNameSchema,
   email: z.string().email("Invalid email address").max(320),
   phone: optionalE164PhoneSchema,
   address: z.string().optional(),
@@ -262,7 +265,7 @@ export const PersonalInfoAndRoleFormSchema = z.object({
   city: z.string().optional(),
   country: z.string().optional(),
   linkedinUrl: linkedinProfileUrlFormSchema,
-  bio: z.string().max(160).optional(),
+  bio: z.string().max(BIO_MAX).optional(),
 });
 
 // Expert form: scalar fields from source + frontend relational fields + stricter description
@@ -270,7 +273,7 @@ export const ExpertProfileFormSchema = expertScalarFields.extend({
   // Re-stated to add the required-ness, so the cap inherited from
   // ExpertProfileSchema has to be re-stated with it.
   description: z
-    .string()
+    .string({ error: "Description is required" })
     .min(1, "Description is required")
     .max(
       LONG_FORM_TEXT_MAX,
@@ -510,11 +513,30 @@ export function transformOnboardingFormToServerData(
 }
 
 /**
+ * Validated answers as the body `processOnboardingData` and `addExpertIdentity`
+ * read, from the wizard and from the app alike.
+ */
+export function onboardingSubmitBody(
+  answers: z.output<typeof OnboardingFormDataSchema>,
+) {
+  // One branch of the union is fully populated at runtime; TS cannot prove that it
+  // satisfies the flat intersection type.
+  const formData = answers as OnboardingFormData;
+  return {
+    ...transformOnboardingFormToServerData(formData),
+    workExperiences: formData.workExperiences,
+    educationHistory: formData.educationHistory,
+    certificationsList: formData.certificationsList,
+    achievements: formData.achievements,
+  };
+}
+
+/**
  * The onboarding half of `POST /api/organizations` for a first-time owner:
  * the gate fields plus the step-0 identity columns, applied in the org tx.
  */
 export const OrgOnboardingSchema = OnboardingGateSchema.extend({
-  name: z.string().trim().min(1, "Name is required").max(200),
+  name: DisplayNameSchema,
   phone: optionalE164PhoneSchema,
   timezone: timeZoneSchema.optional(),
 }).strict();

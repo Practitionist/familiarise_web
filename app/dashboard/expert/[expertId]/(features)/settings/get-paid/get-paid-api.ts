@@ -49,15 +49,7 @@ export async function createPayoutAccount(
   };
 }
 
-export interface ReverifyResult {
-  accountStatus: "valid" | "invalid" | "unknown";
-  verification: "created" | "completed" | "failed";
-  account: PayoutAccountView;
-}
-
-export async function reverifyPayoutAccount(
-  accountId: string,
-): Promise<ReverifyResult> {
+export async function reverifyPayoutAccount(accountId: string): Promise<void> {
   const res = await fetchWithReauth(
     `/api/expert/payout-accounts/${encodeURIComponent(accountId)}`,
     {
@@ -66,10 +58,7 @@ export async function reverifyPayoutAccount(
       body: JSON.stringify({ action: "reverify" }),
     },
   );
-  return (await requireJsonResponse(
-    res,
-    "Could not check the account",
-  )) as ReverifyResult;
+  await requireJsonResponse(res, "Could not check the account");
 }
 
 export async function makeDefaultPayoutAccount(

@@ -12,6 +12,10 @@ import {
 } from "@/lib/data/appointment-detail";
 import { managesGroupPlanAsNamedExpert } from "@/lib/enterprise/membership-guards";
 import DetailPageClient from "./DetailPageClient";
+import {
+  findPriorSeatPayment,
+  priorSeatStanding,
+} from "@/lib/payments/checkout/seats";
 import { NoLongerRegistered } from "./NoLongerRegistered";
 import { viewerSeatReleased } from "@/lib/appointments/presentation-input";
 import { requirePersonalProfileAccess } from "@/lib/auth/personal-dashboard-access";
@@ -58,7 +62,25 @@ export default async function AppointmentDetailPage({
   if (!owns) notFound();
   // A released seat renders its own plain state, never the event it left.
   if (viewerSeatReleased(detail, profile.userId)) {
-    return <NoLongerRegistered learnerId={learnerId} />;
+    // The rule checkout reads: a free seat its holder gave up can be taken again.
+    const prior = await findPriorSeatPayment(
+      prisma,
+      profile.userId,
+      appointmentId,
+    );
+    const now = Date.now();
+    return (
+      <NoLongerRegistered
+        learnerId={learnerId}
+        canRegisterAgain={
+          prior !== null &&
+          priorSeatStanding(prior) === "REJOINABLE" &&
+          appointment.occurrences.some(
+            (session) => new Date(session.startsAt).getTime() > now,
+          )
+        }
+      />
+    );
   }
 
   // One zone for the server render and hydration (#418, #1527 QA).

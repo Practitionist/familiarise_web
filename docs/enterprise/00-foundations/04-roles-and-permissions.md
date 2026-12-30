@@ -153,7 +153,8 @@ The table mirrors `ORG_PERMISSIONS` key for key. Change the code first, then the
 | `quality.read`                        |   ✓   |     ✓      |       —       |    ✓    |    ✓    |   —    | Aggregated satisfaction over the organisation's sessions                    |
 | `appointments.actForOrg.reschedule`   |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | Ask to move an organisation-funded booking                                  |
 | `appointments.actForOrg.cancel`       |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Cancel one, which refunds money                                             |
-| `appointments.allocate.calendarRead`  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Read a member expert's free times and set a funded booking's times          |
+| `appointments.allocate`               |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Set the times of an organisation-funded booking                             |
+| `appointments.allocate.calendarRead`  |   ✓   |     ✓      |       —       |    —    |    —    |   —    | Read a member expert's free times for allocation                            |
 | `memberContent.delete`                |   —   |     —      |       —       |    —    |    —    |   —    | Nobody. Takedowns are platform staff's                                      |
 | `appointments.unscheduled.read`       |   ✓   |     ✓      |       —       |    ✓    |    —    |   —    | Bookings paid for but not yet given a time                                  |
 
@@ -226,7 +227,7 @@ Records fall into three classes, and each has its own rule.
 
 **Act-for-org verbs** reach only 1:1 and mentorship bookings that the organisation's own money funds (`resolveOrgActor` in `lib/booking/org-actor.ts`). A webinar or class seat is refused: the booking carries the host's id, and moving it would change every attendee's seat. Each cancel or reschedule request writes an audit row in the `MEMBER` category in the same transaction (`APPOINTMENT_CANCELLED_FOR_ORG`, `APPOINTMENT_RESCHEDULE_REQUESTED_FOR_ORG`).
 
-**Allocating times** is the other write. `POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate` needs `appointments.allocate.calendarRead`, an organisation-funded 1:1 or mentorship that the expert has already approved, and no earlier allocation. It writes `APPOINTMENT_ALLOCATED_FOR_ORG`. The same key lets the operator read a member expert's calendar, and a named learner must be an active member of the same organisation before their busy times are read.
+**Allocating times** is the other write. `POST /api/organizations/[orgId]/appointments/[appointmentId]/allocate` needs `appointments.allocate`, an organisation-funded 1:1 or mentorship that the expert has already approved, no earlier allocation, and an expert who has not left. It writes `APPOINTMENT_ALLOCATED_FOR_ORG`. A second key, `appointments.allocate.calendarRead`, lets the operator read a member expert's calendar, and a named learner must be an active member of the same organisation before their busy times are read.
 
 **Owning the plan is a separate ground.** `catalog.manage` in the organisation that owns a plan lets its holder cancel any booking on it, trials and group events included, whoever paid; the learner is refunded in full (`mayCancelForOrg`). Paying for a trial on somebody else's plan gives no right over it.
 

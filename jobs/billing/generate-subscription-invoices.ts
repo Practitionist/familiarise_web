@@ -324,7 +324,7 @@ async function generateSubscriptionInvoices(
           organizationId: sub.contract.organization.id,
           invoiceNumber: result.invoiceNumber,
         });
-      } else if (result.claimed) {
+      } else if (result.claimed && result.credit) {
         generated++;
         await notifyIssuedOrgInvoice(
           getAppUrl(),
@@ -335,6 +335,7 @@ async function generateSubscriptionInvoices(
             totalPaise: result.totalPaise,
             dueDate: result.dueDate,
             orgName: sub.contract.organization.name,
+            credit: result.credit,
           },
         );
       } else {

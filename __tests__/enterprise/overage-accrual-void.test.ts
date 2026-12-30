@@ -4,8 +4,8 @@
 
 /**
  * Cancelling a LICENSE booking whose CHARGE_ORG surcharge minted a child accrual
- * per over-cap batch voids each un-invoiced child: a full reversal leg, the exact
- * mirror of its accrual journal, and nothing for the rollup to bill. Runs the real
+ * per over-cap batch voids each un-invoiced child: a full reversal leg, a journal
+ * that undoes its accrual, and nothing for the rollup to bill. Runs the real
  * reversal, ledger posting and rollup against in-memory rows.
  */
 
@@ -76,6 +76,7 @@ const PARENT = "pay-license";
 // One batch's accrual: ₹1,000 base + ₹100 surcharge, plus ₹18 GST on the surcharge.
 const SURCHARGE = 110_000;
 const GST = 1_800;
+const offKey = (id: string) => `overage-accrual-off:${id}:${SURCHARGE + GST}`;
 
 function world(invoicedChildIds: string[] = []) {
   const children = new Map<string, Child>();
@@ -121,8 +122,6 @@ function world(invoicedChildIds: string[] = []) {
       },
     ]);
   }
-  const hasReversal = (c: Child) =>
-    c.legs.some((l) => l.source === "OVERAGE_INVOICE_ACCRUAL_REVERSAL");
   const accounts = new Map<string, Entry["account"]>();
   // Three one-session batches on a one-engagement seat: two went over cap.
   const ledger = [false, true, true].map((wasOverage) => ({
@@ -164,11 +163,20 @@ function world(invoicedChildIds: string[] = []) {
     expertEarnings: { findMany: vi.fn(async () => []) },
     organizationEarnings: { findMany: vi.fn(async () => []) },
     overageEvent: {
+      count: vi.fn(async () => 0),
       findMany: vi.fn(
-        async ({ where }: { where: { chargeStatus: { in: string[] } } }) =>
+        async ({
+          where,
+        }: {
+          where: { overageBehavior: string; chargeStatus: { in: string[] } };
+        }) =>
           events
-            .filter((e) => where.chargeStatus.in.includes(e.chargeStatus))
-            .map((e) => ({ paymentId: e.paymentId })),
+            .filter(
+              (e) =>
+                where.overageBehavior === "CHARGE_ORG" &&
+                where.chargeStatus.in.includes(e.chargeStatus),
+            )
+            .map((e) => ({ id: e.id, paymentId: e.paymentId })),
       ),
       updateMany: vi.fn(
         async ({ where }: { where: { chargeStatus: { in: string[] } } }) => {
@@ -181,37 +189,19 @@ function world(invoicedChildIds: string[] = []) {
       ),
     },
     payment: {
-      findMany: vi.fn(async ({ where }: { where: { id: { in: string[] } } }) =>
-        where.id.in
-          .map((id) => children.get(id)!)
-          .filter((c) => c.billableToOrgInvoiceId !== null),
+      findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) =>
+        children.get(where.id)!,
       ),
-      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const c = children.get(where.id);
-        const ok =
-          !!c &&
-          c.paymentStatus === "SUCCEEDED" &&
-          c.billableToOrgInvoiceId === null &&
-          !hasReversal(c);
-        return { count: ok ? 1 : 0 };
-      }),
+      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => ({
+        count: children.get(where.id)?.paymentStatus === "SUCCEEDED" ? 1 : 0,
+      })),
     },
+    // An invoiced child here is on an issued invoice, never a draft.
+    organizationInvoice: { updateMany: vi.fn(async () => ({ count: 0 })) },
     paymentLeg: {
-      findUniqueOrThrow: vi.fn(
-        async ({
-          where,
-        }: {
-          where: { paymentId_source: { paymentId: string; source: string } };
-        }) => {
-          const { paymentId, source } = where.paymentId_source;
-          const leg = children
-            .get(paymentId)!
-            .legs.find((l) => l.source === source)!;
-          return leg;
-        },
-      ),
-      create: vi.fn(async ({ data }: { data: Leg & { paymentId: string } }) =>
-        children.get(data.paymentId)!.legs.push(data),
+      upsert: vi.fn(
+        async ({ create }: { create: Leg & { paymentId: string } }) =>
+          children.get(create.paymentId)!.legs.push(create),
       ),
     },
     ledgerTransaction: {
@@ -323,7 +313,7 @@ describe("a cancelled LICENSE booking's CHARGE_ORG overage accruals", () => {
           amountPaise: -(SURCHARGE + GST),
         }),
       );
-      const keys = [`overage-accrual:${id}`, `overage-accrual-voided:${id}`];
+      const keys = [`overage-accrual:${id}`, offKey(id)];
       expect(w.journals.has(keys[1])).toBe(true);
       expect(netByAccount(w.journals, keys)).toEqual({
         ORG_RECEIVABLE: 0,
@@ -354,7 +344,7 @@ describe("a cancelled LICENSE booking's CHARGE_ORG overage accruals", () => {
 
     expect(w.children.get("child-1")!.legs).toHaveLength(2);
     expect(w.children.get("child-2")!.legs).toHaveLength(1);
-    expect(w.journals.has("overage-accrual-voided:child-2")).toBe(false);
+    expect(w.journals.has(offKey("child-2"))).toBe(false);
     expect(mockRecordSystemEvent).toHaveBeenCalledTimes(1);
     expect(mockRecordSystemEvent).toHaveBeenCalledWith(
       expect.objectContaining({

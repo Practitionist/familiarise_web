@@ -11,6 +11,7 @@ import { transitionTrial } from "../../../lib/booking/transitions";
 import { isExclusionViolation } from "../../../lib/db/pg-errors";
 import {
   bookTrialInTx,
+  FreeTrialLimitError,
   TrialTimeRefusedError,
 } from "../../../lib/trials/book-trial";
 import { futureAt, seedHost, type SeededHost } from "./harness";
@@ -170,4 +171,57 @@ describe("trial buyer pick", () => {
       after.appointment?.participants.every((p) => p.status === "CONFIRMED"),
     ).toBe(true);
   });
+});
+
+it("a fourth free trial in 30 days is refused until the learner buys, and one the expert cancelled does not count", async () => {
+  const buyer = await seedBuyer();
+  const day = 24 * 3_600_000;
+  const book = async (hour: number) => {
+    const host = await seedHost();
+    await publishEveryHour(host);
+    const plan = await seedTrialPlan(host, 0);
+    return pick(host, plan, buyer, futureAt(5, hour), false);
+  };
+  const trials = [await book(6), await book(8), await book(10)];
+  // Spread over the last days, so the daily limit is not what answers.
+  for (const [i, trial] of trials.entries()) {
+    await prisma.trial.update({
+      where: { id: trial.id },
+      data: { requestedAt: new Date(Date.now() - (i + 2) * day) },
+    });
+  }
+  await expect(book(12)).rejects.toBeInstanceOf(FreeTrialLimitError);
+
+  const payment = await prisma.payment.create({
+    data: {
+      amountPaise: BigInt(50_000),
+      originalAmountPaise: BigInt(50_000),
+      paymentMethod: "CARD",
+      paymentIntent: `order_dbtier_${trials[0].id}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      userId: buyer.userId,
+      appointmentId: trials[0].appointmentId,
+      isMockPayment: true,
+      legs: { create: [{ source: "CARD", amountPaise: BigInt(50_000) }] },
+    },
+  });
+  expect((await book(12)).status).toBe("SCHEDULED");
+
+  // Without the purchase again, and with one of the four cancelled by nobody but the system.
+  await prisma.payment.update({
+    where: { id: payment.id },
+    data: { createdAt: new Date(Date.now() - 20 * day) },
+  });
+  await expect(book(14)).rejects.toBeInstanceOf(FreeTrialLimitError);
+  for (const trial of trials.slice(0, 2)) {
+    await prisma.$transaction((tx) =>
+      transitionTrial(tx, {
+        where: { id: trial.id },
+        to: "CANCELLED",
+        reason: "the expert cancelled",
+      }),
+    );
+  }
+  expect((await book(14)).status).toBe("SCHEDULED");
 });

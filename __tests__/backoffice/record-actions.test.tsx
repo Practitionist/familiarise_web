@@ -105,6 +105,18 @@ const SESSIONS = {
       lastSeenAt: "2026-12-02T04:00:00.000Z",
     },
   ],
+  companySignIn: {
+    identities: [
+      {
+        providerId: "acme-okta",
+        organizationName: "Acme",
+        linkedAt: "2026-06-01T04:00:00.000Z",
+      },
+    ],
+    lastSignInAt: "2026-12-01T04:00:00.000Z",
+    bookings: 3,
+    payments: 2,
+  },
 };
 
 interface Write {
@@ -198,6 +210,9 @@ const org = (
 const invoice = (status: OrgInvoiceRow["status"]): OrgInvoiceRow => ({
   id: "inv-1",
   invoiceNumber: "ACME/26-27/0007",
+  outstandingPaise: 1_800_000,
+  creditTaken: [],
+  creditSent: [],
   status,
   totalPaise: 1_800_000,
   currency: "INR",
@@ -254,6 +269,38 @@ interface Action {
 
 const BASE = "/api/admin/organizations/org-1";
 const ACTIONS: Action[] = [
+  {
+    name: "remove a company sign-in",
+    url: "/api/admin/users/u-1/sso-identity/unlink",
+    method: "POST",
+    schema: z.strictObject({
+      providerId: z.string(),
+      caseReference: z.string(),
+      samePerson: z.literal(true),
+      reason: opsReasonSchema,
+    }),
+    ui: signIns,
+    prepare: async () => {
+      await open("Remove company sign-in");
+      fill("Support case the owner opened", "FAM-1");
+      fill("How you checked it is the same person", "Video call");
+      const remove = dialog().getByRole("button", { name: "Remove sign-in" });
+      expect(remove).toBeDisabled();
+      pick(/^No/);
+      expect(remove).toBeDisabled();
+      expect(dialog().getByRole("alert")).toHaveTextContent(
+        "must not get into this account",
+      );
+      pick(/^Yes/);
+    },
+    submit: "Remove sign-in",
+    body: {
+      providerId: "acme-okta",
+      caseReference: "FAM-1",
+      samePerson: true,
+      reason: "Video call",
+    },
+  },
   {
     name: "sign out everywhere",
     url: "/api/admin/users/u-1/sessions/revoke",

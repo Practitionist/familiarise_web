@@ -136,3 +136,35 @@ it("counts a move of several sessions once", async () => {
   expect(w.tx.bookingStatusHistory.rows).toHaveLength(3);
   await expect(eventMovesLeft(prisma, "class")).resolves.toBe(1);
 });
+
+it("answers a retry of the same operation without undoing a later move of one session, and moves for a new operation", async () => {
+  const w = buildWorld("weekly", 2, [paidSeat("learner")]);
+  const run = (operationId: string, starts = [half(0), half(1 + 7 * 48)]) => {
+    freezeDateAt("2026-12-21T02:00:00.000Z");
+    return retimeClassSeries({
+      hosted,
+      starts,
+      actorUserId: HOST.userId,
+      viewer: VIEWER,
+      operationId,
+    });
+  };
+  const first = await run("op-1");
+  // The first run died before its answer was kept; then the host moved session 1 on its own.
+  const alone = w.occurrences.rows.find((r) => r.id === "class-session-1")!;
+  alone.startsAt = half(2);
+  alone.endsAt = half(4);
+  vi.clearAllMocks();
+  const rows = w.tx.bookingStatusHistory.rows.length;
+
+  await expect(run("op-1")).resolves.toMatchObject({ moved: first.moved });
+  expect(alone.startsAt).toEqual(half(2));
+  expect(w.tx.bookingStatusHistory.rows).toHaveLength(rows);
+  expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  expect(extendRetimeLeave).not.toHaveBeenCalled();
+  await expect(eventMovesLeft(prisma, "class")).resolves.toBe(1);
+
+  freezeDateAt("2026-12-21T03:00:00.000Z");
+  await expect(run("op-2")).resolves.toMatchObject({ moved: 2 });
+  expect(alone.startsAt).toEqual(half(0));
+});

@@ -23,7 +23,12 @@
  * the next undelivered session starts, and how much has already been consumed.
  */
 
-import { Prisma } from "@prisma/client";
+import { quotePayers } from "@/lib/payments/billing/plan-payers-read";
+import {
+  payersShare,
+  type PlanPayers,
+} from "@/lib/payments/operations/plan-payers";
+import { Prisma, type OccurrenceOutcome } from "@prisma/client";
 
 import prisma, { type Db, type Tx } from "@/lib/prisma";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
@@ -45,8 +50,10 @@ import {
   readPlanAdvancesPaise,
   readRemovedSessionsPaise,
 } from "@/lib/booking/plan-advances";
+import { parkedSessionIds } from "@/lib/booking/awaiting-decision";
 import { classOwesUntimedSession } from "@/lib/booking/class-completion";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
+import { isDelivered } from "@/lib/booking/class-series";
 import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { countedReleases } from "@/lib/booking/released-sessions";
 import {
@@ -74,6 +81,16 @@ const isOutageVoid = (s: {
   outcome: string | null;
 }): boolean =>
   s.completionStatus === "VOIDED" && s.outcome === "PLATFORM_OUTAGE";
+
+/** A plan session its expert confirmedly missed: owed in full, whatever an organisation's ladder says. */
+const isExpertAbsentVoid = (s: {
+  completionStatus: string;
+  outcome: OccurrenceOutcome | null;
+  outcomeConfirmedAt: Date | null;
+}): boolean =>
+  s.completionStatus === "VOIDED" &&
+  s.outcome === "HOST_ABSENT" &&
+  isSettleableVoidVerdict(s);
 
 /** A live session in a voided one's place (the same ordinal) makes it up. */
 const MAKE_UP_STATUSES: ReadonlySet<string> = new Set([
@@ -120,8 +137,13 @@ export type BookingRefundContext = {
    * null when the booking has no live session at all.
    */
   hoursUntilNextSession: number | null;
-  /** Sessions delivered — COMPLETED or UNVERIFIED (#1006, #1766). */
+  /** Sessions the cancel refunds nothing for: COMPLETED, UNVERIFIED, and a plan's `awaitingVerdictIds`, each once. */
   sessionsCompleted: number;
+  /**
+   * A plan's sessions the cancel leaves in place for their verdict, which refunds one that was not held: ended and
+   * not judged, or voided against someone with no confirmation yet. Empty for any other booking.
+   */
+  awaitingVerdictIds: string[];
   /** Sessions still owed to the buyer. */
   sessionsRemaining: number;
   /**
@@ -151,8 +173,12 @@ export type BookingRefundContext = {
   removedShortPaise: number;
   /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
   outageVoids: number;
-  /** Every session of the plan a platform problem voided. */
-  outageVoidIds: string[];
+  /** Who else pays for a mentorship's extra sessions; absent when its payment is the whole price. */
+  payers: PlanPayers | undefined;
+  /** A plan's sessions the expert confirmedly missed and no refund paid by name; 0 for any other booking. */
+  expertAbsentVoids: number;
+  /** Every session of the plan the cancel prices in full: each outage, and each the expert missed. */
+  fullPriceVoidIds: string[];
   /**
    * Slots of ANY status on the booking. Zero means no session was ever
    * scheduled, which is a different fact from "every session is terminal" —
@@ -242,6 +268,7 @@ export async function resolveBookingRefundContext(
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
+          organizationId: true,
           originalAmountPaise: true,
           goodwillCoveredPaise: true,
           refunds: {
@@ -327,14 +354,36 @@ export async function resolveBookingRefundContext(
   // under.
   const policy = termsFromPolicyRow(row?.cancellationPolicy ?? null);
 
+  const nowMs = Date.now();
   const slots = row?.occurrences ?? [];
+  const ended = (s: (typeof slots)[number]) =>
+    !!row?.mentorship &&
+    s.completionStatus === "SCHEDULED" &&
+    !s.isTentative &&
+    isDelivered(s, new Date(nowMs));
+  const openVoids = row?.mentorship
+    ? slots.filter(
+        (s) =>
+          s.completionStatus === "VOIDED" &&
+          s.seatsSettledAt === null &&
+          !isSettleableVoidVerdict(s),
+      )
+    : [];
+  const awaitingVerdict = [...slots.filter(ended), ...openVoids];
+  // Parked for a person: counted as completed already, so it is only named as waiting.
+  const parkedIds =
+    row?.mentorship && slots.some((s) => s.completionStatus === "UNVERIFIED")
+      ? [...(await parkedSessionIds(db, [row.id]))]
+      : [];
   const liveSlots = slots
-    .filter((s) =>
-      (LIVE_SLOT_STATUSES as readonly string[]).includes(s.completionStatus),
+    .filter(
+      (s) =>
+        (LIVE_SLOT_STATUSES as readonly string[]).includes(
+          s.completionStatus,
+        ) && !ended(s),
     )
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 
-  const nowMs = Date.now();
   // A session that already ended but is not swept yet is not outstanding.
   const outstanding = liveSlots.filter(
     (s) => s.completionStatus === "RESCHEDULED" || s.endsAt.getTime() > nowMs,
@@ -370,7 +419,7 @@ export async function resolveBookingRefundContext(
   const scheduledStarts: ScheduledStart[] = slots
     .filter((s) =>
       s.completionStatus === "SCHEDULED"
-        ? !s.isTentative
+        ? !s.isTentative && !ended(s)
         : s.completionStatus === "RESCHEDULED",
     )
     .map((s) => ({
@@ -384,11 +433,16 @@ export async function resolveBookingRefundContext(
     }))
     .sort((a, b) => a.noticeAt - b.noticeAt);
 
-  const sessionsCompleted = slots.filter(isCompletedOccurrence).length;
+  const sessionsCompleted =
+    slots.filter(isCompletedOccurrence).length + awaitingVerdict.length;
   const alreadyRefundedPaise =
     row?.mentorship && payment
       ? await readPlanAdvancesPaise(db, payment.id)
       : 0;
+  const payers =
+    row?.mentorship && payment?.organizationId
+      ? await quotePayers(db, payment.id)
+      : undefined;
   const sessionsTotal = row?.mentorship
     ? sessionsTotalOf(row.mentorship)
     : null;
@@ -402,10 +456,11 @@ export async function resolveBookingRefundContext(
       ? Math.max(
           0,
           sessionShareOf(
-            Number(payment.amountPaise),
+            payers?.salePaise ?? Number(payment.amountPaise),
             sessionsRefunded,
             sessionsTotal ?? 0,
-          ) -
+          ) +
+            payersShare(payers?.charges ?? [], []).settledPaise -
             (await readRemovedSessionsPaise(db, payment.id)) -
             Number(payment.goodwillCoveredPaise),
         )
@@ -416,7 +471,11 @@ export async function resolveBookingRefundContext(
   const windowState = cancelWindowState(slots, new Date(nowMs), {
     hasUnscheduledEntitlement:
       schedulable !== null &&
-      schedulable - sessionsCompleted - scheduledStarts.length > 0,
+      // A void still waiting for its confirmation may yet be owed, so the plan is not delivered.
+      schedulable -
+        (sessionsCompleted - openVoids.length) -
+        scheduledStarts.length >
+        0,
   });
 
   // The day-14 sweep's own reading of a void: made up by a live session in its place, else owed.
@@ -425,14 +484,18 @@ export async function resolveBookingRefundContext(
       .filter((s) => MAKE_UP_STATUSES.has(s.completionStatus))
       .map((s) => s.ordinal),
   );
-  const outageVoidIds = row?.mentorship
-    ? slots.filter(isOutageVoid).map((s) => s.id)
-    : [];
+  const idsOf = (is: (s: (typeof slots)[number]) => boolean) =>
+    row?.mentorship ? slots.filter(is).map((s) => s.id) : [];
+  const outageVoidIds = idsOf(isOutageVoid);
+  const absentVoidIds = idsOf(isExpertAbsentVoid);
+  const fullPriceVoidIds = [...outageVoidIds, ...absentVoidIds];
   // With nothing taken off the plan, no refund paid one of them by name.
   const refundedByName =
     payment && sessionsRefunded > 0
-      ? await outagesRefundedByName(db, payment.id, outageVoidIds)
+      ? await outagesRefundedByName(db, payment.id, fullPriceVoidIds)
       : new Set<string>();
+  const notByName = (ids: string[]) =>
+    ids.filter((id) => !refundedByName.has(id)).length;
   const unsettledVoidIds = row?.mentorship
     ? []
     : slots
@@ -450,6 +513,7 @@ export async function resolveBookingRefundContext(
     policy,
     hoursUntilNextSession,
     sessionsCompleted,
+    awaitingVerdictIds: [...awaitingVerdict.map((s) => s.id), ...parkedIds],
     sessionsRemaining: liveSlots.length,
     slotsTotal: slots.length,
     confirmedSlotsTotal: slots.filter((s) => !s.isTentative).length,
@@ -458,9 +522,11 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    payers,
     removedShortPaise,
-    outageVoids: outageVoidIds.length - refundedByName.size,
-    outageVoidIds,
+    outageVoids: notByName(outageVoidIds),
+    expertAbsentVoids: notByName(absentVoidIds),
+    fullPriceVoidIds,
     windowState,
     unsettledVoidIds,
   };

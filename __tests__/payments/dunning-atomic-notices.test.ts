@@ -14,6 +14,9 @@ let mockOutbox: Row[] = vi.hoisted(() => []);
 let mockPending: Row[] = vi.hoisted(() => []);
 const mockTx = vi.hoisted(() => ({
   organizationInvoice: { updateMany: vi.fn() },
+  // The bank took no payment back.
+  dispute: { count: vi.fn(async () => 0) },
+  ledgerTransaction: { count: vi.fn(async () => 0) },
   orgAuditLog: {
     create: vi.fn(async function () {
       return {};
@@ -80,9 +83,11 @@ vi.mock("@/lib/payments/core/razorpay", () => ({
     return { kind: "empty" };
   }),
 }));
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  invoiceOutstandingPaise: vi.fn(async () => 100_000),
+}));
 vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
   applyOrgInvoiceCapture: vi.fn(),
-  invoiceOutstandingPaise: vi.fn(async () => 100_000),
 }));
 vi.mock("@/lib/novu/org-workflows", () => ({
   notifyOrgInvoiceOverdue: (

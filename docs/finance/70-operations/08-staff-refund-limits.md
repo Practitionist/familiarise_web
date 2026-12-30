@@ -3,7 +3,7 @@ title: Staff refund limits
 type: reference
 audience: engineers who add or change a door that refunds
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-29
 ---
 
 # Staff refund limits
@@ -30,8 +30,10 @@ The doors, and what each one counts:
 
 - A consultation whose expert was absent: the whole balance, sent at once. Any other void of a consultation or webinar: each paid seat's whole balance, which the 14-day job sends if no make-up comes.
 - A class session: each live seat's share of it (`sessionOutstandingPaise`), and for a platform outage the share of each seat released after it.
-- A mentorship session: what the plan's end would refund for it (`planEndMarker`), less what was already given back towards it. It moves no money while the plan runs, but goes back at the end if it is not taken again, so it counts now. A plan paid in credit counts its whole credit when nothing of it is left standing.
-- Nothing for what the job leaves to a person: a seat still on hold, one paid in credit in a class or webinar, part of a plan paid in credit, or a paid trial. Nothing either for a session made up already, or a void whose refund an earlier decision started.
+- A mentorship session: what the plan's end would refund for it (`planEndMarker`), less what was already given back towards it. It moves no money while the plan runs, but goes back at the end if it is not taken again, so it counts now. A plan paid in credit counts its whole credit when nothing of it is left standing. A void on a plan the learner has cancelled, ruled an outage or an expert's absence, counts only what the cancel left of its share, as the ruling sends it (`lateOutagePaise`): ₹750 when a ₹1,500 session came back at half.
+- Nothing for what the job leaves to a person: a seat still on hold, one paid in credit in a class or webinar, part of a plan paid in credit, or a paid trial its expert did not miss. Nothing either for a session made up already, or a void whose refund an earlier decision started.
+
+**A correction of who lost a session** counts too ([decided](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) by the owner on 29 December 2026). The refund has already run, so the decision moves the expert's or organisation's pay instead, and `sessionLimitCharges` adds that pay in either direction. It is judged against ₹5,000 by itself, with only what the same decision refunds, because nearly every correction follows a refund of the same session. The limit looks at the pay that moves, not at the session's price. For example, a correction moving ₹6,000 of pay needs an admin; one moving ₹4,000 passes and takes ₹4,000 of their ₹30,000. Pay the bank returned moves nothing and counts nothing. Changing the same session again adds to the 24-hour total only what is above their largest earlier decision on it: ₹4,000 and then ₹4,000 back counts ₹4,000.
 
 ## What is already committed on a payment
 
@@ -40,6 +42,22 @@ Every door asks one reader (`readCommittedRefunds` in the same file): live refun
 One session is refunded once, so all of a member's decisions on it count as one, at the largest figure: repeating a decision, or changing a cut-short session to expert absent, adds nothing. Turning a void back to held does not give the room back. The refusal comes before anything is written: no outcome, no booking change and no notice. `GET /api/admin/sessions/[occurrenceId]/refund?decision=…` gives the dialogs the amount and the refusal beforehand.
 
 A credit restoration counts at its credit value. A credit-funded payment (one paid with referral credit and no card money) has no cash to refund, so a refund of it restores the credit instead. For the per-payment limit and the rolling limit, the remedy is counted at the credit still in use on that payment (`remedyValuePaise` in `lib/support/case-actions.ts`, using `creditStillUsedPaise`), not at the cash amount, which is nothing on a payment that carried no card money. For example, a staff approval that restores ₹6,000 (600,000 paise) of referral credit is over the ₹5,000 per-payment limit and answers `ADMIN_REQUIRED`.
+
+## A member's own payment for a session past the limit
+
+A refund of a booking that a sponsor organisation (it pays for its members) pays for can also give money back on the card of a member who paid for a session past the limit. That is a payment of its own, so every door above judges it by itself (`chargesWithMembers`): what it already gave back, what is owed on it, and the new part. The sponsor's payment keeps its own count. The rolling limit takes both amounts.
+
+| A staff member                                                  | Sponsor gets | Member gets | Answer           |
+| --------------------------------------------------------------- | ------------ | ----------- | ---------------- |
+| takes one unheld session off a mentorship                       | ₹540.00      | ₹3,354.00   | Sent             |
+| takes two off, both past the limit and on one member payment    | ₹1,080.00    | ₹6,708.00   | `ADMIN_REQUIRED` |
+| rules one missed, after ₹1,677.00 went back on the same payment | ₹540.00      | ₹3,354.00   | `ADMIN_REQUIRED` |
+
+In the last row ₹1,677.00 and ₹3,354.00 come to ₹5,031.00. The refund review dialog names the member's part and says why it cannot be sent. The approval confirms that part too: once the member's figure moved it answers `PREVIEW_CHANGED`, and the count takes what the approval accepted.
+
+## The price is checked again before it is written
+
+An admin takes neither lock below, so the money can change after a staff decision is priced. Set outcome and the class-session cancel read the price again in their own transaction, before anything is written, and answer 409 `DECISION_PRICE_CHANGED` when it is not exactly what the limit judged, more or less. Nothing changes and the reservation is cleared. For example, a session stands as cut short and staff set cut short again, which moves nothing. Before it saves, an admin rules a platform problem, so the same click would now move ₹6,000 back: it is refused, and staff see the session as it is now.
 
 ## Two locks, from the check to the stored decision
 
@@ -61,7 +79,7 @@ An admin is not capped, and may execute a remedy they recommended themselves. Fo
 - `lib/backoffice/session-refund-charges.ts`: what a session decision can refund, and what is committed on a payment.
 - `lib/backoffice/session-refund-limit.ts`, `staff-refund-reservation.ts` and `seat-removal-limit.ts`: the lock, the check and the reservation around each door.
 - `lib/booking/platform-cancel.ts`: what a platform cancel gives back, per payment.
-- Tests: `__tests__/db/backoffice/staff-session-refund-limit.db.test.ts`, `__tests__/db/backoffice/staff-platform-cancel-limit.db.test.ts`, `__tests__/db/backoffice/staff-refund-one-payment.db.test.ts`, `__tests__/db/booking/staff-seat-removal-limit.db.test.ts`, `__tests__/backoffice/support-money-doors.test.ts`.
+- Tests: `__tests__/db/enterprise/member-part-staff-limit.db.test.ts`, `__tests__/db/backoffice/staff-session-refund-limit.db.test.ts`, `__tests__/db/backoffice/staff-platform-cancel-limit.db.test.ts`, `__tests__/db/backoffice/staff-refund-one-payment.db.test.ts`, `__tests__/db/booking/staff-seat-removal-limit.db.test.ts`, `__tests__/backoffice/support-money-doors.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

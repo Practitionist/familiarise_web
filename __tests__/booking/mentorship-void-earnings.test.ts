@@ -23,6 +23,7 @@ import { EARNINGS_HOLDING_MISS, UNSETTLED_MISS } from "@/lib/booking/misses";
 import { RELEASABLE_PAYMENT } from "@/scripts/earnings/release-earnings";
 import { setSessionOutcome } from "@/lib/backoffice/session-outcomes";
 import type { Tx } from "@/lib/prisma";
+import { memTable, type Row } from "../fixtures/mem-db";
 
 describe("mentorship misses do not hold earnings", () => {
   it("the earnings-holding miss is an unsettled miss off a mentorship", () => {
@@ -59,12 +60,20 @@ describe("mentorship misses do not hold earnings", () => {
 
 describe("ops overturn to VOIDED on a plan", () => {
   const NOW = new Date("2026-06-01T00:00:00Z");
-  const unstamp = vi.fn(async function (_args: unknown) {
-    return { count: 1 };
+  const share = (id: string, cycleOrdinal: number | null): Row => ({
+    id,
+    paymentId: "pay-1",
+    expertProfileId: "cp-1",
+    cycleOrdinal,
+    status: "PENDING",
+    preHoldStatus: null,
+    holdUntilAt: new Date("2026-07-01T00:00:00Z"),
+    refundedSharePaise: 0,
+    payout: null,
+    orgPayout: null,
   });
-  const unstampOrg = vi.fn(async function (_args: unknown) {
-    return { count: 1 };
-  });
+  const weeks = [share("w0", 0), share("w1", 1)];
+  const org = [share("o0", null)];
   // 4 sessions at 1 a week: the void leaves the second cycle undelivered.
   const session = (completionStatus: string, day: number) => ({
     startsAt: new Date(Date.UTC(2026, 4, day, 10)),
@@ -101,14 +110,15 @@ describe("ops overturn to VOIDED on a plan", () => {
       },
       // One tenured payee, so the re-dated tranche takes no new-expert days.
       expertEarnings: {
-        updateMany: unstamp,
-        findMany: async () => [{ expertProfileId: "cp-1" }],
+        ...memTable(weeks),
         findFirst: async () => ({ createdAt: new Date("2020-01-01") }),
         aggregate: async () => ({
           _sum: { expertSharePaise: 9e9, refundedSharePaise: 0 },
         }),
       },
-      organizationEarnings: { updateMany: unstampOrg },
+      organizationEarnings: memTable(org),
+      // No refund left pay with its payee.
+      ledgerTransaction: memTable([]),
       appointmentOccurrence: {
         findUnique: async () => ({
           id: "occ-1",
@@ -153,24 +163,10 @@ describe("ops overturn to VOIDED on a plan", () => {
       actorUserId: "ops-1",
       now: NOW,
     });
-    expect(unstamp).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        paymentId: { in: ["pay-1"] },
-        cycleOrdinal: { gt: 0 },
-        holdUntilAt: { not: null },
-      }),
-      data: { holdUntilAt: null },
-    });
-    expect(unstamp).toHaveBeenCalledWith({
-      where: expect.objectContaining({ cycleOrdinal: { in: [0] } }),
-      data: { holdUntilAt: new Date(Date.UTC(2026, 4, 8, 11)) },
-    });
-    expect(unstampOrg).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        paymentId: { in: ["pay-1"] },
-        holdUntilAt: { not: null },
-      }),
-      data: { holdUntilAt: null },
-    });
+    expect(weeks.map((r) => r.holdUntilAt)).toEqual([
+      new Date(Date.UTC(2026, 4, 8, 11)),
+      null,
+    ]);
+    expect(org[0].holdUntilAt).toBeNull();
   });
 });

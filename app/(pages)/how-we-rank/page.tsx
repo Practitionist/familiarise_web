@@ -6,6 +6,7 @@ import { POLICY_DATES } from "../constants";
 import { PolicyPage } from "../_policy/PolicyPage";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/how-we-rank" },
   title: `How We Rank Experts & Programs | ${COMPANY_INFO.name}`,
   description:
     "The plain-language parameters behind every sort and ranked row on Familiarise, in order of importance, and our commitment that placement is never paid for.",

@@ -15,7 +15,12 @@ import {
   invoiceIssuedKey,
   postInvoiceVoidedJournal,
 } from "./org-invoice-journal";
-import { lockPayableInvoice } from "./org-invoice-settlement";
+import { readCreditUses } from "./invoice-balance";
+import { releaseInvoiceCredit } from "./invoice-credit";
+import {
+  lockPayableInvoice,
+  type SettledOrgInvoice,
+} from "./org-invoice-settlement";
 import { INVOICE_VOID_MODE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { releaseInvoiceBookings } from "./invoice-bookings-release";
@@ -37,6 +42,24 @@ export interface VoidedOrgInvoice {
   irnCorrectedByCreditNote: boolean;
 }
 
+export interface OrgInvoiceVoid {
+  voided: VoidedOrgInvoice;
+  /** Invoices due again that the freed credit paid; their notices are attempted after commit. */
+  settled: SettledOrgInvoice[];
+}
+
+/** Voided, an invoice could no longer collect credit it lent to a later one or that went back by bank transfer. */
+async function assertCreditUnused(tx: Tx, invoiceId: string): Promise<void> {
+  const { given, sent } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
+  if (given.length + sent.length === 0) return;
+  throw new OpsRefusal(
+    "INVOICE_CREDIT_USED_ELSEWHERE",
+    given.length > 0
+      ? `Credit from this invoice already paid part of invoice ${given.map((use) => use.invoiceNumber).join(", ")}, so it can't be cancelled.`
+      : "Credit from this invoice was already sent back by bank transfer, so it can't be cancelled.",
+  );
+}
+
 export async function voidOrgInvoice(
   tx: Tx,
   args: {
@@ -46,7 +69,7 @@ export async function voidOrgInvoice(
     reason: string;
     actorOrgMembershipId: string;
   },
-): Promise<VoidedOrgInvoice> {
+): Promise<OrgInvoiceVoid> {
   const { organizationId, invoiceId, mode } = args;
   const invoice = await tx.organizationInvoice.findFirst({
     where: { id: invoiceId, organizationId },
@@ -86,16 +109,18 @@ export async function voidOrgInvoice(
       "This invoice changed state; reload and try again.",
     );
   }
-  const receipts = await tx.organizationInvoiceReceipt.count({
+  const receipts = await tx.organizationInvoiceReceipt.findMany({
     where: { invoiceId },
+    select: { amountPaise: true, returnedPaise: true },
   });
-  // Received money would be stranded by a void; it goes back through a refund.
-  if (receipts > 0) {
+  // Received money would be stranded by a void; it goes back through a refund, or the bank already took it back.
+  if (receipts.some((r) => r.amountPaise > r.returnedPaise)) {
     throw new OpsRefusal(
       "INVOICE_PART_PAID_USE_REFUND",
       "This invoice has recorded payments; refund them before voiding it.",
     );
   }
+  await assertCreditUnused(tx, invoiceId);
   const billsBookings = invoice._count.billedPayments > 0;
   if (mode === "REBILL" && !billsBookings) {
     throw new OpsRefusal(
@@ -122,6 +147,8 @@ export async function voidOrgInvoice(
       details: { invoiceId, from: invoice.status, to: "VOID", mode },
     },
   });
+
+  const settled = await releaseInvoiceCredit(tx, invoiceId);
 
   // What the invoice still carries once earlier credit notes are netted.
   const receivablePaise = await remainingOrgInvoiceCreditPaise(tx, invoice);
@@ -159,11 +186,14 @@ export async function voidOrgInvoice(
   }
 
   return {
-    invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
-    creditNoteId: minted.creditNoteId,
-    rebilledPaymentCount,
-    receivableWrittenOffPaise,
-    irnCorrectedByCreditNote: invoice.irn !== null,
+    voided: {
+      invoiceId,
+      invoiceNumber: invoice.invoiceNumber,
+      creditNoteId: minted.creditNoteId,
+      rebilledPaymentCount,
+      receivableWrittenOffPaise,
+      irnCorrectedByCreditNote: invoice.irn !== null,
+    },
+    settled,
   };
 }
