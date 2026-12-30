@@ -85,6 +85,15 @@ function OverdueInvoices({
   );
 }
 
+function unusedCreditWords(org: OrgDetail): string {
+  const next =
+    org.status !== "DEACTIVATED" &&
+    isInvoiced(org.billingAccount?.fundingSource)
+      ? "used on their next invoice"
+      : "to send back once their open invoices are paid from it (Refunds, Needs you)";
+  return `${formatCurrencyAmount(org.unusedCreditPaise, "INR")}, ${next}`;
+}
+
 /**
  * The organisation at a glance: verification with the lifecycle actions, what
  * it is, billing with its overdue invoices, and its SSO providers.
@@ -204,12 +213,7 @@ export function OrgOverviewTab({
               ? [
                   {
                     label: "Unused credit",
-                    value: `${formatCurrencyAmount(org.unusedCreditPaise, "INR")}, ${
-                      org.status !== "DEACTIVATED" &&
-                      isInvoiced(org.billingAccount?.fundingSource)
-                        ? "used on their next invoice"
-                        : "to send back once their open invoices are paid from it (Refunds, Needs you)"
-                    }`,
+                    value: unusedCreditWords(org),
                   },
                 ]
               : []),

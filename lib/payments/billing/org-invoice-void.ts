@@ -48,6 +48,18 @@ export interface OrgInvoiceVoid {
   settled: SettledOrgInvoice[];
 }
 
+/** Voided, an invoice could no longer collect credit it lent to a later one or that went back by bank transfer. */
+async function assertCreditUnused(tx: Tx, invoiceId: string): Promise<void> {
+  const { given, sent } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
+  if (given.length + sent.length === 0) return;
+  throw new OpsRefusal(
+    "INVOICE_CREDIT_USED_ELSEWHERE",
+    given.length > 0
+      ? `Credit from this invoice already paid part of invoice ${given.map((use) => use.invoiceNumber).join(", ")}, so it can't be cancelled.`
+      : "Credit from this invoice was already sent back by bank transfer, so it can't be cancelled.",
+  );
+}
+
 export async function voidOrgInvoice(
   tx: Tx,
   args: {
@@ -108,16 +120,7 @@ export async function voidOrgInvoice(
       "This invoice has recorded payments; refund them before voiding it.",
     );
   }
-  // Voided, it could no longer collect the credit it lent; the later invoice stands on that credit.
-  const { given, sent } = (await readCreditUses(tx, [invoiceId]))(invoiceId);
-  if (given.length + sent.length > 0) {
-    throw new OpsRefusal(
-      "INVOICE_CREDIT_USED_ELSEWHERE",
-      given.length > 0
-        ? `Credit from this invoice already paid part of invoice ${given.map((use) => use.invoiceNumber).join(", ")}, so it can't be cancelled.`
-        : "Credit from this invoice was already sent back by bank transfer, so it can't be cancelled.",
-    );
-  }
+  await assertCreditUnused(tx, invoiceId);
   const billsBookings = invoice._count.billedPayments > 0;
   if (mode === "REBILL" && !billsBookings) {
     throw new OpsRefusal(
