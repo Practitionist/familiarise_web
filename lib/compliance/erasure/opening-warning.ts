@@ -1,0 +1,92 @@
+import { HELD_PRE_LAUNCH } from "@/lib/email/held";
+import { findSuppressed, normaliseEmail } from "@/lib/email/suppression";
+import type { PrismaLike } from "@/lib/prisma";
+import { ERASURE_RECEIVED_EMAIL } from "./notices";
+
+/** What became of the mail that tells an account's owner about an erasure request they did not make themselves. */
+export type OpeningWarning =
+  | { state: "sent"; sentAt: Date }
+  | { state: "waiting" }
+  /** Refused, given up or reported undelivered; `why` is a sentence for an admin. */
+  | { state: "undelivered"; why: string }
+  /** The mail's row is gone: sent ones are deleted after 30 days. */
+  | { state: "unrecorded" };
+
+/** Resend's reports that a message it took did not reach the reader, or was marked as spam. */
+const NOT_DELIVERED = [
+  "email.bounced",
+  "email.complained",
+  "email.suppressed",
+  "email.failed",
+];
+
+/** The warning of each request, by request id; a request with no such mail is `unrecorded`. */
+export async function readOpeningWarnings(
+  db: Pick<PrismaLike, "emailOutbox" | "emailEvent" | "emailSuppression">,
+  requestIds: string[],
+): Promise<Map<string, OpeningWarning>> {
+  const warnings = new Map<string, OpeningWarning>(
+    requestIds.map((id) => [id, { state: "unrecorded" }]),
+  );
+  if (requestIds.length === 0) return warnings;
+  const mails = await db.emailOutbox.findMany({
+    where: {
+      entityRef: { in: requestIds.map((id) => `erasure:${id}`) },
+      emailType: ERASURE_RECEIVED_EMAIL,
+    },
+    select: {
+      entityRef: true,
+      status: true,
+      sentAt: true,
+      resendId: true,
+      recipient: true,
+      lastError: true,
+    },
+  });
+  const sent = mails.filter((mail) => mail.status === "SENT");
+  const reports = await db.emailEvent.findMany({
+    where: {
+      resendId: { in: sent.flatMap(({ resendId }) => resendId ?? []) },
+      type: { in: NOT_DELIVERED },
+    },
+    select: { resendId: true },
+  });
+  const reported = new Set(reports.map(({ resendId }) => resendId));
+  const suppressed = await findSuppressed(
+    sent.map(({ recipient }) => recipient),
+    db,
+  );
+  for (const mail of mails) {
+    const id = mail.entityRef?.slice("erasure:".length) ?? "";
+    if (mail.status === "SENT" && mail.sentAt) {
+      const bounced =
+        (mail.resendId !== null && reported.has(mail.resendId)) ||
+        suppressed.has(normaliseEmail(mail.recipient));
+      warnings.set(
+        id,
+        bounced
+          ? {
+              state: "undelivered",
+              why: "it bounced or was reported as spam",
+            }
+          : { state: "sent", sentAt: mail.sentAt },
+      );
+    } else if (mail.status === "DEAD_LETTER" || mail.status === "FAILED") {
+      warnings.set(id, {
+        state: "undelivered",
+        why: whyNotSent(mail.lastError),
+      });
+    } else {
+      warnings.set(id, { state: "waiting" });
+    }
+  }
+  return warnings;
+}
+
+function whyNotSent(lastError: string | null): string {
+  if (lastError === HELD_PRE_LAUNCH) return "email was on hold";
+  if (lastError?.startsWith("suppressed:")) {
+    return "we may not write to this address, because earlier mail bounced or was reported as spam";
+  }
+  return "it could not be sent";
+}

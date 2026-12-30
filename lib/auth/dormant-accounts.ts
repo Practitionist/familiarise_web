@@ -24,12 +24,20 @@ import {
   moneyInFlightForUser,
   scrubUser,
 } from "@/lib/compliance/erasure/scrub-user";
-import { createKeepLinkTx } from "@/lib/compliance/locked-out-rights";
+import {
+  readOpeningWarnings,
+  type OpeningWarning,
+} from "@/lib/compliance/erasure/opening-warning";
+import {
+  createKeepLinkTx,
+  moveErasureWaitTx,
+} from "@/lib/compliance/locked-out-rights";
 import type { RunReport } from "@/lib/email/send-report";
 import prisma, { type Tx } from "@/lib/prisma";
 
 const DAY_MS = 24 * 3_600_000;
 const BLOCKED_RETRY_DAYS = 7;
+const FOLLOWED_PER_RUN = 200;
 
 const daysAfter = (now: Date, days: number) =>
   new Date(now.getTime() + days * DAY_MS);
@@ -69,8 +77,11 @@ export function dormantAccountWhere(
         ...(ownRequestId ? { id: { not: ownRequestId } } : {}),
         OR: [
           { status: { in: OPEN_ERASURE_STATUSES } },
-          // They said they want to keep it.
-          { status: "WITHDRAWN", completedAt: { gte: since } },
+          // They want to keep it, an admin refused it, or no warning reached them.
+          {
+            status: { in: ["WITHDRAWN", "REJECTED"] },
+            completedAt: { gte: since },
+          },
         ],
       },
     },
@@ -172,19 +183,72 @@ async function postpone(
   });
 }
 
-/** Closes a request whose account no longer fits the rule, for example after a sign-in. */
-async function drop(requestId: string, now: Date): Promise<void> {
+/** Closes a request without an erasure and keeps the reason for an admin. The account is left alone for 12 months. */
+async function drop(
+  requestId: string,
+  now: Date,
+  notes: string,
+): Promise<void> {
   await prisma.$transaction(async (tx) => {
     const { count } = await tx.erasureRequest.updateMany({
       where: { id: requestId, status: { in: OPEN_ERASURE_STATUSES } },
       data: {
         status: "WITHDRAWN",
         completedAt: now,
-        notes: "The account is in use or has something that must stay",
+        notes,
       },
     });
     if (count > 0) await clearOpeningNoticeTx(tx, requestId);
   });
+}
+
+const warningEnds = (warning: OpeningWarning, now: Date): Date =>
+  daysAfter(
+    warning.state === "sent" ? warning.sentAt : now,
+    DORMANT_NOTICE_DAYS,
+  );
+
+/** Starts the 14 days when the mail was really sent, and closes a request whose mail reached nobody. */
+async function followWarnings(now: Date): Promise<void> {
+  const requests = await prisma.erasureRequest.findMany({
+    where: { status: "PENDING", openedByCleanUp: true, userId: { not: null } },
+    orderBy: [{ processAfter: "asc" }, { id: "asc" }],
+    take: FOLLOWED_PER_RUN,
+    select: { id: true, userId: true, processAfter: true },
+  });
+  const warnings = await readOpeningWarnings(
+    prisma,
+    requests.map(({ id }) => id),
+  );
+  for (const { id, userId, processAfter } of requests) {
+    const warning = warnings.get(id);
+    if (!warning || !userId || !processAfter) continue;
+    if (warning.state === "undelivered" || warning.state === "unrecorded") {
+      const why =
+        warning.state === "undelivered"
+          ? warning.why
+          : "we have no record that it was sent";
+      await drop(id, now, `Not erased: the warning reached nobody, ${why}`);
+      continue;
+    }
+    // Never earlier: a request put off for another reason keeps its later date.
+    const ends = warningEnds(warning, now);
+    if (ends > processAfter) {
+      await prisma.$transaction((tx) =>
+        moveErasureWaitTx(tx, { id, userId }, ends),
+      );
+    }
+  }
+}
+
+/** Judged again in the erasure's transaction: a bounce may have arrived since. */
+async function warnedInTime(
+  tx: Tx,
+  requestId: string,
+  now: Date,
+): Promise<boolean> {
+  const warning = (await readOpeningWarnings(tx, [requestId])).get(requestId);
+  return warning?.state === "sent" && warningEnds(warning, now) <= now;
 }
 
 /**
@@ -194,6 +258,7 @@ async function drop(requestId: string, now: Date): Promise<void> {
 export async function eraseDueDormantAccount(
   now: Date,
 ): Promise<{ erased: number; failure: string | null }> {
+  await followWarnings(now);
   const due = await prisma.erasureRequest.findFirst({
     where: {
       status: "PENDING",
@@ -214,6 +279,7 @@ export async function eraseDueDormantAccount(
     const result = await scrubUser(prisma, request.userId, {
       requestId: request.id,
       onlyIf: async (tx) =>
+        (await warnedInTime(tx, request.id, now)) &&
         (await stillDormant(tx, request.userId, now, request.id)) !== null,
     });
     // A step a vendor still owes leaves the request to the retry sweep.
@@ -223,7 +289,11 @@ export async function eraseDueDormantAccount(
     return { erased: 1, failure: null };
   } catch (error) {
     if (error instanceof ErasureNoLongerAppliesError) {
-      await drop(request.id, now);
+      await drop(
+        request.id,
+        now,
+        "Not erased: the account is in use, has something that must stay, or its warning bounced",
+      );
       return { erased: 0, failure: null };
     }
     if (error instanceof ErasureRequestClosedError) {

@@ -129,6 +129,7 @@ import {
   requestEmailChangeUndo,
   undoEmailChange,
 } from "../../lib/auth/email-change";
+import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
 import { forwardedRequest } from "../mobile/harness";
@@ -813,6 +814,13 @@ describe("Google", () => {
         data: { idToken: "left-behind" },
       });
     }
+    // One an older release left behind goes in the daily clean-up.
+    await cleanupAuthTokens();
+    expect(
+      await prisma.account.count({
+        where: { ...google, idToken: { not: null } },
+      }),
+    ).toBe(0);
   });
 
   it("refuses a nonce that is not the token's, and a token signed by somebody else", async () => {

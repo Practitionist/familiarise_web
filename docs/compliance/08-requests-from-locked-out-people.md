@@ -59,6 +59,10 @@ The wait protects against a wrong check: the real owner hears about it at the ad
 
 The link in that email works without a sign-in, because its reader may be locked out. Opening the page changes nothing; the person has to press the button. A mail scanner that opens every link therefore stops nothing and uses nothing up. The secret is in the part of the address after `#`, which browsers never send to a server.
 
+### When the warning does not arrive
+
+The 7 days stand, because we checked who is asking. The request then says "Warning not delivered" or "not sent yet" with the reason, in the list and again before **Erase**. Check the person once more before you go on.
+
 ### When the account's address changes
 
 - **The export link ends.** It opens the file only while the account still has the address we sent it to, so a mailbox the person has left gives nobody the data.

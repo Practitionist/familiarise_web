@@ -41,6 +41,8 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
           reason: null,
           processAfter: null,
           openedFor: null,
+          warning: null,
+          notes: null,
           owedSteps: ["STORAGE (PENDING): Stored files deleted"],
           selfService: false,
           user: { id: "u1", name: null, email: "u1@example.invalid" },

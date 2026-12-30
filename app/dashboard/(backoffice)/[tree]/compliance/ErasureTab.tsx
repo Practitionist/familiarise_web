@@ -48,6 +48,17 @@ export const erasureSchema = z.object({
   processAfter: z.string().nullable(),
   /** By support for a person who cannot sign in, or by the clean-up of unused accounts. */
   openedFor: z.enum(["locked-out", "unused"]).nullable(),
+  /** Whether the mail that tells the account's owner arrived; null when they asked themselves. */
+  warning: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("sent") }),
+      z.object({ state: z.literal("waiting") }),
+      z.object({ state: z.literal("undelivered"), why: z.string() }),
+      z.object({ state: z.literal("unrecorded") }),
+    ])
+    .nullable(),
+  /** Why the clean-up closed a request, or could not carry it out yet. */
+  notes: z.string().nullable(),
   /** Why an open request is still open, one line per step. */
   owedSteps: z.array(z.string()),
   /** The account holder deleted their own account; nothing waits on an admin. */
@@ -231,7 +242,12 @@ function ErasureActions({
             }
             title={`Erase ${user.email}?`}
             description="Refused while money is still moving for them or they still have a live booking."
-            warning="This can't be undone. They are signed out and can't sign in again."
+            warning={[
+              notWarned(erasure),
+              "This can't be undone. They are signed out and can't sign in again.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
             confirmLabel="Erase"
             tone="destructive"
             {...asksFor}
@@ -263,6 +279,20 @@ function ErasureActions({
       )}
     </>
   );
+}
+
+/** What an admin must know before erasing when the account's owner may not have been told; null when they were. */
+function notWarned({ warning }: Erasure): string | null {
+  switch (warning?.state) {
+    case "undelivered":
+      return `Warning not delivered: ${warning.why}. The account's owner may not know about this request.`;
+    case "waiting":
+      return "Warning not sent yet. The account's owner may not know about this request.";
+    case "unrecorded":
+      return "We no longer have a record that the warning was sent.";
+    default:
+      return null;
+  }
 }
 
 /** When we want an open request settled; our own target, so the row never calls it a deadline. */
@@ -311,9 +341,13 @@ function ErasureRow({
           {erasure.reason && <span className="block">“{erasure.reason}”</span>}
           {erasure.status === "WITHDRAWN" && erasure.completedAt && (
             <span className="block">
-              Taken back by the account holder{" "}
+              {erasure.notes ? "Closed" : "Taken back by the account holder"}{" "}
               <OperatorTime value={erasure.completedAt} />
+              {erasure.notes && <>. {erasure.notes}</>}
             </span>
+          )}
+          {open && notWarned(erasure) && (
+            <span className="block font-medium">{notWarned(erasure)}</span>
           )}
           {open && erasure.processAfter && (
             <span className="block">

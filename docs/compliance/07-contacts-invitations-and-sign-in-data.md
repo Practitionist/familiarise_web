@@ -18,7 +18,7 @@ This page answers one question: how long do we keep the details of people who wr
 | `Invitation`, accepted                              | As long as the organisation; the address goes when the person is erased | `scrubMailFootprintTx`                                |
 | An address in an organisation's audit log           | Stored masked, with a keyed hash; the row goes after 2 years            | `lib/enterprise/audit-address.ts`, `prune-audit-logs` |
 | An unfinished account nobody uses                   | 12 months without a sign-in, an email, then 14 days                     | `purge-unverified-users`                              |
-| The ID token of Google, LinkedIn or company sign-in | Never stored                                                            | `account` hooks in `lib/auth.ts`                      |
+| The ID token of Google, LinkedIn or company sign-in | Never stored; the daily `auth-tokens` job clears any left over          | `account` hooks in `lib/auth.ts`                      |
 
 **Example.** A school writes to us on 3 March 2027 and we mark the lead lost on 10 April 2027. The lead is deleted after 10 April 2028. An invitation sent on 1 June 2027 whose link ends on 8 June is deleted after 6 September 2027, also when it was cancelled on 2 June.
 
@@ -34,7 +34,7 @@ An owner reads the log to see what happened, not to collect addresses. A row abo
 
 The hash lets the code find its own earlier row, so that one import never sends the same invitation twice. It is made with a key only the server has. It is never shown or exported, but it is still personal data, and it goes with its row.
 
-Every reader masks addresses too: the page, the activity feed, the CSV file and the data export. This covers a row that was written with a full address.
+Every reader masks addresses too, at any depth of a row's details: the page, the activity feed, the CSV file and the data export. This covers a row that holds a full address, such as a change of the organisation's own billing email.
 
 ### Why the log is masked and not cleaned later
 
@@ -62,6 +62,8 @@ flowchart TD
 | A suspended account                                                                                       | The suspension must hold                    |
 | An invitation waiting for the address, or an open erasure request                                         | Something is already under way              |
 | Somebody who kept the account in the last 12 months                                                       | They answered                               |
+
+The 14 days start when our mail provider took the email, not when we wrote it. If it is held, refused, bounces or is reported as spam, nobody was warned, so nothing is erased: the request closes with the reason, which an admin sees on the Compliance page, and the job looks at the account again after 12 months.
 
 The rule is judged when the mail is sent and once more on the locked account, in the same transaction as the erasure. A booking or money still moving stops it as well: the request notes why, and the job tries again 7 days later. An admin sees these requests on the Compliance page and can refuse one, but cannot run it.
 

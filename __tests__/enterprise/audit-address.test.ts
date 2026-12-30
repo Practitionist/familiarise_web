@@ -42,4 +42,13 @@ it("hides the address of a row written with it, and the hash, from every reader"
       seats: 2,
     }),
   ).toEqual({ email: "a***@school.example", role: "MEMBER", seats: 2 });
+  expect(
+    sanitizeAuditDetails({
+      patch: { billingEmail: "pay@school.example", seats: null },
+      rows: [{ email: "asha@school.example", emailHash: "abc" }, "b@x.example"],
+    }),
+  ).toEqual({
+    patch: { billingEmail: "p***@school.example", seats: null },
+    rows: [{ email: "a***@school.example" }, "b***@x.example"],
+  });
 });

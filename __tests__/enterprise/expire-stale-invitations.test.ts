@@ -71,6 +71,7 @@ vi.mock("../../lib/prisma", () => {
         updateMany: vi.fn(),
       },
       orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      account: { updateMany: vi.fn(async () => ({ count: 0 })) },
       $transaction: vi.fn(),
     },
   };

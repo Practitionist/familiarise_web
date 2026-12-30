@@ -66,6 +66,8 @@ const ERASURE = {
   reason: "I no longer use the service",
   processAfter: null as string | null,
   openedFor: null as "locked-out" | "unused" | null,
+  warning: null as object | null,
+  notes: null as string | null,
   owedSteps: [],
   selfService: false,
   user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
@@ -232,6 +234,33 @@ it("a request its owner took back says when and offers no decision", async () =>
   );
   expect(row.queryByText(/our own target/i)).toBeNull();
   expect(row.queryByRole("button")).toBeNull();
+});
+
+it.each([
+  [{ state: "undelivered", why: "it bounced" }, /Warning not delivered/],
+  [{ state: "waiting" }, /Warning not sent yet/],
+])("says on the request and before erasing that %o", async (warning, words) => {
+  renderPage("", {
+    ...ERASURE,
+    processAfter: "2026-12-08T08:40:00.000Z",
+    openedFor: "locked-out",
+    warning,
+  });
+  expect(await screen.findByText(words)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Erase" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent(words);
+});
+
+it("says why the clean-up closed a request", async () => {
+  renderPage("?status=WITHDRAWN", {
+    ...ERASURE,
+    status: "WITHDRAWN",
+    completedAt: "2026-12-02T08:40:00.000Z",
+    openedFor: "unused",
+    notes: "Not erased: the warning reached nobody, it bounced",
+  });
+  expect(await screen.findByText(/the warning reached nobody/)).toBeTruthy();
+  expect(screen.queryByText(/Taken back by the account holder/)).toBeNull();
 });
 
 it("a request support opened can be refused, and erased only once its waiting days are over", async () => {

@@ -176,6 +176,22 @@ export async function openErasureForPerson(
   return { id, processAfter, notice };
 }
 
+/** Moves the end of a request's wait, and the link that stops it, to `processAfter`. */
+export async function moveErasureWaitTx(
+  tx: Tx,
+  request: { id: string; userId: string },
+  processAfter: Date,
+): Promise<void> {
+  await tx.erasureRequest.updateMany({
+    where: { id: request.id, status: "PENDING" },
+    data: { processAfter },
+  });
+  await tx.verification.updateMany({
+    where: { value: `${request.userId}:${request.id}` },
+    data: { expiresAt: processAfter },
+  });
+}
+
 /** Stops the request the mailed link belongs to, without a sign-in; null when it can no longer be stopped. */
 export async function keepAccountByLink(
   token: string,

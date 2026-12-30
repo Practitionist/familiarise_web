@@ -9,19 +9,37 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/erasure-vendors-succeed";
 
 const mail = vi.hoisted(() => [] as { emailType: string; text: string }[]);
+/** When the provider takes a mail; null while none is sent. */
+const provider = vi.hoisted(() => ({ takesAt: null as Date | null }));
 vi.mock("../../lib/compliance/erasure/notices", async () => ({
   ...(await vi.importActual<
     typeof import("../../lib/compliance/erasure/notices")
   >("../../lib/compliance/erasure/notices")),
   sendNotice: async (
-    notice: { emailType: string; message: { text?: string } } | null,
+    notice: {
+      staged: { id: string } | null;
+      emailType: string;
+      message: { text?: string };
+    } | null,
   ) => {
-    if (notice) {
-      mail.push({
-        emailType: notice.emailType,
-        text: notice.message.text ?? "",
-      });
-    }
+    if (!notice) return;
+    mail.push({
+      emailType: notice.emailType,
+      text: notice.message.text ?? "",
+    });
+    if (!provider.takesAt || !notice.staged) return;
+    const { default: db } =
+      await vi.importActual<typeof import("../../lib/prisma")>(
+        "../../lib/prisma",
+      );
+    await db.emailOutbox.updateMany({
+      where: { id: notice.staged.id, status: "PENDING" },
+      data: {
+        status: "SENT",
+        sentAt: provider.takesAt,
+        resendId: `re_${notice.staged.id}`,
+      },
+    });
   },
 }));
 vi.mock("../../lib/cron/with-cron-lock", async () => ({
@@ -71,7 +89,8 @@ const requestOf = (id: string) =>
 const erased = async (id: string) =>
   (await prisma.user.findUniqueOrThrow({ where: { id } })).erasedAt !== null;
 /** Runs the daily job until nothing is due: it erases at most one account a run. */
-async function runAt(now: Date) {
+async function runAt(now: Date, sends = true) {
+  provider.takesAt = sends ? now : null;
   for (let i = 0; i < 20; i++) {
     const { dormantErased } = await purgeUnverifiedUsers({ now });
     if (dormantErased === 0) return;
@@ -287,4 +306,105 @@ it("stops by the mailed link, and asks again only after another 12 months", asyn
   expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
   await runAt(later(370));
   expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(2);
+});
+
+describe("a warning that did not arrive", () => {
+  const openingMail = async () => {
+    const request = await requestOf(userId);
+    return prisma.emailOutbox.findFirstOrThrow({
+      where: { entityRef: `erasure:${request!.id}` },
+    });
+  };
+  const spared = async () => {
+    expect(await erased(userId)).toBe(false);
+    expect(await requestOf(userId)).toMatchObject({
+      status: "WITHDRAWN",
+      notes: expect.stringContaining("the warning reached nobody"),
+    });
+    // One request, not a new one every day.
+    await runAt(later(40));
+    expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
+  };
+
+  it("starts the 14 days only once it was sent, and moves the link with them", async () => {
+    await runAt(NOW, false);
+    await runAt(later(14), false);
+    await runAt(later(20), false);
+    expect(await erased(userId)).toBe(false);
+
+    const { id } = await openingMail();
+    await prisma.emailOutbox.update({
+      where: { id },
+      data: { status: "SENT", sentAt: later(25), resendId: `re_${id}` },
+    });
+    await runAt(later(26));
+    const request = await requestOf(userId);
+    expect(request).toMatchObject({
+      status: "PENDING",
+      processAfter: later(39),
+    });
+    const [link] = await prisma.verification.findMany({
+      where: { value: `${userId}:${request!.id}` },
+    });
+    expect(link.expiresAt).toEqual(later(39));
+
+    await runAt(later(38));
+    expect(await erased(userId)).toBe(false);
+    await runAt(later(39));
+    expect(await erased(userId)).toBe(true);
+  });
+
+  it("never erases when the address is suppressed", async () => {
+    const { email } = await prisma.user.findUniqueOrThrow({
+      where: { id: userId },
+    });
+    await prisma.emailSuppression.create({
+      data: { email, reason: "HARD_BOUNCE" },
+    });
+    await runAt(NOW);
+    await runAt(later(14));
+    await spared();
+  });
+
+  it.each(["held:pre-launch", "gave up"])(
+    "never erases when it ended as %s",
+    async (lastError) => {
+      await runAt(NOW, false);
+      await prisma.emailOutbox.update({
+        where: { id: (await openingMail()).id },
+        data: { status: "DEAD_LETTER", lastError },
+      });
+      await runAt(later(14));
+      await spared();
+    },
+  );
+
+  it.each(["email.bounced", "email.complained"])(
+    "never erases after %s in the 14 days",
+    async (type) => {
+      await runAt(NOW);
+      const { resendId, recipient } = await openingMail();
+      await prisma.emailEvent.create({
+        data: {
+          svixId: randomUUID(),
+          resendId: resendId!,
+          type,
+          recipient,
+          payload: {},
+        },
+      });
+      await runAt(later(14));
+      await spared();
+    },
+  );
+
+  it("opens no new request the day after an admin refused one", async () => {
+    await runAt(NOW);
+    await prisma.erasureRequest.updateMany({
+      where: { userId },
+      data: { status: "REJECTED", completedAt: later(1) },
+    });
+    await runAt(later(2));
+    expect(await prisma.erasureRequest.count({ where: { userId } })).toBe(1);
+  });
 });

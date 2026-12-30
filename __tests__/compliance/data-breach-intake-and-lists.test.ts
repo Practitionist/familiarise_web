@@ -263,6 +263,7 @@ describe("the erasure list", () => {
         id: "er-1",
         status: "IN_PROGRESS",
         openedFor: null,
+        warning: null,
         selfService: false,
         owedSteps: [
           "NOVU (DEAD_LETTER)",

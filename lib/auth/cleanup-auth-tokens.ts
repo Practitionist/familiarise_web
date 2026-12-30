@@ -125,6 +125,18 @@ async function cleanupAuthTokensUnlocked(
     errors.push(`Stale invitation cleanup: ${err}`);
   }
 
+  // Nothing stores one now, but a release that did may still run right after the migration that cleared them.
+  if (!outOfTime()) {
+    await prisma.account
+      .updateMany({
+        where: { idToken: { not: null } },
+        data: { idToken: null },
+      })
+      .catch((error: unknown) => {
+        errors.push(`ID token cleanup: ${messageOf(error)}`);
+      });
+  }
+
   const totalCleaned =
     verificationTokensDeleted +
     sessionsDeleted +
