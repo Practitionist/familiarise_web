@@ -6,7 +6,7 @@ import { patchOf } from "./common/patch";
 import { optionalE164PhoneSchema } from "./phone";
 import { DateOfBirthSchema } from "@/lib/compliance/age";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
-import { webUrlSchema } from "@/schemas/url";
+import { isSiteHost, siteLinkSchema, webUrlSchema } from "@/schemas/url";
 
 // #region Enums
 
@@ -75,13 +75,6 @@ export function isLinkedinProfileUrl(url: string): boolean {
 }
 
 /**
- * A LinkedIn host, optionally a country locale subdomain. LinkedIn has always
- * served `in.`, `uk.`, `nl.` and friends, and those are real profile links that
- * a strict `www`-only check would lock people out of.
- */
-const LINKEDIN_HOSTNAME_RE = /^(?:[a-z]{2,3}\.)?linkedin\.com$/i;
-
-/**
  * The profile path shapes LinkedIn serves. `/in/` is the modern one; `/pub/` and
  * `/public-profile/` are the legacy public-profile routes that still resolve for
  * older accounts, so they are accepted and canonicalised rather than refused.
@@ -135,7 +128,7 @@ export function normaliseLinkedinProfileUrl(
     return { ok: false, reason: LINKEDIN_URL_MESSAGE };
   }
 
-  if (!LINKEDIN_HOSTNAME_RE.test(parsed.hostname)) {
+  if (!isSiteHost("linkedin", parsed.hostname)) {
     return { ok: false, reason: LINKEDIN_URL_MESSAGE };
   }
 
@@ -197,29 +190,11 @@ export const linkedinProfileUrlFormSchema = z
   .union([linkedinProfileUrlSchema, z.literal("").transform(() => undefined)])
   .optional();
 
-export const linkedinUrlSchema = webUrlSchema()
-  .refine(
-    (url) => url.includes("linkedin.com"),
-    "Please enter a valid LinkedIn URL (e.g., linkedin.com/in/yourprofile)",
-  )
-  .optional()
-  .or(z.literal(""));
+export const linkedinUrlSchema = siteLinkSchema("linkedin").optional();
 
-export const twitterUrlSchema = webUrlSchema()
-  .refine(
-    (url) => url.includes("twitter.com") || url.includes("x.com"),
-    "Please enter a valid Twitter/X URL",
-  )
-  .optional()
-  .or(z.literal(""));
+export const twitterUrlSchema = siteLinkSchema("x").optional();
 
-export const githubUrlSchema = webUrlSchema()
-  .refine(
-    (url) => url.includes("github.com"),
-    "Please enter a valid GitHub URL",
-  )
-  .optional()
-  .or(z.literal(""));
+export const githubUrlSchema = siteLinkSchema("github").optional();
 
 export const websiteUrlSchema = webUrlSchema("Please enter a valid website URL")
   .optional()

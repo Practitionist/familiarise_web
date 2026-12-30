@@ -65,12 +65,12 @@ const SKIP_SOURCE_MAPS =
 
 /**
  * CSP violations go straight to Sentry's security-report endpoint, derived
- * from the DSN (`https://<key>@<host>/<project>` →
- * `https://<host>/api/<project>/security/?sentry_key=<key>`). Without a DSN
- * (local dev) the policy simply carries no report directive.
+ * from their own DSN, `CSP_REPORT_DSN` (`https://<key>@<host>/<project>` →
+ * `https://<host>/api/<project>/security/?sentry_key=<key>`). Without it
+ * the policy carries no report directive; the app's own DSN is never used.
  */
 function sentryCspReportUrl() {
-  const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+  const dsn = process.env.CSP_REPORT_DSN;
   if (!dsn) return undefined;
   try {
     const { username: key, host, pathname } = new URL(dsn);
@@ -92,7 +92,8 @@ const CSP_ENFORCE = process.env.ENABLE_CSP_ENFORCE === "true";
 
 // Browsers post violations straight to Sentry, bypassing every SDK hook, and
 // each report is a billable event on a 5,000/month error quota. A report-only
-// policy would spend it on noise, so reports are sent only once enforced.
+// policy would spend it on noise, so reports are sent only once enforced, on a
+// key of their own that can be switched off in Sentry without a deploy.
 const CSP_REPORT_URL = CSP_ENFORCE ? sentryCspReportUrl() : undefined;
 const CSP_REPORT_GROUP = "csp-endpoint";
 
@@ -116,6 +117,8 @@ const CSP_REPORT_GROUP = "csp-endpoint";
  *   - `frame-src` allows Razorpay's checkout iframes; Razorpay
  *     serves the live checkout iframe from `api.razorpay.com`, not just
  *     `checkout.razorpay.com` (report-only violation on a real checkout).
+ *   - `lumberjack.razorpay.com` in `connect-src` is where Razorpay's
+ *     checkout script posts its own logs from our page.
  *   - `challenges.cloudflare.com` in `script-src` and `frame-src` is the
  *     Turnstile widget on the auth forms; it talks to Cloudflare from inside
  *     its iframe, so `connect-src` needs nothing.
@@ -166,7 +169,7 @@ const CSP_REPORT_GROUP = "csp-endpoint";
 const CSP_DIRECTIVES = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://*.sentry.io https://*.getstream.io https://*.supabase.co https://challenges.cloudflare.com",
-  "connect-src 'self' https://*.getstream.io wss://*.getstream.io https://*.stream-io-api.com wss://*.stream-io-api.com https://*.stream-io-video.com wss://*.stream-io-video.com https://*.stream-io-cdn.com https://*.supabase.co https://*.r2.cloudflarestorage.com https://api.razorpay.com https://*.sentry.io https://*.novu.co wss://*.novu.co",
+  "connect-src 'self' https://*.getstream.io wss://*.getstream.io https://*.stream-io-api.com wss://*.stream-io-api.com https://*.stream-io-video.com wss://*.stream-io-video.com https://*.stream-io-cdn.com https://*.supabase.co https://*.r2.cloudflarestorage.com https://api.razorpay.com https://lumberjack.razorpay.com https://*.sentry.io https://*.novu.co wss://*.novu.co",
   "img-src 'self' data: https: blob:",
   "media-src 'self' blob: https://*.getstream.io https://*.stream-io-cdn.com https://*.stream-io-api.com https://*.supabase.co https://*.r2.cloudflarestorage.com",
   "style-src 'self' 'unsafe-inline'",
