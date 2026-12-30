@@ -127,6 +127,77 @@ describe("the refund dialog", () => {
     });
   });
 
+  it("names what the learner’s own payment gives back beside an organisation’s refund, for the amount typed", async () => {
+    const asked = vi.fn();
+    await open({}, payment(300_000, { paymentIntent: "org_wallet_1" }), {
+      result: {},
+    });
+    serve({
+      [`/api/admin/payments/${PAY}`]: payment(300_000),
+      [ISSUE]: (url: URL) => {
+        asked(Object.fromEntries(url.searchParams));
+        return { memberRefundPaise: 30_000, memberCancelledPaise: 0 };
+      },
+    });
+    fireEvent.click(screen.getByLabelText(/Another amount/));
+    type("Amount in rupees", "1500");
+    expect(
+      await screen.findByText(
+        /₹300\.00 the learner paid for a session past their programme's limit goes back to their card\./,
+      ),
+    ).toBeInTheDocument();
+    expect(asked).toHaveBeenLastCalledWith({
+      paymentId: PAY,
+      amountPaise: "150000",
+    });
+  });
+
+  it("takes a refund from the learner’s own payment where they pay the whole booking", async () => {
+    const own = {
+      amountPaise: 131_924,
+      paymentIntent: "order_own",
+      refunds: [],
+      disputes: [],
+      awaitsMember: false,
+    };
+    await open(
+      {},
+      payment(0, { paymentIntent: "org_invoice_1", memberPays: own }),
+    );
+    fireEvent.click(screen.getByLabelText(/Everything left, ₹1,319\.24/));
+    expect(
+      screen.getByText("the card, bank or UPI they paid with"),
+    ).toBeInTheDocument();
+    await confirm("Refund ₹1,319.24");
+    await waitFor(() =>
+      expect(bodyOf(issue).parse(sent()[0].body)).toMatchObject({
+        paymentId: PAY,
+      }),
+    );
+  });
+
+  it("sends nothing while that learner has not paid", async () => {
+    await open(
+      {},
+      payment(0, {
+        paymentIntent: "org_invoice_1",
+        memberPays: {
+          amountPaise: 0,
+          paymentIntent: "org_invoice_1",
+          refunds: [],
+          disputes: [],
+          awaitsMember: true,
+        },
+      }),
+    );
+    fireEvent.click(screen.getByLabelText(/Everything left/));
+    await confirm("Refund ₹0");
+    expect(
+      await screen.findByText(/has not paid their extra charge yet/),
+    ).toBeInTheDocument();
+    expect(sent()).toHaveLength(0);
+  });
+
   it("forgets the typed REFUND when the amount changes, so a word only ever confirms what is sent", async () => {
     await open({ presetAmountRupees: "15000" });
     type(/to confirm/, "REFUND");

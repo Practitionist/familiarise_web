@@ -19,6 +19,7 @@ import {
   refundRows,
   stateOf,
 } from "./harness-member-paid";
+import { readPaymentDetail } from "../../../lib/backoffice/payment-detail-read";
 import { removeWithinStaffLimit } from "../../../lib/backoffice/seat-removal-limit";
 import { assertRefundDoorOpen } from "../../../lib/backoffice/refund-eligibility";
 import {
@@ -224,6 +225,21 @@ describe("a person refunds it", () => {
     await expect(
       assertRefundDoorOpen(c.parentId, `ops:${randomUUID()}`),
     ).rejects.toMatchObject({ code: "MEMBER_NOT_PAID" });
+  });
+  it("the payment's page hands the dialog the member's own payment, paid or not", async () => {
+    const paid = await KINDS.consultation(true);
+    expect(await readPaymentDetail(paid.parentId)).toMatchObject({
+      amountPaise: 0,
+      memberPays: { amountPaise: CHARGE, refunds: [], awaitsMember: false },
+    });
+    const unpaid = await KINDS.consultation(false);
+    expect(await readPaymentDetail(unpaid.parentId)).toMatchObject({
+      memberPays: { amountPaise: 0, awaitsMember: true },
+    });
+    expect(await readPaymentDetail(paid.sideId)).toMatchObject({
+      amountPaise: CHARGE,
+      memberPays: null,
+    });
   });
   it("by a percentage: the tier's share of the member's money", async () => {
     const c = await KINDS.consultation(true);
