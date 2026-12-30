@@ -145,9 +145,9 @@ describe("the booking is refunded before any invoice, then the member's charge f
     await retry(seat);
     await fail(seat);
     expect(await borne(seat)).toBe(SEAT / 2);
-    // Half of what is left of the booking's own ₹900 once more.
-    await refund(seat, 45_000);
-    expect(await borne(seat)).toBe(45_000 + BASE / 2);
+    // Half of what is left of the booking's own ₹1,200 once more.
+    await refund(seat, CARVED / 4);
+    expect(await borne(seat)).toBe(SEAT / 4);
   });
 
   it.each(["INVOICE_ACCRUAL", "WALLET"] as const)(

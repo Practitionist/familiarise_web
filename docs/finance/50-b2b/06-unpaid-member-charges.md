@@ -4,12 +4,12 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Unpaid member charges
 
-Who pays when a member never pays, or pays late, for the part of a session past their programme's limit? That part, the **base**, was taken off the organisation's booking when the member was charged ([overage](03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap)). It goes back to the organisation when the member's charge fails, and comes off again when the member pays after all.
+Who pays when a member never pays, or pays late, for the part of a session past their programme's limit? That part, the **base**, was taken off the organisation's booking when the member was charged ([overage](03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap)). It goes back to the organisation when the member's charge fails, and comes off again when the member pays after all. The organisation here is the sponsor, the one that pays for its members; a hybrid also hosts.
 
 ## A member who never pays
 
@@ -71,10 +71,10 @@ When the organisation and a member both pay for one booking, a bill or a refund 
 
 **The organisation is billed ₹3,000.00, then the member pays the ₹600.00 late.** The organisation gets a ₹600.00 credit note, and the same transaction takes ₹600.00 off the booking's payment and leg. From then on the booking is worth ₹2,400.00 to every refund door, whether the invoice is paid or not:
 
-| Refund after the credit note | The organisation gets | The member gets                                                        |
-| ---------------------------- | --------------------- | ---------------------------------------------------------------------- |
-| In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`) |
-| Half                         | ₹1,200.00             | Nothing yet; only a full refund returns a member's charge              |
+| Refund after the credit note | The organisation gets | The member gets                                                                                                                                           |
+| ---------------------------- | --------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| In full                      | ₹2,400.00             | Their ₹600.00, refunded on their own payment (`overage-credit-back:…`)                                                                                    |
+| Half                         | ₹1,200.00             | Half of it, ₹300.00 ([the same share](#a-booking-refunded-in-part)). A mentorship waits for [its close](#a-session-never-held-when-its-mentorship-closes) |
 
 **The wallet could not cover the ₹600.00, and the booking is refunded after that.** The refund returns its part of the ₹600.00 too: the organisation stops owing it, or its wallet gets it back where a top-up had already paid it (`returnWalletBaseDebt`, `overage-refund:<eventId>:<refundId>`). It never owes less than nothing. The figures below are for a ₹600.00 no top-up has paid yet.
 
@@ -104,11 +104,59 @@ An issued invoice is never changed, and a draft's lines cannot be edited, so the
 - Taking it off posts the mirror (`overage-base-off:<childPaymentId>:<amount before>`). On a draft, the draft must then be cancelled and generated again.
 - An invoice voided to re-bill, the booking's or the base's, returns both to the next rollup. What a member paid came off when it was credited.
 - A refund after an issued invoice billed the base credits its part there in its own transaction, one note for each refund (`CreditNote.overageEventId` with `overageRefundId`). The notes never pass the base, and the accrual falls by exactly what they credit. Like the base, they carry no GST, and one past the [cut-off](../60-tax/02-gst-invoices-and-credit-notes.md) says so. Example: ₹600.00 on December's invoice and the booking refunded in January is a ₹600.00 note at once.
-- A booking whose only session is refunded by half is reversed, so nothing says who bears the other ₹300.00: it stays billed, and `OVERAGE_BASE_INVOICED` names it for a person.
+- A booking of one session that is refunded by half still stands, so the organisation is credited half of the ₹600.00 and bears the other ₹300.00.
+
+## A booking refunded in part
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberShares` (`lib/payments/billing/member-charge-return.ts`), in the refund's own transaction.
+
+A learner who cancels late gets a share of the price back. The member's own charge follows the same share, with its surcharge and GST. The ₹3,000.00 session again, refunded by half, so the sponsor gets ₹1,200.00 back:
+
+| The member's ₹600.00 | What happens to it                                                   |
+| -------------------- | -------------------------------------------------------------------- |
+| Paid                 | ₹300.00 goes back to their card                                      |
+| Not paid             | ₹300.00 is asked. An order already open for ₹600.00 is replaced      |
+| Failed or lapsed     | The sponsor bears ₹1,500.00 in all; the member may still pay ₹300.00 |
+| Nothing was refunded | It stays ₹600.00                                                     |
+
+- This covers a single session, a webinar seat and a class seat. A class seat follows the share too, whichever of its sessions were held. A mentorship returns whole sessions, when it closes.
+- Goodwill never touches a charge.
+- The member gets a bell when an unpaid charge falls, and also when a refund in full cancels it. A paid one is told by its own refund.
+
+## A session never held when its mentorship closes
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleGivenBackSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
+
+The mentorship closes, and the session the member is charged for was never held and never replaced. The member bears nothing of it, by itself:
+
+| The member's charge           | What happens to it                                                                                                                   | The base                                                                      |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Paid by card                  | Refunded in full on their own payment (`overage-credit-back:…`, `retry-auto-refunds`)                                                | Stays off the organisation: it was the member's money                         |
+| Not paid                      | Cancelled. They get a bell, and their page asks nothing                                                                              | Stays off the organisation                                                    |
+| Not paid and failed or lapsed | Cancelled, the same way                                                                                                              | Comes back off the organisation: its invoice, its wallet or its wallet's debt |
+| Settled to the organisation   | It is the organisation's charge now, and [credited to it](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes) | The same credit                                                               |
+
+**Example.** Four sessions for ₹12,000.00 on a limit of three. The member is charged ₹3,354.00 for the fourth, ₹3,000.00 of it the base. Three are held, the fourth is dropped, and the plan ends. A sponsor that pays by invoice or wallet ends at ₹10,620.00, the three sessions held, in each case:
+
+| The member's charge | It paid    | Its own refund | It bears   |
+| ------------------- | ---------- | -------------- | ---------- |
+| Paid, or not paid   | ₹11,160.00 | ₹540.00        | ₹10,620.00 |
+| Lapsed              | ₹14,160.00 | ₹3,540.00      | ₹10,620.00 |
+
+By licence it pays ₹0.00 whatever the member did. A session cancelled late returns [the refunded share of each part](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
+
+- **What keeps the charge** is what keeps the organisation's: the session was held, waits for its verdict, or was cancelled by the learner too late for a full refund. A later ruling of our outage or of the expert's absence returns it, even when the organisation itself is owed nothing more.
+- **One charge for two sessions, one of them held.** Only the other's part goes: ₹3,354.00 of ₹6,708.00, with its surcharge and GST. The paid charge stays `CHARGED`, a `REVERSED` event of its own records the part (`batchKey` `removed:<eventId>:…`), and a later full refund returns only the rest. An unpaid payment falls to ₹3,354.00.
+- **An open Razorpay order asks the old amount**, so it is replaced as [a re-minted order](../10-money-in/06-holds-retries-and-deadlines.md) is: money that still arrives on it goes back in full, and the member pays ₹3,354.00 on a new order. The same holds for a charge cancelled whole.
+- **Only once.** What we refunded on the member's payment by hand comes off what is owed. If another refund is already owed on it, the difference is named for a person.
+- **On an issued invoice of its own** a note without GST credits the base, as when the member pays late. The booking's line already carried the GST of the full price.
+- The expert's pay the charge held is released, less the pay of the session never held. Where the bank already had it and a later ruling returns the charge, the expert keeps it for a session our outage took and owes it back for one they missed.
 
 ## When the booking was refunded while the base was back
 
 **Decided** 28 December 2026 by the owner. **Enforced by** `restoredBaseWasRefunded` (`lib/payments/billing/overage-base-carve.ts`), asked by the retry route and by the capture, and by the trigger `payment_amount_vs_refunds`.
+
+This is for money returned that leaves the member's charge as it is: goodwill, a lost chargeback, or a refund while a mentorship runs. Any other refund [lowers the charge by its share](#a-booking-refunded-in-part), so what is left always fits.
 
 The base can come off the booking again only while refunds and lost chargebacks fit in what is left. Once they exceed the carved amount:
 
@@ -120,7 +168,7 @@ The base can come off the booking again only while refunds and lost chargebacks 
 | ------------------------------------------------------------ | --------------- | --------- |
 | A ₹3,000.00 seat carved at checkout; the member owes ₹600.00 | ₹2,400.00       | none      |
 | The member's charge fails and the base goes back             | ₹3,000.00       | none      |
-| The learner leaves                                           | ₹3,000.00       | ₹2,800.00 |
+| ₹2,800.00 of goodwill                                        | ₹3,000.00       | ₹2,800.00 |
 | The member's ₹600.00 arrives late and is returned            | ₹3,000.00       | ₹2,800.00 |
 
 The organisation bears the ₹200.00 that was not refunded. The simple rule was chosen because money can never go out twice; an exact split of the late payment is kept for later. With ₹2,400.00 or less refunded the payment is kept and the base comes off as before.
@@ -133,11 +181,13 @@ The organisation bears the ₹200.00 that was not refunded. The simple rule was 
 | The member's payment, on time or late       | `lib/payments/webhooks/overage-handlers.ts`, `app/api/overage/[overageEventId]/order/route.ts`  |
 | A late payment whose webhook was lost       | `scripts/payments/reconcile-payment-status.ts` (`settleClosedSidePayment`)                      |
 | The two jobs                                | `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |
+| A session never held                        | `lib/payments/billing/member-charge-return.ts`, `lib/payments/billing/removed-sessions.ts`      |
 | Refunds and credit notes                    | `lib/payments/operations/refund.ts`                                                             |
 | Voiding an invoice to bill again            | `lib/payments/billing/invoice-bookings-release.ts`                                              |
 
 ## Deprecated & Superseded Approaches
 
+- Keeping what a member paid for a session that was never held, unless their whole booking was refunded, and asking an unpaid one for 14 days after the plan had closed.
 - Giving the whole base back whatever the booking's refunds had already returned. An organisation with half its booking refunded was still billed the whole base.
 - Asking a person for a credit note when a refund followed an invoiced base. The refund makes the note itself.
 - Leaving a base the member paid late on the booking its invoice billed. A later refund returned it to the organisation a second time.

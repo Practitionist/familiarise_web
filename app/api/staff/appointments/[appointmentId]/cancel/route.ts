@@ -21,6 +21,13 @@ const Body = z.object({
     .int()
     .nonnegative()
     .safe(),
+  expectedMemberRefundPaise: z.number().int().nonnegative().safe().optional(),
+  expectedMemberCancelledPaise: z
+    .number()
+    .int()
+    .nonnegative()
+    .safe()
+    .optional(),
   expectedCreditRestoresInFull: z.boolean().optional(),
   expectedPaid: z.boolean().optional(),
   ...requiredConfirmShape(TYPED_CONFIRM_WORDS.cancel),
@@ -46,6 +53,8 @@ export const POST = withOpsAction(
           reason: body.cancellationReason,
           notes: body.notes,
           expectedRefundPaise: body.expectedRefundPaise,
+          expectedMemberRefundPaise: body.expectedMemberRefundPaise,
+          expectedMemberCancelledPaise: body.expectedMemberCancelledPaise,
           expectedCreditRestoresInFull: body.expectedCreditRestoresInFull,
           expectedPaid: body.expectedPaid,
         },

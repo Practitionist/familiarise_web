@@ -11,6 +11,8 @@ export const CaseRefundReviewSchema = z.object({
   approve: z.boolean(),
   reason: z.string().trim().min(5).max(1000),
   expectedRefundablePaise: z.number().int().nonnegative().safe().optional(),
+  /** What the preview said goes back to a member beside it; none is nothing. */
+  expectedMemberPaise: z.number().int().nonnegative().safe().optional(),
   /** REFUND, typed in the dialog when the cash refund is at or above the typed-confirm line. */
   confirm: z.string().max(40).optional(),
 });

@@ -99,6 +99,7 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    payers: ctx.payers,
     isMentorship: !!appointment.mentorshipId,
     isExpertInitiated: true,
     isFreeCreditFunded: false,

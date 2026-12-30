@@ -14,7 +14,7 @@ import {
 } from "../../../lib/payments/webhooks/overage-handlers";
 import prisma from "../../../lib/prisma";
 import { runReconcileLedgers } from "../../../scripts/reconcile/reconcile-ledgers";
-import { BASE, type CarvedSeat } from "../booking/harness-overage";
+import type { CarvedSeat } from "../booking/harness-overage";
 
 const currentOrder = async (seat: Pick<CarvedSeat, "sideId">) =>
   (
@@ -25,22 +25,29 @@ const currentOrder = async (seat: Pick<CarvedSeat, "sideId">) =>
   ).paymentIntent;
 
 /** The gateway says the current order failed. */
-export const fail = async (seat: CarvedSeat) =>
+export const fail = async (seat: Pick<CarvedSeat, "sideId">) =>
   handleOverageMemberFailure(await currentOrder(seat));
 
-/** The member pays the current order, once however often it is told. */
-export const pay = async (
-  seat: Pick<CarvedSeat, "sideId">,
-  chargedPaise = BASE,
-) =>
-  handleOverageMemberSuccess(
-    await currentOrder(seat),
-    chargedPaise,
-    `pay_${seat.sideId.replaceAll("-", "").slice(-14)}`,
+/** The member pays what the current order asks, or `chargedPaise`, once however often it is told. */
+export async function pay(
+  { sideId }: Pick<CarvedSeat, "sideId">,
+  chargedPaise?: number,
+) {
+  const { paymentIntent, amountPaise } = await prisma.payment.findUniqueOrThrow(
+    {
+      where: { id: sideId },
+      select: { paymentIntent: true, amountPaise: true },
+    },
   );
+  return handleOverageMemberSuccess(
+    paymentIntent,
+    chargedPaise ?? amountPaise,
+    `pay_${sideId.replaceAll("-", "").slice(-14)}`,
+  );
+}
 
 /** The member tries again from the charge page, which opens a new order. */
-export async function retry(seat: CarvedSeat) {
+export async function retry(seat: Pick<CarvedSeat, "userId" | "eventId">) {
   payer.userId = seat.userId;
   const res = await payOverage(
     new NextRequest("http://x/api/overage/e/order", { method: "POST" }),
@@ -139,15 +146,22 @@ export const notesOn = async (invoiceId: string) =>
 export const amountsOn = async (invoiceId: string) =>
   (await notesOn(invoiceId)).map((n) => n.totalPaise);
 
-/** The kinds of finding the daily money check has for this organisation. */
-export async function allFindingsOf({ orgId }: Payer) {
-  const scope = { scope: `org:${orgId}`, organizationId: orgId };
+/** What the daily money check finds for this organisation now: one scope answers the same day's first report again. */
+export async function checkOf({ orgId }: Payer) {
+  const scope = {
+    scope: `org:${orgId}:${randomUUID()}`,
+    organizationId: orgId,
+  };
   let report = await runReconcileLedgers(scope);
   while (report.summary.status === "RUNNING") {
     report = await runReconcileLedgers(scope);
   }
-  return report.findings.map((f) => f.kind);
+  return report.findings;
 }
+
+/** The kinds of its findings. */
+export const allFindingsOf = async (payer: Payer) =>
+  (await checkOf(payer)).map((f) => f.kind);
 
 /** The same for a seeded seat, whose seed writes no earnings rows, so their check is left out. */
 export const findingsOf = async (payer: Payer) =>

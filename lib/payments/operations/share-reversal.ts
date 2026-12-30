@@ -32,6 +32,7 @@ import {
   sharesGivenBackApart,
   type TakenSessionPay,
 } from "@/lib/payments/payouts/session-pay";
+import type { SaleByValue } from "@/lib/payments/billing/plan-payers-read";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { prorate } from "@/lib/payments/utils/money";
 import { clawBackCompletedOrgPayout } from "./reversal-engine";
@@ -76,6 +77,8 @@ type ShareReversalBy = {
   miss?: SessionMiss | null;
   /** The approved sentence a debt's notice carries instead of its generic body. */
   debtMessage?: (debtPaise: number, rail: "EXPERT" | "ORG") => string;
+  /** How a plan with extra sessions is measured; absent when the payment is the whole sale. */
+  byValue?: SaleByValue | null;
 };
 
 /** The payouts marked failed that last carried any of these shares, by id, with when they were sent. */
@@ -324,7 +327,8 @@ export async function splitShares(
 
 /**
  * Brings every share of the payment to its floored part of a sale reversed up to `reversedPaise` in all, less what it
- * already gave back or the platform already bears for it, so split reversals round as one.
+ * already gave back or the platform already bears for it, so split reversals round as one. A plan with extra sessions
+ * others paid for is measured by its sessions (`saleByValue`).
  */
 export async function reverseShares(
   tx: Tx,
@@ -332,8 +336,10 @@ export async function reverseShares(
   reversedPaise: number,
   by: ShareReversalBy,
 ) {
+  const salePaise = by.byValue?.salePaise ?? payment.amountPaise;
+  const salesReversed = by.byValue?.valueOf(reversedPaise) ?? reversedPaise;
   const shareReversal = (total: number, reversed: number): number =>
-    Math.max(0, prorate(total, reversedPaise, payment.amountPaise) - reversed);
+    Math.max(0, prorate(total, salesReversed, salePaise) - reversed);
 
   // -----------------------------------------------------------------------
   // Step 6: ExpertEarnings reversal.

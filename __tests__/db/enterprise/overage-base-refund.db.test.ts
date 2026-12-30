@@ -116,11 +116,13 @@ describe("the unpaid ₹600 is already on an issued invoice when the booking is 
     expect(await amountsOn(seat.baseInvoice)).toEqual([BASE / 2, BASE / 2]);
   });
 
-  it("by half, for a booking of one session: half is credited, and a person is told of the rest", async () => {
+  it("by half, for a booking of one session: half is credited, and the organisation bears the rest of it", async () => {
     const seat = await billedTwice(true, 1);
     await refund(seat, CARVED / 2);
     expect(await amountsOn(seat.baseInvoice)).toEqual([BASE / 2]);
-    expect(await warnings(seat)).toBe(1);
+    expect((await booksOf(seat)).org).toBe(SEAT / 2);
+    expect(await warnings(seat)).toBe(0);
+    expect(await findingsOf(seat)).toEqual([]);
     await refund(seat);
     expect(await amountsOn(seat.baseInvoice)).toEqual([BASE / 2, BASE / 2]);
   });

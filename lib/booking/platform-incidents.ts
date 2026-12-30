@@ -4,6 +4,8 @@
  * by the settle-platform-incidents sweep once its dueAt passes.
  */
 
+import { planPricing } from "@/lib/payments/billing/plan-payers-read";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { seatHeldSession, seatJoinedAt } from "@/lib/booking/seat-session";
 import { dateClassSeatPay } from "@/lib/payments/payouts/class-seat-pay";
@@ -46,11 +48,8 @@ import {
 } from "./incident-keys";
 import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
-import {
-  lateOutageShortfall,
-  readPlanClose,
-  type PlanClose,
-} from "./late-outage";
+import { lateOutageShortfall } from "./late-outage";
+import { readPlanClose, type PlanClose } from "./plan-cancel-quote";
 import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import { CLAIMED_SESSION } from "@/lib/payments/operations/platform-miss";
 import { followSessionRuling } from "./corrected-ruling";
@@ -67,7 +66,10 @@ import { isSettleableVoidVerdict } from "./misses";
 import { LIVE_PARTICIPANT_STATUSES } from "./participants";
 import { flushClassVoidNotices } from "./session-outcome-sweep";
 import { lockPlanTranches, redateTranchesAfterVoid } from "./mentorship-cycle";
-import { transitionOccurrenceCompletion } from "./transitions";
+import {
+  LIVE_MENTORSHIP_STATUSES,
+  transitionOccurrenceCompletion,
+} from "./transitions";
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
@@ -443,6 +445,7 @@ async function stampSettledPlanRefunds(
     select: {
       id: true,
       userId: true,
+      organizationId: true,
       amountPaise: true,
       createdAt: true,
       paymentIntent: true,
@@ -497,20 +500,17 @@ async function stampSettledPlanRefunds(
   if (held.some(({ payment }) => isFreeCreditIntent(payment.paymentIntent))) {
     return null;
   }
-  const owedOf = ({ payment }: Held) =>
-    Math.min(
-      Math.floor(payment.amountPaise / sessionsTotalOf(plan)),
-      owedBalancePaise(payment.amountPaise, payment),
-    );
   const close = await closeOf(tx, occ);
   /** Money the closed plan already gave back towards this session comes off its price. */
   const stillOwedOf = async (h: Held) => {
     if (!close) {
-      const unit = owedOf(h);
-      const share = sessionShareOf(
-        h.payment.amountPaise,
-        1,
-        sessionsTotalOf(plan),
+      const pricing = await planPricing(tx, h.payment);
+      const share =
+        sessionShareOf(pricing.salePaise, 1, sessionsTotalOf(plan)) +
+        pricing.takingOff(1, occ.id).adjustPaise;
+      const unit = Math.min(
+        share,
+        owedBalancePaise(h.payment.amountPaise, h.payment),
       );
       await coverWithGoodwill(tx, {
         paymentId: h.payment.id,
@@ -817,6 +817,10 @@ async function commitIncidentVoid(
         // A void blamed on the host before the declaration is the platform's miss after it.
         await blamePlatform(tx, occ, now);
         outcome = "relabelled";
+      }
+      const plan = occ.appointment.mentorship;
+      if (plan && !LIVE_MENTORSHIP_STATUSES.includes(plan.status)) {
+        await settleCloseWithoutRefund(tx, occ.appointmentId, occ.id);
       }
       const created = await createRemedies(tx, rows);
       return { outcome, classVoid, created };

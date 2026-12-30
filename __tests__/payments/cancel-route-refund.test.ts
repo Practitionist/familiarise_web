@@ -1357,6 +1357,8 @@ describe("the refund is bound to the click", () => {
         sessionsAwaitingResult: 0,
         outageSessions: 0,
         outageRefundPaise: 0,
+        memberRefundPaise: 0,
+        memberCancelledPaise: 0,
       });
       expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
       expect(txStub.payment.updateMany).not.toHaveBeenCalled();

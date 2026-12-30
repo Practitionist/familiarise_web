@@ -92,11 +92,9 @@ import {
 } from "@/lib/booking/event-host-miss";
 import { recordExpertStrike } from "@/lib/booking/expert-reliability";
 import { refundPaidForPaise } from "@/lib/booking/class-series";
-import {
-  isOwedInFull,
-  lateOutageShortfall,
-  readPlanClose,
-} from "@/lib/booking/late-outage";
+import { lateOutageShortfall } from "@/lib/booking/late-outage";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
+import { isOwedInFull, readPlanClose } from "@/lib/booking/plan-cancel-quote";
 import { settleCancelledClassMissTx } from "@/lib/booking/cancelled-class-miss";
 import { refundNamesSession } from "@/lib/booking/plan-no-show-rules";
 import {
@@ -806,7 +804,10 @@ async function oweRestOfShareTx(
     paymentId: close.cancel.paymentId,
     sessionsTotal: close.cancel.quote.sessionsTotal,
   });
-  if (short.kind !== "owed") return null;
+  if (short.kind !== "owed") {
+    await settleCloseWithoutRefund(tx, occ.appointmentId, occ.id);
+    return null;
+  }
   const marker: RefundOwedMarker = {
     paymentId: short.paymentId,
     amountPaise: short.amountPaise,

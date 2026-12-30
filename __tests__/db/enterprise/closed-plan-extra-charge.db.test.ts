@@ -24,9 +24,9 @@ import {
   scheduled,
   SESSION,
   standing,
+  takeOffPlan,
   walletOf,
 } from "./harness-extra-session";
-import { ofOrg } from "./harness-mentorship-limit";
 import { readUnusedCreditPaise } from "../../../lib/payments/billing/invoice-balance";
 import { settleOrgInvoicePaid } from "../../../lib/payments/billing/org-invoice-settlement";
 import prisma from "../../../lib/prisma";
@@ -40,7 +40,6 @@ import {
   amountsOn,
   bill,
   notesOn,
-  pay,
   refund,
 } from "./harness-member-charge";
 
@@ -72,19 +71,6 @@ async function closed(
   await gone(plan);
   await close(plan);
   return plan;
-}
-
-/** Our team refunds one of the plan's `sold` sessions and takes it off the plan. */
-async function takenOffPlan(plan: Live, sold: number) {
-  const { amountPaise } = await prisma.payment.findUniqueOrThrow({
-    where: { id: plan.parentId },
-    select: { amountPaise: true },
-  });
-  await refund(plan, Math.floor(amountPaise / sold));
-  await prisma.mentorship.update({
-    where: { id: plan.eventId },
-    data: { sessionsRefunded: 1 },
-  });
 }
 
 /** The next session starts in an hour. */
@@ -191,7 +177,7 @@ describe.each(RAILS)("%s: four on a limit of three", (funding) => {
 
   it("the fourth refunded and taken off the plan first: the rest goes back when the plan completes with nothing to refund", async () => {
     const plan = await closed(funding, async (plan) => {
-      await takenOffPlan(plan, 4);
+      await takeOffPlan(plan);
       await prisma.appointmentOccurrence.updateMany({
         where: {
           appointmentId: plan.appointmentId,
@@ -281,7 +267,7 @@ describe.each(RAILS)("%s: five on a limit of three", (funding) => {
   it("one dropped, refunded and taken off the plan, the last cancelled too late: a cancel with nothing to refund credits the first", async () => {
     const plan = await five(3);
     await drop(plan);
-    await takenOffPlan(plan, 5);
+    await takeOffPlan(plan);
     await startsSoon(plan);
     await cancelPlan(plan, "learner");
     expect(
@@ -294,17 +280,16 @@ describe.each(RAILS)("%s: five on a limit of three", (funding) => {
 });
 
 describe("where the charge was billed", () => {
-  it("on an issued invoice: the refund's share, then the rest, each on its own credit note", async () => {
+  it("on an issued invoice: all of it on one credit note", async () => {
     const plan = await scheduled("LICENSE", { cap: 3 });
     const { invoiceId } = await bill(plan);
     await held(plan, 3);
     await drop(plan);
     await cancelPlan(plan, "expert");
     expect(await notesOn(invoiceId!)).toEqual([
-      expect.objectContaining({ totalPaise: EXTRA / 4 }),
       expect.objectContaining({
-        totalPaise: (EXTRA * 3) / 4,
-        reason: "Session past the limit, never held before its plan closed",
+        totalPaise: EXTRA,
+        reason: "Session past the limit, given back by its plan",
       }),
     ]);
     expect(
@@ -450,34 +435,6 @@ it("goodwill on an open plan returns nothing of the charge", async () => {
   expect(await amountsOn(invoiceId!)).toEqual([]);
 });
 
-it("a charge the member paid stays as it is", async () => {
-  const plan = await scheduled("LICENSE", {
-    cap: 3,
-    terms: { overageBehavior: "CHARGE_MEMBER" },
-  });
-  const event = await prisma.overageEvent.findFirstOrThrow({
-    where: { programAssignment: ofOrg(plan.orgId) },
-    select: { id: true, paymentId: true },
-  });
-  await pay({ sideId: event.paymentId! }, EXTRA);
-  await held(plan, 3);
-  await drop(plan);
-  await cancelPlan(plan, "learner");
-  expect(
-    await prisma.overageEvent.findUniqueOrThrow({
-      where: { id: event.id },
-      select: {
-        chargeStatus: true,
-        payment: { select: { paymentStatus: true, refundOwedKey: true } },
-      },
-    }),
-  ).toMatchObject({
-    chargeStatus: "CHARGED",
-    payment: { paymentStatus: "SUCCEEDED", refundOwedKey: null },
-  });
-  expect(await meters(plan)).toEqual({ used: 3, past: 1 });
-});
-
 it("a wallet plan refunded in part with its extra session standing is quiet in the daily check", async () => {
   const plan = await scheduled("WALLET", { cap: 3 });
   await refund(plan, SESSION);
@@ -510,17 +467,9 @@ describe.each([
       }
       expect(await meters(plan)).toEqual({ used: 5, past: batches });
       if (invoicedFirst) await bill(plan);
-      // Each takes half a session of the booking's own price; once no charge is left, in rupees.
+      // A refund by hand of half a session's price, in rupees.
       const refundsAt = async (when: (typeof refunds)[number]) => {
-        if (!refunds.includes(when)) return;
-        const { amountPaise } = await prisma.payment.findUniqueOrThrow({
-          where: { id: plan.parentId },
-          select: { amountPaise: true },
-        });
-        await refund(
-          plan,
-          when === "after" ? SESSION / 2 : Math.round(amountPaise / 12),
-        );
+        if (refunds.includes(when)) await refund(plan, SESSION / 2);
       };
       await held(plan, 3);
       await drop(plan);

@@ -713,7 +713,11 @@ describe("a consultation, webinar or class the member pays for, booked under the
       prisma.$transaction((tx) =>
         reverseBookingUtilization(tx, {
           paymentId,
-          refundRatio: { refundAmountPaise, paymentAmountPaise: 826_000 },
+          refundRatio: {
+            refundAmountPaise,
+            paymentAmountPaise: 826_000,
+            refundedBeforePaise: 0,
+          },
         }),
       );
 

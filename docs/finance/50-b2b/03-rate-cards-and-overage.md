@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-30
 ---
 
 # Rate cards and overage
@@ -139,7 +139,7 @@ A carve never takes more than the leg holds, or more than the booking's refunds 
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `returnOrgCharges` (`lib/payments/operations/refund.ts`).
 
-An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
+An extra charge the organisation pays on a line of its own goes back with its booking, by the part refunded, in the refund's own transaction. This is for a single session, a webinar seat and a class seat. [A mentorship returns whole sessions](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes). Example: ₹10,000.00 and ₹1,800.00 GST, ₹11,800.00 in all.
 
 | The charge is                     | Half refunded                            | The rest refunded too |
 | --------------------------------- | ---------------------------------------- | --------------------- |
@@ -148,7 +148,6 @@ An extra charge the organisation pays on a line of its own goes back with its bo
 | Not billed yet, or on a draft     | ₹5,900.00 is left to bill                | Nothing is left       |
 
 - One note for each refund (`CreditNote.overageRefundId`), together never above the line. What is owed and the books (`overage-accrual-off:`) fall by it, and the purchase order gets the same back; past the GST cut-off the order also gets the GST the note leaves out.
-- When a mentorship closes, [an extra session never held goes back in full](07-credit-on-a-paid-invoice.md#an-extra-session-never-held-when-the-plan-closes).
 - Goodwill credits nothing: it is a gift to the booking's payer (`sharesAfterRefund`). Goodwill that later covers money owed counts as owed, and its note names the goodwill refund. If one gift covers money owed a second time, there is no note for the second part: `OVERAGE_ACCRUAL_INVOICED` names it for a person.
 - A paid invoice stays paid, so the note leaves the organisation in credit, and [its next invoice uses that credit by itself](07-credit-on-a-paid-invoice.md). Nothing is sent to its bank.
 - `OVERAGE_ACCRUAL_INVOICED` names for a person only what no note could take off, or a charge whose booking was reversed with no refund.
@@ -181,7 +180,7 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 - **A member's charge on a `LICENSE` booking books no GST on the base.** The base is a slice of the GST-inclusive price, and the capture credits it to `DISCOUNT`. A `CHARGE_ORG` child splits it: the example above credits `PLATFORM_FEE` 997,458 and `GST_PAYABLE` 179,542, of which 152,542 is the GST inside the base.
 - **A `LICENSE` mentorship's over-cap session carries no GST on its base.** The session is priced before GST and the licensed booking books none, so only the surcharge is taxed.
-- **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. This was found by reading the code, not by running it.
+- **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. Found by reading the code, not running it.
 
 ### The `OverageEvent` states
 
@@ -199,17 +198,17 @@ stateDiagram-v2
   PENDING --> FAILED: abandoned or timed out
   FAILED --> PENDING: member retries
   FAILED --> CHARGED: late capture
-  PENDING --> REVERSED: refund
-  ACCRUED --> REVERSED: refund,<br/>or never held at the close
-  FAILED --> REVERSED: refund, settle to org,<br/>or late payment returned
-  CHARGED --> REVERSED: full refund
+  PENDING --> REVERSED: refund or close
+  ACCRUED --> REVERSED: refund or close
+  FAILED --> REVERSED: refund, settle to org,<br/>late payment or close
+  CHARGED --> REVERSED: full refund or close
 ```
 
-Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; corrections are otherwise new events.
+Every move is one `updateMany` whose `WHERE` lists the legal from-states, so an illegal move matches nothing. All use `transitionOverage` except invoice payment (`ACCRUED` to `CHARGED`, `org-invoice-settlement.ts`) and the 14-day timeout (`PENDING` to `FAILED`). A full refund, or a plan that closes without the session, moves a charged event to `REVERSED` and stamps `reversedAt`; a part refunded leaves it `CHARGED`; corrections are otherwise new events.
 
 ### A member who never pays
 
-The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of a failed charge, a refund, an invoice and a late payment, is on [unpaid member charges](06-unpaid-member-charges.md).
+The base goes back to the organisation, less what the booking's refunds already took of it, and off it again if the member pays after all. Who is billed, credited or refunded what, in every order of events, is on [unpaid member charges](06-unpaid-member-charges.md).
 
 ## Where in code
 

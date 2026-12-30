@@ -513,7 +513,11 @@ describe("a re-bought class seat reverses only its own sale", () => {
 
     await reverseBookingUtilization(w.tx, {
       paymentId: "pay-1",
-      refundRatio: { refundAmountPaise: 50_000, paymentAmountPaise: 150_000 },
+      refundRatio: {
+        refundAmountPaise: 50_000,
+        paymentAmountPaise: 150_000,
+        refundedBeforePaise: 0,
+      },
     });
 
     expect(w.s.meter).toMatchObject({
@@ -563,16 +567,16 @@ describe("a credit pool's partial refunds return the whole price between them", 
       reversedAt: null,
     };
     w.s.meter = { engagementsUsed: 1, consumedPaise: 100_000, overageCount: 0 };
-    const half = { refundAmountPaise: 50_000, paymentAmountPaise: 100_000 };
-
-    await reverseBookingUtilization(w.tx, {
-      paymentId: "pay-1",
-      refundRatio: half,
-    });
-    await reverseBookingUtilization(w.tx, {
-      paymentId: "pay-1",
-      refundRatio: half,
-    });
+    for (const refundedBeforePaise of [0, 50_000]) {
+      await reverseBookingUtilization(w.tx, {
+        paymentId: "pay-1",
+        refundRatio: {
+          refundAmountPaise: 50_000,
+          paymentAmountPaise: 100_000,
+          refundedBeforePaise,
+        },
+      });
+    }
 
     expect(w.s.meter).toMatchObject({ engagementsUsed: 0, consumedPaise: 0 });
   });

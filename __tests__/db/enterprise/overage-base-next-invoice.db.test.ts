@@ -120,7 +120,16 @@ async function invoicedSeat(
 
 const bill = (seat: Seat) =>
   rollupOrgInvoiceAccruals({ organizationId: seat.orgId });
-const fail = (seat: Seat) => handleOverageMemberFailure(seat.sideOrder);
+/** The gateway says the charge's current order failed: a refund of the booking may have replaced the first one. */
+const fail = async ({ sideId }: Seat) =>
+  handleOverageMemberFailure(
+    (
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: sideId },
+        select: { paymentIntent: true },
+      })
+    ).paymentIntent,
+  );
 const payLate = (seat: Seat) =>
   handleOverageMemberSuccess(
     seat.sideOrder,
@@ -467,7 +476,7 @@ describe("the booking's invoice is voided to bill again", () => {
 describe("half the booking is refunded at the moment the charge fails", () => {
   const nextBill = async (seat: Seat) => (await bill(seat)).totalPaise;
 
-  it("the refund has read the charge as still unpaid and holds the booking: the failing charge waits and counts it", async () => {
+  it("the refund has read the charge as still unpaid and holds the booking: one of them waits, and half is owed", async () => {
     const seat = await invoicedSeat();
     const parked = gate();
     afterLowering.park = () => parked.park();
@@ -478,6 +487,8 @@ describe("half the booking is refunded at the moment the charge fails", () => {
     await untilLockWaiter();
     parked.open();
     await Promise.all([refund, failing]);
+    // Either may be the one the database stops and tries again; a charge the refund reached first waits for its new order.
+    if ((await stateOf(seat)).charge === "PENDING") await fail(seat);
     expect(await nextBill(seat)).toBe(BASE / 2);
   });
 
