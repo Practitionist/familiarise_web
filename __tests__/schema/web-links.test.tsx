@@ -58,7 +58,7 @@ it.each(doors)("%s: links must be http or https", (_door, schema, path) => {
 });
 
 describe("a profile with older stored links", () => {
-  it("renders, linking only the http and https ones", () => {
+  it("renders, linking only web links that lead where their label says", () => {
     const expert = {
       tags: [],
       subDomains: [],
@@ -67,7 +67,7 @@ describe("a profile with older stored links", () => {
       coverImagePath: null,
       websiteUrl: "ftp://example.com/me",
       twitterUrl: "https://x.com/me",
-      githubUrl: null,
+      githubUrl: "https://example.com/github.com/me",
     } as unknown as ExpertDetailData;
 
     render(
@@ -89,5 +89,6 @@ describe("a profile with older stored links", () => {
       "https://x.com/me",
     );
     expect(screen.queryByRole("link", { name: "Website" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "GitHub" })).toBeNull();
   });
 });
