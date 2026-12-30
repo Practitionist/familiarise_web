@@ -101,7 +101,7 @@ One numbered list of steps sits beside the step (bars on a phone), and a finishe
 - **Your hours.** Weekly hours or custom dates, at least one window, in the editor of [the availability contract](./03-availability-contract.md#the-hours-editor).
 - **Identity check and terms.** LinkedIn and up to five documents are optional; terms and privacy are required.
 
-**Limits in the wizard.** Headline 120 characters; experience 0 to 100 years, in half steps on screen; education years 1900 to 2100; verification notes 500 characters. A LinkedIn link has one format on the wizard's verification step and in Settings, `linkedin.com/in/<name>`, and is stored in one canonical form. A LinkedIn, X or GitHub link must lead to that site or a subdomain of it, and is saved on https (`siteLinkSchema` in `schemas/url.ts`, also used by the expert settings form and the mobile app). Settings keeps an older link that breaks the rule until it is changed, and the public profile leaves it out.
+**Limits in the wizard.** Headline 120 characters; experience 0 to 100 years, in half steps on screen; education years 1900 to 2100; verification notes 500 characters. The verification LinkedIn link is `linkedin.com/in/<name>`. LinkedIn, X and GitHub links must lead there (`siteLinkSchema`); older ones that do not are never shown.
 
 **The finish page.** A new expert with no `callbackUrl` and no waiting invitation ends on "You’re all set", which states where the identity check stands and links onwards. Everyone else is redirected.
 
