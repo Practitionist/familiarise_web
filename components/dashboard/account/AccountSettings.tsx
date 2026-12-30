@@ -31,7 +31,13 @@ export interface AccountSettingsProps {
 }
 
 type RowKey =
-  "email" | "password" | "devices" | "accounts" | "consent" | "complaint" | "delete";
+  | "email"
+  | "password"
+  | "devices"
+  | "accounts"
+  | "consent"
+  | "complaint"
+  | "delete";
 
 /** The signed-in person's own facts, and the form that changes them. */
 function YourDetails() {

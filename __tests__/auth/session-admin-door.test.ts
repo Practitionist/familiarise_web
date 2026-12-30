@@ -98,7 +98,10 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
     expect(sessionFindMany.mock.calls[0][0].select).toEqual(
       SESSION_PUBLIC_SELECT,
     );
-    await expect(res.json()).resolves.toEqual({ sessions: [], companySignIn: null });
+    await expect(res.json()).resolves.toEqual({
+      sessions: [],
+      companySignIn: null,
+    });
   });
 
   it("passes the surface refusal through", async () => {

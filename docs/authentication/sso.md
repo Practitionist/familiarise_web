@@ -209,7 +209,7 @@ The sign-in limits are generous because enforcement signs out a whole office beh
 | Existing account, address not confirmed | `account not linked`           | **Forgot password** confirms it. Also the answer when the provider does not cover the domain  |
 | No ID token                             | `SSO_ID_TOKEN_MISSING`         | Check the app registration's scopes and response type                                         |
 | Email outside the covered domains       | `SSO_EMAIL_DOMAIN_MISMATCH`    | The IdP asserted another domain, or the organisation lost the claim                           |
-| Second identity from one IdP            | `SSO_ACCOUNT_ALREADY_LINKED`   | One identity per provider per user. [Remove the old one](./sso-identity-removal.md) |
+| Second identity from one IdP            | `SSO_ACCOUNT_ALREADY_LINKED`   | One identity per provider per user. [Remove the old one](./sso-identity-removal.md)           |
 | Organisation suspended or deactivated   | `SSO_ORGANIZATION_INACTIVE`    | Members still use a password (or **Forgot password**) or Google                               |
 | Turning enforcement on answers 409      | `SSO_NOT_PROVEN`               | An owner signs in once through the approved provider                                          |
 | Provider settings cannot be read        | `SSO_PROVIDER_MISCONFIGURED`   | If the key is missing, restore it. Otherwise delete the provider and register it again        |

@@ -16,10 +16,8 @@ export const POST = withOpsAction(
     providerId: z.string().min(1).max(200),
     caseReference: z.string().trim().min(1).max(20),
     samePerson: z.literal(true, {
-      errorMap: () => ({
-        message:
-          "Only the same person's sign-in can be removed. Somebody else needs an account of their own.",
-      }),
+      message:
+        "Only the same person's sign-in can be removed. Somebody else needs an account of their own.",
     }),
   },
   {

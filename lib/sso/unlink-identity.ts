@@ -70,7 +70,9 @@ export async function unlinkSsoIdentity(
     );
   }
 
-  const removed = await tx.account.deleteMany({ where: { userId, providerId } });
+  const removed = await tx.account.deleteMany({
+    where: { userId, providerId },
+  });
   if (removed.count === 0) {
     throw new OpsRefusal(
       "SSO_IDENTITY_NOT_LINKED",
