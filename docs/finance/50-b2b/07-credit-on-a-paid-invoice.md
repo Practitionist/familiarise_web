@@ -83,7 +83,30 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `creditUnheldSessions` (`lib/payments/billing/removed-sessions.ts`).
 
-When a mentorship closes, the organisation gets back all it was charged for the sessions past its limit that were never held and never replaced, except one the learner cancelled too late for a full refund. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
+When a mentorship closes, the sponsor organisation (the one that pays for its members, `canSponsor`; a hybrid also hosts) gets back all it was charged for the sessions past its limit that were never held and never replaced, except one the learner cancelled too late for a full refund. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
+
+```mermaid
+flowchart TD
+  accTitle: An extra session when its mentorship closes
+  accDescr: A held session, a late cancel and an open verdict keep the charge. Any other is credited to the sponsor in full. A later verdict of an outage or a missed session credits it too.
+  A["The plan closes"] --> B{"Was the extra session held?"}
+  B -->|yes| K["The sponsor keeps paying"]
+  B -->|nobody knows yet| W["The charge waits for the verdict"]
+  W -->|held| K
+  W -->|not held| C["Credited to the sponsor in full"]
+  B -->|no| L{"Cancelled by the learner<br/>too late for a full refund?"}
+  L -->|no| C
+  L -->|yes| E["The expert is paid for it,<br/>so the sponsor keeps paying"]
+  E -->|"later ruled our outage<br/>or missed by the expert"| C
+```
+
+| The extra session                                            | The sponsor     |
+| ------------------------------------------------------------ | --------------- |
+| Held                                                         | Pays ₹3,354.00  |
+| Dropped, given back or lost, and never replaced              | Gets it back    |
+| Cancelled by the learner too late for a full refund          | Pays ₹3,354.00  |
+| The same, but later ruled our outage or missed by the expert | Gets it back    |
+| Waiting for a verdict                                        | Pays until then |
 
 **Example.** Four sessions for ₹12,000.00 on a limit of three: the fourth costs ₹3,000.00, a 10 % surcharge and its GST, ₹3,354.00. Three are held, the expert drops the fourth, and the plan ends. The refund of a quarter returns ₹838.50, and the rest, ₹2,515.50, is credited.
 
@@ -105,14 +128,14 @@ When a mentorship closes, the organisation gets back all it was charged for the 
 
 **What stays charged:**
 
-- A session the learner cancels too late for a full refund: the expert keeps pay for it. If it had been lost already, and is later ruled missed by the expert or lost to our outage, it is owed in full and is credited then.
+- A session the learner cancels too late for a full refund: the expert is paid for it, so the sponsor still pays the extra charge (decided 30 December 2026 by the owner). If it had been lost already, and is later ruled missed by the expert or lost to our outage, it is owed in full and is credited then.
 - A session that waits for its verdict. If it is ruled not held, that ruling's refund credits it.
 - Goodwill credits nothing by itself.
 - A charge the member pays (`CHARGE_MEMBER`), paid or not.
 
 **Only once.** A credited session leaves the booking's list of counted sessions (`BookingUtilization.appointmentIds`), and a charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A batch that keeps some extra sessions returns only the part of the others, as a `REVERSED` event of its own that its credit note names.
 
-**Verdicts one after the other.** Each session ruled not held later is credited when its own refund goes out, in full too: `returnedSinceCredit` counts only what the refunds since the last credit took of the charges still standing.
+**Verdicts one after the other.** Each session ruled not held later is credited when its own refund goes out, in full too: `returnedSinceCredit` counts only what refunds took of that charge since its own last credit, so two extra sessions charged one by one give back the same as two charged together.
 
 ## The same money refunded twice
 
@@ -120,10 +143,11 @@ When a mentorship closes, the organisation gets back all it was charged for the 
 
 ₹11,800.00 of credit lowered a later invoice, or was sent back by bank transfer. Then someone refunds the same ₹11,800.00 at Razorpay. The first invoice is due again for ₹11,800.00, the steps of a lost dispute (`reopenInvoiceTx`), and other unused credit pays it first.
 
+- **A limit of that guarantee.** When our own mistaken refund came before the bank's loss, the two debts on that invoice are not told apart: bookings can stay paused after the bank's part alone was paid, until the whole invoice is paid.
 - Only the part that went out twice is due. A refund of credit nothing had used bills nothing.
 - The invoice does not become `REFUNDED` while its credit is in use elsewhere.
 - The organisation is told that we refunded it by mistake, after that money had already lowered invoice X. `INVOICE_CREDIT_REFUNDED_TWICE` records it for our team. The same webhook twice bills and tells once.
-- Reminders start from the first one. **New bookings are not paused**: `readDisputePause` counts only what a lost dispute took and the organisation has not paid again. **Example.** The bank took ₹11,800.00 and it was paid again: a later mistake of ours pauses nothing. The bank took ₹5,000.00, still unpaid, and we refunded ₹6,800.00 twice: bookings wait.
+- Reminders start from the first one. **New bookings are not paused**: `readDisputePause` counts only what a lost dispute took and the organisation has not paid again. **Example.** The bank took ₹11,800.00 and it was paid again: a later mistake of ours pauses nothing. The bank took ₹5,000.00, still unpaid, and we refunded ₹6,800.00 twice: bookings wait. It is the sponsor organisation's bookings for its members that wait, never what its experts deliver as a host.
 
 ## Deprecated & Superseded Approaches
 

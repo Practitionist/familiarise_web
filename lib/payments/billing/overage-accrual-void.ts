@@ -26,6 +26,8 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 
 export const overageAccrualKey = (childPaymentId: string) =>
   `overage-accrual:${childPaymentId}`;
+/** The event of sessions never held, split off the charge whose id comes next in the key. */
+export const NEVER_HELD_KEY_PREFIX = "removed:";
 /** What is left before a cut only ever falls, so it names the cut. */
 const overageAccrualOffKey = (childPaymentId: string, leftPaise: number) =>
   `overage-accrual-off:${childPaymentId}:${leftPaise}`;
@@ -110,14 +112,22 @@ export async function orgChargesOf(
   return charges;
 }
 
+/** The charge an event belongs to: the part split off for sessions never held keeps the charge it came from. */
+const chargeOf = (event: { id: string; batchKey: string | null }): string =>
+  event.batchKey?.startsWith(NEVER_HELD_KEY_PREFIX)
+    ? event.batchKey.split(":")[1]
+    : event.id;
+
 /**
- * What the refunds since the last credit took of a booking's extra charges, once sessions never held were credited on
- * its payment. Each credit made up what the refunds before it had left of its sessions, so the charges still standing
- * owe those refunds nothing. Null when nothing was credited.
+ * What the refunds since a charge's own last credit took of it, once sessions never held were credited on the
+ * booking's payment: a credit makes up what earlier refunds left of its own charge, never of one still standing. A
+ * charge credited whole still weighs in the payment, so the next credit also counts what later refunds took of that.
+ * Null when nothing was credited.
  */
 async function returnedSinceCredit(
   tx: Tx,
   bookingPaymentId: string,
+  chargeId: string,
   booking: { amountPaise: number; refundedPaise: number },
 ): Promise<number | null> {
   const credits = await tx.ledgerTransaction.findMany({
@@ -143,6 +153,7 @@ async function returnedSinceCredit(
     },
     select: {
       id: true,
+      batchKey: true,
       basePaise: true,
       marginalPaise: true,
       creditNotes: {
@@ -151,34 +162,64 @@ async function returnedSinceCredit(
       },
     },
   });
-  const cuts = credits.map(({ idempotencyKey, entries }) => {
+  /** For each charge: its weight in the payment, and `refunded` at its last credit. */
+  const charges = new Map<
+    string,
+    { weight: number; at: number; whole: boolean }
+  >();
+  const chargeAt = (id: string) => {
+    const charge = charges.get(id) ?? { weight: 0, at: 0, whole: false };
+    charges.set(id, charge);
+    return charge;
+  };
+  for (const e of events) {
+    chargeAt(chargeOf(e)).weight += e.marginalPaise - e.basePaise;
+  }
+  const cuts = credits.flatMap(({ idempotencyKey, entries }) => {
     const event = events.find((e) => idempotencyKey.endsWith(e.id));
+    if (!event) return [];
     // The GST a note leaves out came off the payment too.
     const offPaise = [
       ...entries.map((e) => e.amountPaise),
-      ...(event?.creditNotes ?? []).map((n) => n.unreversedTaxPaise),
+      ...event.creditNotes.map((n) => n.unreversedTaxPaise),
     ].reduce((sum, paise) => sum + paise, 0);
-    const chargePaise = event
-      ? event.marginalPaise - event.basePaise
-      : offPaise;
-    return { offPaise, refundedPaise: chargePaise - offPaise };
+    const sharePaise = event.marginalPaise - event.basePaise - offPaise;
+    return [{ event, offPaise, sharePaise }];
   });
-  // Replayed from the payment and the charges as they were before the first credit.
+  /** What a credit of this charge answers for: itself, and every charge already credited whole. */
+  const answersFor = (id: string) => [
+    chargeAt(id),
+    ...[...charges].flatMap(([other, c]) =>
+      c.whole && other !== id ? [c] : [],
+    ),
+  ];
+  // Replayed from the first credit. `refunded` is the part of every rupee on the payment that refunds had taken by then.
   let amountPaise = cuts.reduce(
     (sum, c) => sum + c.offPaise,
     booking.amountPaise,
   );
-  let onTopPaise = events.reduce(
-    (sum, e) => sum + e.marginalPaise - e.basePaise,
-    0,
-  );
-  let sincePaise = booking.refundedPaise;
-  for (const cut of cuts) {
-    sincePaise -= prorate(cut.refundedPaise, amountPaise, onTopPaise, "round");
-    amountPaise -= cut.offPaise;
-    onTopPaise -= cut.offPaise;
+  let unplacedPaise = booking.refundedPaise;
+  let refunded = 0;
+  for (const { event, offPaise, sharePaise } of cuts) {
+    const answered = answersFor(chargeOf(event));
+    const weight = answered.reduce((sum, c) => sum + c.weight, 0);
+    const before = answered.reduce((sum, c) => sum + c.weight * c.at, 0);
+    const now = (sharePaise + before) / weight;
+    unplacedPaise -= (now - refunded) * amountPaise;
+    refunded = now;
+    for (const c of answered) c.at = now;
+    amountPaise -= offPaise;
+    const own = chargeAt(chargeOf(event));
+    own.weight -= offPaise;
+    own.whole = chargeOf(event) === event.id;
   }
-  return prorate(Math.max(0, sincePaise), onTopPaise, amountPaise, "round");
+  refunded += Math.max(0, unplacedPaise) / amountPaise;
+  return Math.round(
+    answersFor(chargeId).reduce(
+      (sum, c) => sum + c.weight * (refunded - c.at),
+      0,
+    ),
+  );
 }
 
 /** A charge on its booking's own payment, with what the booking's refunds left of it. Null when nothing is left. */
@@ -207,10 +248,15 @@ export async function chargeOnBooking(
   const leg = (["WALLET", "OVERAGE_INVOICE_ACCRUAL"] as const).find((source) =>
     legs.some((l) => l.source === source),
   );
-  const returnedPaise = await returnedSinceCredit(tx, bookingPaymentId, {
-    amountPaise: booking.amountPaise,
-    refundedPaise: booking.amountPaise - unreturned,
-  });
+  const returnedPaise = await returnedSinceCredit(
+    tx,
+    bookingPaymentId,
+    event.id,
+    {
+      amountPaise: booking.amountPaise,
+      refundedPaise: booking.amountPaise - unreturned,
+    },
+  );
   const leftPaise =
     returnedPaise === null
       ? prorate(chargedPaise, unreturned, booking.amountPaise)

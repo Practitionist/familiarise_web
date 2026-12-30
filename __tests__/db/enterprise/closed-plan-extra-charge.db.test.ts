@@ -483,3 +483,75 @@ it("a wallet plan refunded in part with its extra session standing is quiet in t
   await refund(plan, SESSION);
   expect(await allFindingsOf(plan)).toEqual([]);
 });
+
+describe.each([
+  ["WALLET", false],
+  ["INVOICE", false],
+  ["INVOICE", true],
+] as const)(
+  "%s, invoiced first: %s: two extra sessions of six, credited one after the other",
+  (funding, invoicedFirst) => {
+    /** The two extras set in `batches` steps, each step a charge of its own; none is charged with the limit at six. */
+    async function afterBoth(
+      batches: 0 | 1 | 2,
+      refunds: ("before" | "between" | "after")[],
+    ) {
+      const plan = await scheduled(funding, {
+        cap: batches === 0 ? 6 : 3,
+        sessions: 6,
+        set: batches === 2 ? 4 : 5,
+      });
+      if (batches === 2) {
+        await prisma.mentorship.update({
+          where: { id: plan.eventId },
+          data: { sessionsPerWeek: 5 },
+        });
+        await schedule(plan);
+      }
+      expect(await meters(plan)).toEqual({ used: 5, past: batches });
+      if (invoicedFirst) await bill(plan);
+      // Each takes half a session of the booking's own price; once no charge is left, in rupees.
+      const refundsAt = async (when: (typeof refunds)[number]) => {
+        if (!refunds.includes(when)) return;
+        const { amountPaise } = await prisma.payment.findUniqueOrThrow({
+          where: { id: plan.parentId },
+          select: { amountPaise: true },
+        });
+        await refund(
+          plan,
+          when === "after" ? SESSION / 2 : Math.round(amountPaise / 12),
+        );
+      };
+      await held(plan, 3);
+      await drop(plan);
+      const fifth = await parked(plan, 0);
+      await refundsAt("before");
+      await cancelPlan(plan, "learner");
+      await refundsAt("between");
+      await rule(plan, fifth, "PLATFORM_OUTAGE");
+      await sweepOwed(plan.parentId);
+      await refundsAt("after");
+      expect((await meters(plan)).past).toBe(0);
+      expect(await allFindingsOf(plan)).toEqual([]);
+      return bears(plan);
+    }
+
+    it.each([
+      [[]],
+      [["before"]],
+      [["between"]],
+      [["after"]],
+      [["before", "between", "after"]],
+    ] as const)(
+      "with other refunds %j: all of both goes back, charged as one or as two",
+      async (refunds) => {
+        const never = await afterBoth(0, [...refunds]);
+        for (const batches of [1, 2] as const) {
+          const bore = await afterBoth(batches, [...refunds]);
+          // Each refund and credit rounds to a paisa of its own.
+          expect(Math.abs(bore - never)).toBeLessThanOrEqual(3);
+        }
+      },
+    );
+  },
+);

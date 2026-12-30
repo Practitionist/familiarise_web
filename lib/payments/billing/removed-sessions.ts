@@ -10,6 +10,7 @@ import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import {
   chargeOnBooking,
+  NEVER_HELD_KEY_PREFIX,
   type OrgCharge,
   orgChargesOf,
   warnChargesStillBilled,
@@ -379,7 +380,7 @@ async function recordRemoval(
     data: {
       programAssignmentId: charge.programAssignmentId,
       bookingUtilizationId: charge.bookingUtilizationId,
-      batchKey: `removed:${charge.id}:${charge.marginalPaise}`,
+      batchKey: `${NEVER_HELD_KEY_PREFIX}${charge.id}:${charge.marginalPaise}`,
       overageBehavior: charge.overageBehavior,
       basePaise,
       surchargePaise,
