@@ -15,9 +15,10 @@ export function badRequest(error: string): NextResponse {
 /** The answer of a change-of-email door: done, or why not. */
 export function emailChangeAnswer(
   refusal: EmailChangeRefusal | null,
+  done: { erasureUnderWay?: true } = {},
 ): NextResponse {
   if (!refusal) {
-    return NextResponse.json({ status: true }, { headers: NO_STORE });
+    return NextResponse.json({ status: true, ...done }, { headers: NO_STORE });
   }
   const { status, error } = EMAIL_CHANGE_REFUSALS[refusal];
   return NextResponse.json(

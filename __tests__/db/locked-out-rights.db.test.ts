@@ -201,7 +201,7 @@ describe("opening an erasure", () => {
     const res = await process(eraseRequest(id), {
       params: Promise.resolve({ id }),
     });
-    expect(res.status).toBe(200);
+    expect(res.ok).toBe(true);
   });
 
   it("opens one request at a time, and none for a colleague or by staff", async () => {

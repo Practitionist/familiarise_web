@@ -166,6 +166,7 @@ const KEEPS: [string, (id: string) => Promise<unknown>][] = [
           paymentIntent: `order_${randomUUID()}`,
           paymentGateway: "RAZORPAY",
           paymentStatus: "FAILED",
+          legs: { create: [{ source: "CARD", amountPaise: BigInt(100) }] },
         },
       }),
   ],

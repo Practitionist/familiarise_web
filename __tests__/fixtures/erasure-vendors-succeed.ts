@@ -25,6 +25,7 @@ vi.mock("../../lib/stream-client", async () => ({
 }));
 vi.mock("../../lib/novu/subscriber", () => ({
   deleteSubscriber: async () => true,
+  removeSubscriber: async () => undefined,
 }));
 vi.mock("../../lib/payments/core/razorpay", async () => ({
   ...(await vi.importActual<typeof import("../../lib/payments/core/razorpay")>(

@@ -41,3 +41,25 @@ export async function withdrawErasureTx(
   });
   return { request, notice };
 }
+
+/**
+ * With the person's row locked: takes back every request opened since `since`, except one an erasure
+ * has already started on, which nothing can stop.
+ */
+export async function withdrawErasuresSinceTx(
+  tx: Tx,
+  userId: string,
+  since: Date,
+): Promise<"none" | "stopped" | "under-way"> {
+  const stopped = await tx.erasureRequest.updateManyAndReturn({
+    where: { userId, status: "PENDING", requestedAt: { gte: since } },
+    data: { status: "WITHDRAWN", completedAt: new Date() },
+    select: { id: true },
+  });
+  for (const { id } of stopped) await clearOpeningNoticeTx(tx, id);
+  const started = await tx.erasureRequest.count({
+    where: { userId, status: "IN_PROGRESS" },
+  });
+  if (started > 0) return "under-way";
+  return stopped.length > 0 ? "stopped" : "none";
+}

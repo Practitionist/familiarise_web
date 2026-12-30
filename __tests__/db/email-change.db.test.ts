@@ -504,3 +504,63 @@ describe("links mailed for a privacy request", () => {
     }
   });
 });
+
+describe("an erasure request when the change is undone", () => {
+  const noticeTo = async (email: string) =>
+    (
+      await prisma.emailOutbox.findFirstOrThrow({
+        where: { recipient: email, emailType: "SECURITY_EVENT" },
+      })
+    ).htmlBody;
+  const open = async (id: string) => {
+    const { id: openedById } = await account({ role: "ADMIN" });
+    return prisma.$transaction((tx) =>
+      openErasureForPerson(tx, { userId: id, openedById }),
+    );
+  };
+  const requests = (id: string) =>
+    prisma.erasureRequest.findMany({ where: { userId: id } });
+
+  it("is withdrawn when it was opened since, and the owner is told", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const request = await open(id);
+
+    expect(await undoAt(email)).toBeNull();
+
+    expect(await requests(id)).toMatchObject([{ status: "WITHDRAWN" }]);
+    const [opening] = await prisma.emailOutbox.findMany({
+      where: { entityRef: `erasure:${request.id}` },
+    });
+    expect(opening.status).toBe("DEAD_LETTER");
+    expect(JSON.stringify(opening)).not.toContain("keep-account");
+    expect(await noticeTo(email)).toContain("We stopped that request");
+  });
+
+  it("stays when it was opened before the change", async () => {
+    const { id, email } = await account();
+    await open(id);
+    await change(id, address("new"));
+
+    expect(await undoAt(email)).toBeNull();
+
+    expect(await requests(id)).toMatchObject([{ status: "PENDING" }]);
+    expect(await noticeTo(email)).not.toContain("We stopped that request");
+  });
+
+  it("cannot be stopped once started, and the undo says so", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const request = await open(id);
+    await prisma.erasureRequest.update({
+      where: { id: request.id },
+      data: { status: "IN_PROGRESS" },
+    });
+
+    expect(await undoAt(email)).toEqual({ erasureUnderWay: true });
+
+    expect(await emailOf(id)).toBe(email);
+    expect(await requests(id)).toMatchObject([{ status: "IN_PROGRESS" }]);
+    expect(await noticeTo(email)).toContain("has already started");
+  });
+});
