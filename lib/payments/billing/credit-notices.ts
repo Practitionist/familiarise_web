@@ -3,6 +3,8 @@
  * staff sent it back, or the gateway refunded money that had already gone back as credit. A bell and an email each,
  * to the members who are still active; a closed organisation has no pages, so its notice opens their dashboard.
  */
+import type { OrgStatus } from "@prisma/client";
+
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
   MONEY_EMAIL_TYPES,
@@ -29,6 +31,16 @@ export interface CreditNotices {
 }
 
 const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
+
+/** The page of an organisation's billing a notice opens; a closed one has no pages, so its reader's own dashboard. */
+export const billingNoticeUrl = (
+  organizationId: string,
+  status: OrgStatus,
+  page: string,
+): string =>
+  status === "DEACTIVATED"
+    ? `${getAppUrl()}/dashboard`
+    : `${getAppUrl()}/dashboard/organization/${organizationId}/billing${page}`;
 
 /** Stages one bell and one email for each active owner and manager, in the transaction that moved the money. */
 async function stageCreditNotices(
@@ -57,10 +69,11 @@ async function stageCreditNotices(
     where: { id: organizationId },
     select: { name: true, status: true },
   });
-  const dashboardUrl =
-    org.status === "DEACTIVATED"
-      ? `${getAppUrl()}/dashboard`
-      : `${getAppUrl()}/dashboard/organization/${organizationId}/billing${notice.page}`;
+  const dashboardUrl = billingNoticeUrl(
+    organizationId,
+    org.status,
+    notice.page,
+  );
   for (const userId of roster) {
     const bell = await stageBell(tx, {
       workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,

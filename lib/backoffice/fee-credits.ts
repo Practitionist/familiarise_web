@@ -4,7 +4,7 @@
  * each time, so the figure is what we owe now and the item stays, at any age, until the transfer is recorded or the
  * money is used.
  */
-import type { PrismaLike } from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 import {
   type FeeCredit,
   payeesOfLiftedFees,
@@ -69,7 +69,7 @@ export async function readFeeCreditItems(db: PrismaLike) {
 }
 
 /** One item for each organisation with credit left and no next invoice to use it, once it has paid what it still owes. */
-export async function readUnusedOrgCreditItems(db: PrismaLike) {
+export async function readUnusedOrgCreditItems(db: typeof prisma) {
   const items = [];
   const credited = await db.creditNote.findMany({
     relationLoadStrategy: "join",
@@ -89,9 +89,10 @@ export async function readUnusedOrgCreditItems(db: PrismaLike) {
   const inr = (paise: number) =>
     formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   for (const { organizationId, createdAt, organization } of credited) {
-    const { toSendPaise, owedPaise } = await readCreditToSend(
-      db,
-      organizationId,
+    // One snapshot, or credit that pays an invoice between the two reads is counted and its debt is not.
+    const { toSendPaise, owedPaise } = await db.$transaction(
+      (tx) => readCreditToSend(tx, organizationId),
+      { isolationLevel: "RepeatableRead" },
     );
     if (toSendPaise === 0) continue;
     const { name, status } = organization;

@@ -46,6 +46,10 @@ function paiseAt(side: Json, key: string): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 
+/** What a recorded bank transfer moved; the same reference again moved nothing. */
+const sentTransferPaise = ({ after }: LogSides): number | null =>
+  sideAt(after, "status") === "replayed" ? null : paiseAt(after, "amountPaise");
+
 /** The object at `key` of one side of an ops-log row, else null. */
 function sideAt(side: Json, key: string): Json {
   return side && typeof side === "object" && !Array.isArray(side)
@@ -219,11 +223,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   },
   "disputeFeeCredit.sent": {
     label: "Returned bank fee sent",
-    amount: afterKey("amountPaise"),
+    amount: sentTransferPaise,
   },
   "invoiceCredit.sent": {
     label: "Unused invoice credit sent back",
-    amount: afterKey("amountPaise"),
+    amount: sentTransferPaise,
   },
   "expertDebt.writeOff": {
     label: "Expert debt written off",

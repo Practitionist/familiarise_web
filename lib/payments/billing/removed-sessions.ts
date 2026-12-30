@@ -127,6 +127,7 @@ const closedPlanSelect = {
               id: true,
               deletedAt: true,
               completionStatus: true,
+              voidedAt: true,
               seatsSettledAt: true,
               outcome: true,
               outcomeConfirmedAt: true,
@@ -184,16 +185,13 @@ export async function creditUnheldSessions(
   ) {
     return;
   }
-  const kept = new Set(
-    metered.payment.appointment?.occurrences
-      .filter(heldOrUndecided)
-      .map((o) => o.id),
-  );
+  const sessions = metered.payment.appointment?.occurrences ?? [];
+  const kept = new Set(sessions.filter(heldOrUndecided).map((o) => o.id));
   const unheld = metered.appointmentIds.filter((id) => !kept.has(id));
   const removed =
     unheld.length -
     (plan.status === "CANCELLED"
-      ? await sessionsCancelledLate(tx, appointmentId)
+      ? await sessionsCancelledLate(tx, appointmentId, sessions)
       : 0);
   if (removed <= 0) return;
   const credited = new Set(unheld.slice(0, removed));

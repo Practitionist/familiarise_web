@@ -277,7 +277,8 @@ describe("invoices to organisations", () => {
         { overdueCount: 0 },
       ),
     });
-    const words = "Credit from earlier invoices: ₹3,500 from ACME/26-27/0006";
+    const words =
+      "Credit from earlier invoices: ₹3,500.00 from ACME/26-27/0006";
     const item = await row("Acme Learning");
     expect(item.getByText(words)).toBeInTheDocument();
     press("Note a transfer");
@@ -305,7 +306,7 @@ describe("invoices to organisations", () => {
       ),
     );
     const late = await row("Acme Learning");
-    expect(late.getByText("₹2,400 owed")).toBeInTheDocument();
+    expect(late.getByText("₹2,400.00 owed")).toBeInTheDocument();
     expect(late.getByText(/GSTIN 29ABCDE1234F1Z5/)).toBeInTheDocument();
     // A draft is not owed yet, has no document, and can only be sent.
     const draft = await row("Draft Co");

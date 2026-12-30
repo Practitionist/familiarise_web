@@ -26,7 +26,7 @@ import {
   orgInvoiceStatus,
 } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
   ALL_STATUSES,
@@ -166,7 +166,7 @@ export function OrgInvoicesTab() {
                   · <InvoiceDates invoice={invoice} /> ·{" "}
                   {invoice.gstin ? `GSTIN ${invoice.gstin}` : "no GSTIN"}
                 </span>
-                <AmountsLine invoice={invoice} />
+                <AmountsLine invoice={invoice} format={formatCurrencyAmount} />
                 <CreditLines
                   taken={invoice.creditTaken}
                   sent={invoice.creditSent}
@@ -175,13 +175,13 @@ export function OrgInvoicesTab() {
             }
             meta={
               <Figures
-                amount={formatCurrencyAmountDroppingZeroFraction(
+                amount={formatCurrencyAmount(
                   invoice.totalPaise,
                   invoice.currency,
                 )}
                 hint={
                   owes(invoice) &&
-                  `${formatCurrencyAmountDroppingZeroFraction(invoice.outstandingPaise, invoice.currency)} owed`
+                  `${formatCurrencyAmount(invoice.outstandingPaise, invoice.currency)} owed`
                 }
               >
                 <StatusBadge {...orgInvoiceStatus(invoice.status)} />

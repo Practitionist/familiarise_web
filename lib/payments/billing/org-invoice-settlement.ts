@@ -20,6 +20,7 @@ import {
   attemptStaged,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { billingNoticeUrl } from "@/lib/payments/billing/credit-notices";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
 import {
@@ -41,7 +42,6 @@ import {
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
-import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
@@ -106,7 +106,7 @@ export async function settleOrgInvoicePaid(
       invoiceNumber: true,
       totalPaise: true,
       organizationId: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, status: true } },
     },
   });
   const organizationId = invoice.organizationId;
@@ -136,7 +136,11 @@ export async function settleOrgInvoicePaid(
   });
 
   const orgName = invoice.organization.name;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing/invoices/${invoiceId}`;
+  const dashboardUrl = billingNoticeUrl(
+    organizationId,
+    invoice.organization.status,
+    `/invoices/${invoiceId}`,
+  );
   const bells =
     (await notifyOrgInvoicePaid(
       organizationId,

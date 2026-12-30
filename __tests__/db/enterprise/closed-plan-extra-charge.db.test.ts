@@ -34,6 +34,7 @@ import { autoCompleteAppointments } from "../../../scripts/appointments/auto-com
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { HOUR_MS } from "../booking/harness";
 import { banLearner, sweepOwed } from "../booking/harness-ban";
+import { noRefundPolicy } from "../booking/harness-plans";
 import {
   allFindingsOf,
   amountsOn,
@@ -172,6 +173,22 @@ describe.each(RAILS)("%s: four on a limit of three", (funding) => {
     expect(await allFindingsOf(plan)).toEqual([]);
   });
 
+  it("the fourth cut short and cancelled on terms that refund nothing, then ruled missed by the expert: all of it", async () => {
+    const plan = await scheduled(funding, { cap: 3 });
+    await billed(plan);
+    await noRefundPolicy(plan.appointmentId);
+    await held(plan, 3);
+    const fourth = await parked(plan, 0);
+    await rule(plan, fourth, "CUT_SHORT");
+    await cancelPlan(plan, "learner");
+    expect(await bears(plan)).toBe(priceOf(plan, 4, 1));
+    await rule(plan, fourth, "HOST_ABSENT");
+    await sweepOwed(plan.parentId);
+    expect(await bears(plan)).toBe(priceOf(plan, 3));
+    expect(await meters(plan)).toEqual({ used: 3, past: 0 });
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
   it("the fourth refunded and taken off the plan first: the rest goes back when the plan completes with nothing to refund", async () => {
     const plan = await closed(funding, async (plan) => {
       await takenOffPlan(plan, 4);
@@ -229,10 +246,24 @@ describe.each(RAILS)("%s: five on a limit of three", (funding) => {
     expect(await bears(plan)).toBe(priceOf(plan, 4, 1));
     await rule(plan, fourth, "PLATFORM_OUTAGE");
     await sweepOwed(plan.parentId);
-    // On the booking's own payment the second refund counts on what the first credit left, so ₹43.31 stays.
-    expect(await bears(plan)).toBe(
-      priceOf(plan, 3) + (funding === "LICENSE" ? 0 : 4_331),
-    );
+    expect(await bears(plan)).toBe(priceOf(plan, 3));
+    expect(await meters(plan)).toEqual({ used: 3, past: 0 });
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it("six, three of them past the limit: one dropped, and two verdicts that come one after the other", async () => {
+    const plan = await scheduled(funding, { cap: 3, sessions: 6 });
+    await billed(plan);
+    await held(plan, 3);
+    await drop(plan);
+    const waiting = [await parked(plan, 0), await parked(plan, 0, 4)];
+    await cancelPlan(plan, "learner");
+    expect(await bears(plan)).toBe(priceOf(plan, 5, 2));
+    for (const [i, session] of waiting.entries()) {
+      await rule(plan, session, "PLATFORM_OUTAGE");
+      await sweepOwed(plan.parentId);
+      expect(await bears(plan)).toBe(priceOf(plan, 4 - i, 1 - i));
+    }
     expect(await meters(plan)).toEqual({ used: 3, past: 0 });
     expect(await allFindingsOf(plan)).toEqual([]);
   });

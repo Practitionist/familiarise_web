@@ -12,6 +12,8 @@ import { POST } from "../../../app/api/admin/invoice-credits/route";
 import { POST as changeStatus } from "../../../app/api/admin/organizations/[orgId]/verify/route";
 import { GET as invoiceDetail } from "../../../app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route";
 import { refundNeedsSchema } from "../../../components/dashboard/backoffice/refunds/refund-needs";
+import { readUnusedOrgCreditItems } from "../../../lib/backoffice/fee-credits";
+import { largeActionAmountPaise } from "../../../lib/backoffice/large-action-digest";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { readOrgSection } from "../../../lib/backoffice/org-sections";
 import prisma from "../../../lib/prisma";
@@ -261,14 +263,27 @@ describe("credit pays the organisation's own open invoices first", () => {
     return { org, open };
   }
 
-  it("₹5,000.00 is open, so staff are asked for the rest; recording it pays the invoice", async () => {
-    const { org, open } = await withOneOpen();
-    expect((await standing(open)).toPay).toBe(SMALL.total);
-    // A second paid invoice's note makes ₹6,800.00 of credit in all.
+  /** A second paid invoice's note makes ₹6,800.00 of credit in all. */
+  async function withLeft(org: Paid) {
     const paid = await issue(org, BIG);
     await payByCard(org, paid);
     await credit(paid, LEFT - (await left(org)));
     expect(await left(org)).toBe(LEFT);
+  }
+
+  /** An admin closes the organisation on its page. */
+  const deactivate = async ({ orgId }: Seat) =>
+    (
+      await call(changeStatus as typeof POST, orgId, {
+        action: "DEACTIVATE",
+        reason: "They asked us to close it",
+      })
+    ).status;
+
+  it("₹5,000.00 is open, so staff are asked for the rest; recording it pays the invoice", async () => {
+    const { org, open } = await withOneOpen();
+    expect((await standing(open)).toPay).toBe(SMALL.total);
+    await withLeft(org);
     await payBy(org, "WALLET");
     const [item] = await listed(org);
     expect(item.paise).toBe(180_000);
@@ -285,18 +300,65 @@ describe("credit pays the organisation's own open invoices first", () => {
 
   it("closing the organisation pays it at once, and the item asks for the same", async () => {
     const { org, open } = await withOneOpen();
-    const paid = await issue(org, BIG);
-    await payByCard(org, paid);
-    await credit(paid, LEFT - (await left(org)));
-    const res = await call(changeStatus as typeof POST, org.orgId, {
-      action: "DEACTIVATE",
-      reason: "They asked us to close it",
-    });
-    expect(res.status).toBe(200);
+    await withLeft(org);
+    const owner = await ownerOf(org);
+    expect(await deactivate(org)).toBe(200);
     expect(await standing(open)).toMatchObject({ status: "PAID", toPay: 0 });
     expect(await left(org)).toBe(180_000);
     expect(await listed(org)).toMatchObject([{ paise: 180_000 }]);
+    // A closed organisation's pages answer 404, so the receipt opens the reader's own dashboard.
+    expect(
+      (await bellsOf(owner)).map((b) => "dashboardUrl" in b && b.dashboardUrl),
+    ).toEqual([expect.stringMatching(/\/dashboard$/)]);
   });
+
+  it("closed while staff open the list: the item still asks for ₹1,800.00, never the ₹6,800.00 of before", async () => {
+    const { org } = await withOneOpen();
+    await withLeft(org);
+    await payBy(org, "WALLET");
+    let closing: Promise<number> | null = null;
+    const meanwhile = prisma.$extends({
+      query: {
+        organizationInvoice: {
+          async findMany({ args, query }) {
+            if (args.where?.organizationId === org.orgId) {
+              closing ??= deactivate(org);
+              await closing;
+            }
+            return query(args);
+          },
+        },
+      },
+    });
+    const items = await readUnusedOrgCreditItems(
+      meanwhile as unknown as typeof prisma,
+    );
+    expect(await closing).toBe(200);
+    expect(
+      items.find((i) => i.orgCredit.organizationId === org.orgId)?.orgCredit,
+    ).toMatchObject({ amountPaise: 180_000 });
+  });
+});
+
+it("a transfer recorded twice is one line of the day's large actions, and so is a returned bank fee", async () => {
+  const org = await withCredit();
+  await payBy(org, "WALLET");
+  const reference = utr();
+  for (const status of ["recorded", "replayed"]) {
+    const sent = await send(org, CREDIT, reference, { confirm: "PAY" });
+    expect(sent.body.status).toBe(status);
+  }
+  const rows = await prisma.opsActionLog.findMany({
+    where: { action: "invoiceCredit.sent", targetId: org.orgId },
+    orderBy: { createdAt: "asc" },
+    select: { action: true, before: true, after: true },
+  });
+  expect(rows.map(largeActionAmountPaise)).toEqual([CREDIT, null]);
+  expect(
+    rows.map((row) =>
+      largeActionAmountPaise({ ...row, action: "disputeFeeCredit.sent" }),
+    ),
+  ).toEqual([CREDIT, null]);
 });
 
 it("an invoice whose credit was sent back is due again when its bank takes the payment, and can't be cancelled", async () => {

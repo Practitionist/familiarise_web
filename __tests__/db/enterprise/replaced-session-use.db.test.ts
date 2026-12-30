@@ -184,6 +184,37 @@ describe("a session that went back to the plan, and the one set in its place", (
     expect(used.map((a) => a.engagementsUsed)).toEqual([4, 0]);
   });
 
+  it("a quarter given back as goodwill and a session replaced, three times over: a refund leaves the uses its price still pays for, and each replacement counts once", async () => {
+    const plan = await scheduled("WALLET");
+    for (const quarters of [1, 2, 3]) {
+      await refund(plan, SESSION, "GOODWILL");
+      expect((await meters(plan)).used).toBe(4 - quarters);
+      await drop(plan);
+      await schedule(plan);
+      expect((await meters(plan)).used).toBe(5 - quarters);
+    }
+    expect(await standing(plan)).toHaveLength(4);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
+  it("sessions refunded and taken off the plan, others replaced: each session on the plan keeps one use", async () => {
+    const plan = await scheduled("WALLET");
+    for (const taken of [1, 2, 3]) {
+      await drop(plan);
+      await refund(plan, SESSION);
+      await prisma.mentorship.update({
+        where: { id: plan.eventId },
+        data: { sessionsRefunded: taken },
+      });
+      expect((await meters(plan)).used).toBe(4 - taken);
+      await drop(plan);
+      await schedule(plan);
+      expect(await standing(plan)).toHaveLength(4 - taken);
+      expect((await meters(plan)).used).toBe(4 - taken);
+    }
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+
   it("a use that goodwill gave back is not taken for nothing: the new session counts", async () => {
     const plan = await scheduled("WALLET");
     await refund(plan, SESSION, "GOODWILL");

@@ -253,9 +253,13 @@ export const giveBack = async (plan: Live) =>
   });
 
 /** The hour of the first session, or of the one at `place`, passed and nobody could say whether it was held. */
-export async function parked(plan: Live, place = -1): Promise<string> {
+export async function parked(
+  plan: Live,
+  place = -1,
+  hoursAgo = 2,
+): Promise<string> {
   const { id } = (await standing(plan)).at(place)!;
-  const endsAt = new Date(Date.now() - 2 * HOUR_MS);
+  const endsAt = new Date(Date.now() - hoursAgo * HOUR_MS);
   await prisma.appointmentOccurrence.update({
     where: { id },
     data: {
@@ -272,7 +276,7 @@ export async function parked(plan: Live, place = -1): Promise<string> {
 export const rule = (
   plan: Live,
   occurrenceId: string,
-  outcome: "HOST_ABSENT" | "PLATFORM_OUTAGE" | "HELD",
+  outcome: "HOST_ABSENT" | "PLATFORM_OUTAGE" | "CUT_SHORT",
 ) =>
   overturnSessionOutcome({
     occurrenceId,

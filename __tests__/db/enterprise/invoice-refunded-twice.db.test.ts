@@ -120,6 +120,31 @@ it("an invoice due again because its bank took the payment back still pauses new
   });
 });
 
+it("what its bank took was paid again, and we then refund that twice: no booking paused", async () => {
+  const org = await withCredit();
+  await issue(org, BIG);
+  await lose(org.sourcePayment, CREDIT);
+  const again = await payByCard(org, org.source);
+  expect(await readDisputePause(prisma, org.orgId)).toBeNull();
+  await gatewayRefunds(again, CREDIT);
+  expect(await standing(org.source)).toMatchObject({
+    status: "ISSUED",
+    toPay: CREDIT,
+  });
+  expect(await readDisputePause(prisma, org.orgId)).toBeNull();
+});
+
+it("its bank took ₹5,000.00 and we then refunded the other ₹6,800.00 twice: paused while the bank's part is unpaid", async () => {
+  const org = await withCredit();
+  await issue(org, BIG);
+  await lose(org.sourcePayment, SMALL.total);
+  await gatewayRefunds(org.sourcePayment, CREDIT - SMALL.total);
+  expect((await standing(org.source)).toPay).toBe(CREDIT);
+  expect(await readDisputePause(prisma, org.orgId)).toMatchObject({
+    invoiceNumbers: [await numberOf(org.source)],
+  });
+});
+
 it("credit nothing used is only gone: nothing is billed", async () => {
   const org = await withCredit();
   await gatewayRefunds(org.sourcePayment, CREDIT);

@@ -42,13 +42,13 @@ The organisation's invoice page, the PDF and the emails say "Credit from earlier
 
 ## Credit with no next invoice
 
-An organisation that is `DEACTIVATED`, or whose billing account no longer pays by `INVOICE` or `LICENSE`, gets no next invoice. Its credit first pays the invoices it still owes, the earliest due first. Staff send back the rest.
+An organisation that is `DEACTIVATED`, or whose billing account no longer pays by `INVOICE` or `LICENSE`, gets no next invoice. Its credit first pays the invoices it still owes, the earliest due first: when an admin closes it, or when staff record a transfer. A mere change of how it pays pays nothing. Staff send back the rest.
 
-| Unused credit | Still owed on open invoices | Staff send | The open invoices   |
-| ------------- | --------------------------- | ---------- | ------------------- |
-| ₹6,800.00     | nothing                     | ₹6,800.00  | none                |
-| ₹6,800.00     | ₹5,000.00                   | ₹1,800.00  | `PAID` by credit    |
-| ₹3,000.00     | ₹5,000.00                   | nothing    | ₹2,000.00 is unpaid |
+| Unused credit | Still owed on open invoices | Staff send | The open invoices                                                |
+| ------------- | --------------------------- | ---------- | ---------------------------------------------------------------- |
+| ₹6,800.00     | nothing                     | ₹6,800.00  | none                                                             |
+| ₹6,800.00     | ₹5,000.00                   | ₹1,800.00  | `PAID` by credit                                                 |
+| ₹3,000.00     | ₹5,000.00                   | nothing    | Closed: ₹2,000.00 is unpaid. Only pays another way: ₹5,000.00 is |
 
 - **The item.** One line in the Refunds "Needs you" list for each organisation (`readUnusedOrgCreditItems`). It is read from the books each time, never stored. It goes when nothing is left, or when the organisation pays by invoice again and its next invoice uses the credit.
 - **When the credit pays the open invoices.** At once when an admin deactivates the organisation, and otherwise when the transfer is recorded (`payOpenInvoicesWithCredit`). The item always leaves out what is still owed, so it, the record and the balances agree. An organisation that only changed how it pays and owes more than its credit has nothing to record, so its credit stays unused.
@@ -83,7 +83,7 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `creditUnheldSessions` (`lib/payments/billing/removed-sessions.ts`).
 
-When a mentorship closes, the organisation gets back all it was charged for the sessions past its limit that were never held and never replaced. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
+When a mentorship closes, the organisation gets back all it was charged for the sessions past its limit that were never held and never replaced, except one the learner cancelled too late for a full refund. First the refund returns its share of the charge, as for [any booking](03-rate-cards-and-overage.md#when-a-booking-with-an-extra-charge-is-refunded). Then the rest is credited.
 
 **Example.** Four sessions for ₹12,000.00 on a limit of three: the fourth costs ₹3,000.00, a 10 % surcharge and its GST, ₹3,354.00. Three are held, the expert drops the fourth, and the plan ends. The refund of a quarter returns ₹838.50, and the rest, ₹2,515.50, is credited.
 
@@ -93,7 +93,7 @@ When a mentorship closes, the organisation gets back all it was charged for the 
 | Invoice, booking not billed yet or billed | ₹354.00: the ₹3,000.00 is in the price of the plan it already pays | ₹354.00, the same way                                    |
 | Wallet                                    | ₹354.00, for the same reason                                       | ₹354.00 to the wallet (`overage-accrual-off-booking:`)   |
 
-**How many come back.** The sessions counted, less those held. They come off the sessions past the limit first, the newest batch first.
+**How many come back.** The sessions counted, less those held. They come off the sessions past the limit first, the newest batch first. On a licence:
 
 | Counted | Limit | Held | Goes back                                       | Stays charged |
 | ------- | ----- | ---- | ----------------------------------------------- | ------------- |
@@ -105,14 +105,14 @@ When a mentorship closes, the organisation gets back all it was charged for the 
 
 **What stays charged:**
 
-- A session the learner cancels too late for a full refund: the expert keeps pay for it.
+- A session the learner cancels too late for a full refund: the expert keeps pay for it. If it had been lost already, and is later ruled missed by the expert or lost to our outage, it is owed in full and is credited then.
 - A session that waits for its verdict. If it is ruled not held, that ruling's refund credits it.
 - Goodwill credits nothing by itself.
 - A charge the member pays (`CHARGE_MEMBER`), paid or not.
 
 **Only once.** A credited session leaves the booking's list of counted sessions (`BookingUtilization.appointmentIds`), and a charge with nothing left is `REVERSED` and off the programme's past-the-limit count. A batch that keeps some extra sessions returns only the part of the others, as a `REVERSED` event of its own that its credit note names.
 
-**A known remainder.** On an invoice or wallet booking with two extra sessions, one credited when the plan closes and one ruled not held later, ₹43.31 of the ₹708.00 stays: the second refund takes its share of an amount the first credit already lowered.
+**Verdicts one after the other.** Each session ruled not held later is credited when its own refund goes out, in full too: `returnedSinceCredit` counts only what the refunds since the last credit took of the charges still standing.
 
 ## The same money refunded twice
 
@@ -123,7 +123,7 @@ When a mentorship closes, the organisation gets back all it was charged for the 
 - Only the part that went out twice is due. A refund of credit nothing had used bills nothing.
 - The invoice does not become `REFUNDED` while its credit is in use elsewhere.
 - The organisation is told that we refunded it by mistake, after that money had already lowered invoice X. `INVOICE_CREDIT_REFUNDED_TWICE` records it for our team. The same webhook twice bills and tells once.
-- Reminders start from the first one. **New bookings are not paused**: `readDisputePause` counts only an invoice whose payment a lost dispute took back.
+- Reminders start from the first one. **New bookings are not paused**: `readDisputePause` counts only what a lost dispute took and the organisation has not paid again. **Example.** The bank took ₹11,800.00 and it was paid again: a later mistake of ours pauses nothing. The bank took ₹5,000.00, still unpaid, and we refunded ₹6,800.00 twice: bookings wait.
 
 ## Deprecated & Superseded Approaches
 

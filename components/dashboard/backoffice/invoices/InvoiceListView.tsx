@@ -5,10 +5,7 @@ import type { z } from "zod";
 
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
 import { MonthInput } from "@/components/dashboard/backoffice/MonthInput";
-import {
-  ListTools,
-  rupees,
-} from "@/components/dashboard/backoffice/money/money-parts";
+import { ListTools } from "@/components/dashboard/backoffice/money/money-parts";
 import {
   MONEY_PAGE_SIZE,
   type MoneyListParams,
@@ -25,7 +22,10 @@ import { Button } from "@/components/ui/button";
 import type { InvoiceScope } from "@/lib/backoffice/invoice-list-filters";
 import { readListMonth } from "@/lib/backoffice/list-date-range";
 import { longDay } from "@/lib/dashboard/org-commerce/days";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import {
+  formatCurrencyAmount,
+  formatCurrencyAmountDroppingZeroFraction,
+} from "@/utils/formatting";
 
 export const INVOICES_ENDPOINT = "/api/admin/invoices";
 export const INVOICE_FILTER_KEYS = ["status", "month"] as const;
@@ -59,9 +59,11 @@ interface StatedAmounts {
 }
 
 /** What the invoice is made of, as stored on it: nothing here adds or derives a figure. */
-export function AmountsLine({ invoice }: Readonly<{ invoice: StatedAmounts }>) {
-  const money = (paise: number) =>
-    formatCurrencyAmountDroppingZeroFraction(paise, invoice.currency);
+export function AmountsLine({
+  invoice,
+  format = formatCurrencyAmountDroppingZeroFraction,
+}: Readonly<{ invoice: StatedAmounts; format?: typeof formatCurrencyAmount }>) {
+  const money = (paise: number) => format(paise, invoice.currency);
   const taxes: [string, number][] = [
     ["CGST", invoice.cgstPaise],
     ["SGST", invoice.sgstPaise],
@@ -93,7 +95,8 @@ export function CreditLines({
           Credit from earlier invoices:{" "}
           {taken
             .map(
-              (use) => `${rupees(use.amountPaise)} from ${use.invoiceNumber}`,
+              (use) =>
+                `${formatCurrencyAmount(use.amountPaise, "INR")} from ${use.invoiceNumber}`,
             )
             .join(", ")}
         </span>
@@ -104,7 +107,7 @@ export function CreditLines({
           {sent
             .map(
               (s) =>
-                `${rupees(s.amountPaise)} on ${longDay(s.sentOn)}, reference ${s.reference}`,
+                `${formatCurrencyAmount(s.amountPaise, "INR")} on ${longDay(s.sentOn)}, reference ${s.reference}`,
             )
             .join("; ")}
         </span>
