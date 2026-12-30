@@ -41,6 +41,20 @@ At most 96 runs a day exist, so that is the ceiling on copies. Failures, backoff
 
 **Confirm.** Read the row's `status`, `transferAttempts` (of 12), `lastTransferError` and `streamUrlExpiresAt`, and the latest `transfer-recordings` run.
 
+**How old is the oldest wait?** Neither the alarm nor the Needs attention tab shows it, and the pending-age gauges (`lib/cron/pending-ages.ts`) do not cover recording transfers. Read it with this read-only query:
+
+```sql
+SELECT count(*)                                           AS waiting,
+       EXTRACT(EPOCH FROM now() - min("createdAt"))::int  AS oldest_wait_seconds,
+       min("streamUrlExpiresAt")                          AS nearest_source_expiry
+FROM "Recording"
+WHERE "storageType" = 'STREAM_S3'
+  AND status IN ('READY', 'TRANSFERRING')
+  AND "transferAttempts" < 12;
+```
+
+The 12 is `MAX_TRANSFER_ATTEMPTS`. If `oldest_wait_seconds` keeps rising across readings, copies arrive faster than they are made.
+
 **Impact.** An uncopied recording is lost when Stream's copy lapses.
 
 **Fix.**

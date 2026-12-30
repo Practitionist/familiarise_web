@@ -200,7 +200,7 @@ What a page load costs, in Postgres statements (a relation read without a join i
 - Leads still page by cursor with "Load more"; its order (newest first, by id) cannot repeat a row.
 - The compliance report, support health, system events and exchange-rate routes reuse ADMIN-only keys of other screens; a key of their own would only matter if staff were ever granted one of them.
 - Support spend still reads every ops row of the 30-day window for the operators on its page. Bounding that read would cut the sums it shows, so it waits for an owner decision on how to summarise the window.
-- Platform totals are counts and sums read on request, with no cache. The scaling roadmap ([Production scaling roadmap](../infrastructure/00-production-scaling-roadmap.md)) records the plan if they slow down.
+- Platform totals are counts and sums read on request, with no cache.
 
 ## Deprecated & Superseded Approaches
 

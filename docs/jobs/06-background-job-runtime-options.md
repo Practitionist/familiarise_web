@@ -48,9 +48,9 @@ Organisation invoicing was to stay off until dunning staged its notices with its
 
 - both tests report, or traffic nears about 300 concurrent users, whichever comes first;
 - a job's backlog keeps ageing between ticks. The known ceiling is `transfer-recordings`: one recording for each 15-minute run, at most 96 attempts a day, with retries using the same places. Faster SQL does not raise it. Judge a worker pilot on arrival rate, copy time and size, retry rate, the oldest pending item against its source expiry, and the room to recover. A fresh, green run does not show that the backlog drains, here or in any sliced queue. A throughput and poison-row audit of each job is planned;
-- a flow gains three or more external steps that cannot be repeated and that an idempotency key cannot make safe, or many items must each wait hours or days ([the review of 13 November 2026](../infrastructure/08-jobs-runtime-and-cold-start-review.md)).
+- a flow gains three or more external steps that cannot be repeated and that an idempotency key cannot make safe, or many items must each wait hours or days.
 
-See [the database plan](../infrastructure/01-scale-path-research.md), [the database split](../deployment/db-split-plan.md) and [what reaches Sentry](../observability/01-ownership-sentry-betterstack.md). Vendor prices are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
+See [why this host](../deployment/multi-platform-evaluation.md), [the two databases](../deployment/database-environment-facts.md) and [what reaches Sentry](../observability/01-ownership-sentry-betterstack.md). Vendor prices are kept in Notion (Familiarise / Finance and Pricing / Vendors & Spend).
 
 ## 2. Clock or engine
 
@@ -71,11 +71,11 @@ flowchart LR
   end
 ```
 
-| Replacement for the ticker                                                   | What changes                                     | Verdict                                                    |
-| ---------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
-| An external clock (QStash, Cloudflare Cron or a Trigger.dev schedule)        | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)          |
-| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows) | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai |
-| Netlify Background Functions                                                 | Long jobs get 15 minutes                         | In use for five jobs                                       |
+| Replacement for the ticker                                                                            | What changes                                     | Verdict                                                    |
+| ----------------------------------------------------------------------------------------------------- | ------------------------------------------------ | ---------------------------------------------------------- |
+| An external clock (QStash, Cloudflare Cron, Trigger.dev, or `pg_cron`, whose answers nothing watches) | Only the trigger                                 | Viable later, as a thin trigger adapter (planned)          |
+| An engine (Inngest, Trigger.dev tasks, Upstash Workflow or Vercel Workflows)                          | Jobs rewritten as steps, and an outbox is needed | Only for a few flows with several steps, ideally in Mumbai |
+| Netlify Background Functions                                                                          | Long jobs get 15 minutes                         | In use for five jobs                                       |
 
 The one-scheduler rule bans a second clock beside the ticker, not a different one. An external clock would call one endpoint that runs whatever is due (planned), which cannot be a `_due` folder under `app/api/cleanup/`, because Next.js never routes a folder whose name starts with an underscore. Such a swap needs four things:
 
@@ -207,7 +207,7 @@ Before another host takes the schedule:
 - The five background jobs need equivalents there. Until then Netlify keeps the ticker.
 - Netlify stays the hot standby ([deployment](../deployment/README.md)), and the two schedulers must never both fire. The fleet switch offers only `netlify` and `paused-prelaunch`, and only the Netlify ticker obeys it.
 - The real app must run there. On Vercel it did not without build changes ([the attempt](07-job-runtime-measurements.md#4-vercel)), so option 1 is not a configuration switch.
-- RazorpayX live calls need a fixed outbound address. Netlify has none, so they go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest()` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy, only for the code that runs there. Removing it needs a reviewed direct-egress change and a kept failback route, because Netlify has no fixed address ([strategy review](../infrastructure/02-runtime-strategy-review.md)).
+- RazorpayX live calls need a fixed outbound address. Netlify has none, so they go through the proxy named by `RAZORPAYX_EGRESS_PROXY_URL` and are refused without it (`apiRequest()` in `lib/payments/payouts/razorpay-payouts.ts`). A host with its own address could replace the proxy, only for the code that runs there. Removing it needs a reviewed direct-egress change and a kept failback route, because Netlify has no fixed address ([the conditions a new host must meet](../deployment/multi-platform-evaluation.md#5-conditions-any-new-host-must-meet)).
 
 ## 7. Target design (planned)
 
@@ -257,7 +257,7 @@ flowchart LR
 
 **Decided** 31 October 2026. **Enforced by** nothing yet: no such table exists, and owed work stays on business rows.
 
-When jobs move from timed sweeps to work queued at the change, the queue is one Prisma model and a small worker, drained by the ticker first. The job row is written in the change's own transaction and claimed with `FOR UPDATE SKIP LOCKED`. Retries back off, a key prevents double work, finished rows are pruned, and a job that runs out of retries is parked for a person. It must take back a crashed claim within a minute or two, hold a concurrency limit across workers and survive a duplicate start. The sweeps stay as safety nets. A [prototype on owed refunds](../infrastructure/06-queue-prototype-owed-refunds.md) compares it with pg-boss.
+When jobs move from timed sweeps to work queued at the change, the queue is one Prisma model and a small worker, drained by the ticker first. The job row is written in the change's own transaction and claimed with `FOR UPDATE SKIP LOCKED`. Retries back off, a key prevents double work, finished rows are pruned, and a job that runs out of retries is parked for a person. It must take back a crashed claim within a minute or two, hold a concurrency limit across workers and survive a duplicate start. The sweeps stay as safety nets. [pg-boss was measured](./07-job-runtime-measurements.md#8-pg-boss-and-dbos).
 
 | Considered                 | Why not                                                                                   |
 | -------------------------- | ----------------------------------------------------------------------------------------- |

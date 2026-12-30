@@ -4,7 +4,7 @@ type: explanation
 
 # What the database cutover taught us
 
-The cutover moved this repository from `db push` to versioned migrations and split the one shared Supabase project into a development project and a production project. Dev moved on 11 and 12 December 2026 and production on 12 December, so these lessons come from the rehearsals and from both real moves; `docs/deployment/db-split-plan.md` records what actually happened. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
+The cutover moved this repository from `db push` to versioned migrations and split the one shared Supabase project into a development project and a production project. Dev moved on 11 and 12 December 2026 and production on 12 December, so these lessons come from the rehearsals and from both real moves; `docs/deployment/database-environment-facts.md` says why there are two projects. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
 
 A few lessons come from events that left no trace in the code, such as a Supabase dashboard action or a review discussion. Those say "the owner reported" or "observed" and name no enforcer, because there is none to name.
 
@@ -64,12 +64,12 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 
 **What happened.** Four things surprised us when each context was pointed at its own database.
 
-- **A value set for all contexts has no per-context values.** `netlify env:set NAME value` without `--context` writes every context at once (`docs/deployment/netlify.md`, "Set for ALL contexts at once"). The way to give production and previews different values is to rewrite the variable per context, with `--context production` first so production's value is kept, and then `--context deploy-preview` and `--context branch-deploy`. Read the result back with `netlify env:list --context <context> --json` and print only prefixes, never values. The MCP path cannot edit a value held in the `all` context and answers 422 (`.claude/skills/deployment/netlify/mcp-and-cli.md`).
+- **A value set for all contexts has no per-context values.** `netlify env:set NAME value` without `--context` writes every context at once (`docs/deployment/netlify.md`, "Environment variables"). The way to give production and previews different values is to rewrite the variable per context, with `--context production` first so production's value is kept, and then `--context deploy-preview` and `--context branch-deploy`. Read the result back with `netlify env:list --context <context> --json` and print only prefixes, never values. The MCP path cannot edit a value held in the `all` context and answers 422 (`.claude/skills/deployment/netlify/mcp-and-cli.md`).
 - **A branch can have its own value.** `netlify env:set NAME value --context branch:<name>` sets a value for one branch only, so a single branch can use a different database from every other deploy. The CLI's own help documents this form.
-- **A build hook can build a branch that is not in the allowed list.** The site auto-deploys only `prod` and `dev` (`docs/deployment/netlify.md`, "Allowed branches"). The owner reported that a build hook for any other branch still built it. Do not rely on the allowed-branch list to stop a build that somebody can trigger by hand.
+- **A build hook can build a branch that is not in the allowed list.** The site auto-deploys only `prod` and `dev` (`docs/deployment/netlify.md`, "Branches and contexts"). The owner reported that a build hook for any other branch still built it. Do not rely on the allowed-branch list to stop a build that somebody can trigger by hand.
 - **Keep `?pgbouncer=true` on the pooled URL, as production has it.** The application never reads this parameter: `utcPoolConfig` in `lib/db/utc-session.ts` drops every key it does not allow. It is kept so that the development and production URLs differ only in the project. No code path that needs it was found; if one exists, it is outside this repository.
 
-**What to do instead.** Change one variable at a time per context, and list every context afterwards. The check is by eye, because nothing in code compares a preview's database with production's. `docs/deployment/db-split-plan.md`, section "Verification", Phase 1, step 3, says what each context must name.
+**What to do instead.** Change one variable at a time per context, and list every context afterwards. The check is by eye, because nothing in code compares a preview's database with production's. `docs/deployment/database-environment-facts.md` says which project each context must name.
 
 **Where the guard lives.** `.claude/skills/deployment/netlify/mcp-and-cli.md` and `docs/deployment/netlify.md`.
 
@@ -146,7 +146,7 @@ Then read each one back: the ref in every Netlify context's pooler user, `/api/h
 ## Related reading
 
 - `docs/prisma/08-cutover-rehearsals.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
-- `docs/deployment/db-split-plan.md` for the split of the two projects.
+- `docs/deployment/database-environment-facts.md` for the two projects.
 - `.claude/skills/schema/references/ci-migrations.md` for the workflow, environments and hooks.
 - `docs/start-here/12-how-the-database-is-built-and-changed.md` for the whole path in one read, and `docs/deployment/database-environment-facts.md` for the vendor facts behind lessons 4 to 8 and 11.
 

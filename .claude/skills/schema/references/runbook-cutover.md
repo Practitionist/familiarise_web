@@ -19,8 +19,8 @@ reference data loaded was the TDS rates, the cancellation policy and the first
 admin (`scripts/bootstrap-admin.ts`). Supabase Pro waits for go-live, and the
 Data API is off on both projects. A new project has a new ref, keys and pooler
 host, so every setting that named the old one moved: lesson 13 in
-`docs/prisma/09-cutover-lessons.md`. The record is the "What actually happened"
-section of `docs/decisions/2026-12-11-production-is-todays-project.md`. The decision and the freeze table behind it are in
+`docs/prisma/09-cutover-lessons.md`. Why there are two projects is on
+`docs/deployment/database-environment-facts.md`. The decision and the freeze table behind it are in
 `docs/prisma/02-schema-freeze-and-migration-cutover.md`; this file is the
 operational order.
 
@@ -33,10 +33,8 @@ while empty and built by `migrate deploy`; `familiarise-e2e` (already Postgres
 17, test data only) is reset, built from the same history and seeded as **dev
 and previews**, renamed `familiarise-dev`. Dev goes first, and production is not
 touched until dev is healthy and the owner says go. Nothing is marked applied by
-hand. The reasons and the rejected alternatives are in
-`docs/decisions/2026-12-11-production-is-todays-project.md`; the full steps,
-the environment table and the verification are in
-`docs/deployment/db-split-plan.md`.
+hand. The reasons, the rejected alternatives and the list of settings to move are
+in `docs/deployment/database-environment-facts.md`.
 
 1. **Sign the baseline calls. [O]** The owner accepts or rejects each drop, add,
    rename and type change in `docs/prisma/03-baseline-changes-overview.md` to
@@ -122,7 +120,7 @@ the environment table and the verification are in
    6. Create the two GitHub environments (step 9 lists their contents), merge
       `feat/cutover-baseline` into `dev`, dispatch `db-migrate.yml` from `dev`
       and approve it, then seed with `npm run db:seed` and `SEED_TARGET_CONFIRM`
-      set to the dev host (`docs/deployment/db-split-plan.md`, phase 1).
+      set to the dev project's ref.
       Dev is healthy when `migrate status` is up to date, `check-db-sidecars.ts`
       passes, UTC reads on both connection strings and a preview books a session.
    7. Empty `LEDGER_FINDINGS_BASELINE` in
@@ -142,8 +140,7 @@ the environment table and the verification are in
    the mobile backend's reads of any renamed or dropped column fail.
 9. **Production, only when dev is healthy and the owner says go. [O]** (Run on
    12 December 2026 with the changes listed at the top: a new project instead
-   of the wiped one, no fence, Pro deferred.) The
-   steps are in `docs/deployment/db-split-plan.md`, phase 2. In order:
+   of the wiped one, no fence, Pro deferred.) In order:
    upgrade the Supabase organisation to the Pro plan; **fence the whole site**
    ("The production fence" below), because a sign-up after the backup would be
    lost and one after the rebuild would be a row nobody expects; check that no
@@ -180,8 +177,7 @@ the environment table and the verification are in
     `dev` is merged into `prod` for the release (step 9). Production moved to the
     new project `familiarise-prod`, so its Netlify context, keys and buckets
     changed too (lesson 13 in `docs/prisma/09-cutover-lessons.md`). Previews,
-    local and CI move to the dev project in step 7, per the table in
-    `docs/deployment/db-split-plan.md`.
+    local and CI move to the dev project in step 7.
 12. **Remove `db:push` and rewrite the rules. (Done, 12 December 2026.)** The
     push scripts, the sidecar replay, the push preflight, the cutover-only
     tooling and the two push-era gates were deleted; the object check now reads
@@ -285,9 +281,8 @@ immediately before the live keys.
 
 ### Open the site again (after Gate 1)
 
-1. Gate 1's queries have passed on the rebuilt database, and the rest of
-   "Verification, phase 2" in `docs/deployment/db-split-plan.md` that runs behind
-   the fence has too.
+1. Gate 1's queries have passed on the rebuilt database, and so have
+   the checks in `docs/deployment/database-environment-facts.md`, section 1.3.
 2. Turn the Netlify password protection off. Run step 5's commands again: the
    first two now answer 200, or the maintenance page while maintenance is on.
    Leave the Data API off for good.

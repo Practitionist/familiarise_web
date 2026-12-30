@@ -3,7 +3,7 @@
 - **Status**: Accepted (owner decisions of 2026-10-30, implemented 2026-10-31).
 - **Date**: 2026-10-31
 - **Author**: Platform engineering
-- **Related**: [Observability system design](../observability/00-system-design.md) (the noise policy section), [The ingest canary](../observability/sentry/06-ingest-canary.md), [Architecture at scale review](2026-10-30-architecture-at-scale-review.md), issue #2466
+- **Related**: [Observability system design](../observability/00-system-design.md) (the noise policy section), [The ingest canary](../observability/sentry/06-ingest-canary.md), issue #2466
 
 ## Context
 

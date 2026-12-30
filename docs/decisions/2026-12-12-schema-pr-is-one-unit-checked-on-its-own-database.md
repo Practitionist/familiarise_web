@@ -4,7 +4,7 @@
 - **Date**: 2026-12-12
 - **Author**: Platform engineering
 - **Related**: [CI Build on a throwaway database](2026-12-12-ci-build-on-a-throwaway-database.md); [Check a schema pull request's UI locally](../prisma/10-check-a-schema-pr-locally.md); [Supabase preview branches for schema pull requests](../prisma/11-preview-branches-design.md); [Migration conflicts between branches](../../.claude/skills/schema/references/conflicts.md); [Migrations on this repository's CI](../../.claude/skills/schema/references/ci-migrations.md).
-- **Supersedes**: the "branching: not recommended here" stance in `.claude/skills/schema/references/supabase.md`, for preview branches only. Persistent branches stay rejected, as in `docs/deployment/db-split-plan.md`.
+- **Supersedes**: the "branching: not recommended here" stance in `.claude/skills/schema/references/supabase.md`, for preview branches only. Persistent branches stay rejected, as in `docs/deployment/database-environment-facts.md`.
 
 ## Context
 

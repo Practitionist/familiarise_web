@@ -273,7 +273,7 @@ Restate was used only in a deleted lab experiment ([why the ticker at launch](..
 
 ## 6. `SEED_OPERATOR_PASSWORD` and the seeded operators
 
-**Where the accounts are.** The seeded operators are in `familiarise-dev`. Production is built without the synthetic seed ([database split plan](../deployment/db-split-plan.md)), so nothing in this section is done on production, and no step here is run with production's strings.
+**Where the accounts are.** The seeded operators are in `familiarise-dev`. Production is built without the synthetic seed ([database environment facts](../deployment/database-environment-facts.md)), so nothing in this section is done on production, and no step here is run with production's strings.
 
 **What the variable is.** The password the seed script gives to every seeded `ADMIN` and `STAFF` account. It is read only by `prisma/seedFiles/config.ts` (`requireSeedOperatorPassword`) and `prisma/seedFiles/1a-create-users.ts`. The running app never reads it, and it is not in Netlify or GitHub. Changing the variable therefore changes nothing in the database. What the database holds is the hash of that password on each account row, so the only way to change what signs in is to change the account.
 
@@ -479,7 +479,7 @@ Names only. Confirm with a final search before deleting.
 - [Detector rollout and redundancy](../decisions/2026-11-05-detector-rollout-and-redundancy.md) for the `CRON_SECRET` handling rules (R4 to R6).
 - [Required GitHub Actions secrets](../enterprise/50-operations/07-required-secrets.md) for the workflow-side manifest.
 - [Staff onboarding and QA operators](../authentication/staff-onboarding.md) and [mock credentials](../team/mock-credentials.md) for the seeded accounts.
-- [Deployment guide](../deployment/README.md) and [database split plan](../deployment/db-split-plan.md) for the two databases.
+- [Deployment guide](../deployment/README.md) and [database environment facts](../deployment/database-environment-facts.md) for the two databases.
 - [Vendor environment separation](../deployment/vendor-environment-separation.md) for which context holds which value.
 
 ## Vendor sources

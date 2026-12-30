@@ -3,7 +3,7 @@
 - **Status**: Accepted by the owner on 8 December 2026 (option C), for issue #3296 finding 7, tracker issue #3265.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: AGENTS.md section 2.1; [Netlify pooling](../deployment/netlify.md) section 14.5; [database connections and pooling](../deployment/README.md); the portable reference `.claude/skills/deployment/references/serverless-postgres-pooling.md`.
+- **Related**: AGENTS.md section 2.1; [database connections](../deployment/database-connections.md); the portable reference `.claude/skills/deployment/references/serverless-postgres-pooling.md`.
 - **Supersedes**: the `PG_POOL_MAX` guard that required a positive integer on Netlify only.
 
 ## Context

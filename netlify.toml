@@ -39,7 +39,7 @@
 # `[functions] included_files` / `external_node_modules` keys in netlify.toml
 # are silently ignored by `@netlify/plugin-nextjs` v5 (use
 # `outputFileTracingExcludes` / `outputFileTracingIncludes` in next.config.mjs).
-# Full record: docs/deployment/netlify.md (Section 14).
+# Full record: docs/deployment/netlify-limits-and-build.md.
 # ─────────────────────────────────────────────────────────────────────────────
 
 # Skip builds for Dependabot PRs

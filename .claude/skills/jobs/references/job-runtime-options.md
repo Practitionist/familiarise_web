@@ -6,7 +6,7 @@ Read [where jobs could run](../../../../docs/jobs/06-background-job-runtime-opti
 
 - Launch on the Netlify ticker plus Background Functions for jobs over 30 s. Start no migration until the `bom1` test and the Mumbai VM test have reported ([triggers to revisit](../../../../docs/jobs/06-background-job-runtime-options.md#why-the-ticker-at-launch-then-a-choice-between-two-options)).
 - No hosted job service and no second scheduler. The phase-2 queue is our own `Job` table claimed with `SKIP LOCKED` (planned).
-- This decides the job runtime only. The web-tier question is separate; see [the 13 November review](../../../../docs/infrastructure/08-jobs-runtime-and-cold-start-review.md).
+- This decides the job runtime only. The web-tier question is separate; see [why this host](../../../../docs/deployment/multi-platform-evaluation.md).
 - A move changes triggers and adapters. It keeps the registry, leases, conditional writes, constraints, idempotency keys and outboxes, because vendor effects are at least once on every runtime.
 
 ## If you do build or probe one

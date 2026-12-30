@@ -21,7 +21,7 @@ There are two Supabase databases and no third one. `familiarise-prod` serves the
 | Netlify `dev` branch deploy, deploy previews, local `.env` | `familiarise-dev`                                                    | `db-migrate.yml` from `dev`, approved by the owner  |
 | CI's database tests and release Build job                  | A throwaway Postgres 17 built from the pull request's own migrations | `prisma migrate deploy` inside the job              |
 
-The story of the two projects is in [the database split plan](../deployment/db-split-plan.md), and why CI's Build reads a throwaway database is in [its decision](../decisions/2026-12-12-ci-build-on-a-throwaway-database.md).
+The story of the two projects is in [why two projects](../deployment/database-environment-facts.md#why-two-projects-and-not-one-or-a-branch), and why CI's Build reads a throwaway database is in [its decision](../decisions/2026-12-12-ci-build-on-a-throwaway-database.md).
 
 ## 3. What the first migrations build
 

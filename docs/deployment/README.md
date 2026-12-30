@@ -1,53 +1,148 @@
-# Familiarise Deployment & Hosting Architecture
-
-> Canonical deployment documentation for `Practitionist/familiarise_web`.
-> See also: [ADR 32](../enterprise/70-design-decisions/32-hosting-for-a-burst-sensitive-nextjs-app.md) and [ADR 36](../enterprise/70-design-decisions/36-multi-platform-hosting-evaluation-and-hot-standby-failback.md).
-
+---
+title: Where the app runs
+type: explanation
+audience: engineers who deploy, debug or move the app
+status: live
+last-reviewed: 2026-12-26
 ---
 
-## Reading Order & Canonical Guides
+# Where the app runs
 
-| Guide                                                                      | Purpose                                                                                                                                                                                                                                                                                                                                                                                           | When to Read                                                                                                                                                                                                  |
-| :------------------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **[multi-platform-evaluation.md](./multi-platform-evaluation.md)**         | Ranked 10-platform engineering evaluation (`Google Cloud Run asia-south1` **93/100**, `Vercel Pro bom1` **89/100**, `Fly.io bom` **88/100**, `DigitalOcean blr1` **87/100**, `Railway sin` **87/100**, `AWS OpenNext ap-south-1` **83/100**, `Render singapore` **82/100**, `EC2 Coolify/Kamal` **81/100**, `Netlify Pro sin` **72/100**, `Cloudflare Workers` **60/100 Eliminated**).            | Selecting or reviewing production/staging compute, comparing Mumbai DB latency vs Singapore, or sizing containers/serverless pools.                                                                           |
-| **[netlify-vs-vercel-product-map.md](./netlify-vs-vercel-product-map.md)** | Netlify, Vercel and Cloudflare products layer by layer, how they map onto each other, and the measured facts (function limits, Fluid compute, cron limits, Workflows, region latency) from the 2026-10-31 experiments.                                                                                                                                                                            | Comparing hosts, or when a product name such as "ticker", "Background Functions" or "Workflows" is unclear.                                                                                                   |
-| **[emergency-failback-runbook.md](./emergency-failback-runbook.md)**       | Standby readiness, traffic restoration objective, implemented fleet preference, in-flight worker limits, and the recovery checks required before and after a host handoff.                                                                                                                                                                                                                        | Before migrating traffic off Netlify, during a P0 host incident, or when executing the mandatory pre-cutover GameDay drill.                                                                                   |
-| **[netlify.md](./netlify.md)**                                             | Complete production operating manual for the live Netlify Pro host (`familiarise`, `sin` Singapore): env contexts, `netlify.toml`, `next.config.mjs` cold-start & build OOM fixes (`#932`, `#1792`, `#1972`), `cron-tick.mts`, and CLI/MCP recipes.                                                                                                                                               | Operating live Netlify deployments today, maintaining standby Netlify readiness, or debugging build/function limits.                                                                                          |
-| **[db-split-plan.md](./db-split-plan.md)**                                 | The plan, and what actually happened, for separating the preview and dev database from production (done on 11 and 12 December 2026: previews and the branch deploy read `familiarise-dev`, production reads a new project, `familiarise-prod`); two projects versus Supabase branching, costs, ordered steps, the point of no return, per-context environment changes, verification and rollback. | Before the Supabase Pro upgrade, or when asking which database a preview, the branch deploy or production reads (previews and the branch deploy read `familiarise-dev`; production reads `familiarise-prod`). |
-| **[database-environment-facts.md](./database-environment-facts.md)**       | Reference: Supabase plan limits, backups and harmless log entries, Netlify per-context values and the per-deploy auth URL, GitHub secrets and environments, and the seed and QA facts, each with what makes it true.                                                                                                                                                                              |
-| **[vendor-environment-separation.md](./vendor-environment-separation.md)** | Reference: the one-name-one-value-per-Netlify-context rule, the context table in key names only, and the R2, Upstash and Netlify hygiene separations with the command that verifies each. The go-live items are in Part 9 of the money go-live checklist.                                                                                                                                         |
-| **[preview-database-options.md](./preview-database-options.md)**           | Research: giving a schema pull request its own database. Supabase preview branches (cost table), Neon, and a schema per pull request, from the vendors' own pages read on 12 December 2026.                                                                                                                                                                                                       |
-| **[google-cloud.md](./google-cloud.md)**                                   | GCP project reference (`project_id = familiarise`, `384845845365`), Google OAuth (`familiarise-web-client`) callback URIs, and `gcloud` CLI setup — shared directly when deploying Cloud Run (`asia-south1`).                                                                                                                                                                                     | Configuring OAuth redirect URIs across `prod` / `dev` / previews or provisioning Cloud Run / Cloud Scheduler in GCP `familiarise`.                                                                            |
+This page answers one question: where does the app run, and what must stay true on any host? Familiarise is one Next.js application. Its **host** today is Netlify, with the functions in Singapore, and its Postgres databases are Supabase projects in Mumbai. No other host takes traffic. Where this page says **standby**, it means the role Netlify takes once another host does **(planned)**: a site kept deployed and ready, so that traffic can come back to it.
 
----
+## 1. The picture
 
-## Core Multi-Host Portability Invariants ("Dual-Boot Codebase Rules")
+Look for the split between production and everything else: only production runs jobs and writes the production database.
 
-Netlify is the current verified compute host. Every commit merged to `dev` and `prod` must preserve compatibility with Netlify and a future active Mumbai host. A prebuilt hot standby and the `< 90s` traffic restoration objective require deployment and drill evidence; configuration in this repository alone does not prove either:
+```mermaid
+flowchart LR
+  accTitle: Where the app runs
+  accDescr: Netlify DNS sends the two custom domains to Netlify. The production deploy and the ticker with its background functions use the production database. The dev branch deploy and previews use the dev database. Redis, file storage and the vendors sit beside them.
+  DNS["Netlify DNS"]
+  subgraph NET["Netlify, functions in Singapore"]
+    PROD["Production deploy:<br/>middleware and Next.js"]
+    OTHER["dev branch deploy<br/>and previews"]
+    TICK["Ticker: cron-tick"]
+    BG["Background functions"]
+  end
+  DBP[("familiarise-prod,<br/>Mumbai")]
+  DBD[("familiarise-dev,<br/>Mumbai")]
+  REDIS[("Upstash Redis")]
+  FILES[("Supabase Storage,<br/>Cloudflare R2")]
+  VENDORS["Razorpay, Stream,<br/>Resend, Novu, Sentry"]
+  DNS -->|"familiarisenow.com"| PROD
+  DNS -->|"dev."| OTHER
+  TICK -->|"reads the fleet switch"| REDIS
+  TICK -->|"cleanup routes"| PROD
+  TICK -->|"long jobs"| BG
+  PROD --> DBP
+  BG --> DBP
+  OTHER --> DBD
+  PROD --> REDIS
+  PROD --> FILES
+  PROD <--> VENDORS
+```
 
-1. **Authoritative DNS Decoupled on Cloudflare (`T - 72h` Rule, planned)**:
-   - Today `familiarisenow.com` uses Netlify DNS (see [Domains and DNS records](#domains-and-dns-records)), whose `NETLIFY` pseudo-records only work while Netlify hosts the site. Before any traffic cutover to another host, authoritative nameservers must move to neutral **Cloudflare DNS**.
-   - Never delete custom domains (`familiarisenow.com`, `www.familiarisenow.com`, `familiarise.in`, `dev.familiarisenow.com`) from standby Netlify (`Domain management`).
-2. **Edge-Resolved, Middleware-Stamped Client IP (`lib/request-ip.ts`)**:
-   - Edge middleware resolves the visitor's IP once with `edgeClientIp`. On Vercel (`process.env.VERCEL === "1"`) it reads `x-vercel-forwarded-for`, and on Fly (`process.env.FLY_APP_NAME` set) it reads `fly-client-ip`. Everywhere else it takes the rightmost `x-forwarded-for` hop, which the platform proxy appends. On Netlify the middleware runs as an edge function, where Netlify adds no client-IP header (`x-nf-client-connection-ip` is absent) and Next does not expose `context.ip`; the rightmost hop was measured to be the real visitor even when the client forges `x-forwarded-for`.
-   - Middleware overwrites `x-familiarise-client-ip` with that IP on every request it forwards. Route handlers (`getClientIp`), Better Auth's `ipAddressHeaders` and the sign-in throttle read **only** that header. Behind the middleware, a Node function's own `x-forwarded-for` names the edge function's egress address, which is the same for every visitor, so it must never key a limit.
-   - The stamp is trustworthy only on paths the middleware matcher covers. The matcher covers all of `/api` and every page path without a dot, so a new IP reader must live on one of those paths. Unknown `/api` paths stay inside it too: they reach the JSON 404 catch-all `app/api/[...notFound]/route.ts`, never the HTML not-found page.
-   - Before sending traffic to a new host, make a few anonymous requests to a rate-limited route and read the Upstash `rl:*` keys: they must show the visitor's address, not `unknown_ip` or a constant infrastructure address.
-3. **Standard `Vary: Cookie` Alongside `Netlify-Vary`**:
-   - Any public cacheable API route whose response varies by authentication state (e.g., `/api/user/experts/[id]`) must return `Cache-Control: private, no-store` when a session cookie is present and include standard `Vary: Cookie, Accept-Encoding` alongside `Netlify-Vary` on anonymous responses so non-Netlify CDNs never serve anonymous cached payloads to signed-in users.
-4. **Conditional `output: "standalone"` & Native `sharp` Tracing (`next.config.mjs`)**:
-   - Enable `output: "standalone"` strictly via `process.env.NEXT_STANDALONE === "true"`.
-   - Exclude `"node_modules/sharp/**"` and `"node_modules/@img/**"` in `outputFileTracingExcludes` **only** when `process.env.NETLIFY === "true" || process.env.VERCEL === "1"` so Docker containers (`Cloud Run`, `Fly.io`, `DigitalOcean`, `Railway`, `Render`) retain in-process `sharp` image optimization.
-5. **Direct Browser Presigned Storage Uploads (`> 4 MB`) & Signed Redirect Downloads**:
-   - Never buffer binary file uploads `> 4 MB` (`request.formData()`) or file downloads `> 4 MB` inside Next.js Route Handlers (breaks Vercel's unconfigurable `4.5 MB` cap and Netlify/AWS Lambda's `6 MB` sync payload cap). Issue scoped Supabase Storage `createSignedUploadUrl` tokens and `302` redirects to `createSignedUrl`.
-6. **Runtime Fleet Scheduler Preference (`ops:active_cron_platform`)**:
-   - Netlify reads the Upstash REST key once per five-minute tick with a one-second timeout. A different string skips dispatch; an absent or unreadable value fails open, and an unreadable one logs `cron-tick-fleet-switch-unreadable`. Operators set it through the audited `POST /api/admin/system-jobs/fleet-switch` route. The preference needs no rebuild, but does not start a tick, cancel in-flight work or guarantee exclusivity during Redis failure. A future host must implement and verify its own adapter before cutover; `/api/cron/tick` is not an existing shared endpoint. See the failback runbook for handoff and verification.
+Previews are served from `netlify.app` addresses, not from our own domain. The diagram leaves out what the `dev` branch deploy and previews call besides their database; which vendor account each one holds is on [Vendor environment separation](./vendor-environment-separation.md).
 
----
+## 2. The three contexts
+
+Netlify calls each kind of deploy a **context**, and each context holds its own environment variable values. These three names are used across the deployment pages.
+
+|                                | Production           | `dev` branch deploy      | Preview                                                                                |
+| ------------------------------ | -------------------- | ------------------------ | -------------------------------------------------------------------------------------- |
+| Built from                     | the `prod` branch    | the `dev` branch         | a pull request                                                                         |
+| Netlify context                | `production`         | `branch-deploy`          | `deploy-preview`                                                                       |
+| Address                        | `familiarisenow.com` | `dev.familiarisenow.com` | `deploy-preview-<number>--familiarise.netlify.app`                                     |
+| Database                       | `familiarise-prod`   | `familiarise-dev`        | `familiarise-dev`                                                                      |
+| Runs background jobs           | yes                  | no                       | no                                                                                     |
+| Build with a pending migration | refused              | refused                  | warned, and built                                                                      |
+| Google sign-in                 | directly             | directly                 | [through `dev`](../authentication/sign-in-flows.md#google-sign-in-on-a-deploy-preview) |
+
+Netlify also has a context called `dev`. It is the Netlify CLI on a laptop, not the `dev` branch deploy. A laptop's `.env` names `familiarise-dev`.
+
+- **Only production runs jobs.** `jobsMayRunHere()` in `lib/cron/dispatch-refusal.ts` refuses elsewhere, and `mayWriteProductionState()` in `lib/production-state.ts` skips the writes only production may make, such as the maintenance state. Both read `NEXT_PUBLIC_SENTRY_ENVIRONMENT`, so it is `production` in the production context only. A local `next dev` does run jobs, against whatever database `.env` names.
+- **A value on Netlify's `all` context is a value on production.** The rule and the table of which name sits where are on [Vendor environment separation](./vendor-environment-separation.md).
+- **Off production, a build takes its own address.** `next.config.mjs` sets `NEXT_PUBLIC_APP_URL`, `BETTER_AUTH_URL` and the trusted origins from the deploy's URL, so those contexts need no URL values of their own.
+- **Dependabot gets no preview.** `netlify.toml` skips it.
+
+## 3. The ticker and the fleet switch
+
+One scheduled function, the **ticker** (`netlify/functions/cron-tick.mts`), starts every scheduled job. It wakes every five minutes, posts to the cleanup routes that are due (at most 12 a tick, `MAX_TARGETS_PER_TICK`), and sends five long jobs to the two background functions. It posts to `CRON_TICK_BASE_URL`, or to the site's primary URL when that is unset. The jobs themselves are on [ticker dispatch](../jobs/02-cron-and-reconciliation-reference.md).
+
+Before it dispatches, the ticker reads the **fleet switch**, the Redis key `ops:active_cron_platform`. An operator sets it through `POST /api/admin/system-jobs/fleet-switch`, with a reason, and each set leaves an audit row.
+
+| The key holds                               | The ticker                                               |
+| ------------------------------------------- | -------------------------------------------------------- |
+| `netlify`, or nothing                       | Dispatches                                               |
+| any other value, such as `paused-prelaunch` | Skips the whole tick                                     |
+| unreadable, or no answer within 1 s         | Dispatches, and logs `cron-tick-fleet-switch-unreadable` |
+
+The switch changes the next tick only. It does not stop a job that is already running. How to move the job clock and traffic is the [failback runbook](./emergency-failback-runbook.md).
+
+## 4. What must stay true on any host
+
+Netlify-specific behaviour is allowed, as long as another host can run the same commit correctly. These are the rules that make that possible.
+
+| Rule                                                     | Held by                                                                                                           |
+| -------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Every commit on `dev` and `prod` still builds on Netlify | `netlify.toml` and the ticker stay, beside any other host's files (`AGENTS.md` 2.5)                               |
+| The client IP is resolved once, in middleware            | `lib/request-ip.ts`, `middleware.ts`, `__tests__/security/client-ip-runtime.test.ts`                              |
+| No file over 4 MB passes through a route handler         | Signed upload and download links (`lib/storage/upload-staging.ts`, `lib/documents/file-download.ts`)              |
+| The connection pool size follows the host                | `lib/db/pool-size.ts`, which throws instead of clamping                                                           |
+| `sharp` is left out only where the host optimises images | `outputFileTracingExcludes` in `next.config.mjs`, `__tests__/lib/next-config-sharp-exclusion.test.ts`             |
+| A host marker is read as a literal `process.env.NAME`    | `onNetlify()` in `lib/runtime-host.ts`; Netlify sets `NETLIFY` on the build machine only, so the build inlines it |
+| One scheduler at a time                                  | The fleet switch for the Netlify ticker; a new host's scheduler must read it before it takes a job **(planned)**  |
+
+### The client IP
+
+Middleware overwrites the header `x-familiarise-client-ip` on every request it forwards, and route handlers, Better Auth and the sign-in throttle read only that header. A Node function behind the middleware sees the edge function's address in its own `x-forwarded-for`, which is the same for every visitor, so it must never key a limit on it.
+
+| Host marker                     | Middleware reads                    |
+| ------------------------------- | ----------------------------------- |
+| `VERCEL === "1"`                | `x-vercel-forwarded-for`            |
+| `FLY_APP_NAME` set              | `fly-client-ip`                     |
+| anything else, Netlify included | the rightmost `x-forwarded-for` hop |
+
+On Netlify the middleware runs as an edge function, which gets no client-IP header from the platform. The rightmost hop was measured to be the real visitor even when the client forged `x-forwarded-for`.
+
+The middleware stamps all of `/api` and every page path without a dot, so a new IP reader lives on one of those paths. Unknown `/api` paths reach `app/api/[...notFound]/route.ts`, which answers a JSON 404.
+
+Before sending traffic to a new host, make a few anonymous requests to a rate-limited route and read the Redis `rl:*` keys. They must show your address, not `unknown_ip` or one constant address.
+
+### Cached answers that depend on the cookie
+
+`GET /api/user/experts/[id]` answers the owner or an admin with `Cache-Control: private, no-store` and `Vary: Cookie`. Its public answer may be cached and is keyed on the session cookie with `Netlify-Vary`. Other CDNs ignore that header, so a move to one needs `Vary: Cookie` on the public answer as well.
+
+### Files
+
+A large file goes straight between the browser and storage through a signed link: uploads to Supabase Storage (into a private staging bucket) or, for digital products, to R2, and a stored document's download is a redirect to a short-lived link. The reason is the hosts' request and response caps: 4.5 MB on Vercel and 6 MB on a Netlify synchronous function. The upload protocol is on the [storage map](../storage/01-storage-map-and-buckets.md).
+
+### What another host still needs
+
+The repository holds `Dockerfile.prod` and `docker-compose.prod.yml`. No deployment runs them today. Taking traffic elsewhere also needs:
+
+- a scheduler adapter that reads the fleet switch, with its own value in `FLEET_SWITCH_VALUES` **(planned)**;
+- per-deploy addresses for previews: `next.config.mjs` reads only Netlify's `DEPLOY_PRIME_URL` for the app URL, the Better Auth URL and the trusted origins, and Google sign-in on a preview must accept the new host's preview names **(planned)**;
+- a replacement for the two background functions **(planned)**;
+- a standalone build, `output: "standalone"` turned on by `NEXT_STANDALONE` **(planned)**;
+- `Vary: Cookie` beside `Netlify-Vary` on [cached answers that depend on the cookie](#cached-answers-that-depend-on-the-cookie) **(planned)**;
+- authoritative DNS outside Netlify, [below](#moving-dns-before-a-host-move-planned) **(planned)**;
+- a drill. The target is to bring traffic back to the standby in under 90 seconds, and only a drill can measure it.
+
+### Why every commit must still build on Netlify
+
+**Enforced by** `AGENTS.md` section 2.5. Once another host takes traffic, an incident there is answered by setting the fleet switch and pointing DNS back at a site that is already built.
+
+| Considered                                                      | Why not                                                                                          |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Delete `netlify.toml` and the ticker when adopting another host | An incident would need several pull requests reverted and a fresh build, estimated at 12 minutes |
+
+Why Netlify is the host at all, and what would change that, is on the [hosting page](./multi-platform-evaluation.md).
 
 ## Domains and DNS records
 
-This is the one inventory of domains, registrars, nameservers and mail records. Other docs link here instead of copying it. It was changed and verified on 2026-10-28 through the Netlify DNS API, and checked with `dig` against `dns1.p06.nsone.net`.
+This is the one inventory of domains, registrars, nameservers and mail records. Other docs link here instead of copying it. The records below were read on 28 October 2026, through the Netlify DNS API and with `dig`.
 
 | Domain               | Registrar (expires)  | Nameservers                                                   | Mail                                                  |
 | :------------------- | :------------------- | :------------------------------------------------------------ | :---------------------------------------------------- |
@@ -58,65 +153,67 @@ The registrar only holds the registration and the nameserver delegation. For `fa
 
 ### `familiarisenow.com` zone (Netlify DNS)
 
-| Host                              | Type    | Value                                                          | Purpose                                                                                   |
-| :-------------------------------- | :------ | :------------------------------------------------------------- | :---------------------------------------------------------------------------------------- |
-| `@`, `www`, `dev`, `*` (wildcard) | NETLIFY | `familiarise.netlify.app`                                      | Production site, `www`, the dev branch deploy and any other subdomain.                    |
-| `@`                               | TXT     | `v=spf1 -all`                                                  | No server may send mail as the bare domain, so a spoofed `@familiarisenow.com` fails SPF. |
-| `@`                               | MX      | `0 .` (null MX, RFC 7505)                                      | States that the domain accepts no mail, so senders stop retrying.                         |
-| `_dmarc`                          | TXT     | `v=DMARC1; p=none; rua=mailto:connect@practitionist.com; fo=1` | Monitor-only policy. Aggregate reports go to the one live mailbox.                        |
-| `resend._domainkey.<sub>`         | TXT     | Resend DKIM public key                                         | Signs mail from `<sub>`.                                                                  |
-| `send.<sub>`                      | MX      | `10 feedback-smtp.ap-northeast-1.amazonses.com`                | Return-Path bounce handling.                                                              |
-| `send.<sub>`                      | TXT     | `v=spf1 include:amazonses.com ~all`                            | SPF for the envelope sender.                                                              |
-| `rsend.<sub>`                     | CNAME   | `send.forge.rmta.net`                                          | Resend tracking host.                                                                     |
+| Host                              | Type    | Value                                                          | Purpose                                                             |
+| :-------------------------------- | :------ | :------------------------------------------------------------- | :------------------------------------------------------------------ |
+| `@`, `www`, `dev`, `*` (wildcard) | NETLIFY | `familiarise.netlify.app`                                      | Production, `www`, the `dev` branch deploy and any other subdomain. |
+| `@`                               | TXT     | `v=spf1 -all`                                                  | No server may send mail as the bare domain.                         |
+| `@`                               | MX      | `0 .` (null MX, RFC 7505)                                      | The domain accepts no mail, so senders stop retrying.               |
+| `_dmarc`                          | TXT     | `v=DMARC1; p=none; rua=mailto:connect@practitionist.com; fo=1` | DMARC record. Aggregate reports go to the one live mailbox.         |
+| `resend._domainkey.<sub>`         | TXT     | Resend DKIM public key                                         | Signs mail from `<sub>`.                                            |
+| `send.<sub>`                      | MX      | `10 feedback-smtp.ap-northeast-1.amazonses.com`                | Return-Path bounce handling.                                        |
+| `send.<sub>`                      | TXT     | `v=spf1 include:amazonses.com ~all`                            | SPF for the envelope sender.                                        |
+| `rsend.<sub>`                     | CNAME   | `send.forge.rmta.net`                                          | Resend tracking host.                                               |
 
 `<sub>` is `mail` (transactional) or `news` (newsletter). Both are verified in Resend region `ap-northeast-1` with sending on and receiving off, and all four records per subdomain are live.
 
-Because `familiarisenow.com` has no mailbox, every human-facing address resolves to `connect@practitionist.com` through `SUPPORT_EMAIL` in `lib/company.ts`. The `practitionist.com` apex `A` record points at Netlify's load balancer `75.2.60.5`. Its mail records are `secureserver.net` MX, SPF `include:secureserver.net -all`, and a DMARC record at `p=none` with no `rua`.
+Because `familiarisenow.com` has no mailbox, every human-facing address resolves to `connect@practitionist.com` through `SUPPORT_EMAIL` in `lib/company.ts`. The `practitionist.com` apex `A` record points at Netlify's load balancer `75.2.60.5`. Its mail records are `secureserver.net` MX, SPF `include:secureserver.net -all`, and a DMARC record. Which recipients get mail before launch is on the [email page](../email/README.md#5-pre-launch-delivery-guard-email_delivery_mode--dns-authentication).
 
-### DMARC rollout
+### Moving DNS before a host move (planned)
 
-The policy stays at `p=none` for about two weeks while the aggregate reports are read, then moves to `quarantine`, then to `reject`. Moving it is a single TXT edit in the Netlify zone.
-
-### Owner to-do (manual, no GoDaddy API key exists)
-
-- Add TXT `familiarisenow.com._report._dmarc` with value `v=DMARC1` in the `practitionist.com` zone at GoDaddy. Without it, receivers may refuse to send `familiarisenow.com`'s DMARC reports to a mailbox on another domain.
-- Confirm auto-renew is on for both domains.
-
-### Pre-launch mail hold
-
-`EMAIL_ALLOWLIST` in the Netlify context `all` includes `connect@practitionist.com`, so support and compliance mail to the one mailbox is delivered while `EMAIL_DELIVERY_MODE` is not `live` (see `docs/email/README.md` section 5). Changing a value held in context `all` needs a full PUT with `netlify api updateEnvVar`, because `setEnvVarValue` answers 422.
-
----
+The `NETLIFY` record type works only while Netlify hosts the site. Before traffic moves to another host, the nameservers move to Cloudflare at least 72 hours ahead. The site's custom domains stay attached to the Netlify site, so that it can take them back.
 
 ## Database connections and pooling
 
-This section explains, in plain terms, how the app reaches Postgres and which limits apply.
-
-- **A connection** is one open network session between a program and the Postgres server. Each connection uses memory on the database server, so Postgres allows only a fixed number at once. Supabase's Free plan allows 60 direct connections.
-- **The Prisma client pool** is the small set of connections one running copy of the app keeps open and reuses. `lib/db/pool-size.ts` derives its size from the host at start-up. On Netlify each function instance serves one request at a time, so the pool is exactly 1: one connection per instance. Hosts that serve many requests in one process (Vercel Fluid, Cloud Run, Fly) default to 5, and `PG_POOL_MAX` may override that within 2 to 10; any other production host must set `PG_POOL_MAX` (1 to 10) or the app refuses to start. A value outside the range throws instead of being clamped. Size it as a fleet budget: the maximum instance count × `PG_POOL_MAX` must stay below the pooler's client limit with headroom, and the setting is load-tested before moving hosts.
-- **Many instances at once.** Under load Netlify starts many function instances in parallel. The ticker's fan-out alone starts up to ten at once, and each opens its own connection. Without help, 100 busy instances would need 100 Postgres connections and exceed the plan's limit. Through the pooler they become 100 pooler clients, a separate and larger limit from the database's own connections.
-- **The pooler (Supavisor)** is Supabase's connection pooler. It sits between the app and Postgres. The app connects to the pooler through `DATABASE_URL`, and the pooler lends a real Postgres connection to each transaction only while it runs, then takes it back. So many app connections ("pooler clients", 200 on the Free plan) share a much smaller set of real Postgres connections.
-- **The direct connection** (`DIRECT_URL`) bypasses the pooler. `prisma.config.ts` binds the Prisma CLI to it. CI runs `prisma migrate deploy` against a throwaway database, for the guards and for the release Build job's prerender, and the scheduled drift check runs a read-only `prisma migrate diff` against the shared database. Only `.github/workflows/db-migrate.yml` writes a shared schema: every merge into `dev` or `prod` starts it, and when `prisma/migrations` changed it runs `prisma migrate deploy` against that branch's project only after the owner approves it; no build runs it. The one exception is an owner-approved emergency change through the Supabase connector, which is written as a migration in the same pull request (root `AGENTS.md` 2.3, `prisma/AGENTS.md` rule 7).
-- **Why one slow query hurts everyone.** Each statement costs about 95 ms of network round trip measured through the app (62–64 ms with raw `pg`) from the function region to the database region. With `PG_POOL_MAX=1`, an instance runs its statements one after another. A request that issues many statements holds its pooler client longer, and when every pooler client is busy, new requests wait and then time out.
-
-**Measured round trips from hosted job runtimes (2026-10-31).** A hosted job service that runs our code is farther from the database than Netlify, not closer. Trigger.dev Cloud offers only `eu-central-1`, `us-east-1` and `us-west-2`, and the median round trip to the Mumbai pooler measured about 125 ms, about 185 ms and about 232 ms respectively, against 62–64 ms (raw `pg`; about 95 ms measured earlier through the app) from Netlify in Singapore. An unset region lands in `us-east-1`. Inngest does not host compute: it calls a route we serve, so the Netlify figure applies. The method and caveats are in [Background-job runtime options](../jobs/06-background-job-runtime-options.md).
-
-**Plan decision (2026-10-30).** The project stays on Supabase Free while the database holds only mock data. Move to **Pro with Micro compute** before real customers onboard: Free has no backups and no SLA. Move to Small compute when sustained concurrent users approach 150. The first limit expected to break under load is the database path (pooler clients and per-statement round trips), not the cron ticker. Previews, dev and production share this one database today; the separate preview and dev database (`familiarise-e2e`, renamed `familiarise-dev`) comes first, and production, which is today's project wiped and rebuilt, follows once dev is healthy ([db-split-plan.md](./db-split-plan.md)), and the staged load test waits for it ([load test plan](../enterprise/50-operations/10-load-test-plan.md)). Until then previews refuse every background job and skip the production-only writes (see [the ticker scale path](../jobs/06-background-job-runtime-options.md#7-target-design-planned)).
-
----
+The app reaches Postgres through Supabase's transaction pooler on port 6543, with one `DATABASE_URL` on every host, and each running instance keeps a pool whose size the host decides (exactly 1 on Netlify). One SQL statement costs about 95 ms of round trip through the app (62 to 64 ms with raw `pg`), measured 31 October 2026.
+The full page is [Database connections](./database-connections.md).
 
 ## Vendor changes a merge starts
 
-Two workflows change something outside Netlify when `dev` or `prod` moves:
+Two GitHub workflows change something outside the site when `dev` or `prod` moves. Neither a laptop nor a site build does it.
 
-- **DB Migrate** (`db-migrate.yml`) applies new migrations after an approval.
-- **Novu Sync** (`novu-sync.yml`) writes the notification templates. `dev` needs no approval; `prod` needs one, and the run deletes no workflow it was not told to. At a release, approve Novu Sync first and then DB Migrate, so the templates are in Novu before the new build can be live. Start it by hand from **Actions → Novu Sync → Run workflow**; after a failure, start a new run rather than re-running the old one. Full page, including the one-time GitHub setup: [How the Novu templates reach Novu](../notifications/07-template-sync.md).
+- **DB Migrate** (`db-migrate.yml`) applies new migrations to that branch's database after the owner approves, then asks Netlify to build again.
+- **Novu Sync** (`novu-sync.yml`) writes the notification templates. A `dev` run needs no approval; a `prod` run needs one.
 
----
+At a release, approve Novu Sync first, then DB Migrate. Approvals and red runs are on [From a push to production](../start-here/13-from-a-push-to-production.md#5-the-two-workflows-that-change-something-outside-the-site).
+
+## Which page answers what
+
+| Question                                               | Page                                                                |
+| ------------------------------------------------------ | ------------------------------------------------------------------- |
+| How do I operate the live host?                        | [Netlify](./netlify.md)                                             |
+| What does the host limit, and why is the build so set? | [Netlify limits and build](./netlify-limits-and-build.md)           |
+| How do I move jobs and traffic back to Netlify?        | [Failback runbook](./emergency-failback-runbook.md)                 |
+| Which database does what?                              | [Database environment facts](./database-environment-facts.md)       |
+| How does the app reach Postgres?                       | [Database connections](./database-connections.md)                   |
+| How do I take, prove and restore a backup?             | [Database backup and restore](./database-backup-and-restore.md)     |
+| Why this host, and what would move us?                 | [Hosting](./multi-platform-evaluation.md)                           |
+| Which context holds which vendor value?                | [Vendor environment separation](./vendor-environment-separation.md) |
+| How is Google sign-in configured?                      | [Google Cloud](./google-cloud.md)                                   |
+| What lives in Redis, and what if it fails?             | [What Redis holds](../upstash/01-what-redis-holds.md)               |
+
+## Where in code
+
+- `netlify.toml`: the build command, the Node version, the cache headers and the `familiarise.netlify.app` redirects.
+- `next.config.mjs`: derived URLs, inlined host markers, traced files and security headers.
+- `netlify/functions/`: the ticker and the two background functions.
+- `middleware.ts` and `lib/request-ip.ts`: the client IP.
+- `lib/runtime-host.ts` and `lib/db/pool-size.ts`: how code tells which host it is on.
+- `lib/cron/fleet-switch.ts` and `app/api/admin/system-jobs/fleet-switch/route.ts`: the fleet switch.
+- `.github/workflows/db-migrate.yml`, `.github/workflows/novu-sync.yml` and `scripts/ci/migrate-gate.ts`.
 
 ## Deprecated & Superseded Approaches
 
-- **Personal-inbox DMARC reports and an unpublished root SPF**: before 2026-10-28 the DMARC `rua` pointed at a personal Gmail that never authorised external reports, and the apex had no SPF or MX. Superseded by the records in the table above; do not reintroduce a personal address as a report target.
-- **Single-Vendor Host Lock-In via Destructive Migration PRs**: Deleting `netlify.toml`, `netlify/functions/cron-tick.mts`, or Netlify environment variable support when adopting a secondary platform forces multi-PR git reverts and 12-minute rebuilds during an outage. Superseded by the Dual-Boot Codebase Pattern above.
-- **Proxying Multi-Megabyte Binary Uploads Through Serverless Route Handlers**: Buffering `5–50 MB` multipart uploads in `app/api/**` fails with `413 Payload Too Large` on Vercel (`4.5 MB` hard cap) and Netlify/Lambda (`6 MB` cap). Superseded by direct client-to-Supabase Storage presigned uploads (`createSignedUploadUrl`).
-- **Deploying the Monolith to V8 Isolate Runtimes (`@opennextjs/cloudflare` Workers)**: Disqualified due to Cloudflare Workers' non-configurable `128 MB` isolate memory ceiling across concurrent SSR + Prisma WASM executions (`Error 1102`) and inability to load native C++ addons (`sharp`, `bcrypt`) or Linux ELF headless Chromium binaries (`@sparticuz/chromium`).
+- **One database for previews, `dev` and production.** There are two now.
+- **Removing the Netlify files when adopting another platform.** See the decision in section 4.
+- **Sending binary uploads through route handlers.** A large file fails with `413`; signed links replaced it.
+- **DMARC reports to a personal inbox, and no SPF or MX on the apex.** Do not use a personal address as a report target.
