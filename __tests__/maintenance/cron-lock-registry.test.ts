@@ -41,6 +41,8 @@ const LOCK_EXEMPT: Record<string, string> = {
   // #1885 — Weekly supply-chain vulnerability scan (`npm audit --omit=dev`);
   // read-only lockfile audit with no database or external state mutation.
   "security-audit.yml": "deliberately unlocked — read-only npm audit check",
+  "codeql.yml":
+    "deliberately unlocked — reads the code and uploads its findings",
   "db-live-drift.yml": "deliberately unlocked — read-only migrate diff",
 };
 
@@ -266,7 +268,7 @@ describe("cron lock registry (#1169)", () => {
 
   it("resolves an entrypoint for every scheduled workflow", () => {
     // CLI-only scheduled checks (e.g. `npm audit`) have no `.ts` entrypoint.
-    const CLI_ONLY_SCHEDULED = new Set(["security-audit.yml"]);
+    const CLI_ONLY_SCHEDULED = new Set(["security-audit.yml", "codeql.yml"]);
     const unresolved = registry
       .filter((r) => !r.entrypoint && !CLI_ONLY_SCHEDULED.has(r.workflow))
       .map((r) => r.workflow);

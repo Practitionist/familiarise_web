@@ -19,6 +19,7 @@ import { BENDS, CTA, FAQS, MENTORSHIP_FITS, ONE_CALL_FITS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/mentorship" },
   title: "Long-Term 1:1 Mentorship in India | Familiarise",
   description:
     "The same expert, week after week, on the same goal. See the length, sessions and full price before you start. Unscheduled sessions are refunded if you stop.",

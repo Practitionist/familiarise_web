@@ -32,6 +32,10 @@ const RESOLVED_APP_URL =
     ? (process.env.DEPLOY_PRIME_URL ?? process.env.NEXT_PUBLIC_APP_URL)
     : process.env.NEXT_PUBLIC_APP_URL;
 
+/** The dev site and every preview: crawlers must not index them, whatever a page's own metadata says. */
+const NOINDEX_DEPLOY =
+  Boolean(process.env.CONTEXT) && process.env.CONTEXT !== "production";
+
 /**
  * Opt-in type-check and lint inside Netlify's `next build`. See the `eslint` /
  * `typescript` keys below.
@@ -107,7 +111,7 @@ const CSP_REPORT_GROUP = "csp-endpoint";
  *     (Next.js still emits inline runtime chunks; Next 15 hashing
  *     lands in 16).
  *   - `connect-src` opens WSS for Stream + HTTPS for the payment
- *     gateway + Sentry + Resend + Upstash. Anything new must be
+ *     gateway + Sentry. Resend and Upstash are called by the server only. Anything new must be
  *     added here AND in the matching client.
  *   - `frame-src` allows Razorpay's checkout iframes; Razorpay
  *     serves the live checkout iframe from `api.razorpay.com`, not just
@@ -162,7 +166,7 @@ const CSP_REPORT_GROUP = "csp-endpoint";
 const CSP_DIRECTIVES = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://checkout.razorpay.com https://*.sentry.io https://*.getstream.io https://*.supabase.co https://challenges.cloudflare.com",
-  "connect-src 'self' https://*.getstream.io wss://*.getstream.io https://*.stream-io-api.com wss://*.stream-io-api.com https://*.stream-io-video.com wss://*.stream-io-video.com https://*.stream-io-cdn.com https://*.supabase.co https://*.r2.cloudflarestorage.com https://*.upstash.io https://api.razorpay.com https://*.sentry.io https://api.resend.com https://*.novu.co wss://*.novu.co",
+  "connect-src 'self' https://*.getstream.io wss://*.getstream.io https://*.stream-io-api.com wss://*.stream-io-api.com https://*.stream-io-video.com wss://*.stream-io-video.com https://*.stream-io-cdn.com https://*.supabase.co https://*.r2.cloudflarestorage.com https://api.razorpay.com https://*.sentry.io https://*.novu.co wss://*.novu.co",
   "img-src 'self' data: https: blob:",
   "media-src 'self' blob: https://*.getstream.io https://*.stream-io-cdn.com https://*.stream-io-api.com https://*.supabase.co https://*.r2.cloudflarestorage.com",
   "style-src 'self' 'unsafe-inline'",
@@ -576,6 +580,14 @@ const nextConfig = {
         source: "/(.*)",
         headers: securityHeaders,
       },
+      ...(NOINDEX_DEPLOY
+        ? [
+            {
+              source: "/(.*)",
+              headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+            },
+          ]
+        : []),
       {
         source:
           "/api/appointments/:appointmentId/documents/:documentId/download",

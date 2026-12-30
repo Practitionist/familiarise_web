@@ -1,6 +1,10 @@
+import type { Metadata } from "next";
+
 import { AuthHeader } from "@/components/auth/AuthPage";
 import { AuthSidePanel } from "@/components/auth/AuthSidePanel";
 import { SignInForm } from "./SignInForm";
+
+export const metadata: Metadata = { title: "Sign in" };
 
 export const revalidate = 3600;
 
