@@ -13,6 +13,7 @@ const mockTx = vi.hoisted(() => ({
   invitation: { findFirst: vi.fn() },
   consentArtifact: { findFirst: vi.fn(), updateMany: vi.fn() },
   erasureRequest: { create: vi.fn() },
+  verification: { deleteMany: vi.fn() },
 }));
 const mockStamp = vi.hoisted(() => vi.fn());
 const mockScrubMail = vi.hoisted(() => vi.fn());

@@ -91,6 +91,8 @@ function SignInContent() {
 
   // A fixed marker set by the revoked-session redirect; it carries no data.
   const wasRevokedElsewhere = searchParams.get("reason") === "session-revoked";
+  // The same, from the account settings once the person has changed their email.
+  const changedEmail = searchParams.get("reason") === "email-changed";
 
   // A refused OAuth/SSO callback lands here as `?error=<code>`; the catalog
   // answers unknown codes with the generic sign-in copy, never the raw code.
@@ -368,6 +370,11 @@ function SignInContent() {
       {isPurchaseReturn && !picked && (
         <AuthNotice tone="good" title="You’re almost there">
           Your selection is saved. Sign in and it carries on where you left off.
+        </AuthNotice>
+      )}
+      {changedEmail && (
+        <AuthNotice tone="good" title="Your email is changed">
+          Every device was signed out. Sign in with your new address.
         </AuthNotice>
       )}
       {wasRevokedElsewhere && (
