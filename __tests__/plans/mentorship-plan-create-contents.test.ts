@@ -41,7 +41,6 @@ vi.mock("@/lib/trials/pricing-config", () => ({
   getMinTrialPriceInPaise: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/api/plans/plan-edit-guard", () => ({
-  assertMentorshipPlanFloor: vi.fn(),
   planEditRefusal: vi.fn(() => null),
 }));
 vi.mock("next/cache", () => ({

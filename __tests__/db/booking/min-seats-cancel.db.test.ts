@@ -2,7 +2,12 @@
  * The minimum-group job on real Postgres: a class whose host never answered is cancelled through the real cancel route,
  * every paid seat is refunded in full, no strike is recorded, and a second run does nothing.
  */
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+vi.mock("../../../lib/backoffice/maintenance-gate", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).moneyDoorsOpenMock(),
+);
 import "./harness-cancel-route";
 import prisma from "../../../lib/prisma";
 import { expertReliabilityCorrelationId } from "../../../lib/booking/expert-reliability";
