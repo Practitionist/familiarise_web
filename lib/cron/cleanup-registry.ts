@@ -1550,7 +1550,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Prune job history",
       description:
-        "Remove no-op job runs past 14 days and other runs past 180, close stranded runs, and prune admin run requests, messaging, export, cookie, meeting presence and settled Stream revocation rows",
+        "Remove no-op job runs past 14 days and other runs past 180, close stranded runs, and prune admin run requests, messaging, export, cookie, meeting presence, lead, invitation and settled Stream revocation rows",
       operatorDescription:
         "Deletes old job run history and other expired housekeeping records",
       category: "Cleanup",
@@ -1586,6 +1586,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           cookiePreferencesPruned: r.cookiePreferencesPruned,
           unconfirmedNewsletterPruned: r.unconfirmedNewsletterPruned,
           meetingPresencePruned: r.meetingPresencePruned,
+          leadsPruned: r.leadsPruned,
+          invitationsPruned: r.invitationsPruned,
           streamRevocationRetriesPruned: r.streamRevocationRetriesPruned,
           hasMore: r.hasMore,
         }),
@@ -1601,6 +1603,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.cookiePreferencesPruned +
             r.unconfirmedNewsletterPruned +
             r.meetingPresencePruned +
+            r.leadsPruned +
+            r.invitationsPruned +
             r.streamRevocationRetriesPruned,
         }),
         failureMessage: "System job execution prune failed",
@@ -1612,9 +1616,9 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     meta: {
       title: "Purge unverified users",
       description:
-        "Delete accounts that never verified their email or never finished onboarding",
+        "Delete accounts that never verified their email or never finished onboarding, and erase, after notice, unfinished ones nobody uses",
       operatorDescription:
-        "Deletes accounts that never verified their email (after 7 days) or never finished setting up (after 30 days)",
+        "Deletes accounts nobody verified or finished setting up, and unfinished ones unused for 12 months after an email",
       category: "Cleanup",
       manualRun: "inline",
     },
@@ -1635,6 +1639,8 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           scanned: r.scanned,
           purged: r.purged,
           failed: r.failed,
+          dormantAnnounced: r.dormantAnnounced,
+          dormantErased: r.dormantErased,
         }),
         failureMessage: "Failed to purge unverified users",
       }),

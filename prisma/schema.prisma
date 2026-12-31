@@ -122,6 +122,8 @@ model User {
   // IT Act 5–7y obligations — the erasure is selective, not destructive.
   // JIT re-creation paths must return 410 Gone when erasedAt is set.
   erasedAt       DateTime? @db.Timestamptz(3)
+  /// When a session was last created; null for an account never signed in to, or not since this was recorded.
+  lastSignInAt   DateTime? @db.Timestamptz(3)
   // SHA-256(userId + salt) — opaque stable id used to rewrite audit-log
   // JSON references after scrub so historical investigations still trace
   // events back to a (deterministic) actor without exposing PII.
@@ -153,6 +155,7 @@ model User {
   /// against this user) — Prisma requires the disambiguation since
   /// both edges target ErasureRequest.
   erasureRequestsProcessed       ErasureRequest[]                 @relation("ErasureRequestProcessor")
+  erasureRequestsOpened          ErasureRequest[]                 @relation("ErasureRequestOpener")
   // Disputes this admin owns (#269).
   disputesAssigned               Dispute[]                        @relation("DisputeAssignee")
   opsActions                     OpsActionLog[]
@@ -8944,6 +8947,15 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The admin who opened the request for a person who cannot sign in; null for the person's own.
+  openedById              String? @db.Uuid
+  openedBy                User?                   @relation("ErasureRequestOpener", fields: [openedById], references: [id], onDelete: SetNull)
+  /// The daily clean-up opened it for an unused account. `openedById` cannot say so: it is also null once staff's own row is gone.
+  openedByCleanUp         Boolean                 @default(false)
+  /// A request staff or the clean-up opened is not processed before this, so its account holder can still stop it.
+  processAfter            DateTime? @db.Timestamptz(3)
+  /// Set when the clean-up closes its own request: it does not look at the account again before this.
+  retryAfter              DateTime? @db.Timestamptz(3)
   /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
   noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
@@ -8952,6 +8964,7 @@ model ErasureRequest {
 
   @@index([status, requestedAt])
   @@index([processedByAdminId])
+  @@index([openedById])
   @@index([userId])
 }
 

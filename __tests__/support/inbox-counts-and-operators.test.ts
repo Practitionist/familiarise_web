@@ -47,12 +47,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-it("has four tabs and four chips", () => {
+it("has four tabs and five chips", () => {
   expect(INBOX_TABS).toEqual(["needs-reply", "mine", "unassigned", "all"]);
   expect(INBOX_CHIPS).toEqual([
     "sla-at-risk",
     "evidence-overdue",
     "appeals",
+    "privacy",
     "financial-pending",
   ]);
 });

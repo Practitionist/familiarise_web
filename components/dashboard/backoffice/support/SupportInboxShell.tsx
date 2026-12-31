@@ -27,6 +27,7 @@ import {
   INBOX_TABS,
   INBOX_VIEWS,
   INBOX_VIEW_LABEL,
+  SORTED_BY_DEADLINE,
   type InboxFilterKey,
   type InboxView,
 } from "@/lib/support/inbox-query";
@@ -138,9 +139,7 @@ export function SupportInboxShell({
   const { wide, layout, choose: chooseLayout, split } = useSplitView();
   const { chosen, choose } = useChosenCase(split);
 
-  const sort =
-    f.sort ??
-    (view === "needs-reply" || view === "sla-at-risk" ? "sla" : "activity");
+  const sort = f.sort ?? (SORTED_BY_DEADLINE.has(view) ? "sla" : "activity");
   const activeFilterCount = INBOX_FILTER_KEYS.filter(
     (key) => key !== "view" && f[key] !== null,
   ).length;
