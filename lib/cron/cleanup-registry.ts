@@ -2299,6 +2299,43 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin settle-min-seats
+  "settle-min-seats": {
+    meta: {
+      title: "Minimum group size",
+      description:
+        "Confirm webinars and classes that reached the host's minimum, ask the host about the others and cancel those with no answer",
+      operatorDescription:
+        "Asks hosts about webinars and classes with too few people, and cancels and refunds the ones they don't answer for",
+      category: "Appointments",
+      manualRun: "inline",
+    },
+    idle: {
+      hasWork: async (db, now, outOfTime) => {
+        const { hasMinSeatsWork } = await import("@/lib/booking/min-seats");
+        return hasMinSeatsWork(db, now, outOfTime);
+      },
+    },
+    build: () =>
+      cleanupRoute({
+        job: "settle-min-seats",
+        run: async () => {
+          const { runMinSeats } = await import("@/lib/booking/min-seats-job");
+          return runMinSeats();
+        },
+        summarize: (r) => ({
+          confirmed: r.confirmed,
+          asked: r.asked,
+          cancelled: r.cancelled,
+        }),
+        items: (r) => ({
+          processed: r.confirmed + r.asked + r.cancelled,
+          errors: r.errors.length,
+        }),
+        failureMessage: "Failed to settle minimum group sizes",
+      }),
+  },
+
   // @cleanup-twin reschedule-proposals
   "reschedule-proposals": {
     meta: {

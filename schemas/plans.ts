@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { OfferingPlanStatus, PlanLevel } from "@prisma/client";
+import { OfferingPlanStatus, PlanLevel, PlanScreenShare } from "@prisma/client";
 import {
   hasDuplicates,
   isMeaningfulText,
@@ -7,7 +7,10 @@ import {
 } from "@/utils/contentValidation";
 import { experienceValidation } from "./shared";
 import { TRIAL_DURATION_MINUTES } from "./trial-length";
-import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
+import {
+  LOWEST_MIN_SEATS,
+  MAX_GROUP_SESSION_PARTICIPANTS,
+} from "@/lib/events/capacity";
 import { isOnEventLattice } from "@/lib/booking/event-time-rules";
 
 // Separate refine functions for different validation types
@@ -158,6 +161,11 @@ const trialPriceSchema = z
 // Recording is an explicit per-plan opt-in on all four types, defaulting off.
 const recordingShape = {
   recordingEnabled: z.boolean().default(false),
+};
+
+// What the host may share in the room; it also sets the plan's minimum price.
+const screenShareShape = {
+  screenShare: z.nativeEnum(PlanScreenShare).default("P720"),
 };
 
 export const PlanFaqSchema = z.object({
@@ -338,6 +346,7 @@ export const ConsultationPlanSchema = z.object({
   topics: topicsSchema,
   status: offeringPlanStatusSchema,
   ...recordingShape,
+  ...screenShareShape,
   ...planPositioningShape,
 });
 
@@ -418,6 +427,7 @@ export const MentorshipPlanSchema = z.object({
     .default([]),
   status: offeringPlanStatusSchema,
   ...recordingShape,
+  ...screenShareShape,
   ...planPositioningShape,
 });
 
@@ -475,10 +485,29 @@ const waitlistShape = {
     .optional(),
 };
 
+// The fewest paid seats the host runs for; null or absent runs with any number.
+const minSeatsShape = {
+  minSeats: z
+    .number()
+    .int("The minimum must be a whole number")
+    .min(
+      LOWEST_MIN_SEATS,
+      `The smallest group you can set is ${LOWEST_MIN_SEATS} people`,
+    )
+    .max(
+      MAX_GROUP_SESSION_PARTICIPANTS,
+      `Cannot exceed ${MAX_GROUP_SESSION_PARTICIPANTS} people`,
+    )
+    .nullable()
+    .optional(),
+};
+
 // Webinar specific schema
 export const WebinarPlanSchema = BaseEventPlanSchema.extend({
   ...waitlistShape,
+  ...minSeatsShape,
   ...recordingShape,
+  ...screenShareShape,
   shareRecordingsWithAllAttendees: z.boolean().default(false),
   durationInHours: sittingDurationInHoursSchema,
   scheduledAt: z
@@ -514,7 +543,9 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
     )
     .default(1),
   ...waitlistShape,
+  ...minSeatsShape,
   ...recordingShape,
+  ...screenShareShape,
   sessionsPerWeek: sessionsPerWeekSchema,
   emailSupport: z.enum(["GENERAL", "PRIORITY", "DEDICATED"]).default("GENERAL"),
   classContents: z

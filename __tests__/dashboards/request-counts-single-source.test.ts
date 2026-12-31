@@ -22,6 +22,7 @@ vi.mock("../../lib/prisma", () => ({
     orgMembership: { findMany: vi.fn() },
     rescheduleRequest: { findMany: vi.fn() },
     appointmentOccurrence: { findMany: vi.fn() },
+    appointment: { findMany: vi.fn() },
     appointmentDocument: { count: vi.fn() },
     collaborator: { count: vi.fn() },
     expertReview: { count: vi.fn() },
@@ -52,6 +53,7 @@ beforeEach(() => {
   m.orgMembership.findMany.mockResolvedValue([]);
   m.rescheduleRequest.findMany.mockResolvedValue([]);
   m.appointmentOccurrence.findMany.mockResolvedValue([]);
+  m.appointment.findMany.mockResolvedValue([]);
   m.appointmentDocument.count.mockResolvedValue(0);
   m.collaborator.count.mockResolvedValue(0);
   m.expertReview.count.mockResolvedValue(0);
@@ -248,4 +250,28 @@ describe("countOpenRequestsForCap", () => {
     // The global client is never touched when a transaction is passed.
     expect(m.consultation.count).not.toHaveBeenCalled();
   });
+});
+
+it("Home lists an event below its minimum group, with the last moment to decide", async () => {
+  m.appointment.findMany.mockResolvedValueOnce([
+    {
+      id: "apt-short",
+      webinar: {
+        minSeatsAskedFor: new Date("2026-12-26T12:00:00Z"),
+        webinarPlan: { title: "Pitch clinic" },
+      },
+      class: null,
+    },
+  ]);
+  const home = await readExpertNeedsYou(
+    "cp-1",
+    new Date("2026-12-22T12:00:00Z"),
+  );
+  expect(home.shortGroups).toEqual([
+    {
+      appointmentId: "apt-short",
+      title: "Pitch clinic",
+      deadline: "2026-12-23T12:00:00.000Z",
+    },
+  ]);
 });

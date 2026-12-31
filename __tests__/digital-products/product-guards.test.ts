@@ -166,7 +166,7 @@ import { readFileSync } from "node:fs";
 import prisma from "../../lib/prisma";
 import { lockDeliverableDigitalProduct } from "../../lib/digital-products/product-lock";
 import { createDigitalProductSchema } from "../../schemas/digital-products";
-import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "../../lib/digital-products/constants";
+import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/payments/pricing/floors";
 
 const params = { params: Promise.resolve({ productId: "dp_1" }) };
 const req = (body?: unknown) =>
@@ -263,7 +263,7 @@ it("refuses a draft category change its files do not fit", async () => {
   expect((await PATCH(req({ category: "AUDIO" }), params)).status).toBe(200);
 });
 
-it("prices a paid product at Razorpay's ₹1 floor or above", () => {
+it("prices a paid product at the minimum or above, or free", () => {
   const listing = {
     title: "Guide",
     description: "A useful guide.",
@@ -271,8 +271,19 @@ it("prices a paid product at Razorpay's ₹1 floor or above", () => {
   };
   const ok = (pricePaise: number) =>
     createDigitalProductSchema.safeParse({ ...listing, pricePaise }).success;
-  expect([ok(0), ok(1), ok(99), ok(100)]).toEqual([true, false, false, true]);
-  expect(readFileSync("prisma/sql/check-constraints.sql", "utf8")).toContain(
+  const floor = DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE;
+  expect([ok(0), ok(1), ok(floor - 1), ok(floor)]).toEqual([
+    true,
+    false,
+    false,
+    true,
+  ]);
+  expect(
+    readFileSync(
+      "prisma/migrations/20261231140200_digital_product_min_price/migration.sql",
+      "utf8",
+    ),
+  ).toContain(
     `CHECK ("pricePaise" = 0 OR "pricePaise" >= ${DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE})`,
   );
 });

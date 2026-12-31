@@ -13,6 +13,7 @@ import {
 import { serviceMailRequiredFor } from "@/lib/notifications/required-notices";
 import ClassDatesAddedEmail from "@/emails/booking/ClassDatesAddedEmail";
 import ClassDatesLowEmail from "@/emails/booking/ClassDatesLowEmail";
+import MinSeatsEmail from "@/emails/booking/MinSeatsEmail";
 import UnplacedWeeksEmail from "@/emails/booking/UnplacedWeeksEmail";
 import * as React from "react";
 import { Button, Section, Text } from "react-email";
@@ -873,6 +874,38 @@ export function stageClassDatesLowEmail(
     args,
   );
 }
+
+// ── Minimum group ───────────────────────────────────────────────────────────
+
+export interface MinSeatsEmailArgs {
+  expertUserId: string;
+  /** The event and the start it was asked about: a moved event is asked again. */
+  entityRef: string;
+  subject: string;
+  summary: string;
+  url: string;
+}
+
+/** Staged with the question; a host who misses it has their event cancelled, so their switches don't stop it. */
+export const stageMinSeatsEmail =
+  defineRequiredLifecycleStager<MinSeatsEmailArgs>((args) => ({
+    userIds: [args.expertUserId],
+    spec: {
+      emailType: "MIN_SEATS_DECISION",
+      category: "APPOINTMENTS",
+      ...serviceSpec([args.expertUserId]),
+      entityRef: args.entityRef,
+      subject: () => args.subject,
+      render: (r) =>
+        React.createElement(MinSeatsEmail, {
+          expertName: greet(r),
+          subject: args.subject,
+          summary: args.summary,
+          url: absolute(args.url),
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+  }));
 
 // ── Class dates added ───────────────────────────────────────────────────────
 

@@ -143,6 +143,14 @@ export function WebinarDetails({
       : []),
     ...(duration ? [{ label: "Duration", value: duration }] : []),
     { label: "Participants", value: `${plan.maxParticipants} max` },
+    ...(plan.minSeats
+      ? [
+          {
+            label: "Minimum",
+            value: `${plan.minSeats} people. If it is cancelled for fewer, you are refunded in full.`,
+          },
+        ]
+      : []),
     { label: "Format", value: "Live online" },
     { label: "Language", value: plan.language ?? "English" },
     { label: "Level", value: planLevelLabel(plan.level) },

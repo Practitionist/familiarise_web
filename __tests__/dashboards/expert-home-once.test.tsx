@@ -88,6 +88,7 @@ const renderHome = (
           rescheduleReplies: [],
           owedMakeUps: [],
           missedWebinars: [],
+          shortGroups: [],
           documentsAwaitingReview: 0,
           collabInvites: 0,
           reviewsToReply: 0,

@@ -14,6 +14,7 @@ import { Refusal } from "@/lib/errors/refusal";
  */
 export type BookingRuleCode =
   | "MENTORSHIP_UNPAID"
+  | "MIN_SEATS_SETTLED"
   | "TRIAL_UNPAID"
   | "PAYMENT_LINK_FAILED"
   | "PAYMENT_ALREADY_EXISTS"

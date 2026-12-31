@@ -31,6 +31,8 @@ export interface ExpertActionInput {
   rescheduleReplies?: { appointmentId: string; counterpartName: string }[];
   /** Webinars this expert missed, each with the last moment to set its new date. */
   missedWebinars?: { appointmentId: string; title: string; deadline: string }[];
+  /** Webinars and classes below the host's minimum, each with the last moment to decide. */
+  shortGroups?: { appointmentId: string; title: string; deadline: string }[];
   /** #1569 — missed class sessions still owed a make-up, with the deadline. */
   owedMakeUps?: {
     appointmentId: string;
@@ -54,6 +56,7 @@ export function deriveExpertActionItems({
   rescheduleReplies = [],
   owedMakeUps = [],
   missedWebinars = [],
+  shortGroups = [],
   collabInvites = 0,
   reviewsToReply = 0,
   basePath,
@@ -116,6 +119,24 @@ export function deriveExpertActionItems({
       body: `Set it by ${by}, or everyone who bought a seat is refunded in full.`,
       ctaLabel: "Set a date",
       ctaHref: `${basePath}/appointments/${missed.appointmentId}`,
+    });
+  }
+
+  for (const group of shortGroups) {
+    const by = new Date(group.deadline).toLocaleString("en-IN", {
+      day: "numeric",
+      month: "short",
+      hour: "numeric",
+      minute: "2-digit",
+      timeZone: viewerTimezone || "Asia/Kolkata",
+    });
+    items.push({
+      key: `short-group:${group.appointmentId}`,
+      severity: "warning",
+      title: `Decide if ${group.title} should run`,
+      body: `Fewer people joined than your minimum. Decide by ${by}, or we'll cancel it and refund everyone.`,
+      ctaLabel: "Decide",
+      ctaHref: `${basePath}/appointments/${group.appointmentId}`,
     });
   }
 

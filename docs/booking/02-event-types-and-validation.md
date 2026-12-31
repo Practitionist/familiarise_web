@@ -21,7 +21,7 @@ What can an expert sell, and what must be true first? A plan is the offer and it
 | Trial         | One learner                  | One session that lets a learner try a mentorship, free or paid | 30 or 60 minutes ([trials](./09-trials.md))                                       |
 | Extra session | The sold class or mentorship | A free session a host adds after the sale                      | See [extra sessions](#7-extra-sessions)                                           |
 
-**Enforced by** `schemas/plans.ts` and `schemas/trial-length.ts`. Prices are in paise. 1:1 plans and short mentorship packs also have a price floor (`assertPlanPriceWithinBounds()`), and a trial's price a platform floor held in `PlatformPricingConfig`.
+**Enforced by** `schemas/plans.ts` and `schemas/trial-length.ts`. Prices are in paise. Every plan also has a lowest price that follows its length and screen share (`assertPlanPriceWithinBounds()`, [numbers](../stream/00-overview/03-rules-at-a-glance.md#5-minimum-prices-by-quality)), a webinar or class may set [the fewest people it runs for](../stream/00-overview/03-rules-at-a-glance.md#6-minimum-group-size), and a trial's price a platform floor held in `PlatformPricingConfig`.
 
 A mentorship holds sessions a week times weeks, a month counting as four (`planWeeksOf()`); a class the same over its months (`planTotalSessions()`). Terms are frozen at purchase, with no monthly cycle ([plans and classes](./16-recurring-events-journey.md)).
 
