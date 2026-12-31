@@ -63,7 +63,6 @@ import {
   stageComplaintReceiptEmailsTx,
   stageSupportCaseIntakeTx,
 } from "../../lib/support/case-service";
-import { getAppUrl } from "../../lib/url";
 import { supportDeadline } from "../../lib/support/deadline-policy";
 import { slaStateOf } from "../../lib/support/sla";
 import { stageBell } from "../../lib/novu/stage-bell";
@@ -536,15 +535,14 @@ const intakeCase = (overrides: Record<string, unknown> = {}) => ({
   issueType: null,
   ...overrides,
 });
-const receiptUrl = (caseId: string) =>
-  `${getAppUrl()}/api/support/cases/${caseId}/receipt`;
+const COPY_LINE = "read your complaint as we recorded it";
 const receiptRecipientIds = () =>
   (prisma.user.findMany as Mock).mock.calls
     .map(([args]) => args.where?.id?.in)
     .filter((ids): ids is string[] => Array.isArray(ids))
     .flat();
 
-it("keeps an organization case's intake email to the reference and a link to the recorded copy", async () => {
+it("keeps an organization case's intake email to the reference and where to read the recorded copy", async () => {
   (prisma.user.findMany as Mock).mockResolvedValue([
     { id: "member", email: "member@example.com" },
   ]);
@@ -568,10 +566,10 @@ it("keeps an organization case's intake email to the reference and a link to the
   const [email] = (stageEmail as Mock).mock.calls[0];
   expect(email.text).not.toContain("Our invoice total is wrong");
   expect(email.text).toContain("An organization support case was received.");
-  expect(email.text).toContain(receiptUrl("case"));
+  expect(email.text).toContain(COPY_LINE);
 });
 
-it("emails a personal complainant the reference and a link to the recorded copy, never the text", async () => {
+it("emails a personal complainant the reference and where to read the recorded copy, never the text", async () => {
   (prisma.user.findMany as Mock).mockResolvedValue([
     { id: "customer", email: "customer@example.com" },
   ]);
@@ -583,10 +581,9 @@ it("emails a personal complainant the reference and a link to the recorded copy,
   expect(opts.entityRef).toBe("case-created:case");
   expect(email.to).toBe("customer@example.com");
   expect(email.text).toContain("Reference: FAM-2026-000003");
-  expect(email.text).toContain("copy of your complaint as we recorded it");
   expect(email.text).not.toContain("The session never started");
   expect(email.deliveryPolicy).toEqual({ userId: "customer", category: null });
-  expect(email.text).toContain(receiptUrl("case"));
+  expect(email.text).toContain(COPY_LINE);
 });
 
 it("sends the complaint copy to the filer only, not to a presenter or to an organization admin", async () => {
@@ -623,11 +620,10 @@ it("gives a staff-opened case the case link without a complaint copy", async () 
     stageSupportCaseIntakeTx(tx, intakeCase(), "AGENT"),
   );
   const [email] = (stageEmail as Mock).mock.calls[0];
-  expect(email.text).not.toContain("copy of your complaint");
-  expect(email.text).not.toContain("/receipt");
+  expect(email.text).not.toContain(COPY_LINE);
 });
 
-it("stages an appeal's receipt for the appellant only, with the copy link and no text", async () => {
+it("stages an appeal's receipt for the appellant only, with the case link and no text", async () => {
   (prisma.user.findMany as Mock).mockResolvedValue([
     { id: "appellant", email: "appellant@example.com" },
   ]);
@@ -645,7 +641,7 @@ it("stages an appeal's receipt for the appellant only, with the copy link and no
   expect(receiptRecipientIds()).toEqual(["appellant"]);
   const [email] = (stageEmail as Mock).mock.calls[0];
   expect(email.text).not.toContain("The decision ignored my proof");
-  expect(email.text).toContain(receiptUrl("appeal"));
+  expect(email.text).toContain(COPY_LINE);
 });
 
 it("stages no receipt when nobody may correspond on the case", async () => {

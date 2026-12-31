@@ -53,6 +53,15 @@ export default function GrievanceRedressalPage() {
           <strong>Registered Office:</strong> {COMPANY_INFO.registeredAddress}
         </p>
         <p>
+          <strong>Website:</strong> Familiarise,{" "}
+          <a
+            href={COMPANY_INFO.website}
+            className="font-medium underline underline-offset-4"
+          >
+            {COMPANY_INFO.website}
+          </a>
+        </p>
+        <p>
           <strong>Email:</strong>{" "}
           <a
             href={getMailtoLink(GRIEVANCE_OFFICER.email)}
@@ -111,15 +120,6 @@ export default function GrievanceRedressalPage() {
       <ul>
         <li>
           <strong>
-            Consumer Protection (E-Commerce) (Amendment) Rules, 2026 (from 1
-            January 2027):
-          </strong>{" "}
-          We acknowledge your complaint within 48 hours and give you a copy of
-          it as we recorded it, together with its reference number. We resolve
-          it within one month. Our own clocks are shorter.
-        </li>
-        <li>
-          <strong>
             Information Technology (Intermediary Guidelines) Rules, 2021 — Rule
             3(2):
           </strong>{" "}
@@ -129,10 +129,12 @@ export default function GrievanceRedressalPage() {
         </li>
         <li>
           <strong>
-            Consumer Protection (E-Commerce) Rules, 2020 — Rule 4(4)–4(5):
+            Consumer Protection (E-Commerce) Rules, 2020, as amended in 2026 —
+            Rule 4(4)–4(5):
           </strong>{" "}
-          Statutory ceiling is acknowledgement within 48 hours and redressal
-          within 1 month with a trackable case reference; {COMPANY_INFO.name}{" "}
+          We acknowledge your complaint within 48 hours with a trackable case
+          reference, give you a copy of it as we recorded it, and redress it
+          within one month. Those are the legal limits; {COMPANY_INFO.name}{" "}
           applies our stricter acknowledgement{" "}
           <strong>({GRIEVANCE_OFFICER.ackPromise})</strong> and resolution{" "}
           <strong>({GRIEVANCE_OFFICER.resolutionPromise})</strong> standard

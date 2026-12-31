@@ -55,6 +55,7 @@ export const COMPANY_INFO = {
   name: "Practitionist (OPC) Private Limited",
   cin: "U62012HR2026OPC146217",
   registeredAddress: `${REGISTERED_OFFICE.line1}, ${REGISTERED_OFFICE.city}, ${REGISTERED_OFFICE.district} - ${REGISTERED_OFFICE.pincode}, ${REGISTERED_OFFICE.state}, India`,
+  website: "https://familiarisenow.com",
   email: SUPPORT_EMAIL,
   jurisdiction: "Haryana, India",
 } as const;

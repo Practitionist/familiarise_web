@@ -17,7 +17,6 @@ import prisma, {
 } from "@/lib/prisma";
 import { caseKeyOf } from "./case-key";
 import { stage as stageEmail } from "@/lib/email/deliver";
-import { getAppUrl } from "@/lib/url";
 import { DEFAULT_FROM_ADDRESS } from "@/lib/email/config";
 import {
   canCorrespondOnCase,
@@ -766,15 +765,10 @@ export async function stageSupportCaseIntakeTx(
   }
 }
 
-/** The recorded copy of a complaint, served to anyone who may correspond on its case. */
-export function caseReceiptUrl(caseId: string): string {
-  return `${getAppUrl()}/api/support/cases/${caseId}/receipt`;
-}
-
 /**
- * Stages the receipt email: the reference, the case link and a link to the
- * recorded copy. What was written stays behind sign-in. Written in the case's
- * own transaction.
+ * Stages the receipt email: the reference and the link to the case page, which
+ * shows the complaint as recorded and offers it as a file. What was written
+ * stays behind sign-in. Written in the case's own transaction.
  */
 export async function stageComplaintReceiptEmailsTx(
   tx: Tx,
@@ -805,7 +799,7 @@ export async function stageComplaintReceiptEmailsTx(
     ...(initialSender === "AGENT"
       ? []
       : [
-          `A copy of your complaint as we recorded it (sign in to download): ${caseReceiptUrl(created.id)}`,
+          "Sign in at the link below to read your complaint as we recorded it and to download a copy.",
         ]),
     href,
   ].join("\n\n");
