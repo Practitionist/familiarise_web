@@ -80,7 +80,7 @@ and the object check, and prints the seed and `npm run dev` commands for the
 owner to run. It refuses any server that is not on this machine, as
 `db:migrate:dev` does. Steps: `docs/prisma/10-check-a-schema-pr-locally.md`; at
 Pro, a preview branch per schema pull request replaces it
-(`docs/prisma/11-preview-branches-design.md`, design only); record:
+(`docs/prisma/02-how-a-migration-ships.md`, section 4.1, planned); record:
 `docs/decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md`.
 
 ## The objects Prisma's schema cannot hold
@@ -118,7 +118,7 @@ shadow `"Payment"` with a temporary table; `pg_temp` last is the PostgreSQL
 manual's pattern. `__tests__/db/sidecar-search-path.db.test.ts` fails the
 database tier on an unpinned function, and a test that exercises one writes real
 rows in a rolled-back transaction, never temporary stand-ins. Record:
-`docs/decisions/2026-12-08-sidecar-functions-pin-search-path.md`.
+`docs/prisma/03-what-the-database-enforces.md`.
 
 A constraint or index predicate on an enum column names that enum's labels, so a
 value rename changes the predicate in the same migration: Postgres refuses
@@ -179,7 +179,7 @@ or clear the children first; a user's hard delete is the usual ancestor, and
 payment (`lib/booking/allocation/commit/release-tentative.ts`), and the seat rows
 go with it. The `payment: { none: {} }` guard on that delete is the protection, not
 the foreign key. A Restrict violation is SQLSTATE 23001, which Prisma reports as
-P2003. Record: `docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`.
+P2003. Record: `docs/prisma/03-what-the-database-enforces.md`.
 
 Money and booking history are `Restrict` too: a payment's legs, referral credit
 usages, first-payment relationship and its three organisation keys; a booking's plan
@@ -191,7 +191,7 @@ another table's row is a foreign key unless it is a vendor or client id, an acto
 stamp, polymorphic, must outlive erasure, or names a row not yet created. A vendor
 id never goes in a foreign-key column: the invoice-direct gateway refund keys its
 credit note on `CreditNote.gatewayRefundId`, not `refundId`. Record:
-`docs/decisions/2026-12-09-baseline-accepted-foreign-keys.md`.
+`docs/prisma/03-what-the-database-enforces.md`.
 
 ## Names on the baseline
 
@@ -207,7 +207,7 @@ and a test's mock row are invisible to the compiler. After the compiler is clean
 each old name as a string before you push: `git grep -n -P '\bOLD\b' -- . ':(exclude)docs'`
 (the `-P` is required, BSD `-E` ignores `\b`), read every hit that is a mock row, a
 `select`/`include`/`where` key, a hand-typed response type or a raw SQL string, and
-fix it; then run the test directories of the models you touched. Record: `docs/decisions/2026-12-11-baseline-accepted-names.md`.
+fix it; then run the test directories of the models you touched. Record: `docs/prisma/04-columns-ids-and-names.md`.
 
 ## Audit guards
 
@@ -222,7 +222,7 @@ age: the shortest window (2 years) is the floor, so no session flag is needed. T
 recent-row delete, the hard delete of a money-untouched shell organization, sets the
 transaction-local flag `familiarise.org_audit_purge` with `set_config(..., true)`, which
 cannot leak through the transaction pooler. The table of what each trigger allows is in
-`docs/decisions/2026-12-08-delete-rules-and-plan-faq-check.md`; its test is
+`docs/prisma/03-what-the-database-enforces.md`; its test is
 `__tests__/db/audit-guard-triggers.db.test.ts`.
 
 ## Connections
@@ -342,7 +342,7 @@ value Postgres stamps itself (`now()`) is rounded to the millisecond. The
 decision records are
 `docs/decisions/2026-12-08-instants-timestamptz-3-calendar-days-date.md` (the
 types and the in-place conversion recipe) and
-`docs/decisions/2026-12-08-time-readers-before-the-timestamptz-cutover.md` (the
+`docs/prisma/06-dates-and-times.md` (the
 readers and writers).
 
 - **Instants in raw SQL are compared as epoch seconds.** Use `epochOf(col)` and
@@ -400,7 +400,7 @@ nonce or idempotency key, each with a one-line reason, and
 `scripts/ci/check-uuid-v4-mints.ts` (the CI "Row-id guard") counts every
 random-v4 call per file against its list. A link token is its own column, never
 the row id (`Invitation.token`). Portable background: `id-strategy.md`. Record:
-`docs/decisions/2026-12-08-uuidv7-row-ids.md`.
+`docs/prisma/04-columns-ids-and-names.md`.
 
 ## Indexes and uniques
 
@@ -414,7 +414,7 @@ migration's form only if it enforces more, and drop the other. A nullable unique
 handler clears (an order id after a credit note) can be `@unique`. A write that
 reads "is there a default yet" and then inserts races; the partial unique is the
 arbiter and the route handles its refusal. Record:
-`docs/decisions/2026-12-09-baseline-accepted-integrity.md`.
+`docs/prisma/03-what-the-database-enforces.md`.
 
 ## Making a schema change
 
@@ -458,7 +458,7 @@ the migration (`references/expand-contract.md`). If a migration fails halfway,
 follow "When a migration fails" in `references/runbook-cutover.md`.
 
 **Drops on the cutover baseline.** The baseline dropped the columns listed in
-`docs/prisma/04-baseline-drops.md`. A tax fact lives on the encrypted tax-info row
+`docs/api/wire-change-ledger.md`, sections 6.3 and 6.12. A tax fact lives on the encrypted tax-info row
 (`ExpertTaxInfo`, `OrganizationTaxInfo`), never on a profile: the TDS engine reads
 only whether a PAN is on file. No row stores a currency, a display currency or
 an FX rate: every money column is INR paise by its `…Paise` name. Outgoing payloads
@@ -473,7 +473,7 @@ schema from that enum (`z.nativeEnum`), never from a second hand-written list:
 `Payment.paymentMethod` is `PaymentMethod` and `SystemJobExecution.outcome` is
 `RunOutcome`. One column holds one fact. The rail an organisation's money paid on
 is `PaymentLeg.source`, never the payment's instrument; the record is
-`docs/decisions/2026-12-09-baseline-types-enums.md`.
+`docs/finance/20-ledger/03-payment-legs.md`.
 
 ## Drift
 
@@ -511,7 +511,7 @@ Every id is a uuid in a `uuid` column, so code must never treat one as free text
 - An `unnest` that carries per-row values needs a typed array; `stampRefundsOwed` in `lib/payments/operations/refund-owed.ts` matches with `p."id"::text = v.id` and keeps `p."id" = ANY(${ids})` for the index.
 - A SQL function in a migration that takes or holds an id declares it `uuid`.
 
-The rules and the evidence: `docs/decisions/2026-12-08-id-format-agnostic-code.md`.
+The rules and the evidence: `docs/prisma/04-columns-ids-and-names.md`.
 
 ## The cutover to versioned migrations (done)
 
@@ -529,7 +529,7 @@ from the plan, is the "What actually happened" section of
 
 The renames made before launch ran against mock data as `@map` and `@@map` with
 no DDL; the baseline removed those maps
-(`docs/decisions/2026-12-11-baseline-drops-maps.md`), so every table, column and
+(`docs/prisma/04-columns-ids-and-names.md`), so every table, column and
 enum type carries its Prisma name and only an enum value with stored text such
 as `call_ended` keeps a `@map`. After launch a rename is three deploys
 (`references/expand-contract.md`), and `references/live-data-playbook.md`
@@ -540,7 +540,7 @@ record is `docs/decisions/2026-12-09-baseline-adds.md`.
 
 ### Product drops the baseline made
 
-The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed under DR-01, DR-07 and DR-09 to DR-14 in `docs/prisma/04-baseline-drops.md`. Their CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
+The baseline schema has no replay-sale model or columns, no `RegularTime`, `PlanEndChoice` or `MeetingAttendance`, no rating column on `SupportFlowOutcome`, and none of the other dead product columns and enum values listed in `docs/api/wire-change-ledger.md`, section 6.3. Their CHECKs went with them, and `Recording_storage_check` replaces `Recording_storage_and_publish_check`. `__tests__/schema/baseline-drops-product-absent.test.ts` fails when any of them returns. A column with a reader is dropped in the same pull request as the reader, and a seed that writes it changes in that pull request too.
 
 ## Related skills and documents
 
@@ -550,13 +550,11 @@ verification recipes for booking state. `/finance` covers the money invariants
 the history's constraints and triggers enforce, which is the reason those
 invariants are not expressible in the Prisma schema in the first place.
 
-Under `docs/prisma/`, the general reference is `01-migrations-guide.md`, the
-model-by-model diagrams are in `00-schema-map.md`, and the per-change
-specification of the baseline (what was dropped, added, retyped or constrained)
-is `03-baseline-changes-overview.md` to `06-baseline-accepted-items.md`. The
-cutover's plan and rehearsals, kept as history, are
-`02-schema-freeze-and-migration-cutover.md`, `07-sidecars-to-migrations-plan.md`
-and `08-cutover-rehearsals.md`.
+Under `docs/prisma/`, writing a change is `01-migrations-guide.md`, its way
+to the databases `02-how-a-migration-ships.md`, the guards
+`03-what-the-database-enforces.md`, columns `04-columns-ids-and-names.md`,
+recovery `05-when-a-migration-or-build-fails.md`, time `06-dates-and-times.md`,
+and the model-by-model diagrams are in `00-schema-map.md`.
 
 ## Deprecated & Superseded Approaches
 
@@ -573,6 +571,6 @@ and `08-cutover-rehearsals.md`.
   they were retired.
 - **The cutover tooling.** The history generator and its placement plan wrote
   the `0_baseline*` folders once; rehearsals 1, 2, 5, 6 and 9 compared the
-  history with the old build. The rehearsal record stays in
-  `docs/prisma/08-cutover-rehearsals.md`; rehearsals 3, 4, 7 and 8 remain under
+  history with the old build. What each one proved is in
+  `docs/start-here/12-how-the-database-is-built-and-changed.md`; rehearsals 3, 4, 7 and 8 remain under
   `scripts/dev/cutover-rehearsals/` for a Prisma bump or a money-path change.

@@ -367,8 +367,8 @@ Other contract rules:
 candidates for a four-release contract. The cutover rebuilds the database from
 the baseline, so no live row is carried across and the drill collapsed into one
 schema edit: the baseline drops the columns and the values together with the
-code, the label table and the seed that named them (`docs/prisma/04-baseline-drops.md`,
-DR-14). After the launch the drill below applies unchanged to the next such
+code, the label table and the seed that named them (`docs/api/wire-change-ledger.md`,
+section 6.3). After the launch the drill below applies unchanged to the next such
 removal: verify each candidate with grep and a read-only row count first.
 
 | Release | What ships                                                                                                                                              |

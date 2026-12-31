@@ -1,7 +1,7 @@
 /**
  * The Supabase-specific checks of rehearsal 9, each a SQL read or probe over an open connection.
  * Every check takes a `Queryable`, so the database tier can run the same SQL on plain Postgres.
- * Doc: docs/prisma/07-sidecars-to-migrations-plan.md, section 9.
+ * Doc: docs/start-here/12-how-the-database-is-built-and-changed.md, section 4.
  */
 
 export interface Queryable {

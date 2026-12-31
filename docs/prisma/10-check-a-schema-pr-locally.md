@@ -1,6 +1,6 @@
 # Check a schema pull request's UI locally
 
-This is a how-to for the owner. A pull request that adds a folder under `prisma/migrations` is checked on a database built from that pull request's own migrations before it merges, never on the dev project, which does not have the migration until after the merge. The rule and its reasons are in [the decision record](../decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md). Until the Supabase Pro upgrade at go-live, the database is Postgres 17 on this Mac. At Pro it becomes a Supabase preview branch ([design](11-preview-branches-design.md)).
+This is a how-to for the owner. A pull request that adds a folder under `prisma/migrations` is checked on a database built from that pull request's own migrations before it merges, never on the dev project, which does not have the migration until after the merge. The rule and its reasons are in [the decision record](../decisions/2026-12-12-schema-pr-is-one-unit-checked-on-its-own-database.md). Until the Supabase Pro upgrade at go-live, the database is Postgres 17 on this Mac. At Pro it becomes a Supabase preview branch ([design](02-how-a-migration-ships.md#41-a-preview-branch-for-each-schema-pull-request-planned)).
 
 CI's Build job already builds a throwaway database from the same migrations ([record](../decisions/2026-12-12-ci-build-on-a-throwaway-database.md)); this check adds a person looking at the screen.
 

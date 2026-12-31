@@ -302,9 +302,6 @@ Where every file lives, how it is keyed, who can read it and which job cleans it
 - [02-browser-multipart-upload.md](./storage/02-browser-multipart-upload.md) - Browser multipart upload to R2: the session, its state machine, the invariants and the R2 settings
 - [03-file-runbooks.md](./storage/03-file-runbooks.md) - Operator steps for a stuck upload, a recording that needs attention, a video that will not play and an erasure that left files
 - [2026-11-29-files-and-media.md](./decisions/2026-11-29-files-and-media.md) - The storage rule, the eight owner decisions on files and media, the Elluminar boundary, what the replay research found and what changed while building
-- [2026-12-07-money-fields-paise-suffix.md](./decisions/2026-12-07-money-fields-paise-suffix.md) - Every INR money field ends in `Paise`: the 30 fields, the five pull requests by model group, the column kept with `@map` until the cutover, JSON wire keys renamed end to end, and the options not chosen
-- [2026-12-08-domain-vocabulary-rename.md](./decisions/2026-12-08-domain-vocabulary-rename.md) - Rename C: the new names for every old domain word, the database names kept with `@@map` until the cutover, wire keys renamed end to end, and word 1 (the newsletter mailing list)
-- [2026-12-08-id-format-agnostic-code.md](./decisions/2026-12-08-id-format-agnostic-code.md) - The code accepts cuid and uuid ids alike before the UUIDv7 cutover: one id rule, whole-id search, 400 for a malformed public id, uncast raw SQL, and what the cutover baseline still changes
 
 ---
 
@@ -443,13 +440,13 @@ Prisma operations and migration documentation.
 
 - [prisma/README.md](./prisma/README.md) - **Full index**, and which document applies to the current posture
 - [00-schema-map.md](./prisma/00-schema-map.md) - Domain diagrams of the Prisma schema
-- [01-migrations-guide.md](./prisma/01-migrations-guide.md) - General-purpose Prisma Migrate reference
-- [02-schema-freeze-and-migration-cutover.md](./prisma/02-schema-freeze-and-migration-cutover.md) - Pre-launch shape freeze and the `db push` to versioned-migrations cutover plan
-- [03-baseline-changes-overview.md](./prisma/03-baseline-changes-overview.md) - The accepted schema audit changes for the cutover baseline: decisions, live-data findings and open calls
-- [04-baseline-drops.md](./prisma/04-baseline-drops.md) - Per-change specification of every column, model and enum the baseline deletes
-- [05-baseline-adds.md](./prisma/05-baseline-adds.md) - The columns the baseline adds, with the GST invoice requirements
-- [06-baseline-accepted-items.md](./prisma/06-baseline-accepted-items.md) - The accepted type, nullability, key, CHECK, index and naming changes
-- [2026-12-08-uuidv7-row-ids.md](./decisions/2026-12-08-uuidv7-row-ids.md) - Every application row id is a UUIDv7 from `newId()` or SQL `uuidv7()`: the UUID versions, why v7, why secrets, tokens and idempotency keys stay random v4, the PG17 shim, the CI guard and what the cutover baseline still changes
+- [01-migrations-guide.md](./prisma/01-migrations-guide.md) - Writing a schema change: the shapes, the checks, and trying a pull request on a local database
+- [02-how-a-migration-ships.md](./prisma/02-how-a-migration-ships.md) - From the merge to the rebuilt site: the approval, the gates and contract folders
+- [03-what-the-database-enforces.md](./prisma/03-what-the-database-enforces.md) - The rules Postgres itself holds, by area, and how to write a new one
+- [04-columns-ids-and-names.md](./prisma/04-columns-ids-and-names.md) - The type, id, unit, length and name of a column
+- [05-when-a-migration-or-build-fails.md](./prisma/05-when-a-migration-or-build-fails.md) - Runbook for a refused build, a failed migration, a restore and a recreated project
+- [06-dates-and-times.md](./prisma/06-dates-and-times.md) - Moments, calendar days, Indian time and the UTC session
+- [09-cutover-lessons.md](./prisma/09-cutover-lessons.md) - What went wrong while the databases were rebuilt in December 2026
 - [2026-11-07-supabase-mcp-sql-approval-hook.md](./decisions/2026-11-07-supabase-mcp-sql-approval-hook.md) - Supabase MCP reads run freely; a PreToolUse hook stops every write for the owner's approval
 - [2026-11-02-agent-instruction-layout.md](./decisions/2026-11-02-agent-instruction-layout.md) - One shared root `AGENTS.md`, nested per-directory files, and the deterministic checks that replace prose bans
 - [2026-11-11-fable-5-2-advisor-tier.md](./decisions/2026-11-11-fable-5-2-advisor-tier.md) - Fable 5.2 becomes the advisor tier, audit days run at `xhigh` and orchestration at `high`, executor pins stay on Opus and Sonnet, and the Fable 5.2 briefing rules

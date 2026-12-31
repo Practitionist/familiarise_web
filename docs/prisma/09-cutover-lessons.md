@@ -4,7 +4,7 @@ type: explanation
 
 # What the database cutover taught us
 
-The cutover moved this repository from `db push` to versioned migrations and split the one shared Supabase project into a development project and a production project. Dev moved on 11 and 12 December 2026 and production on 12 December, so these lessons come from the rehearsals and from both real moves; `docs/deployment/db-split-plan.md` records what actually happened. The plan is in `02-schema-freeze-and-migration-cutover.md`, the rehearsals are in `08-cutover-rehearsals.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
+The cutover moved this repository from `db push` to versioned migrations and split the one shared Supabase project into a development project and a production project. Dev moved on 11 and 12 December 2026 and production on 12 December, so these lessons come from the rehearsals and from both real moves; `docs/deployment/db-split-plan.md` records what actually happened. The rehearsals are in `docs/start-here/12-how-the-database-is-built-and-changed.md`, and the steps are in `.claude/skills/schema/references/runbook-cutover.md`. This page does not repeat them. It records the traps that the plan did not predict, so the next person who runs a cutover, a database reset or a long chain of pull requests does not meet them again. Each lesson says what happened, why, what to do instead, and where the guard now lives.
 
 A few lessons come from events that left no trace in the code, such as a Supabase dashboard action or a review discussion. Those say "the owner reported" or "observed" and name no enforcer, because there is none to name.
 
@@ -119,11 +119,11 @@ A few lessons come from events that left no trace in the code, such as a Supabas
 - **The Free plan allows two active free projects.** Supabase counts them for every organisation you own or administer, so a project in another organisation can use the quota. A paused project does not count (Supabase billing FAQ, "How many free projects can I have?").
 - **A paused project can be restored from the dashboard for up to one year.** Supabase's Project Pausing guide (updated 22 September 2026, read 12 December 2026) says "You can restore a paused project for up to 1 year after it was paused", and that a Free project is paused after low activity over a 7-day period. An earlier version of this page said 90 days; no current page says that. Read the guide again before depending on the window.
 - **A new project can be handed a server started earlier.** The owner observed that a project's creation time can predate the request that created it. Do not read a creation time as proof that the project is empty; check its catalog.
-- **After the rename maps went, `users` is `"User"`.** The baseline creates `"User"` and `"Account"`, not `users` and `accounts` (`prisma/migrations/0_baseline/migration.sql`; the decision is `docs/decisions/2026-12-11-baseline-drops-maps.md`). Raw SQL, saved queries and Supabase MCP reads written against the old names fail on the migrated database.
+- **After the rename maps went, `users` is `"User"`.** The baseline creates `"User"` and `"Account"`, not `users` and `accounts` (`prisma/migrations/0_baseline/migration.sql`; the decision is in `04-columns-ids-and-names.md`). Raw SQL, saved queries and Supabase MCP reads written against the old names fail on the migrated database.
 
 ## 12. A backup of the shared database restores in seconds
 
-`pg_dump -Fc --schema=public` of the shared database restored into local Postgres 17 in 3 seconds with every row. Two steps are needed. Create `btree_gist` first, because the exclusion constraints need its operators. Restore with `--no-owner --no-privileges`, so the Supabase roles that a local server lacks do not cause errors. The owner reported the figure; it was not measured again for this page. `08-cutover-rehearsals.md` section 5 covers the rehearsal dump of a seeded copy and what a dump does not carry, which is why restoring `--create` or setting the time zone again still applies.
+`pg_dump -Fc --schema=public` of the shared database restored into local Postgres 17 in 3 seconds with every row. Two steps are needed. Create `btree_gist` first, because the exclusion constraints need its operators. Restore with `--no-owner --no-privileges`, so the Supabase roles that a local server lacks do not cause errors. The owner reported the figure; it was not measured again for this page. `05-when-a-migration-or-build-fails.md` section 5.1 covers the rehearsal dump of a seeded copy and what a dump does not carry, which is why restoring `--create` or setting the time zone again still applies.
 
 ## 13. Recreating a project changes everything that names it
 
@@ -145,7 +145,7 @@ Then read each one back: the ref in every Netlify context's pooler user, `/api/h
 
 ## Related reading
 
-- `docs/prisma/08-cutover-rehearsals.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
+- `docs/prisma/05-when-a-migration-or-build-fails.md` and `.claude/skills/schema/references/runbook-cutover.md` for the runs and the steps.
 - `docs/deployment/db-split-plan.md` for the split of the two projects.
 - `.claude/skills/schema/references/ci-migrations.md` for the workflow, environments and hooks.
 - `docs/start-here/12-how-the-database-is-built-and-changed.md` for the whole path in one read, and `docs/deployment/database-environment-facts.md` for the vendor facts behind lessons 4 to 8 and 11.

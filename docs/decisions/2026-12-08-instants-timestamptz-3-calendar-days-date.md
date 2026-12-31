@@ -3,7 +3,7 @@
 - **Status**: Accepted. The owner's decisions of 8 December 2026 on issue #3178; tracker issue #3265.
 - **Date**: 2026-12-08
 - **Author**: Platform engineering
-- **Related**: [time readers before the cutover](2026-12-08-time-readers-before-the-timestamptz-cutover.md), which made every reader and writer give the same answer on either type; [the schema skill's calendar-day section](../../.claude/skills/schema/references/this-repo.md); [the schema documentation](../prisma/README.md).
+- **Related**: [dates and times](../prisma/06-dates-and-times.md), the rule for every reader and writer; [the schema skill's calendar-day section](../../.claude/skills/schema/references/this-repo.md); [the schema documentation](../prisma/README.md).
 
 ## Context
 
@@ -16,7 +16,7 @@ Before this change the schema held three kinds of time column. 286 `DateTime` fi
 3. **A schema test holds both rules.** `__tests__/schema/datetime-columns.test.ts` fails on any `DateTime` that is not `@db.Timestamptz(3)` or `@db.Date`, and on any `@db.Date` outside the nine. It checks its own parser against a fixture, so a parsing slip cannot make it pass on nothing.
 4. **Sidecars match.** The two sidecars that add columns (`reconciliation-cursors.sql`, `support-auto-close-progress.sql`) add `TIMESTAMPTZ(3)`. The Collaborator backfill and `assert_collaborator_transition` (`check-constraints.sql`) assign a `timestamptz` to a `timestamptz` directly; the old `AT TIME ZONE 'UTC'` turned it into a plain timestamp that Postgres cast back in the session's zone.
 5. **Cursors carry the exact key.** The exact-keyset helper (`exactKeysetBand`) is deleted. The consultant Appointments list (`olderThan` in `lib/data/consultant-appointments.ts`) and the requests inbox (`keysetWhere` in `lib/data/requests-inbox.ts`) page with a plain `(timestamp, id)` comparison, and the product-review cursor (`readProductReviewsAfter` in `lib/data/digital-product-reviews.ts`) compares the cursor's own `(createdAt, id)`.
-6. **The three unused calendar columns are dropped, not typed.** `ExpertProfile.tdsLowerRateCertValidFrom`, `tdsLowerRateCertValidTo` and `ExpertTaxInfo.lutValidUntil` went with their clusters on the baseline branch (DR-02 and DR-06 of `docs/prisma/04-baseline-drops.md`), so they take neither `@db.Timestamptz(3)` nor `@db.Date`.
+6. **The three unused calendar columns are dropped, not typed.** `ExpertProfile.tdsLowerRateCertValidFrom`, `tdsLowerRateCertValidTo` and `ExpertTaxInfo.lutValidUntil` went with their clusters on the baseline branch, so they take neither `@db.Timestamptz(3)` nor `@db.Date`.
 
 Worked example: a webhook received at 10:00:00.123 UTC is stored as `2026-12-08 10:00:00.123+00` and read back as the same `Date`. A trigger stamp of `10:00:00.1236` (Postgres's clock) is stored as `10:00:00.124`. A purchase order valid until 31 December is stored as the date `2026-12-31`, read back as `2026-12-31T00:00:00.000Z`, and draws until 00:00 IST on 1 January.
 

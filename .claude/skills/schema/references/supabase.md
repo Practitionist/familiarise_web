@@ -59,7 +59,7 @@ Recommendation: no persistent branches and no branch of production. Use two
 Supabase projects, as planned in `docs/deployment/db-split-plan.md`: today's
 project becomes production and `familiarise-e2e` becomes dev. At the Pro upgrade,
 preview branches of the dev project serve schema pull requests only, in the
-design `docs/prisma/11-preview-branches-design.md`; until then the owner checks
+design `docs/prisma/02-how-a-migration-ships.md`, section 4.1; until then the owner checks
 a schema pull request on a local database (`docs/prisma/10-check-a-schema-pr-locally.md`).
 
 ## Free plan limits

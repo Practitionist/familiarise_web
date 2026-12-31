@@ -56,7 +56,7 @@ One word per concept, in code, on screen and in docs. The ban on the older words
 | A learner queued for a seat on a sold-out webinar or class    | **appointment waitlist** (the button says "Notify me")    | `AppointmentWaitlist`         |
 | A learner asking to be told when a one-to-one window frees up | **slot backup interest**                                  | `WindowBackupInterest`        |
 
-The Postgres table and enums keep their old names (`"NewsletterSubscriber"`, `"NewsletterStatus"`, `"NewsletterSource"`) through `@@map` until the cutover, so the Prisma names and the database names differ for now. See [the vocabulary rename](../decisions/2026-12-08-domain-vocabulary-rename.md).
+The Postgres table and enums keep their old names (`"NewsletterSubscriber"`, `"NewsletterStatus"`, `"NewsletterSource"`) through `@@map` until the cutover, so the Prisma names and the database names differ for now. See [why one name per concept](../prisma/04-columns-ids-and-names.md#why-one-name-per-concept).
 
 ## Why the parts are built this way
 

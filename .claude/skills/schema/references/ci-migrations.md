@@ -4,7 +4,7 @@ The generic recipe (expand and contract, the `_contract` suffix, the gate rules,
 the preview policy, the workflow shape, approval environments) is
 `migration-tooling-framework.md`. This file says where each piece lives here,
 and what is specific to Netlify, Supabase and this repository. The decisions are
-in `docs/decisions/2026-12-08-migration-cutover-tooling.md`.
+in `docs/prisma/02-how-a-migration-ships.md`.
 
 Every piece below is live: `prisma/migrations/migration_lock.toml` exists on
 every branch since the cutover (11 and 12 December 2026). The build check and
