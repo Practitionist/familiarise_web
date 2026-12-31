@@ -147,7 +147,7 @@ Charlotte books a consultation with Hannah for Monday 11 January 2027 at 10:00 I
 | Sun 3 Jan, 18:00  | Charlotte sends the request; the booking is `PENDING`    | none, and the open route answers `403`                |
 | Sun 3 Jan, 19:00  | Hannah approves and Charlotte pays; the booking confirms | a `DIRECT` row and a `dmh-` channel with both of them |
 | Mon 11 Jan, 11:00 | The session ends                                         | open                                                  |
-| Wed 10 Feb, 11:00 | 30 days pass with no new session                         | read-only, with an archive notice                     |
+| Mon 25 Jan, 11:00 | 14 days pass with no new session                         | read-only, with an archive notice                     |
 | Fri 19 Feb        | Charlotte books Hannah again                             | the same channel opens again                          |
 
 If Hannah also hosts a webinar and Charlotte buys a seat, the same personal DM covers it, and Charlotte is also in `webinar-<id>`. Priya, another seat holder, is in that event chat too, but she and Charlotte can never have a DM.

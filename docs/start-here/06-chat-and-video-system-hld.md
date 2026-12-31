@@ -62,7 +62,7 @@ flowchart LR
 - **Clients and breaker** (`lib/stream-client.ts`): chat calls time out at 30 s and video at 15 s. A missing channel, a 429 or a billing refusal does not trip the breaker. When it is open, routes answer 503.
 - **Tokens** live 3,600 s and the browser reuses one for 50 minutes. They are never minted for a banned or erased user, or one without communication consent.
 - **Rooms** are created lazily by the server on the first entitled Join. The browser never creates or ends a call. One session has one `Meeting` and one active call id (`occurrence-<uuid>`, rotated when the host reopens).
-- **Chat client**: a dropped socket keeps the chat surface mounted while it reconnects, and an unsent message shows as failed.
+- **Chat client**: connects only once a chat screen opens, because Stream bills each person who connects; a dropped socket keeps the chat surface mounted while it reconnects, and an unsent message shows as failed.
 - **Video quality** is a staff-edited `PlatformVideoConfig` row, applied when a room is created, reopened or extended; an unreadable row falls back to the defaults.
 - **Contract**: the webhook hooks, call-type grants and reminders live in the Stream app, outside the repository. `scripts/stream/ensure*.ts` writes them and a daily read-only drift job compares them.
 
@@ -171,7 +171,7 @@ sequenceDiagram
 - After writing a membership, `/join`, seat adds and room setup re-check the seat, so a grant racing a cancel cannot restore access. If that re-check cannot be read, a non-host gets 503 `SEAT_UNVERIFIED`.
 - The waits between tries are 1 min, 5 min, 30 min, 2 h and 8 h. Six attempts give up as `DEAD_LETTER` with one Sentry error, except rows that would leave someone access they lost (seat, refund, erasure, collaborator, conduct block, recording stop), which then retry daily.
 - A conduct removal blocks the person from the booking's rooms until it is overturned.
-- **The reconciler** (`reconcile-chat-channels`, 30 channels a run) owns chat membership, read-only state (30 days after the last session for a DM, 7 for an event or team chat) and deletion (180 days, never while a message is younger). It refuses an audit that would remove more than half a channel's people. See [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md).
+- **The reconciler** (`reconcile-chat-channels`, 30 channels a run) owns chat membership, read-only state (14 days after a one-off session, 30 after a mentorship or group seat, 7 for an event or team chat) and deletion (180 days, never while a message is younger). It refuses an audit that would remove more than half a channel's people. See [channel lifecycle](../stream/10-chat/02-channel-lifecycle.md).
 - The browser takes no part in revocation.
 
 ## 7. Webhooks: durable receipt, then work
