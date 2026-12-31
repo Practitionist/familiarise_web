@@ -275,7 +275,7 @@ The values are strings guarded by a CHECK, and `lib/stream/video-quality.ts` is 
 
 ### Consequences
 
-- Screen share is no longer part of this row: each plan now holds its own choice ([why](./20-video/01-rooms-and-calls.md#why-screen-sharing-is-the-plans-choice)).
+- Screen share left this row: [each plan has its own](./20-video/01-rooms-and-calls.md#why-screen-sharing-is-the-plans-choice).
 - 4K is not offered, and recording stops at 1080p in the UI although Stream accepts up to 1440p.
 - A change reaches calls created, reopened or extended after it; rooms already running keep their quality.
 - A 1:1 room now sends a full video block copied from the `default` call type, so changing the call type's camera defaults no longer affects 1:1 rooms.
@@ -340,7 +340,7 @@ How a refund ends a seat's access:
 ### Consequences
 
 - A user can keep access for the time between a failed removal and its retry, at most hours in the normal case, but the cancellation itself is never blocked by a Stream outage.
-- A direct message is reconciled like every other managed chat: when every booking of the pair has ended, both people leave it; it goes read-only when the latest of its bookings' windows has passed (14 days after a one-off session, 30 after a mentorship or group seat) and is deleted 180 days after it.
+- A direct message is reconciled like every other managed chat: when every booking of the pair has ended, both people leave it; it goes read-only when its last booking's window passes and is deleted 180 days after the pair's last session.
 - The client no longer takes part. The browser sync gates, the process-local set and the session flag are deleted.
 - The retry sweep and the chat reconciler run on the ticker.
 - Known limit: an organisation-member, DM or event-channel removal that Stream refuses six times is abandoned with one Sentry error, and the person keeps that access until a human acts or a later revocation re-arms the row.

@@ -69,8 +69,6 @@ Only an admin can open the video settings page. A change to V18, V21 or R7 reach
 | V23 | Cameras while a screen is shared                      | Hosts and co-hosts stay visible                                          | Code              | `canBeSeenOrHeard` (`CallLayout.tsx`)                                        | [In the room](../20-video/04-in-the-room.md)                                          |
 | V24 | A trial room                                          | 480p camera; no screen sharing, recording or chat                        | Code              | `buildCallSettingsOverride` (`lib/meetings/room-ready.ts`)                   | [Quality](../20-video/01-rooms-and-calls.md#video-screen-share-and-recording-quality) |
 
-The form for V21 is not there yet, so every plan shares at 720p **(planned)**.
-
 **Example.** A class plan has a 1080p shared screen. Its sessions, and the free extra sessions added to it, share at 1080p, and a learner's small camera tile is received small. A trial of a mentorship with the same choice has no Share button.
 
 ## 3. Recordings

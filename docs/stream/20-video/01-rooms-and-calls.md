@@ -214,7 +214,7 @@ The shared screen is the plan's own choice, `screenShare` on each of the four pl
 - **`NONE`** turns `screensharing` off, access requests included. The Share button is hidden for everyone, hosts too, on the bar and under More. Someone who is sharing when an extension turns it off still sees **Stop sharing**.
 - **An extra session** takes the choice of its class or mentorship (`withParentPlan`, `planScreenShareOf`). A booking with no plan gets 720p.
 - **A trial** has a 480p camera, no screen sharing and recording `disabled`, whatever its plan says. The recording routes refuse it too (`isRecordingEnabledForAppointment`).
-- **The plan form** does not offer the choice yet, so every plan has `P720` **(planned)**.
+- **The plan form** offers the choice as "Screen sharing", and it raises the plan's lowest price ([numbers](../00-overview/03-rules-at-a-glance.md#5-minimum-prices-by-quality)).
 - **`PlatformVideoConfig.screenshareTargetResolution`** is an unused column from the platform-wide setting. Nothing reads or writes it.
 
 ### What each person receives
