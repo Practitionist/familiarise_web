@@ -218,7 +218,7 @@ See the [booking lifecycle](../booking/06-booking-lifecycle.md) and [booking job
 | `expire-stale-requests`             | Requests past their deadline ([above](#expiry-and-refund-responsibility))          | Partial markers are held and reported                                      |
 | `expire-unpaid-trials`              | Lapsed unpaid trials, and cancelled ones whose call is still live; failures rotate | No money moves                                                             |
 | `reschedule-proposals`              | Open proposals past their lifetime; restores the released slots                    | A slot taken meanwhile is counted as unrestored                            |
-| `settle-min-seats`                  | Webinars and classes in the next 96 hours with a minimum group and no decision     | The cancel stamps its refunds as owed; `retry-auto-refunds` pays the rest  |
+| `settle-min-seats`                  | Undecided minimum groups                                                           | Refunds stamped                                                            |
 | `tentative-occurrences`             | Unpaid tentative slots older than 24 hours                                         | Skips live trials and open reschedules                                     |
 | `appointment-reminders`             | Sessions in the 24 h, 1 h and 15 min windows                                       | A stable bell key stops a repeat                                           |
 | `auto-complete-appointments`        | Sessions past their end; evidence from Stream                                      | An inconclusive paid session is left `UNVERIFIED` for a person             |
