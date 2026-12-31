@@ -7,6 +7,8 @@ import {
 } from "@/lib/compliance/signal-retention";
 import {
   UNVERIFIED_ACCOUNT_TTL_DAYS,
+  DORMANT_ACCOUNT_MONTHS,
+  DORMANT_NOTICE_DAYS,
   UNFINISHED_ACCOUNT_TTL_DAYS,
 } from "@/lib/auth/unfinished-account";
 import { RECORDING_RETENTION_SCHEDULE } from "@/lib/stream/recording-retention-schedule";
@@ -23,6 +25,7 @@ import { POLICY_BOX } from "../_policy/styles";
 import { DataProtectionNotice } from "@/components/compliance/DataProtectionNotice";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/privacy" },
   title: `${PAGE_META.privacy.title} | Familiarise`,
   description: PAGE_META.privacy.description,
 };
@@ -190,7 +193,33 @@ export default function PrivacyPolicyPage() {
                 {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created, in the
                 next daily clean-up that reaches it. We keep it longer while
                 something else is linked to it, such as a referral, an
-                organisation, an open invitation, a report or a support case.
+                organisation, an open invitation, a report or a support case. If
+                such an account is never finished and nobody signs in to it for{" "}
+                {DORMANT_ACCOUNT_MONTHS} months, we email you, wait{" "}
+                {DORMANT_NOTICE_DAYS} days, then end its memberships and erase
+                it. You keep it by signing in or by pressing the link in that
+                email. We never do this to an account with a payment, a support
+                case, a report or a privacy complaint.
+              </td>
+            </tr>
+            <tr>
+              <td>
+                <strong>Business enquiries &amp; invitations</strong> (the name,
+                email address, phone number and message you send us about a
+                business plan or team training; the email address an
+                organisation invites)
+              </td>
+              <td>
+                <strong>Answering and inviting</strong> — Reply to your enquiry,
+                and let an organisation invite you.
+              </td>
+              <td>
+                <strong>Required</strong> — An enquiry is deleted 12 months
+                after we close it, or 24 months after it arrived if we never do.
+                An invitation nobody accepted is deleted 90 days after its link
+                would have expired. An accepted one is kept with the
+                organisation, and loses your email address when you delete your
+                account.
               </td>
             </tr>
             <tr>

@@ -7,6 +7,8 @@ import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { EmailChangeCodeEmail } from "@/emails/auth/EmailChangeCodeEmail";
+import { EmailChangeUndoEmail } from "@/emails/auth/EmailChangeUndoEmail";
 import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
@@ -494,6 +496,46 @@ export async function stageOrgInvitationEmail(
       subject: orgInvitationSubject(orgName),
     },
     opts,
+  );
+}
+
+/** To the address an account asks to move to, before it is proven, so it names nobody. */
+export async function stageEmailChangeCodeEmail(
+  {
+    email,
+    code,
+    expiresInMinutes,
+    userId,
+  }: { email: string; code: string; expiresInMinutes: number; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_CODE",
+    EmailChangeCodeEmail({ code, expiresInMinutes }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Confirm your new Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
+  );
+}
+
+export async function stageEmailChangeUndoEmail(
+  { email, token, userId }: { email: string; token: string; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_UNDO",
+    EmailChangeUndoEmail({
+      undoLink: `${getAppUrl()}/auth/email-change/undo?token=${encodeURIComponent(token)}`,
+    }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Undo the change of your Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
   );
 }
 

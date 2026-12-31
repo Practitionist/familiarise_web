@@ -5,6 +5,11 @@
  * Each figure is the settling job's own price (`settle-cancelled-sessions.ts`, the no-show claim, the released-seat
  * share). What a job leaves for a person is not a refund here. Read only.
  */
+import {
+  type MemberReturn,
+  planPricing,
+  type PlanPricing,
+} from "@/lib/payments/billing/plan-payers-read";
 import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -17,13 +22,12 @@ import {
   missedAt,
   isSettleableVoidVerdict,
 } from "@/lib/booking/misses";
-import { lateNoShowRefundPaise } from "@/lib/booking/plan-late-no-show-refund";
 import {
-  isOwedInFull,
-  lateOutagePaise,
-  readPlanClose,
-} from "@/lib/booking/late-outage";
-import { planSessionPaise } from "@/lib/booking/plan-session-price";
+  lateNoShowRefundPaise,
+  lateSessionShare,
+} from "@/lib/booking/plan-late-no-show-refund";
+import { lateOutageRefunds } from "@/lib/booking/late-outage";
+import { isOwedInFull, readPlanClose } from "@/lib/booking/plan-cancel-quote";
 import { releasedSeatsOwed } from "@/lib/booking/released-seat-outage";
 import {
   missedSessionClaim,
@@ -36,11 +40,19 @@ import {
   readReturnedByEarlyEnd,
   sessionOutstandingPaise,
 } from "@/lib/booking/session-number-refunds";
+import { goodwillRoomPaise } from "@/lib/booking/plan-advances";
+import {
+  paymentsWithPaidCharges,
+  quoteMemberShares,
+} from "@/lib/payments/billing/member-charge-return";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { correctedPayPaise } from "@/lib/payments/operations/corrected-fault";
 import { wholeReturnPaise } from "@/lib/payments/operations/credit-plan-return";
+import { isPlatforms } from "@/lib/payments/operations/platform-miss";
 import {
   owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
+  refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import {
   committedSupportPaiseByPayment,
@@ -71,6 +83,7 @@ type SessionRow = Prisma.AppointmentOccurrenceGetPayload<{
 const PAYMENT_SELECT = {
   id: true,
   userId: true,
+  organizationId: true,
   createdAt: true,
   amountPaise: true,
   paymentIntent: true,
@@ -128,6 +141,7 @@ async function readBookingMoney(db: Tx, appointmentId: string) {
     isClass,
     payments,
     sessions,
+    withPaidCharges: await paymentsWithPaidCharges(db, payments),
     seats: await seatsOfPayments(db, appointmentId, payments),
     returnedByEnd: isClass
       ? await readReturnedByEarlyEnd(db, appointmentId, payments, sessions)
@@ -224,8 +238,41 @@ function planEndPaise(
   payment: PricedPayment,
   voids: number,
   total: number,
+  { salePaise, lostAtEnd }: PlanPricing,
+  lostId?: string,
 ): number {
-  return planEndMarker(planId, payment, voids, total)?.amountPaise ?? 0;
+  return (
+    planEndMarker(planId, payment, voids, total, {
+      salePaise,
+      adjustPaise: lostAtEnd(voids, lostId).adjustPaise,
+    })?.amountPaise ?? 0
+  );
+}
+
+const NO_MEMBER = { missed: [], owed: [] };
+type Unsent = Pick<CommittedRefund, "missedPaise" | "owedPaise" | "member">;
+
+/**
+ * What a refund of `paise` on a booking's payment gives back beside it, on each payment a member made for a session past
+ * the limit: all of it when nothing of the booking is left, else the same share. A mentorship gives back sessions, not
+ * shares, so its doors price those themselves; goodwill for part of a booking gives back none.
+ */
+async function memberReturnsBeside(
+  db: Tx,
+  payment: PricedPayment,
+  paise: number,
+  { isPlan, isGoodwill = false }: { isPlan: boolean; isGoodwill?: boolean },
+): Promise<MemberReturn[]> {
+  if (paise <= 0) return [];
+  const left = refundableBalancePaise(payment.amountPaise, payment);
+  const beforePaise = left + goodwillRoomPaise(payment);
+  const returnsAll = paise >= left;
+  if (!returnsAll && (isPlan || isGoodwill)) return [];
+  const { returns } = await quoteMemberShares(db, payment.id, {
+    beforePaise,
+    afterPaise: returnsAll ? 0 : beforePaise - paise,
+  });
+  return returns;
 }
 
 /** What earlier decisions committed on one payment and no job has sent, leaving out the session being decided. */
@@ -234,32 +281,50 @@ async function unsentOn(
   money: BookingMoney,
   payment: PricedPayment,
   except?: SessionRow,
-): Promise<{ missedPaise: number; owedPaise: number }> {
+): Promise<Unsent> {
   const markerPaise = unsentMarkerPaise(
     payment,
     except && occurrenceRefundKey(except.id, payment.id),
   );
   const { mentorship, parent } = money;
+  const beside = async (paise: number) =>
+    money.withPaidCharges.has(payment.id)
+      ? memberReturnsBeside(db, payment, paise, { isPlan: false })
+      : [];
   if (mentorship) {
     const runs =
       mentorship.status === "APPROVED" || mentorship.status === "COMPLETED";
     const total = sessionsTotalOf(mentorship);
     const { standing, voids } = planCounts(money, total, except);
-    if (!runs || voids === 0) return { missedPaise: 0, owedPaise: markerPaise };
+    if (!runs || voids === 0) {
+      return { missedPaise: 0, owedPaise: markerPaise, member: NO_MEMBER };
+    }
     const creditPaise =
       isCredit(payment) && standing === 0 && !except
         ? await wholeReturnPaise(db, payment)
         : 0;
+    const pricing = await planPricing(db, payment);
     return {
       missedPaise: 0,
       owedPaise:
         markerPaise +
         creditPaise +
-        planEndPaise(mentorship.id, payment, voids, total),
+        planEndPaise(mentorship.id, payment, voids, total, pricing),
+      member: {
+        missed: [],
+        owed: pricing.memberReturns(
+          pricing.lostAtEnd(voids, except?.id).memberParts,
+        ),
+      },
     };
   }
+  const owed = await beside(markerPaise);
   if (!parent || parent.status === "CANCELLED") {
-    return { missedPaise: 0, owedPaise: markerPaise };
+    return {
+      missedPaise: 0,
+      owedPaise: markerPaise,
+      member: { missed: [], owed },
+    };
   }
   // One refund per session number, whichever of its occurrences was missed.
   const misses = new Map(
@@ -274,12 +339,14 @@ async function unsentOn(
       )
       .map((s) => [s.ordinal, s]),
   );
+  const missedPaise = [...misses.values()].reduce(
+    (sum, s) => sum + missedSessionPaise(money, payment, s),
+    0,
+  );
   return {
-    missedPaise: [...misses.values()].reduce(
-      (sum, s) => sum + missedSessionPaise(money, payment, s),
-      0,
-    ),
+    missedPaise,
     owedPaise: markerPaise,
+    member: { missed: await beside(missedPaise), owed },
   };
 }
 
@@ -292,6 +359,10 @@ export interface CommittedRefund {
   missedPaise: number;
   /** An owed refund or a plan's end share, which a later refund towards the booking pays first. */
   owedPaise: number;
+  /** What those two give back beside them on a member's own payments for sessions past the limit. */
+  member: { missed: MemberReturn[]; owed: MemberReturn[] };
+  /** A member paid for a session past the limit here, so a refund can give money back beside it. */
+  hasPaidCharges: boolean;
 }
 
 /** Unsent money is read first, so a refund a job sends meanwhile is counted twice for a moment, never missed. */
@@ -317,14 +388,15 @@ async function committedOn(
         ...unsent[i],
         paidPaise: payment.amountPaise,
         returnedPaise: returned.get(payment.id) ?? 0,
+        hasPaidCharges: money.withPaidCharges.has(payment.id),
       },
     ]),
   );
 }
 
 /**
- * The one reading of what is committed on a payment, for every door a STAFF limit judges. A payment on no booking has
- * only its refunds and remedies.
+ * The one reading of what is committed on a payment, for every door a STAFF limit judges. A payment on no booking, a
+ * member's for an extra session too, has only its refunds, its remedies and what it still owes.
  */
 export async function readCommittedRefunds(
   db: Tx,
@@ -332,8 +404,9 @@ export async function readCommittedRefunds(
   opts: { excludeRecommendationId?: string } = {},
 ): Promise<CommittedRefund> {
   const payment = await db.payment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: paymentId },
-    select: { appointmentId: true, amountPaise: true },
+    select: { ...PAYMENT_SELECT, appointmentId: true },
   });
   const onBooking = payment?.appointmentId
     ? (
@@ -350,7 +423,9 @@ export async function readCommittedRefunds(
     paidPaise: payment?.amountPaise ?? 0,
     returnedPaise: returned.get(paymentId) ?? 0,
     missedPaise: 0,
-    owedPaise: 0,
+    owedPaise: payment ? unsentMarkerPaise(payment) : 0,
+    member: NO_MEMBER,
+    hasPaidCharges: false,
   };
 }
 
@@ -386,7 +461,78 @@ export function chargeOn(
   };
 }
 
-type Share = { paymentId: string; newPaise: number };
+type Pays = Parameters<typeof chargeOn>[3];
+
+/**
+ * A door's refund on a booking's payment, and on each payment of a member's that it also gives back (`member`): every
+ * one is judged by itself, on what it already gave back and still owes.
+ */
+export async function chargesWithMembers(
+  db: Tx,
+  refund: { paymentId: string; newPaise: number; pays: Pays },
+  on: CommittedRefund,
+  member: readonly MemberReturn[],
+): Promise<RefundCharge[]> {
+  const { paymentId, newPaise, pays } = refund;
+  const charges = [chargeOn(paymentId, on, newPaise, pays)];
+  const dueOn = (id: string, returns: readonly MemberReturn[]) =>
+    returns
+      .filter((r) => r.paymentId === id)
+      .reduce((sum, r) => sum + r.paise, 0);
+  for (const { paymentId: id, paise } of member) {
+    const own = await readCommittedRefunds(db, id);
+    const missed = dueOn(id, on.member.missed);
+    const owed = dueOn(id, on.member.owed);
+    // This refund pays what the booking still owed the member as it pays the booking's own, never what the payment owes itself.
+    const paid = pays === "all" ? missed + owed : owed;
+    charges.push(
+      chargeOn(
+        id,
+        {
+          ...own,
+          missedPaise: own.owedPaise + (pays === "all" ? 0 : missed),
+          owedPaise: paid,
+        },
+        paise,
+        pays === "none" ? "none" : "owed",
+      ),
+    );
+  }
+  return charges;
+}
+
+/** {@link chargesWithMembers} for a door's refund of an amount. `member` is what a mentorship's sessions it takes off give back; a refund of all that is left gives everything back. */
+export async function refundCharges(
+  db: Tx,
+  refund: { paymentId: string; newPaise: number; pays: Pays },
+  opts: { on: CommittedRefund; isGoodwill?: boolean; member?: MemberReturn[] },
+): Promise<RefundCharge[]> {
+  const { appointment, ...payment } = await db.payment.findUniqueOrThrow({
+    relationLoadStrategy: "join",
+    where: { id: refund.paymentId },
+    select: {
+      ...PAYMENT_SELECT,
+      appointment: { select: { mentorshipId: true } },
+    },
+  });
+  const beside = await memberReturnsBeside(db, payment, refund.newPaise, {
+    isPlan: !!appointment?.mentorshipId,
+    isGoodwill: opts.isGoodwill,
+  });
+  return chargesWithMembers(
+    db,
+    refund,
+    opts.on,
+    beside.length > 0 ? beside : (opts.member ?? []),
+  );
+}
+
+/** `member`, for a mentorship, is what its members get back for the session on their own payments. */
+type Share = {
+  paymentId: string;
+  newPaise: number;
+  member?: readonly MemberReturn[];
+};
 
 /** An expert absent from a consultation or a paid trial refunds the whole booking at once, unless an earlier ruling already did. */
 async function absentExpertShares(
@@ -425,11 +571,11 @@ async function restOfShare(
   );
   if (!close?.cancel) return [];
   const { paymentId, quote } = close.cancel;
-  const newPaise = await lateOutagePaise(db, session, close, {
+  const { paise, member } = await lateOutageRefunds(db, session, close, {
     paymentId,
     sessionsTotal: quote.sessionsTotal,
   });
-  return [{ paymentId, newPaise }];
+  return [{ paymentId, newPaise: paise, member }];
 }
 
 /** What voiding one session of a plan sends: at its end while it runs, or at once on a plan that closed counting it as held. */
@@ -461,28 +607,40 @@ async function planShares(
       );
   const shares: Share[] = [];
   for (const payment of money.payments) {
-    const priced = async () => {
+    const priced = async (): Promise<Omit<Share, "paymentId">> => {
       if (isCredit(payment)) {
         // Credit comes back whole when nothing of the plan stands; any part of it is a person's to return.
         const whole = settlesAtEnd ? standing === 0 : total === 1;
-        return whole ? wholeReturnPaise(db, payment) : 0;
+        return { newPaise: whole ? await wholeReturnPaise(db, payment) : 0 };
       }
-      return settlesAtEnd
-        ? planEndPaise(plan.id, payment, voids + 1, total) -
-            planEndPaise(plan.id, payment, voids, total)
-        : lateNoShowRefundPaise(
-            payment,
-            session.id,
-            planSessionPaise({
-              amountPaise: payment.amountPaise,
-              sessionsTotal: total,
-              sessionId: session.id,
-              sessions: money.sessions,
-              closedAt: close?.at ?? null,
-            }),
-          );
+      if (settlesAtEnd) {
+        const pricing = await planPricing(db, payment);
+        const endPaise = (lost: number) =>
+          planEndPaise(plan.id, payment, lost, total, pricing, session.id);
+        return {
+          newPaise: endPaise(voids + 1) - endPaise(voids),
+          member: pricing.memberReturns(
+            pricing
+              .lostAtEnd(voids + 1, session.id)
+              .memberParts.map(
+                (paise, i) =>
+                  paise - pricing.lostAtEnd(voids, session.id).memberParts[i],
+              ),
+          ),
+        };
+      }
+      const { sharePaise, member } = await lateSessionShare(db, payment, {
+        sessionsTotal: total,
+        sessionId: session.id,
+        sessions: money.sessions,
+        closedAt: close?.at ?? null,
+      });
+      return {
+        newPaise: lateNoShowRefundPaise(payment, session.id, sharePaise),
+        member,
+      };
     };
-    shares.push({ paymentId: payment.id, newPaise: await priced() });
+    shares.push({ paymentId: payment.id, ...(await priced()) });
   }
   return shares;
 }
@@ -541,12 +699,78 @@ export async function sessionRefundCharges(
   if (!session) return [];
   const money = await readBookingMoney(db, session.appointmentId);
   const shares = await sharesOf(db, money, session, decision);
-  if (!shares.some((share) => share.newPaise > 0)) return [];
+  if (!shares.some((s) => s.newPaise > 0 || (s.member ?? []).length > 0)) {
+    return [];
+  }
   const committed = await committedOn(db, money, { except: session });
-  return shares.flatMap(({ paymentId, newPaise }) => {
+  const charges: RefundCharge[] = [];
+  for (const { paymentId, newPaise, member } of shares) {
     const on = committed.get(paymentId);
-    return on && newPaise > 0
-      ? [chargeOn(paymentId, on, newPaise, "none")]
+    const payment = money.payments.find((p) => p.id === paymentId);
+    if (!on || !payment) continue;
+    const isPlan = money.mentorship !== null;
+    const beside = money.withPaidCharges.has(paymentId)
+      ? await memberReturnsBeside(db, payment, newPaise, { isPlan })
       : [];
+    charges.push(
+      ...(await chargesWithMembers(
+        db,
+        { paymentId, newPaise, pays: "none" },
+        on,
+        member ?? beside,
+      )),
+    );
+  }
+  return charges.filter((charge) => charge.newPaise > 0);
+}
+
+/**
+ * `sessionRefundCharges` with the pay a corrected ruling moves on a session already void. That pay is judged with what
+ * the same decision refunds, never with the learner's refund that already ran: nearly every correction follows one.
+ */
+export async function sessionLimitCharges(
+  db: Tx,
+  occurrenceId: string,
+  decision: SessionDecision,
+): Promise<{ refunds: RefundCharge[]; limited: RefundCharge[] }> {
+  const refunds = await sessionRefundCharges(db, occurrenceId, decision);
+  if (decision === "CANCEL_SESSION" || !canRefundSession(decision)) {
+    return { refunds, limited: refunds };
+  }
+  const session = await db.appointmentOccurrence.findUnique({
+    where: { id: occurrenceId },
+    select: {
+      completionStatus: true,
+      appointment: {
+        select: {
+          payments: {
+            where: { paymentStatus: "SUCCEEDED", deletedAt: null },
+            select: { id: true },
+          },
+        },
+      },
+    },
   });
+  if (session?.completionStatus !== "VOIDED") {
+    return { refunds, limited: refunds };
+  }
+  const pay = await correctedPayPaise(
+    db,
+    session.appointment.payments.map((p) => p.id),
+    {
+      occurrenceId,
+      byPlatform: isPlatforms({
+        completionStatus: "VOIDED",
+        outcome: decision,
+      }),
+    },
+  );
+  const corrections = [...pay].map(([paymentId, newPaise]) => ({
+    paymentId,
+    newPaise,
+    priorPaise: refunds
+      .filter((r) => r.paymentId === paymentId)
+      .reduce((sum, r) => sum + r.newPaise, 0),
+  }));
+  return { refunds, limited: [...refunds, ...corrections] };
 }

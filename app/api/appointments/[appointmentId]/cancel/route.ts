@@ -2,6 +2,8 @@ import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -70,7 +72,7 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
-import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
+import { recordPlanCancelQuote } from "@/lib/booking/plan-cancel-quote";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import {
   coverWithGoodwill,
@@ -297,32 +299,39 @@ class VoidSettledElsewhereError extends Error {
 /**
  * The refund charged is the refund the dialog showed. A click made on an
  * unpaid screen (or under a capture that landed mid-cancel) never cancels a
- * paid booking, and one that names no figure cancels only a price-free one.
+ * paid booking, and one that names no figure cancels only a price-free one. What
+ * a member gets back or no longer owes is confirmed beside it; a click that names
+ * neither is one that showed none.
  */
 function assertQuoteMatchesClick(
   quote: BookingRefundQuote,
   body: CancelBody,
-  clickSawUnpaid: boolean,
-  priceFree: boolean,
-  awaiting: number,
+  click: {
+    sawUnpaid: boolean;
+    priceFree: boolean;
+    awaiting: number;
+  },
 ) {
-  if (clickSawUnpaid) {
-    throw new CancelRefundQuoteError(
-      "REFUND_QUOTE_CHANGED",
-      quote,
-      awaiting,
-      true,
-    );
-  }
+  const refuse = (code: CancelRefundQuoteError["code"]) =>
+    new CancelRefundQuoteError(code, quote, click.awaiting, click.sawUnpaid);
+  if (click.sawUnpaid) throw refuse("REFUND_QUOTE_CHANGED");
   if (body.expectedRefundPaise === undefined) {
-    if (priceFree) return;
-    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote, awaiting);
+    if (click.priceFree) return;
+    throw refuse("REFUND_QUOTE_REQUIRED");
   }
+  const { refundPaise, cancelledPaise } = quote.member;
+  const memberMismatch =
+    (body.expectedMemberRefundPaise ?? 0) !== refundPaise ||
+    (body.expectedMemberCancelledPaise ?? 0) !== cancelledPaise;
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
-  if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, awaiting);
+  if (
+    body.expectedRefundPaise !== quote.refundPaise ||
+    memberMismatch ||
+    creditMismatch
+  ) {
+    throw refuse("REFUND_QUOTE_CHANGED");
   }
 }
 
@@ -1090,6 +1099,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      payers: bookingCtx.payers,
                       outageVoids: bookingCtx.outageVoids,
                       expertAbsentVoids: bookingCtx.expertAbsentVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
@@ -1113,14 +1123,20 @@ export async function POST(
                 (await creditStillUsedPaise(tx, paidPayment.id)) <= 0
                   ? { ...quoted, creditReturnNeedsReview: false }
                   : quoted;
-              if (quote && paidPayment)
-                assertQuoteMatchesClick(
+              if (quote && paidPayment) {
+                const member = await quoteMemberPart(
+                  tx,
+                  appointment,
+                  paidPayment,
                   quote,
-                  validatedData,
-                  captureLanded || validatedData.expectedPaid === false,
-                  isPriceFreePayment(paidPayment),
-                  bookingCtx?.awaitingVerdictIds.length ?? 0,
                 );
+                assertQuoteMatchesClick({ ...quote, member }, validatedData, {
+                  sawUnpaid:
+                    captureLanded || validatedData.expectedPaid === false,
+                  priceFree: isPriceFreePayment(paidPayment),
+                  awaiting: bookingCtx?.awaitingVerdictIds.length ?? 0,
+                });
+              }
 
               // An unpaid booking's live payment dies with it: a capture landing
               // later finds EXPIRED and is parked + refunded. Expired before the
@@ -1415,6 +1431,15 @@ export async function POST(
                 // is still cancellable; matching no live slot is not a conflict.
                 allowZero: true,
               });
+              // With a refund owed, its own cascade does this after returning its share.
+              if (
+                !owed &&
+                paidPayment &&
+                appointment.mentorship &&
+                appointment.organizationId
+              ) {
+                await settleCloseWithoutRefund(tx, appointmentId);
+              }
               // Every participant of the cancelled engagement; an event keeps
               // the client seats this commit released, so it revokes only those.
               let releasedSeatUserIds: string[] | null = null;
@@ -1849,6 +1874,8 @@ export async function POST(
           sessionsAwaitingResult: error.sessionsAwaitingResult,
           outageSessions: error.quote.outage.sessions,
           outageRefundPaise: error.quote.outage.paise,
+          memberRefundPaise: error.quote.member.refundPaise,
+          memberCancelledPaise: error.quote.member.cancelledPaise,
         },
         { status: error.httpStatus },
       );

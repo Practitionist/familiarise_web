@@ -42,6 +42,9 @@ const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
   REVERSED: ["PENDING", "ACCRUED", "FAILED", "CHARGED"],
 };
 
+/** Why an event is REVERSED when no session it charged was held before the plan closed; its assignment's count fell with it. */
+export const SESSIONS_REMOVED = "Its sessions were never held";
+
 /**
  * Guarded chargeStatus transition. `where` selects the event(s) (by id,
  * paymentId, bookingUtilization, …); the allowed-from guard is appended so only

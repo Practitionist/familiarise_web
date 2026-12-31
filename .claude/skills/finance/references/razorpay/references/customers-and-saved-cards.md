@@ -1,17 +1,18 @@
 # Customers API, Saved Cards (RBI CoFT) & GDPR Erasure
 
 Official citations:
+
 - [Create a Customer (`POST /v1/customers`)](https://razorpay.com/docs/api/customers/create/)
 - [Saved Cards Overview & RBI Tokenisation](https://razorpay.com/docs/payments/payment-methods/cards/features/saved-cards/)
 - [Integrate Saved Cards on Standard Checkout](https://razorpay.com/docs/payments/payment-methods/cards/features/integrate-saved-cards/)
 
 ## Where It Lives in This Repo
 
-| File | Responsibility |
-|---|---|
+| File                                                                                                  | Responsibility                                                                                                                                                                                                                    |
+| ----------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | [`lib/payments/core/saved-card-customer.ts`](../../../../../lib/payments/core/saved-card-customer.ts) | `savedCardCustomerId(userId, gateway, isMockPayment)` — fail-soft entry point gated by `ENABLE_SAVED_CARDS`. If the Customer API fails or times out, returns `undefined` so checkout still succeeds without the save-card option. |
-| [`lib/payments/core/razorpay.ts`](../../../../../lib/payments/core/razorpay.ts) | `ensureRazorpayCustomer(userId)` (`fail_existing: 0`, 8s timeout, CAS on `User.razorpayCustomerId`), `deleteRazorpayCustomerTokens(customerId)`, `eraseRazorpayCustomerPii(customerId, userId)`. |
-| [`lib/payments/client/checkout-options.ts`](../../../../../lib/payments/client/checkout-options.ts) | Passes `customer_id` and `remember_customer: true` to `checkout.js` when `customerId` is present on the checkout order response. |
+| [`lib/payments/core/razorpay.ts`](../../../../../lib/payments/core/razorpay.ts)                       | `ensureRazorpayCustomer(userId)` (`fail_existing: 0`, 8s timeout, CAS on `User.razorpayCustomerId`), `deleteRazorpayCustomerTokens(customerId)`, `eraseRazorpayCustomerPii(customerId, userId)`.                                  |
+| [`lib/payments/client/checkout-options.ts`](../../../../../lib/payments/client/checkout-options.ts)   | Passes `customer_id` and `remember_customer: true` to `checkout.js` when `customerId` is present on the checkout order response.                                                                                                  |
 
 ---
 
@@ -53,7 +54,7 @@ const customer = await withRazorpaySdkTimeout(
    - `createRazorpayOrder` passes `customer_id: customerId` when creating the order (`POST /v1/orders`).
    - `buildCheckoutOptions` passes `customer_id: customerId` and `remember_customer: true` to `new window.Razorpay(options)`.
 3. **Customer Consent & OTP**:
-   - Razorpay Standard Checkout renders its own RBI-compliant tokenisation consent checkbox (*"Securely save this card as per RBI guidelines"*). Do **not** build a custom save-card checkbox in our UI.
+   - Razorpay Standard Checkout renders its own RBI-compliant tokenisation consent checkbox (_"Securely save this card as per RBI guidelines"_). Do **not** build a custom save-card checkbox in our UI.
    - On repeat checkouts, the buyer authenticates saved cards on Checkout via OTP sent to their mobile number (or biometric auth) and enters only the 3-digit CVV.
 4. **Customer Self-Service Portal**: Buyers can also view or revoke their tokenized cards across merchants directly on Razorpay's portal at `https://razorpay.com/flashcheckout/manage/`.
 

@@ -10,6 +10,7 @@ import { DATA_CONSENT_ANCHOR } from "@/lib/dashboard/account-href";
 import { AccountDetailsSection, zoneName } from "./AccountDetailsSection";
 import { AccountRow } from "./AccountRow";
 import { ConsentSection } from "./ConsentSection";
+import { EmailSection } from "./EmailSection";
 import {
   ErasureRequestUnread,
   KeepAccount,
@@ -30,7 +31,13 @@ export interface AccountSettingsProps {
 }
 
 type RowKey =
-  "password" | "devices" | "accounts" | "consent" | "complaint" | "delete";
+  | "email"
+  | "password"
+  | "devices"
+  | "accounts"
+  | "consent"
+  | "complaint"
+  | "delete";
 
 /** The signed-in person's own facts, and the form that changes them. */
 function YourDetails() {
@@ -134,6 +141,15 @@ export function AccountSettings({
 
       <Panel title="Sign-in">
         <PanelRows>
+          <AccountRow
+            title="Email"
+            detail="The address you sign in with and where we write to you"
+            action="Change"
+            open={!!open.email}
+            onOpenChange={setRow("email")}
+          >
+            <EmailSection />
+          </AccountRow>
           <AccountRow
             title="Password"
             detail="The password you sign in with"

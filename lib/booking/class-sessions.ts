@@ -379,6 +379,8 @@ export async function cancelClassSession(
   hosted: HostedClass,
   occurrenceId: string,
   actorUserId: string | null,
+  /** Asked under the class's lock before anything is written; its refusal changes nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>,
 ) {
   const appointmentId = hosted.appointment.id;
   const hostName = hostNameOf(hosted.cls);
@@ -401,6 +403,7 @@ export async function cancelClassSession(
           UNSOLD_CLASS_HAS_NO_SESSION_CANCEL,
         );
       }
+      await assertInTx?.(tx);
       const moved = await transitionOccurrenceCompletion(tx, {
         where: {
           id: occurrenceId,

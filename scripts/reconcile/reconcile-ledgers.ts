@@ -7,6 +7,9 @@ import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
+import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
+import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
+import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
   latestDriftFreezeIds,
   releaseReconciledWalletFreezes,
@@ -555,18 +558,38 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       organizationId: true,
+      status: true,
       netPayoutPaise: true,
+      clawbackAmountPaise: true,
       earnings: {
         select: { orgSharePaise: true, refundedAmountPaise: true },
       },
     },
   });
   recordPage(ctx, payouts);
+  // A paid payout's shares fall below it by exactly what was booked on it since: the clawback, the tax given back with
+  // it, and the pay the platform bore when the bank confirmed it late. A corrected ruling moves money, never a share.
+  const paidIds = payouts.flatMap((p) =>
+    p.status === "COMPLETED" ? [p.id] : [],
+  );
+  const taxGivenBack = await readTaxGivenBackWithShares(ctx.db, paidIds);
+  const borneAgain = await readBorneAgain(ctx.db, paidIds);
   for (const p of payouts) {
-    const expected = p.earnings.reduce(
+    const sharesPaise = p.earnings.reduce(
       (acc, e) => acc + e.orgSharePaise - e.refundedAmountPaise,
       0,
     );
+    const booked = {
+      clawbackPaise:
+        p.status === "COMPLETED" ? sumPaise(p.clawbackAmountPaise) : 0,
+      taxGivenBackPaise: taxGivenBack.get(p.id) ?? 0,
+      borneByPlatformPaise: borneAgain.get(p.id) ?? 0,
+    };
+    const expected =
+      sharesPaise +
+      booked.clawbackPaise +
+      booked.taxGivenBackPaise +
+      booked.borneByPlatformPaise;
     if (expected !== p.netPayoutPaise) {
       ctx.findings.push({
         kind: "ORG_PAYOUT_TOTAL_MISMATCH",
@@ -577,7 +600,9 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
         deltaPaise: p.netPayoutPaise - expected,
         details: {
           earningsCount: p.earnings.length,
-          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
+          sharesPaise,
+          ...booked,
+          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings plus, on a COMPLETED one, what is booked as taken back since: its clawback, the tax given back with it and the pay the platform bore on a late confirmation. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
         },
       });
     }
@@ -1186,6 +1211,8 @@ function inspectOverageEventLedgerState(
   ev: MemberOverageEventRow,
   txnKeys: Set<string>,
   recarveReversalAmounts: Map<string, number>,
+  /** What each paid charge gave back for sessions never held, on events of their own. */
+  returnedParts: Map<string, number>,
   creditNoteByOverageEventId: Map<
     string,
     { id: string; subtotalPaise: number | bigint }
@@ -1214,14 +1241,18 @@ function inspectOverageEventLedgerState(
     });
 
   if (ev.chargeStatus === "CHARGED") {
+    const paidPaise = ev.marginalPaise + (returnedParts.get(ev.id) ?? 0);
     if (ev.payment?.paymentStatus !== "SUCCEEDED") {
       flag("CHARGED member overage without a SUCCEEDED side-payment.");
     } else if (!hasTxn) {
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
-      flag("Side-payment amount diverges from the event's marginalPaise.");
+    } else if (ev.payment.amountPaise !== paidPaise) {
+      flag(
+        "Side-payment amount diverges from the event's marginalPaise and the parts it gave back.",
+        paidPaise,
+      );
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
     }
@@ -1289,7 +1320,8 @@ async function loadRecarveCreditNotes(
   if (recarveEventIds.length === 0) return creditNoteByOverageEventId;
 
   const notes = await db.creditNote.findMany({
-    where: { overageEventId: { in: recarveEventIds } },
+    // A note a booking's refund made has a journal of its own.
+    where: { overageEventId: { in: recarveEventIds }, overageRefundId: null },
     select: { id: true, overageEventId: true, subtotalPaise: true },
   });
   for (const cn of notes) {
@@ -1298,6 +1330,36 @@ async function loadRecarveCreditNotes(
     }
   }
   return creditNoteByOverageEventId;
+}
+
+/** The parts of charges given back after they were paid, for sessions never held; read only for a charge below its payment. */
+async function partsNeverHeldOf(
+  db: SnapshotTx,
+  events: MemberOverageEventRow[],
+): Promise<Map<string, number>> {
+  const returned = new Map<string, number>();
+  const lowered = events.filter(
+    (e) =>
+      e.chargeStatus === "CHARGED" &&
+      e.payment &&
+      e.payment.amountPaise > e.marginalPaise,
+  );
+  if (lowered.length === 0) return returned;
+  const parts = await db.overageEvent.findMany({
+    where: {
+      // One cancelled before the member paid was never in the payment.
+      settledAt: { not: null },
+      OR: lowered.map((e) => ({
+        batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${e.id}:` },
+      })),
+    },
+    select: { batchKey: true, marginalPaise: true },
+  });
+  for (const { batchKey, marginalPaise } of parts) {
+    const id = batchKey?.split(":")[1] ?? "";
+    returned.set(id, (returned.get(id) ?? 0) + marginalPaise);
+  }
+  return returned;
 }
 
 // --- (Q) #775/#782/#1900 — CHARGE_MEMBER overage settlement coherence ---
@@ -1376,11 +1438,13 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
     ctx.db,
     recarveReversalAmounts,
   );
+  const returnedParts = await partsNeverHeldOf(ctx.db, memberEvents);
   for (const ev of memberEvents) {
     inspectOverageEventLedgerState(
       ev,
       txnKeys,
       recarveReversalAmounts,
+      returnedParts,
       creditNoteByOverageEventId,
       ctx.findings,
     );

@@ -189,6 +189,7 @@ function issuingTx(opts: {
       },
     },
     organizationInvoice: { create: invoiceCreate },
+    creditNote: { findMany: async () => [] },
     invoiceLineItem: { findMany: async () => [] },
     overageEvent: { findMany: overageFindMany, updateMany: overageUpdateMany },
     purchaseOrder: { findMany: async () => [] },

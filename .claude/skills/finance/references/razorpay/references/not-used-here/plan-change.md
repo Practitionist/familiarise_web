@@ -24,7 +24,10 @@ export async function POST(request: Request) {
     // 1. Get current subscription
     const current = await getActiveSubscriptionByUserId(user.id);
     if (!current) {
-      return Response.json({ error: "No active subscription" }, { status: 400 });
+      return Response.json(
+        { error: "No active subscription" },
+        { status: 400 },
+      );
     }
 
     // 2. Prevent same-plan change
@@ -45,7 +48,7 @@ export async function POST(request: Request) {
         customer_notify: true,
         // remaining_count?: reset the number of remaining billing cycles
         // quantity?, offer_id?, start_at? are also accepted
-      }
+      },
     );
 
     // 4. Reflect the new plan in your DB (webhook subscription.updated also fires)
@@ -70,15 +73,15 @@ export async function POST(request: Request) {
 
 `razorpay.subscriptions.update(id, params)` → `PATCH /v1/subscriptions/:id`. The accepted params:
 
-| Param | Purpose |
-|-------|---------|
-| `plan_id` | The new plan to switch to. |
+| Param                | Purpose                                                                 |
+| -------------------- | ----------------------------------------------------------------------- |
+| `plan_id`            | The new plan to switch to.                                              |
 | `schedule_change_at` | `"now"` (prorate immediately) or `"cycle_end"` (apply at the boundary). |
-| `customer_notify` | Boolean. `true` to let Razorpay notify the customer. |
-| `quantity` | New quantity (for per-seat plans). |
-| `remaining_count` | Reset the number of remaining billing cycles. |
-| `offer_id` | Apply an offer to the updated subscription. |
-| `start_at` | Future Unix-seconds start for the change. |
+| `customer_notify`    | Boolean. `true` to let Razorpay notify the customer.                    |
+| `quantity`           | New quantity (for per-seat plans).                                      |
+| `remaining_count`    | Reset the number of remaining billing cycles.                           |
+| `offer_id`           | Apply an offer to the updated subscription.                             |
+| `start_at`           | Future Unix-seconds start for the change.                               |
 
 **Updates are only allowed while the subscription is in `authenticated` or `active` state.** Trying to update a `halted`, `paused`, `cancelled`, or `completed` subscription will error.
 
@@ -95,12 +98,12 @@ When you schedule a change for `cycle_end`, it sits pending until the boundary. 
 // What's pending on this subscription?
 // SDK method is pendingUpdate(); it hits GET /v1/subscriptions/:id/retrieve_scheduled_changes
 const pending = await razorpay.subscriptions.pendingUpdate(
-  current.razorpaySubscriptionId
+  current.razorpaySubscriptionId,
 );
 
 // Cancel the pending change (verified present in the pinned SDK 2.9.6)
 await razorpay.subscriptions.cancelScheduledChanges(
-  current.razorpaySubscriptionId
+  current.razorpaySubscriptionId,
 );
 ```
 
@@ -111,7 +114,7 @@ const handlePlanChange = async (newPlanKey: string, applyNow: boolean) => {
   const confirmed = window.confirm(
     applyNow
       ? "Switching now will charge or refund the prorated difference. Continue?"
-      : "Your new plan will start at the end of your current billing cycle. Continue?"
+      : "Your new plan will start at the end of your current billing cycle. Continue?",
   );
   if (!confirmed) return;
 
@@ -133,18 +136,18 @@ const handlePlanChange = async (newPlanKey: string, applyNow: boolean) => {
 
 ## Upgrade vs Downgrade UX
 
-| Direction | Recommended timing | Why |
-|-----------|--------------------|-----|
-| **Upgrade** (more value) | `schedule_change_at: "now"` | The user wants the new tier immediately; proration charges the small difference, which is fair and expected. |
+| Direction                  | Recommended timing                | Why                                                                                                                                          |
+| -------------------------- | --------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Upgrade** (more value)   | `schedule_change_at: "now"`       | The user wants the new tier immediately; proration charges the small difference, which is fair and expected.                                 |
 | **Downgrade** (less value) | `schedule_change_at: "cycle_end"` | The user already paid for the current cycle at the higher tier. Let them keep it until renewal, then drop. Avoids an awkward partial refund. |
 
 ## Immediate vs Cycle-End Decision
 
-| Use `"now"` when | Use `"cycle_end"` when |
-|------------------|------------------------|
-| User is upgrading and wants the new tier right away. | User is downgrading and should keep what they paid for. |
-| You want Razorpay to handle the proration math for you. | You want zero mid-cycle money movement. |
-| The plan difference exceeds ₹0.50. | The plan difference is tiny or you want billing to stay predictable. |
+| Use `"now"` when                                        | Use `"cycle_end"` when                                               |
+| ------------------------------------------------------- | -------------------------------------------------------------------- |
+| User is upgrading and wants the new tier right away.    | User is downgrading and should keep what they paid for.              |
+| You want Razorpay to handle the proration math for you. | You want zero mid-cycle money movement.                              |
+| The plan difference exceeds ₹0.50.                      | The plan difference is tiny or you want billing to stay predictable. |
 
 ## Monthly ↔ Yearly
 

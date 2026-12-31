@@ -234,14 +234,16 @@ export async function GET(
 
   // Only the member themselves sees the requests addressed to them; a platform
   // admin's stub id is no member's.
-  const withdrawalRequests =
-    userId === selfId && isId(access.member.id)
-      ? await openWithdrawalRequests(orgId, access.member.id, selfId)
-      : undefined;
+  const own = userId === selfId && isId(access.member.id);
+  const withdrawalRequests = own
+    ? await openWithdrawalRequests(orgId, access.member.id, selfId)
+    : undefined;
 
   return NextResponse.json({
     data: visibleToReader(consents, selfId),
     ...(withdrawalRequests && { withdrawalRequests }),
+    // Tells a withdrawal made before joining from one made since.
+    ...(own && { joinedAt: access.member.createdAt }),
   });
 }
 

@@ -305,6 +305,8 @@ describe("recarveOverageBase", () => {
           { amountPaise: 100, account: { kind: "ORG_RECEIVABLE" } },
         ],
       }),
+      // No refund of the booking took a part of it off.
+      findMany: vi.fn().mockResolvedValue([]),
       count: vi.fn().mockResolvedValue(0),
     };
     const accountLock = vi.fn().mockResolvedValue({ ownerOrgId: "org1" });

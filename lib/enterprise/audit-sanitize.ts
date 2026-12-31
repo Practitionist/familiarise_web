@@ -21,6 +21,8 @@
  * `SystemEvent` table (admin-only). See `lib/enterprise/system-events.ts`.
  */
 
+import { maskAddress } from "@/lib/enterprise/mask-address";
+
 // Patterns considered "engineering noise" that should never reach an
 // org member. Each entry is a (label, RegExp) tuple; matches replace
 // the line with a redaction marker.
@@ -61,6 +63,10 @@ const REDACTION =
  */
 export function sanitizeAuditDescription(description: string): string {
   if (!description) return description;
+  return maskAddress(withoutEngineering(description));
+}
+
+function withoutEngineering(description: string): string {
   // If no engineering pattern matches, the string is safe as-is.
   const matched = ENGINEERING_PATTERNS.some(({ pattern }) =>
     pattern.test(description),
@@ -88,7 +94,8 @@ export function sanitizeAuditDescription(description: string): string {
 /**
  * Sanitize the `details` JSON payload. Strips known engineering-noise
  * keys (`error`, `stack`, `prismaError`) so the org-visible projection
- * carries only safe context fields like {invoiceId, programId, poNumber}.
+ * carries only safe context fields like {invoiceId, programId, poNumber},
+ * and masks every email address, at any depth.
  *
  * The same row in the system_events table keeps the full original
  * payload for engineering use.
@@ -99,19 +106,29 @@ export function sanitizeAuditDetails(
   if (!details || typeof details !== "object" || Array.isArray(details)) {
     return null;
   }
-  const SENSITIVE_KEYS = new Set([
-    "error",
-    "stack",
-    "prismaError",
-    "errorStack",
-    "rawError",
-  ]);
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(
-    details as Record<string, unknown>,
-  )) {
-    if (SENSITIVE_KEYS.has(key)) continue;
-    out[key] = value;
-  }
-  return out;
+  return sanitizeObject(details);
+}
+
+const SENSITIVE_KEYS = new Set([
+  "error",
+  "stack",
+  "prismaError",
+  "errorStack",
+  "rawError",
+  // Finds a writer's own rows; it says nothing to a reader.
+  "emailHash",
+]);
+
+const sanitizeObject = (value: object): Record<string, unknown> =>
+  Object.fromEntries(
+    Object.entries(value)
+      .filter(([key]) => !SENSITIVE_KEYS.has(key))
+      .map(([key, inner]: [string, unknown]) => [key, sanitizeValue(inner)]),
+  );
+
+/** A value of a JSON column, at any depth. */
+function sanitizeValue(value: unknown): unknown {
+  if (typeof value === "string") return maskAddress(value);
+  if (Array.isArray(value)) return value.map(sanitizeValue);
+  return value && typeof value === "object" ? sanitizeObject(value) : value;
 }

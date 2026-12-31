@@ -57,7 +57,7 @@ vi.mock("../../lib/prisma", () => ({
   },
 }));
 vi.mock("../../lib/backoffice/session-refund-charges", () => ({
-  sessionRefundCharges: async () => [],
+  sessionLimitCharges: async () => ({ refunds: [], limited: [] }),
 }));
 const cancelAppointment = vi.hoisted(() => vi.fn());
 vi.mock("../../app/api/appointments/[appointmentId]/cancel/route", () => ({

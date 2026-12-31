@@ -30,10 +30,8 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { scrubStringValue } from "@/lib/observability/sentry-scrubber";
 import { readHoldingParkingForeign } from "@/lib/payments/webhooks/order-holding";
-import {
-  applyOrgInvoiceCapture,
-  invoiceOutstandingPaise,
-} from "@/lib/payments/billing/org-invoice-settlement";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import { applyOrgInvoiceCapture } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   DUNNABLE_ORG_STATUSES,
   MAX_REMINDERS,
@@ -77,6 +75,7 @@ interface OverdueNotices {
 
 function overdueEmailArgs(
   inv: OverdueInvoice,
+  owedPaise: number,
   roster: string[],
   reminderStage: number,
   now: Date,
@@ -86,7 +85,7 @@ function overdueEmailArgs(
     invoiceId: inv.id,
     invoiceNumber: inv.invoiceNumber,
     orgName: inv.organization.name,
-    totalPaise: inv.totalPaise,
+    owedPaise,
     currency: SETTLEMENT_CURRENCY,
     dueDate: inv.dueDate,
     daysLate: daysBetween(inv.dueDate, now),
@@ -99,18 +98,26 @@ function overduePayUrl(inv: OverdueInvoice): string {
   return `${getAppUrl()}/dashboard/organization/${inv.organizationId}/billing/invoices/${inv.id}`;
 }
 
+interface PreparedOverdueEmail {
+  /** What the email says is owed; the claim renders again when that has changed. */
+  owedPaise: number;
+  rendered: PreparedSpecEmails;
+}
+
 /** Renders the overdue email before the claim; null leaves the render to the claim itself. */
 async function prepareOverdueEmail(
   inv: OverdueInvoice,
   reminderStage: number,
   now: Date,
-): Promise<PreparedSpecEmails | null> {
+): Promise<PreparedOverdueEmail | null> {
   try {
     const roster = await rosterForOrg(inv.organizationId, VISIBILITY_ROLES);
     if (roster.length === 0) return null;
-    return await prepareOrgInvoiceOverdueEmail(
-      overdueEmailArgs(inv, roster, reminderStage, now),
+    const owedPaise = await invoiceOutstandingPaise(prisma, inv.id);
+    const rendered = await prepareOrgInvoiceOverdueEmail(
+      overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
     );
+    return { owedPaise, rendered };
   } catch {
     return null;
   }
@@ -119,31 +126,38 @@ async function prepareOverdueEmail(
 /**
  * Stages the bell and email in the claim's `tx`, keyed per invoice and stage so
  * a replay cannot stage twice. A roster or read failure rolls the claim back; a
- * render failure stages a `review:render_failed` row and the claim commits.
+ * render failure stages a `review:render_failed` row and the claim commits. An
+ * invoice with nothing left to pay is claimed without a notice.
  */
 async function stageOverdueNotices(
   tx: Tx,
   inv: OverdueInvoice,
   reminderStage: number,
   now: Date,
-  pre: PreparedSpecEmails | null,
+  pre: PreparedOverdueEmail | null,
 ): Promise<OverdueNotices> {
+  const owedPaise = await invoiceOutstandingPaise(tx, inv.id);
+  if (owedPaise === 0) return { bells: [], emails: [] };
   const daysLate = daysBetween(inv.dueDate, now);
   const payUrl = overduePayUrl(inv);
-  // Each time the bank takes a payment back the invoice starts over from its first notice, under keys of its own.
+  // Each time a payment goes back the invoice can start over from its first notice, under keys of its own.
   const losses = await tx.dispute.count({
     where: {
       invoiceReceipt: { invoiceId: inv.id },
       deductedAmountPaise: { gt: 0 },
     },
   });
-  const round = losses > 0 ? `:again${losses}` : "";
+  const refunds = await tx.ledgerTransaction.count({
+    where: { invoiceId: inv.id, kind: "INVOICE_REFUND" },
+  });
+  const round = losses + refunds > 0 ? `:again${losses + refunds}` : "";
   const bells = await notifyOrgInvoiceOverdue(
     inv.organizationId,
     {
       invoiceNumber: inv.invoiceNumber,
       orgName: inv.organization.name,
       totalPaise: inv.totalPaise,
+      owedPaise,
       currency: SETTLEMENT_CURRENCY,
       daysLate,
       reminderStage,
@@ -156,14 +170,13 @@ async function stageOverdueNotices(
     },
   );
   const roster = await rosterForOrg(inv.organizationId, VISIBILITY_ROLES, tx);
-  const emails =
-    roster.length === 0
-      ? []
-      : await stageOrgInvoiceOverdueEmail(
-          tx,
-          overdueEmailArgs(inv, roster, reminderStage, now),
-          pre,
-        );
+  if (roster.length === 0) return { bells, emails: [] };
+  const rendered = pre?.owedPaise === owedPaise ? pre.rendered : null;
+  const emails = await stageOrgInvoiceOverdueEmail(
+    tx,
+    overdueEmailArgs(inv, owedPaise, roster, reminderStage, now),
+    rendered,
+  );
   return { bells, emails };
 }
 

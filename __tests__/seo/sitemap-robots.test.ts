@@ -263,9 +263,6 @@ describe("robots", () => {
     expect(disallow).toEqual([
       "/api/",
       "/dashboard",
-      "/onboarding/",
-      "/form/onboarding",
-      "/auth/",
       "/checkout/",
       "/settings/",
       "/meetings/",

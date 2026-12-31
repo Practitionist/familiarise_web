@@ -388,6 +388,8 @@ export type OrgCapabilityGate = {
   readOnly?: true;
   /** Money/IAM writes: 409 when the page was rendered for another user. */
   expectUser?: true;
+  /** Paying for the organisation: 403 `ONBOARDING_REQUIRED` until the person finishes onboarding. */
+  onboarded?: true;
 };
 
 // The org layout and its page each gate on requireOrgAccess; these reads
@@ -541,7 +543,10 @@ export async function requireOrgAccess(
   organizationId: string,
   opts: OrgCapabilityGate = {},
 ): Promise<({ error?: never } & OrgAccessGrant) | { error: NextResponse }> {
-  const auth = await requireApiAuth({ expectUser: opts.expectUser });
+  const auth = await requireApiAuth({
+    expectUser: opts.expectUser,
+    onboarded: opts.onboarded,
+  });
   if (auth.error) return { error: auth.error };
 
   const orgLookup = await fetchOrganizationWithBilling(organizationId);

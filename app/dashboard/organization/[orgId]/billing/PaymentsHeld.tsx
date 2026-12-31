@@ -9,10 +9,18 @@ const inr = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 
 /** What starts bookings again: paying the wallet debt, the invoices, or both, or hearing what the bank took. */
-function howToPay(owed: NonNullable<BillingSummary["disputePause"]>): string {
+function howToPay(
+  owed: NonNullable<BillingSummary["disputePause"]>,
+  paysFromWallet: boolean,
+): string {
   const steps: string[] = [];
+  const byTransfer = owed.walletPaise > 0 && !paysFromWallet;
   if (owed.walletPaise > 0) {
-    steps.push(`add ${inr(owed.walletPaise)} to your wallet`);
+    steps.push(
+      byTransfer
+        ? `send us ${inr(owed.walletPaise)} by bank transfer`
+        : `add ${inr(owed.walletPaise)} to your wallet`,
+    );
   }
   if (owed.invoiceNumbers.length > 0) {
     steps.push(
@@ -22,7 +30,7 @@ function howToPay(owed: NonNullable<BillingSummary["disputePause"]>): string {
   if (steps.length === 0) {
     return "They start again by themselves if it took nothing, or once you’ve paid what it took.";
   }
-  return `To start them again, ${steps.join(" and ")}.${owed.awaitingAmount ? " Your bank also closed another dispute and hasn’t told us yet how much it took back." : ""}`;
+  return `To start them again, ${steps.join(" and ")}.${byTransfer ? " Ask us where to send it." : ""}${owed.awaitingAmount ? " Your bank also closed another dispute and hasn’t told us yet how much it took back." : ""}`;
 }
 
 /** Why they are paused: money the bank took back, or a dispute it closed without saying how much. */
@@ -37,15 +45,19 @@ export function PaymentsHeld({
   dunningSuspended,
   walletHeldPaise,
   disputePause,
+  fundingSource,
   help,
 }: Readonly<{
   walletFrozen: boolean;
   dunningSuspended: boolean;
   walletHeldPaise: number;
   disputePause: BillingSummary["disputePause"];
-  /** A way to reach us: only we can finish a balance check. */
+  /** Only an organisation paying from its wallet can add money to it. */
+  fundingSource: BillingSummary["fundingSource"];
+  /** A way to reach us: only we can finish a balance check, or say where to send a transfer. */
   help: ReactNode;
 }>) {
+  const paysFromWallet = fundingSource === "WALLET";
   return (
     <>
       {walletFrozen && (
@@ -65,11 +77,15 @@ export function PaymentsHeld({
         </Note>
       )}
       {disputePause && (
-        <Note tone="error">
+        <Note
+          tone="error"
+          action={disputePause.walletPaise > 0 && !paysFromWallet && help}
+        >
           <strong className="font-semibold">
             {pausedBecause(disputePause)}
           </strong>{" "}
-          {howToPay(disputePause)} Sessions already booked still happen.
+          {howToPay(disputePause, paysFromWallet)} Sessions already booked still
+          happen.
         </Note>
       )}
       {walletHeldPaise > 0 && (

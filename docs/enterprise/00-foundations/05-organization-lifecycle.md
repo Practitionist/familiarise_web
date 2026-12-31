@@ -40,7 +40,7 @@ The admin door is `POST /api/admin/organizations/[orgId]/verify`. It needs `ADMI
 
 The move itself is a conditional update in `transitionOrganization` (`lib/enterprise/transitions.ts`), so the database refuses a stale one with `409 ILLEGAL_TRANSITION`. It admits every status allowed for the target, not only the one the request read, so two overlapping actions can both succeed: a `DEACTIVATE` that commits after a `VERIFY` still matches, and the organisation ends deactivated, as a serial order would leave it. `VERIFY` also releases the earnings parked while the sponsor was unverified (`releaseSponsorTrustPark`).
 
-**The admin door checks one kind of money: the licence.** `DEACTIVATE` answers 409 while licence days are unbilled or a licence invoice is still a draft ([how to bill them and close](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)). Unlike an owner's delete, it does not look for open contracts, wallet balances or issued invoices that aren't paid, so wind those down first.
+**The admin door checks one kind of money: the licence.** `DEACTIVATE` answers 409 while licence days are unbilled or a licence invoice is still a draft ([how to bill them and close](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)). Unlike an owner's delete, it does not look for open contracts, wallet balances or issued invoices that aren't paid, so wind those down first. Its unused invoice credit pays its open invoices at once, and staff send back the rest: with ₹6,800.00 of credit and ₹5,000.00 open, ₹1,800.00 ([credit with no next invoice](../../finance/50-b2b/07-credit-on-a-paid-invoice.md#credit-with-no-next-invoice)).
 
 ### Why a rejection is a sub-state, not a status
 

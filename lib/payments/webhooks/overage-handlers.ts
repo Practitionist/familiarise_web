@@ -23,6 +23,8 @@ import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -226,9 +228,16 @@ async function settleOverageSidePaymentInTx(
       organizationId: true,
       paymentStatus: true,
       parentPaymentId: true,
+      parentPayment: { select: { appointmentId: true } },
     },
   });
   if (!side || capturedPaise === undefined) return null;
+  // In the order every door that settles the booking takes them, so one that takes this session off waits, or is waited for.
+  const appointmentId = side.parentPayment?.appointmentId;
+  if (appointmentId) {
+    await lockPlanTranches(tx, appointmentId);
+    await lockBookingPayments(tx, appointmentId);
+  }
   const capturedGatewayId = {
     ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     ...capturedInstrument(method),
@@ -604,22 +613,29 @@ async function neutraliseInvoicedOverageBase(
 export async function handleOverageMemberFailure(
   paymentIntentId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const side = await tx.payment.findUnique({
-      where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, parentPaymentId: true },
-    });
-    if (!side || !side.parentPaymentId) return;
-    if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
+  // A refund of the booking takes the booking's row before the charge's, so the two can meet in a deadlock.
+  await withSerializableRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const side = await tx.payment.findUnique({
+        where: { paymentIntent: paymentIntentId },
+        select: { id: true, paymentStatus: true, parentPaymentId: true },
+      });
+      if (!side || !side.parentPaymentId) return;
+      if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
 
-    const failed = await tx.payment.updateMany({
-      where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
-      data: { paymentStatus: PaymentStatus.FAILED },
-    });
-    if (failed.count === 0) return;
-    const moved = await transitionOverage(tx, { paymentId: side.id }, "FAILED");
-    if (moved > 0) {
-      await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
-    }
-  });
+      const failed = await tx.payment.updateMany({
+        where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
+        data: { paymentStatus: PaymentStatus.FAILED },
+      });
+      if (failed.count === 0) return;
+      const moved = await transitionOverage(
+        tx,
+        { paymentId: side.id },
+        "FAILED",
+      );
+      if (moved > 0) {
+        await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
+      }
+    }),
+  );
 }

@@ -88,7 +88,11 @@ import {
 import type { SessionMiss } from "@/lib/payments/payouts/kept-pay";
 import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { sessionMissOf } from "./platform-miss";
-import { bookTakenAfterFailure, splitShares } from "./share-reversal";
+import {
+  bookTakenAfterFailure,
+  recordSpared,
+  splitShares,
+} from "./share-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -1241,6 +1245,7 @@ async function reverseFreeCreditSettlement(
   // `appliedByEarning` is what each row ACTUALLY absorbed (<= request); the TDS
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
+  const taxBack = new Map<string, number>();
   const expertClawbacks = new Map<string, PendingExpertClawback>();
   // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
   const takes = await splitShares(tx, payment, {
@@ -1283,6 +1288,8 @@ async function reverseFreeCreditSettlement(
             refundId: input.refundId,
           })
         : null;
+
+    if (tdsBack) taxBack.set(earnings.id, tdsBack.reversedPaise);
 
     accumulatePaidExpertClawback(
       expertClawbacks,
@@ -1328,24 +1335,38 @@ async function reverseFreeCreditSettlement(
       orgApplied > 0
     ) {
       // Gated on the APPLIED figure: a zero must post nothing, as `postLedgerTxn` throws on it.
-      await clawBackCompletedOrgPayout(tx, {
+      const debtPaise = await clawBackCompletedOrgPayout(tx, {
         orgPayout: { ...orgEarn.orgPayout, id: orgEarn.orgPayoutId },
         organizationId: orgEarn.organizationId,
         orgEarningsId: orgEarn.id,
         paymentId: input.paymentId,
         refundId: input.refundId,
+        refundRowId: input.refundId,
         grossPaise: orgApplied,
         amountPaise: orgApplied,
         label: "Credit-funded cancellation clawback",
         initiatedByUserId: input.initiatedByUserId,
       });
+      taxBack.set(orgEarn.id, orgApplied - debtPaise);
     }
   }
 
-  await bookTakenAfterFailure(tx, payment, input.refundId, takes.failed, {
-    expert: appliedByEarning,
-    org: appliedByOrgEarning,
-  });
+  const applied = { expert: appliedByEarning, org: appliedByOrgEarning };
+  await recordSpared(
+    tx,
+    payment.id,
+    input.refundId,
+    takes.spared,
+    applied,
+    taxBack,
+  );
+  await bookTakenAfterFailure(
+    tx,
+    payment,
+    input.refundId,
+    takes.failed,
+    applied,
+  );
 
   // What earlier refund journals already posted to DISCOUNT and GST_PAYABLE.
   const basis = await refundReversalBasis(

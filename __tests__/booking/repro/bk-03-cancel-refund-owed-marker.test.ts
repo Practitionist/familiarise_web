@@ -38,6 +38,8 @@ const makeTx = await vi.hoisted(async () => {
     expertEarnings: { findMany: async () => [] },
     organizationEarnings: { findMany: async () => [] },
     consultation: { findUnique: async () => ({ status: "SCHEDULED" }) },
+    // No member paid for a session past the organisation's limit.
+    overageEvent: { findMany: async () => [] },
     // The pending-void gate's read: no void of this booking waits on a verdict.
     appointmentOccurrence: { findMany: async () => [] },
     streamRevocationOutbox: createMockRevocationRetryTable(),
@@ -172,6 +174,7 @@ vi.mock("../../../lib/booking/cancellation-scope", () => ({
       id: "pay-1",
       amountPaise: 100_000,
       refundablePaise: 100_000,
+      goodwillPaise: 0,
       paymentIntent: "order_abc",
     },
   }),
@@ -184,6 +187,7 @@ vi.mock("../../../lib/payments/operations/cancellation-policy", () => ({
     refundPaise: 50_000,
     creditRestoresInFull: false,
     outage: { sessions: 0, paise: 0 },
+    member: { refundPaise: 0, cancelledPaise: 0 },
   }),
 }));
 const refundBookingPayment = vi.hoisted(() => vi.fn());

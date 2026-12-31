@@ -13,6 +13,7 @@ const mockTx = vi.hoisted(() => ({
   invitation: { findFirst: vi.fn() },
   consentArtifact: { findFirst: vi.fn(), updateMany: vi.fn() },
   erasureRequest: { create: vi.fn() },
+  verification: { deleteMany: vi.fn() },
 }));
 const mockStamp = vi.hoisted(() => vi.fn());
 const mockScrubMail = vi.hoisted(() => vi.fn());
@@ -55,11 +56,16 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: (...args: unknown[]) => mockReport(...args),
 }));
 
+vi.mock("../../lib/auth/dormant-accounts", () => ({
+  announceDormantAccounts: async () => ({ announced: 0, failures: [] }),
+  eraseDueDormantAccount: async () => ({ erased: 0, failure: null }),
+}));
+
+import { purgeUnverifiedUsers } from "../../lib/auth/purge-unverified-users";
 import {
-  purgeUnverifiedUsers,
   unfinishedUserPurgeWhere,
   unverifiedUserPurgeWhere,
-} from "../../lib/auth/purge-unverified-users";
+} from "../../lib/auth/unfinished-account-rules";
 
 const NOW = new Date("2026-10-09T03:00:00Z");
 
@@ -122,7 +128,22 @@ describe("unfinishedUserPurgeWhere", () => {
       ...sparedUnverified
     } = unverifiedUserPurgeWhere(NOW);
     expect(accounts).toBeDefined();
-    expect(rest).toEqual(sparedUnverified);
+    expect(rest).toEqual({
+      ...sparedUnverified,
+      // One its owner chose to keep is left alone for 12 months more.
+      erasureRequests: {
+        none: {
+          OR: [
+            { status: { not: "WITHDRAWN" } },
+            {
+              retryAfter: null,
+              status: { in: ["WITHDRAWN", "REJECTED"] },
+              completedAt: { gte: new Date("2025-10-09T03:00:00Z") },
+            },
+          ],
+        },
+      },
+    });
   });
 });
 
@@ -217,6 +238,8 @@ describe("purgeUnverifiedUsers", () => {
       scanned: 3,
       purged: 1,
       failed: 1,
+      dormantAnnounced: 0,
+      dormantErased: 0,
     });
     expect(mockReport).toHaveBeenCalledTimes(1);
     expect(mockRemoveSubscriber.mock.calls).toEqual([["u1"]]);
@@ -237,6 +260,8 @@ describe("purgeUnverifiedUsers", () => {
       scanned: 2,
       purged: 2,
       failed: 0,
+      dormantAnnounced: 0,
+      dormantErased: 0,
     });
     expect(mockReport).toHaveBeenCalledTimes(1);
     expect(mockReport.mock.calls[0][1].extra).toMatchObject({

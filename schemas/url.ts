@@ -34,3 +34,52 @@ export function webUrlSchema(invalidMessage = "Please enter a valid URL") {
 export function webHref(value: string | null | undefined): string | null {
   return value && isWebUrl(value) ? value : null;
 }
+
+const SITE_HOSTS = {
+  linkedin: ["linkedin.com"],
+  x: ["x.com", "twitter.com"],
+  github: ["github.com"],
+} as const;
+
+export type Site = keyof typeof SITE_HOSTS;
+
+export const SITE_LINK_MESSAGE: Record<Site, string> = {
+  linkedin: "Enter a LinkedIn link, like https://linkedin.com/in/yourname",
+  x: "Enter an X link, like https://x.com/yourname",
+  github: "Enter a GitHub link, like https://github.com/yourname",
+};
+
+/** The site's own host or a subdomain of it, never a host that only contains its name. */
+export function isSiteHost(site: Site, hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  return SITE_HOSTS[site].some(
+    (own) => host === own || host.endsWith(`.${own}`),
+  );
+}
+
+/** The link on https when it leads to `site`, else null: what a labelled profile link saves and shows. */
+export function siteLink(
+  site: Site,
+  value: string | null | undefined,
+): string | null {
+  const link = value?.trim();
+  if (!link || !isWebUrl(link)) return null;
+  const url = new URL(link);
+  if (url.username || url.password || url.port) return null;
+  if (!isSiteHost(site, url.hostname)) return null;
+  return link.replace(/^http:/i, "https:");
+}
+
+/** A link a person gives for their profile on `site`; an untouched field sends "". */
+export function siteLinkSchema(site: Site) {
+  return z.string().transform((value, ctx) => {
+    if (!value.trim()) return "";
+    const link = siteLink(site, value);
+    if (link) return link;
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: SITE_LINK_MESSAGE[site],
+    });
+    return z.NEVER;
+  });
+}

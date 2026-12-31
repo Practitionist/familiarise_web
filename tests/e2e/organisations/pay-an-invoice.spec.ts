@@ -48,7 +48,7 @@ test("an owner pays the organisation's invoice online, and it reads paid at once
   const screen = organisationInvoiceScreen(page);
   await expect(screen.heading(invoiceNumber)).toBeVisible();
   await expect(screen.status("To pay")).toBeVisible();
-  await screen.pay("₹11,800");
+  await screen.pay("₹11,800.00");
   await payTheSheet(page, TOTAL_PAISE);
 
   await expect(screen.paidNotice(invoiceNumber)).toBeVisible();

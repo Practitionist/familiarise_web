@@ -32,7 +32,7 @@ export type TWebinarPlanData = Omit<
       };
     };
   }>,
-  "pricePaise"
+  "pricePaise" | "certificateProvided"
 > & {
   pricePaise: number;
   collaborators?: ICollaboratorInfo[];

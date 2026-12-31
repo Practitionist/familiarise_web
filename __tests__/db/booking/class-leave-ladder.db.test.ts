@@ -41,7 +41,7 @@ afterEach(() => vi.useRealTimers());
 async function expertLadderOn(appointmentId: string) {
   const ladder = await prisma.cancellationPolicy.create({
     data: {
-      version: 900 + Math.floor(Math.random() * 1_000_000),
+      version: 900 + Math.floor(Math.random() * 2_000_000_000),
       status: "ARCHIVED",
       tiers: {
         create: [

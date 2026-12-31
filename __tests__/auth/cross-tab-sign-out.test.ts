@@ -4,7 +4,7 @@
 
 /**
  * Sign-out across tabs is one BroadcastChannel message: the signing-out tab
- * posts it once, after the server confirmed, and a receiving tab only clears
+ * posts it after the server confirmed, or before it leaves without an answer, and a receiving tab only clears
  * local state and navigates; it never calls sign-out again.
  */
 
@@ -47,6 +47,7 @@ class FakeChannel {
 }
 
 import {
+  isSigningOut,
   signInHref,
   signOutEverywhere,
   subscribeToSignOut,
@@ -62,6 +63,22 @@ beforeEach(() => {
   channels.length = 0;
   posted.length = 0;
   mockSignOut.mockReset();
+});
+
+it("marks this tab as signing out before anything asynchronous runs", () => {
+  expect(isSigningOut()).toBe(false);
+  void signOutEverywhere("/");
+  expect(isSigningOut()).toBe(true);
+});
+
+it("stops claiming the tab once the browser brings the page back from its history", () => {
+  void signOutEverywhere("/");
+  const restored = new Event("pageshow");
+  Object.defineProperty(restored, "persisted", { value: true });
+
+  window.dispatchEvent(restored);
+
+  expect(isSigningOut()).toBe(false);
 });
 
 describe("cross-tab sign-out", () => {
@@ -82,12 +99,24 @@ describe("cross-tab sign-out", () => {
   });
 
   it("does not broadcast when the server sign-out failed", async () => {
-    mockSignOut.mockImplementation(
-      ({ fetchOptions }: { fetchOptions: { onError: () => void } }) =>
-        fetchOptions.onError(),
-    );
+    mockSignOut.mockResolvedValue({ error: { status: 500 } });
     await signOutEverywhere("/auth/signin");
     expect(posted).toEqual([]);
+  });
+
+  it("tells the other tabs before leaving when the server has not answered in time", async () => {
+    vi.useFakeTimers();
+    try {
+      mockSignOut.mockReturnValue(new Promise(() => {}));
+      const done = signOutEverywhere("/auth/signin");
+      await vi.advanceTimersByTimeAsync(4_900);
+      expect(posted).toEqual([]);
+      await vi.advanceTimersByTimeAsync(100);
+      await done;
+      expect(posted).toEqual([{ type: "signed-out" }]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("ignores unrelated messages on the channel", () => {

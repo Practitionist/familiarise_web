@@ -85,7 +85,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 // Nothing credited or part paid here; the database tier covers both.
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
   outstandingPaiseByInvoice: async (
     _db: unknown,
     invoices: { id: string; totalPaise: number }[],

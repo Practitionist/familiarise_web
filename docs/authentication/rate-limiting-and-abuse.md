@@ -82,6 +82,9 @@ Declared with `makeLimiter` in `lib/rate-limit.ts`, each with its budget and Red
 | `POST /api/admin/team/members` and `.../setup-link` | 20 / hour per admin         | Handler |
 | `POST /api/user/reauthenticate`                     | 5 / 15 min per user         | Handler |
 | `POST /api/auth/two-factor-recovery/request`        | 3 / 24 h per account        | Plugin  |
+| `POST /api/user/email-change`                       | 5 / hour per user           | Handler |
+| `/api/user/email-change/undo*`                      | 10 / 15 min per IP and door | Handler |
+| `/api/privacy/*`                                    | 10 / 15 min per IP and door | Handler |
 | `GET /api/referrals/code/check/[code]`              | 10 / min per IP             | Handler |
 
 The app's doors under `/api/mobile/v1` have budgets of their own, listed in [the app's API](../api/mobile-v1.md#4-limits-and-maintenance).
@@ -100,6 +103,7 @@ Cloudflare Turnstile guards `/sign-up/email`, `/request-password-reset` and `/em
 
 - **Server.** BetterAuth's `captcha` plugin with provider `cloudflare-turnstile` (`lib/auth/captcha.ts`), with `endpoints` overridden because the default list includes sign-in. It applies to HTTP calls only, so the operator setup link is not affected.
 - **Client.** `components/auth/Turnstile.tsx` renders one widget that most visitors never see and sends the token in `x-captcha-response`. A token is single-use and lives 300 seconds, so the widget resets after every submit and renews an idle one. A form with no token yet shows the `MISSING_RESPONSE` copy instead of sending, so it spends no budget. A live region announces the check.
+- **When the widget fails.** A blocked script, one that does not answer within 15 seconds, a widget error and a challenge that ran out of time each say so and offer **Try the check again**, which loads it from the start. The form still sends nothing without a token. The second failure on a page writes one `AUTH_CAPTCHA_WIDGET_FAILED` warning, with the reason, to Sentry Logs. An alert on it is a rule made in Sentry (Alerts, on logs with that message, environment `production`).
 - **Errors.** No token is 400 `MISSING_RESPONSE`, a refused one 403 `VERIFICATION_FAILED`.
 - **Outage.** It **fails closed**: the plugin waits up to 10 seconds for Cloudflare and answers 500, so sign-up, reset requests and code resends stop while sign-in keeps working.
 - **Hostname.** When `NEXT_PUBLIC_SENTRY_ENVIRONMENT` is `production`, a token must have been made on the hostname of `BETTER_AUTH_URL`. Previews have a hostname per pull request and get no check.
@@ -142,7 +146,7 @@ flowchart TB
 
 ### The mail cap
 
-`deliver()` refuses a send when the address already got 5 mails of that type in 24 hours, for the types a stranger can aim: `EMAIL_VERIFICATION`, `PASSWORD_RESET`, `EXISTING_ACCOUNT_SIGN_UP` and `GRIEVANCE_RECEIPT`, plus `STAFF_INVITE` and `TWO_FACTOR_RECOVERY` in buckets of their own, so a reset flood cannot spend an invitation's budget (`lib/email/recipient-cap.ts`). It fails open. Auth mail leaves after the response, so the pages state the limit instead of saying whether one was dropped. A contact-form receipt is staged inside a transaction, so `POST /api/contact` asks `overRecipientCap()` first and skips only the receipt ([email](../email/README.md)).
+`deliver()` refuses a send when the address already got 5 mails of that type in 24 hours, for the types a stranger can aim: `EMAIL_VERIFICATION`, `PASSWORD_RESET`, `EXISTING_ACCOUNT_SIGN_UP` and `GRIEVANCE_RECEIPT`, plus `STAFF_INVITE`, `TWO_FACTOR_RECOVERY`, `EMAIL_CHANGE_CODE` and `EMAIL_CHANGE_UNDO` in buckets of their own, so a reset flood cannot spend an invitation's budget (`lib/email/recipient-cap.ts`). It fails open. Auth mail leaves after the response, so the pages state the limit instead of saying whether one was dropped. A contact-form receipt is staged inside a transaction, so `POST /api/contact` asks `overRecipientCap()` first and skips only the receipt ([email](../email/README.md)).
 
 ### Why the responses reveal no account
 

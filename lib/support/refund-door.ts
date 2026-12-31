@@ -19,6 +19,7 @@ import {
 import { canCorrespondOnCase } from "./case-access";
 import { lockStaffRefunds } from "./money-policy";
 import {
+  type AcceptedRefund,
   assertCaseRefundReviewable,
   CaseActionError,
   performCaseAction,
@@ -106,6 +107,22 @@ const ReviewOutcome = z.object({
     .optional(),
 });
 
+const totalOf = ({ paise, memberPaise }: AcceptedRefund) => paise + memberPaise;
+
+/**
+ * What stays reserved after a success. The limit counts the larger of this and `movedPaise`, so it holds both amounts
+ * when the refund also gives a member money back, and all of it when the success does not say what it moved.
+ */
+function stillReserved(
+  reserved: AcceptedRefund,
+  movedPaise: number | undefined,
+): number {
+  if (movedPaise === undefined) return totalOf(reserved);
+  return movedPaise > 0 && reserved.memberPaise > 0
+    ? movedPaise + reserved.memberPaise
+    : 0;
+}
+
 /**
  * Case refunds share the admin money doors' step-up, audit and budget. STAFF
  * execute within the bounded limits; above them the door asks for an ADMIN.
@@ -136,15 +153,15 @@ export const reviewSupportRefundDoor = withOpsAction(
       const release = reserves
         ? await lockStaffRefunds(reviewer, await bookingRefOf(caseId, body))
         : () => Promise.resolve();
-      let reservedPaise = 0;
+      let reserved: AcceptedRefund = { paise: 0, memberPaise: 0 };
       if (reserves) {
-        reservedPaise = await prisma
+        reserved = await prisma
           .$transaction((tx) =>
             assertCaseRefundReviewable(tx, caseId, reviewer, body),
           )
-          .then(async (paise) => {
-            await recordIntent({ reservedPaise: paise });
-            return paise;
+          .then(async (priced) => {
+            await recordIntent({ reservedPaise: totalOf(priced) });
+            return priced;
           })
           .catch(async (error: unknown) => {
             await release();
@@ -155,15 +172,24 @@ export const reviewSupportRefundDoor = withOpsAction(
       const runner = reserves
         ? { ...reviewer, reservingOpsActionId: opsActionId }
         : reviewer;
-      const data = await performCaseAction(caseId, runner, body).catch(
-        async (error: unknown) => {
-          // A typed 4xx refusal is decided before money moves and releases the locks and
-          // the reservation; anything else keeps both, so an unknown refund stays counted.
-          if (!refusedBeforeMoney(error)) return rethrowCaseRefusal(error);
-          await release();
-          return rethrowReleasingReservation(error);
-        },
-      );
+      // A charge its member paid since the reservation counts as the claim accepted it, whatever happens next.
+      const onClaimed = async (accepted: AcceptedRefund) => {
+        if (!reserves) return;
+        reserved = accepted;
+        await recordIntent({ reservedPaise: totalOf(accepted) });
+      };
+      const data = await performCaseAction(
+        caseId,
+        runner,
+        body,
+        onClaimed,
+      ).catch(async (error: unknown) => {
+        // A typed 4xx refusal is decided before money moves and releases the locks and
+        // the reservation; anything else keeps both, so an unknown refund stays counted.
+        if (!refusedBeforeMoney(error)) return rethrowCaseRefusal(error);
+        await release();
+        return rethrowReleasingReservation(error);
+      });
       // The money already moved; an unexpected shape thins the audit row, never fails it.
       const parsed = ReviewOutcome.safeParse(data);
       const outcome = parsed.success ? parsed.data : null;
@@ -179,8 +205,7 @@ export const reviewSupportRefundDoor = withOpsAction(
           amountPaise: outcome?.amountPaise ?? null,
           movedPaise: outcome?.movedPaise ?? 0,
           purpose: outcome?.purpose ?? null,
-          // A success whose moved paise cannot be read keeps its reservation counted.
-          reservedPaise: outcome?.movedPaise === undefined ? reservedPaise : 0,
+          reservedPaise: stillReserved(reserved, outcome?.movedPaise),
           refundId: outcome?.refund?.refundId ?? null,
           rail: outcome?.refund?.rail ?? null,
           refundStatus: outcome?.refund?.status ?? null,
@@ -217,7 +242,7 @@ export const reviewSupportRefundDoor = withOpsAction(
             reviewer,
             body,
           );
-          if (moving > 0) await assertReviewConfirmed(tx, caseId, body);
+          if (moving.paise > 0) await assertReviewConfirmed(tx, caseId, body);
         })
         .catch(rethrowCaseRefusal);
     },
