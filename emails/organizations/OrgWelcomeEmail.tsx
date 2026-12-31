@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Button, Section, Text } from "react-email";
+import { Button, Link, Section, Text } from "react-email";
 import { EmailLayout } from "@/emails/components/EmailLayout";
 import {
   button,
@@ -14,19 +14,22 @@ export interface OrgWelcomeEmailProps {
   orgName: string;
   role: string;
   dashboardUrl: string;
+  /** The page with "Leave" on it. */
+  leaveUrl: string;
 }
 
 export function orgWelcomeSubject(orgName: string): string {
   return `Welcome to ${orgName} on Familiarise`;
 }
 
-// Required notice to the joiner: confirms the invite-accept landed and
-// where to go next.
+// Required notice to the joiner, by invitation or by company sign-in: what
+// they joined, where to go next and how to leave.
 export default function OrgWelcomeEmail({
   recipientName = "there",
   orgName,
   role,
   dashboardUrl,
+  leaveUrl,
 }: OrgWelcomeEmailProps) {
   const subject = orgWelcomeSubject(orgName);
   return (
@@ -43,6 +46,10 @@ export default function OrgWelcomeEmail({
           Open organisation dashboard
         </Button>
       </Section>
+      <Text style={paragraph}>
+        Not expecting this, or changed your mind?{" "}
+        <Link href={leaveUrl}>You can leave {orgName} here</Link> at any time.
+      </Text>
     </EmailLayout>
   );
 }

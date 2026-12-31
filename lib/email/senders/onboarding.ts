@@ -266,6 +266,7 @@ export interface OrgWelcomeEmailArgs {
   orgName: string;
   role: string;
   dashboardUrl: string;
+  leaveUrl: string;
 }
 
 function buildOrgWelcomeSpec(args: OrgWelcomeEmailArgs): {
@@ -287,6 +288,7 @@ function buildOrgWelcomeSpec(args: OrgWelcomeEmailArgs): {
           orgName: args.orgName,
           role: args.role,
           dashboardUrl,
+          leaveUrl: absolute(args.leaveUrl),
         }),
     },
   };

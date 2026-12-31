@@ -26,6 +26,9 @@ const db = vi.hoisted(() => ({
     fn(tx),
   ),
 }));
+vi.mock("@/lib/enterprise/joined-notice", () => ({
+  stageJoinedNoticesTx: vi.fn(async () => ({ bells: [], email: null })),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
