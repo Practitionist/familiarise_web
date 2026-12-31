@@ -43,8 +43,10 @@ model User {
   privacyAcceptedAt DateTime? @db.Timestamptz(3)
   /// Server time the user confirmed they are 18 or older when completing onboarding.
   adultConfirmedAt  DateTime? @db.Timestamptz(3)
-  /// When a direct message became unread, by Stream's reminder; cleared when the person opens Messages.
+  /// The newest unread direct message Stream reminded us of; the sidebar dot shows while it is later than `chatSeenAt`.
   chatUnreadAt DateTime? @db.Timestamptz(3)
+  /// When the person last opened Messages.
+  chatSeenAt DateTime? @db.Timestamptz(3)
 
   // Professional background (consolidated from profile level)
   workExperiences WorkExperience[]
