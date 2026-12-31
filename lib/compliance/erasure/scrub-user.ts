@@ -79,7 +79,7 @@
 
 import { createHash } from "node:crypto";
 import type { ErasureVendor, Prisma } from "@prisma/client";
-import type { Db, PrismaLike } from "@/lib/prisma";
+import type { Db, PrismaLike, Tx } from "@/lib/prisma";
 import {
   purgeDigitalProductSurfaces,
   purgeExpertSurfaces,
@@ -1363,12 +1363,17 @@ async function lockErasableMemberships(
   return own;
 }
 
+/** What the erasure was started for no longer holds; its transaction rolled back, so nothing was scrubbed. */
+export class ErasureNoLongerAppliesError extends Error {}
+
 /** The person was made an admin, or an organisation's owner, after the scrub read them as anything else. */
 class PromotedMeanwhileError extends Error {}
 
 interface ScrubOptions {
   selfService?: boolean;
   requestId?: string;
+  /** Judged in the scrub's transaction once the account row is locked; false rolls back with ErasureNoLongerAppliesError. */
+  onlyIf?: (tx: Tx) => Promise<boolean>;
 }
 
 /** The scrub is dozens of statements, each a round trip to another region, so the 5 s default could cut it off. */
@@ -1398,7 +1403,7 @@ export async function scrubUser(
 async function scrubAsRead(
   prisma: Db,
   userId: string,
-  { selfService = false, requestId }: ScrubOptions,
+  { selfService = false, requestId, onlyIf }: ScrubOptions,
 ): Promise<ScrubResult> {
   const existing = await prisma.user.findUnique({
     where: { id: userId },
@@ -1485,6 +1490,11 @@ async function scrubAsRead(
   let erasureRequestId: string | null = null;
   let endedSessions: EndedSessions[] = [];
   await prisma.$transaction(async (tx) => {
+    if (onlyIf) {
+      // All but an invitation that would spare the account references its row, so a writer has committed or waits.
+      await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
+      if (!(await onlyIf(tx))) throw new ErasureNoLongerAppliesError();
+    }
     // Before the person's own row is written, because the lock takes the admins' rows in order.
     const wasAdmin = existing.role === "ADMIN";
     if (wasAdmin) await assertAnotherAdminStays(tx, userId);
@@ -1501,6 +1511,7 @@ async function scrubAsRead(
         bio: null,
         linkedinUrl: null,
         dateOfBirth: null,
+        lastSignInAt: null,
         gender: null,
         twoFactorEnabled: false,
         chatUnreadAt: null,

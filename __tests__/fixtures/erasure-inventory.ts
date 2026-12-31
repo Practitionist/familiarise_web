@@ -488,7 +488,10 @@ export const COLUMNS: Record<string, Columns> = {
     kept: { country: "Goes with the row; a country" },
   },
   Invitation: {
-    undecided: { email: "The invitee's address, which may be the person's" },
+    kept: {
+      email:
+        "On the inviter's row it is somebody else's; the person's own is replaced (erasure-mail-footprint.db.test.ts)",
+    },
   },
   OrgMembership: {
     undecided: { departmentLabel: "The organisation's label for them" },
