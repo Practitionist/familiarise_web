@@ -21,7 +21,7 @@ Also before the merge:
 - Each new build and each stacked pull request gets one Greptile review, asked for with a `@greptileai review` comment.
 - Only a finding that could lose money, lose or expose data, or let the wrong person in during normal use blocks; open an issue for the rest (owner decision, December 2026). This covers review findings, not CI.
 - A money pull request's money semantics are never changed during triage.
-- The ruleset on `dev` and `prod` requires a pull request and resolved threads but no status check (checked 2026-12-22 with `gh api repos/{owner}/{repo}/rules/branches/dev`), so item 2 is on whoever merges. Requiring `TypeScript, Tests & Build` is **(planned)**.
+- The ruleset on `dev` and `prod` requires a pull request, resolved threads and the check `TypeScript, Tests & Build` (`gh api repos/{owner}/{repo}/rules/branches/dev` shows it). `Browser journeys` and the other checks are not required, so reading them is on whoever merges.
 
 ## One push per finished round
 

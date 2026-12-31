@@ -63,6 +63,8 @@ export async function fetchWebinarPlanDetail(webinarPlanId: string) {
       // is nullable, so only plans with a soft-deleted owner become not-found.
       OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
+    // No code issues a certificate, so no page may read the flag.
+    omit: { certificateProvided: true },
     include: {
       materials: publicMaterialsInclude,
       expertProfile: {
@@ -134,6 +136,8 @@ export async function fetchClassPlanDetail(classPlanId: string) {
       // is nullable, so only plans with a soft-deleted owner become not-found.
       OR: [{ expertProfile: null }, { expertProfile: { deletedAt: null } }],
     },
+    // No code issues a certificate, so no page may read the flag.
+    omit: { certificateProvided: true },
     include: {
       materials: publicMaterialsInclude,
       expertProfile: {
