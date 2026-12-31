@@ -23,7 +23,7 @@ import {
 } from "@/lib/stream/connection-state";
 import {
   applyIncomingVideoSetting,
-  type IncomingVideoSetting,
+  defaultIncomingVideo,
 } from "@/lib/stream/incoming-video";
 import { leaveCallAndReleaseMedia } from "@/lib/stream/media-teardown";
 import { cn } from "@/utils/tailwind";
@@ -188,9 +188,6 @@ const MeetingRoom = ({
     zone: session?.user?.timezone ?? null,
     recordingChoice: recordingEnabled ? recordingChoice : undefined,
   });
-  const defaultIncomingVideoCap: IncomingVideoSetting = isGroup
-    ? "720p"
-    : "480p";
   const layout =
     chosenLayout ?? (info.appointmentType === "CLASS" ? "grid" : "speaker");
 
@@ -224,9 +221,9 @@ const MeetingRoom = ({
       typeof call.setIncomingVideoEnabled === "function" &&
       typeof call.setPreferredIncomingVideoResolution === "function"
     ) {
-      applyIncomingVideoSetting(call, defaultIncomingVideoCap);
+      applyIncomingVideoSetting(call, defaultIncomingVideo(isGroup));
     }
-  }, [call, defaultIncomingVideoCap]);
+  }, [call, isGroup]);
 
   const handleEnding = useCallback(
     () => setExit({ call, kind: "ending" }),

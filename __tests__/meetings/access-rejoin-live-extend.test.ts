@@ -219,6 +219,7 @@ function makeLiveMeetingRow(opts?: {
             ? {
                 status: "APPROVED",
                 consultationPlan: {
+                  screenShare: "NONE",
                   expertProfileId: hostProfileId,
                   recordingEnabled: true,
                 },
@@ -594,6 +595,8 @@ describe("POST /api/meetings/[meetingId]/join, /end, /live, /extend", () => {
       expect.objectContaining({
         settings_override: expect.objectContaining({
           limits: { max_duration_seconds: 5400 },
+          // The running room follows its plan's screen-share choice.
+          screensharing: expect.objectContaining({ enabled: false }),
         }),
         custom: expect.objectContaining({
           extendedSeconds: 900,

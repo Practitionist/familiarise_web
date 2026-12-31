@@ -72,7 +72,7 @@ import {
 import { newId } from "@/lib/ids/new-id";
 
 /** Uploaded recordings a session may hold; one the host removed (EXPIRED) frees its slot. */
-const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
+export const MAX_UPLOADED_RECORDINGS_PER_SESSION = 5;
 /** The server probe's whole budget; the edge times a request out near 26 s. */
 const PROBE_TIMEOUT_MS = 15_000;
 /** A Meeting created for an upload has no Stream call: it is born ended and settled, so no sweep reads Stream for it. */

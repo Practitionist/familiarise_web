@@ -15,13 +15,13 @@ Reference pages are in [docs/stream](../stream/README.md) and the decisions in [
 
 ## 1. What the subsystem is for, and what it is not
 
-| In scope                                                                                        | Why it is bounded this way                                                                                       |
-| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| Text-only chat tied to bookings (direct, webinar, class and team channels) and an unread digest | A thread that supports a booking, not a messenger. File uploads are off, so there is no file storage to moderate |
-| 1:1 and group video rooms over WebRTC, up to 200 participants in a webinar or class             | Every attendee can ask a question or be brought on stage                                                         |
-| Recordings copied from Stream into Cloudflare R2, or uploaded by the host                       | Stream keeps its copy for 14 days only                                                                           |
-| Not in scope: HLS broadcast, 4K                                                                 | HLS adds 10 to 30 seconds of delay, which breaks Q&A. Quality is 480p, 720p or 1080p, default 720p               |
-| Not in scope: a second recording store, or Stream pushing files into our bucket                 | Supabase caps objects at 50 MB; Stream documents no retry for a failed push, so pulling is the safe direction    |
+| In scope                                                                                        | Why it is bounded this way                                                                                                     |
+| ----------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| Text-only chat tied to bookings (direct, webinar, class and team channels) and an unread digest | A thread that supports a booking, not a messenger. File uploads are off, so there is no file storage to moderate               |
+| 1:1 and group video rooms over WebRTC, up to 200 participants in a webinar or class             | Every attendee can ask a question or be brought on stage                                                                       |
+| Recordings copied from Stream into Cloudflare R2, or uploaded by the host                       | Stream keeps its copy for 14 days only                                                                                         |
+| Not in scope: HLS broadcast, 4K                                                                 | HLS adds 10 to 30 seconds of delay, which breaks Q&A. Cameras go up to 1080p and shared screens to 1440p; both default to 720p |
+| Not in scope: a second recording store, or Stream pushing files into our bucket                 | Supabase caps objects at 50 MB; Stream documents no retry for a failed push, so pulling is the safe direction                  |
 
 ## 2. Who owns which fact
 
@@ -63,7 +63,7 @@ flowchart LR
 - **Tokens** live 3,600 s and the browser reuses one for 50 minutes. They are never minted for a banned or erased user, or one without communication consent.
 - **Rooms** are created lazily by the server on the first entitled Join. The browser never creates or ends a call. One session has one `Meeting` and one active call id (`occurrence-<uuid>`, rotated when the host reopens).
 - **Chat client**: connects only once a chat screen opens, because Stream bills each person who connects; a dropped socket keeps the chat surface mounted while it reconnects, and an unsent message shows as failed.
-- **Video quality** is a staff-edited `PlatformVideoConfig` row, applied when a room is created, reopened or extended; an unreadable row falls back to the defaults.
+- **Video quality**: cameras and recordings follow the staff-edited `PlatformVideoConfig` row (an unreadable row falls back to the defaults), and the shared screen follows the plan. Both are applied when a room is created, reopened or extended.
 - **Contract**: the webhook hooks, call-type grants and reminders live in the Stream app, outside the repository. `scripts/stream/ensure*.ts` writes them and a daily read-only drift job compares them.
 
 ## 4. State machines

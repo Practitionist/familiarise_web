@@ -50,6 +50,7 @@ import {
   REVOCATION_ATTEMPT_CAP,
 } from "@/lib/stream/revocation-retry-policy";
 import { STUCK_ATTEMPTS } from "@/lib/stream/chat-channel/rules";
+import { estimateStreamVideoUsage } from "@/lib/stream/usage-estimator";
 import {
   checkGstRegistrationTurnover,
   GST_TURNOVER_ALARM_PAISE,
@@ -749,6 +750,22 @@ async function novuRunsSection(db: Db, now: Date): Promise<SectionBody> {
     : { items: [], notes: [line] };
 }
 
+/** The month's Stream video cost so far, as a range at list prices; the invoice decides. */
+async function streamVideoSection(now: Date): Promise<SectionBody> {
+  const usage = await estimateStreamVideoUsage({
+    from: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)),
+    to: now,
+    now,
+  });
+  const count = (n: number) => Math.round(n).toLocaleString("en-IN");
+  return {
+    items: [],
+    notes: [
+      `Estimate, not checked against an invoice: $${usage.lowCostUsd.toFixed(2)} (cameras only) to $${usage.highCostUsd.toFixed(2)} (a screen shared throughout) this month at Stream's list prices, before its monthly credit; ${count(usage.totalParticipantMinutes)} participant-minutes and ${count(usage.recordingCallMinutes)} recorded minutes.`,
+    ],
+  };
+}
+
 const isSet = (name: string) => Boolean(process.env[name]?.trim());
 const yesNo = (value: boolean) => (value ? "yes" : "no");
 
@@ -987,6 +1004,7 @@ export async function runOpsDigest(
     await read("Better Stack", async () => bodyOf(await betterStack));
     await read("Upstash", async () => bodyOf(await upstash));
     await read("Novu runs", () => novuRunsSection(db, now));
+    await read("Stream video", () => streamVideoSection(now));
     await read("GST registration", () => gstRegistrationSection(db, now));
     await read("Release lag", async () => {
       releaseLag = await lag;

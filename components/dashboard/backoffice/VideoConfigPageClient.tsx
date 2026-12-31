@@ -21,7 +21,6 @@ import {
   CALL_RESOLUTIONS,
   DEFAULT_VIDEO_CONFIG,
   RECORDING_QUALITIES,
-  SCREENSHARE_RESOLUTIONS,
   storedVideoConfigSchema,
   VIDEO_COST_HINTS,
   type PlatformVideoConfig,
@@ -35,12 +34,10 @@ const refusalSchema = z.object({ error: z.string() });
 
 const FIELD_LABEL: Record<keyof PlatformVideoConfig, string> = {
   callTargetResolution: "Video in calls",
-  screenshareTargetResolution: "Screen sharing",
   recordingQuality: "Recordings",
 };
 const FIELD_KEYS: (keyof PlatformVideoConfig)[] = [
   "callTargetResolution",
-  "screenshareTargetResolution",
   "recordingQuality",
 ];
 
@@ -80,11 +77,6 @@ function changedFields(
   }
   if (draft.recordingQuality !== current.recordingQuality) {
     patch.recordingQuality = draft.recordingQuality;
-  }
-  if (
-    draft.screenshareTargetResolution !== current.screenshareTargetResolution
-  ) {
-    patch.screenshareTargetResolution = draft.screenshareTargetResolution;
   }
   return patch;
 }
@@ -142,7 +134,7 @@ function QualityField<T extends string>({
   );
 }
 
-/** The three quality settings and Save, which stays off until a value differs from what was loaded. */
+/** The two quality settings and Save, which stays off until a value differs from what was loaded. */
 function VideoConfigForm({
   current,
   onSaved,
@@ -172,16 +164,6 @@ function VideoConfigForm({
           value={draft.callTargetResolution}
           hints={VIDEO_COST_HINTS.call}
           onChange={(callTargetResolution) => edit({ callTargetResolution })}
-        />
-        <QualityField
-          id="screenshare-resolution"
-          label={FIELD_LABEL.screenshareTargetResolution}
-          options={SCREENSHARE_RESOLUTIONS}
-          value={draft.screenshareTargetResolution}
-          hints={VIDEO_COST_HINTS.screenshare}
-          onChange={(screenshareTargetResolution) =>
-            edit({ screenshareTargetResolution })
-          }
         />
         <QualityField
           id="recording-quality"
@@ -230,7 +212,7 @@ export default function VideoConfigPageClient() {
   const queryClient = useQueryClient();
   const query = useQuery({ queryKey: QUERY_KEY, queryFn: fetchVideoConfig });
 
-  let body = <RowsLoading rows={3} />;
+  let body = <RowsLoading rows={2} />;
   if (query.data)
     body = (
       <VideoConfigForm
@@ -253,9 +235,10 @@ export default function VideoConfigPageClient() {
       <Panel title="Call quality">
         <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">
           Sharper video costs us more for each minute. The usual setting is{" "}
-          {DEFAULT_VIDEO_CONFIG.callTargetResolution} calls,{" "}
-          {DEFAULT_VIDEO_CONFIG.screenshareTargetResolution} screen sharing and{" "}
-          {DEFAULT_VIDEO_CONFIG.recordingQuality} recordings.
+          {DEFAULT_VIDEO_CONFIG.callTargetResolution} calls and{" "}
+          {DEFAULT_VIDEO_CONFIG.recordingQuality} recordings. How sharp a shared
+          screen is comes from each plan. Trials always use 480p and are never
+          recorded.
         </p>
         {body}
       </Panel>

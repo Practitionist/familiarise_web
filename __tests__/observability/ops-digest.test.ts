@@ -146,6 +146,15 @@ const mockDb = vi.hoisted(() => ({
     }),
   },
   chatChannel: { count: vi.fn(async () => 0) },
+  platformVideoConfig: { findUnique: vi.fn(async () => null) },
+  meetingPresence: {
+    findMany: vi.fn(async (_args?: unknown) => [] as unknown[]),
+  },
+  recording: {
+    aggregate: vi.fn(async (_args?: unknown) => ({
+      _sum: { durationInMinutes: null as number | null },
+    })),
+  },
   streamRevocationOutbox: {
     count: vi.fn(async (_args?: unknown) => 0),
     findMany: vi.fn(async (_args?: unknown) => [] as { id: string }[]),
@@ -456,6 +465,39 @@ describe("daily ops digest", () => {
     expect((await run()).headline).toBe("0 new, 1 standing");
     expect(sentEmail().text).toContain(
       "Novu: 8,000 runs this month (lower-bound estimate from this environment's sent bells) of the plan's 10,000 (80.0%). Runs stop at the allowance",
+    );
+  });
+
+  it("gives this month's Stream video cost as an estimated range, never as a problem", async () => {
+    const joinedAt = new Date("2026-11-01T10:00:00Z");
+    mockDb.meetingPresence.findMany.mockResolvedValueOnce([
+      {
+        joinedAt,
+        leftAt: new Date(joinedAt.getTime() + 200 * 60_000),
+        meeting: { endedAt: null },
+        occurrence: {
+          endsAt: joinedAt,
+          appointment: {
+            appointmentType: "WEBINAR",
+            webinar: { webinarPlan: { screenShare: "P1080" } },
+          },
+        },
+      },
+    ]);
+    mockDb.recording.aggregate.mockResolvedValueOnce({
+      _sum: { durationInMinutes: 100 },
+    });
+    expect((await run()).headline).toBe("All clear");
+    expect(mockDb.recording.aggregate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          origin: "STREAM",
+          recordedAt: { gte: new Date("2026-11-01T00:00:00Z"), lte: now },
+        },
+      }),
+    );
+    expect(sentEmail().text).toContain(
+      "Stream video: Estimate, not checked against an invoice: $0.90 (cameras only) to $1.80 (a screen shared throughout) this month at Stream's list prices, before its monthly credit; 200 participant-minutes and 100 recorded minutes.",
     );
   });
 

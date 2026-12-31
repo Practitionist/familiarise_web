@@ -21,6 +21,7 @@ import { describe, expect, it } from "vitest";
 import { withParentPlan } from "@/lib/booking/extra-sessions";
 import {
   generateRecordingTitle,
+  getMeetingOwnershipInfo,
   isAppointmentOwner,
   isRecordingEnabledForAppointment,
   resolveAppointmentPlan,
@@ -67,6 +68,23 @@ describe("recording capability covers every appointment kind", () => {
         withPlan(kind, { expertProfileId: OWNER, recordingEnabled: false }),
       ),
     ).toBe(false);
+  });
+
+  it("never records a trial, whatever its plan allows", () => {
+    const mentorshipPlan = { expertProfileId: OWNER, recordingEnabled: true };
+    const trial = { trial: { expertProfileId: OWNER, mentorshipPlan } };
+    expect(isRecordingEnabledForAppointment(trial)).toBe(false);
+    // The start route reads a trial with its plan in the mentorship's place too.
+    expect(
+      getMeetingOwnershipInfo(
+        {
+          occurrence: {
+            appointment: { ...trial, mentorship: { mentorshipPlan } },
+          },
+        },
+        OWNER,
+      ),
+    ).toEqual({ isOwner: true, recordingEnabled: false });
   });
 
   it("defaults closed when the plan omits the flag", () => {

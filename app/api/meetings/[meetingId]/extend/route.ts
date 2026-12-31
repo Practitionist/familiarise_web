@@ -1,4 +1,4 @@
-import type { Prisma } from "@prisma/client";
+import type { PlanScreenShare, Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -15,6 +15,7 @@ import {
 import {
   buildCallSettingsOverride,
   participantLimitsFromStream,
+  planScreenShareOf,
 } from "@/lib/meetings/room-ready";
 import { roomAppointmentType } from "@/lib/meetings/room-type";
 import { meetingControlLimiter } from "@/lib/rate-limit";
@@ -245,6 +246,7 @@ function extendableWhere(meetingId: string, extensionsUsed: number) {
 async function mirrorExtensionToStream(args: {
   streamCallId: string;
   appointmentType: string | null;
+  screenShare: PlanScreenShare;
   startsAt: Date;
   bookedEndsAt: Date;
   extendedSeconds: number;
@@ -289,6 +291,7 @@ async function mirrorExtensionToStream(args: {
         capSeconds,
         participantLimitsFromStream(current.call.settings?.limits),
         await getPlatformVideoConfig(),
+        args.screenShare,
       ),
       custom: { ...existingCustom, ...timeCustom },
     });
@@ -446,6 +449,7 @@ export async function POST(
     const mirrorArgs = {
       streamCallId: meetingRow.streamCallId,
       appointmentType,
+      screenShare: planScreenShareOf(appt),
       startsAt,
       bookedEndsAt,
     };

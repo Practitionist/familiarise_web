@@ -3,7 +3,7 @@ title: Recording consent and control
 type: explanation
 audience: engineers who change who is recorded, or how a recording starts and stops
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # Recording consent and control
@@ -16,7 +16,7 @@ An answer is one `RecordingConsent` row for one person and one meeting, `GRANTED
 
 A yes is saved only for the notice the person read. A no needs no notice, so it always counts.
 
-There are two regimes. A webinar or class is a `GROUP`; a consultation, mentorship or trial is a "1:1" (`ONE_TO_ONE`). The lobby words the question for each person's part:
+There are two regimes. A webinar or class is a `GROUP`; a consultation, mentorship or trial is a "1:1" (`ONE_TO_ONE`). A trial can't be recorded or have a recording uploaded, whatever its plan says, so nobody in one is asked. The lobby words the question for each person's part:
 
 | `audience` | Who                                                  | What a no means                                               |
 | ---------- | ---------------------------------------------------- | ------------------------------------------------------------- |
@@ -75,7 +75,7 @@ flowchart TD
 | --------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
 | No meeting with that id                                                                                               | `404`                                                                     |
 | No expert profile, not the plan owner, assigned expert or accepted presenter, or suspended by the plan's organisation | `403`                                                                     |
-| The plan has recording off                                                                                            | `400 RECORDING_NOT_ENABLED`                                               |
+| The plan has recording off, or the session is a trial                                                                 | `400 RECORDING_NOT_ENABLED`                                               |
 | Someone has not said yes                                                                                              | `409 RECORDING_CONSENT_MISSING` with `waiting`, the number of people      |
 | A 1:1 learner said no                                                                                                 | `409 RECORDING_DECLINED`                                                  |
 | Stream did not say who is in the room, or could not silence someone                                                   | `502 VENDOR_UNAVAILABLE`                                                  |

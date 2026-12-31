@@ -20,16 +20,12 @@ export async function getPlatformVideoConfig(
       select: {
         callTargetResolution: true,
         recordingQuality: true,
-        screenshareTargetResolution: true,
       },
     });
     return row
       ? storedVideoConfigSchema.parse({
           callTargetResolution: videoResolutionKey(row.callTargetResolution),
           recordingQuality: videoResolutionKey(row.recordingQuality),
-          screenshareTargetResolution: videoResolutionKey(
-            row.screenshareTargetResolution,
-          ),
         })
       : { ...DEFAULT_VIDEO_CONFIG };
   } catch (error) {

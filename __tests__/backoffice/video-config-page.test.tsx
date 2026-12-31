@@ -21,7 +21,6 @@ const API = "/api/admin/video-config";
 const LOADED = {
   config: {
     callTargetResolution: "720p",
-    screenshareTargetResolution: "1080p",
     recordingQuality: "720p",
   },
 };
@@ -42,6 +41,7 @@ it("sends only the changed setting with the reason, once it is said in words", a
   serve({ [API]: LOADED, [`PATCH ${API}`]: {} });
   renderConsole(<VideoConfigPageClient />);
   await choose("Video in calls", "1080p");
+  expect(screen.queryByRole("combobox", { name: "Screen sharing" })).toBeNull();
   expect(screen.getByRole("button", { name: "Save" })).toBeEnabled();
   // Put back, there is nothing to save.
   await choose("Video in calls", "720p");

@@ -110,10 +110,11 @@ export function isAppointmentOwner(
   );
 }
 
-/** Whether the session's room can be recorded: its plan allows it. An extra session is read with its parent's plan (`withParentPlan`). */
+/** Whether the session's room can be recorded: its plan allows it, and never a trial's. An extra session is read with its parent's plan (`withParentPlan`). */
 export function isRecordingEnabledForAppointment(
   appointment: AppointmentWithOwnership | null | undefined,
 ): boolean {
+  if (appointment?.trial) return false;
   return resolveAppointmentPlan(appointment)?.recordingEnabled === true;
 }
 

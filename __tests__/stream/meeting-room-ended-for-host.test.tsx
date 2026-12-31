@@ -186,10 +186,8 @@ describe("the room after the call is ended by someone else", () => {
     expect(host.querySelector('[data-testid="speaker-layout"]')).not.toBeNull();
     expect(host.textContent).toContain("Webinar, 1 watching");
     expect(call.setIncomingVideoEnabled).toHaveBeenCalledWith(true);
-    expect(call.setPreferredIncomingVideoResolution).toHaveBeenCalledWith({
-      width: 1280,
-      height: 720,
-    });
+    // No fixed size: each camera is asked for at the size of its tile.
+    expect(call.setPreferredIncomingVideoResolution).not.toHaveBeenCalled();
   });
 
   it("lets nothing on a phone float over the stage or push it wider than the screen", async () => {
@@ -247,6 +245,41 @@ describe("the room after the call is ended by someone else", () => {
       height: 480,
     });
   });
+});
+
+describe("the Share button in the room", () => {
+  const shareButton = () => host.querySelector('[data-testid="screen-share"]');
+
+  beforeEach(() => {
+    sessionUser = { id: "owner", role: "EXPERT" };
+    callingState = "joined";
+    endedAt = undefined;
+    canMuteUsers = true;
+    Object.defineProperty(navigator, "mediaDevices", {
+      value: { getDisplayMedia: vi.fn() },
+      configurable: true,
+    });
+  });
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, "mediaDevices");
+  });
+
+  it.each([true, false])(
+    "follows the call's settings for the host, on the bar and in More: %s",
+    async (enabled) => {
+      callSettings = { screensharing: { enabled } };
+      await render();
+      expect(shareButton() !== null).toBe(enabled);
+      act(() => {
+        host
+          .querySelector<HTMLElement>('[data-testid="toggle-more-panel"]')!
+          .click();
+      });
+      expect(
+        host.querySelectorAll('[data-testid="screen-share"]'),
+      ).toHaveLength(enabled ? 2 : 0);
+    },
+  );
 });
 
 describe("MeetingRoom backstage isolation for 1-to-Many sessions", () => {
