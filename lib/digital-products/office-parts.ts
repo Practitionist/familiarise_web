@@ -23,6 +23,17 @@ function encodingOf(bytes: Uint8Array): string {
   return "utf-8";
 }
 
+const MAX_DECLARATION = 512;
+
+/** Whether the XML declaration, if there is one, names no encoding or one the format allows. */
+function namesAllowedEncoding(xml: string): boolean {
+  if (!xml.startsWith("<?xml")) return true;
+  const end = xml.indexOf("?>");
+  if (end < 0 || end > MAX_DECLARATION) return false;
+  const named = /encoding\s*=\s*["']([^"']+)/i.exec(xml.slice(0, end))?.[1];
+  return !named || /^utf-(?:8|16)$/i.test(named);
+}
+
 /** The text of a part list in the two encodings the format allows; null for any other. */
 function decode(bytes: Uint8Array): string | null {
   let xml: string;
@@ -31,82 +42,91 @@ function decode(bytes: Uint8Array): string | null {
   } catch {
     return null;
   }
-  const declared = /<\?xml[^>]*encoding\s*=\s*["']([^"']+)/i.exec(xml)?.[1];
-  const readable = !declared || /^utf-(?:8|16)$/i.test(declared);
-  return readable && !xml.includes("\0") ? xml : null;
+  return namesAllowedEncoding(xml) && !xml.includes("\0") ? xml : null;
 }
 
 const unescapeXml = (value: string) =>
-  value.replace(/&#(x[0-9a-f]+|\d+);/gi, (whole, code: string) => {
+  value.replace(/&#(x[0-9a-f]{1,16}|\d{1,16});/gi, (whole, code: string) => {
     const point = /^x/i.test(code)
       ? Number.parseInt(code.slice(1), 16)
       : Number.parseInt(code, 10);
     return point <= 0x10ffff ? String.fromCodePoint(point) : whole;
   });
 
-/** Real tags here carry a handful; a bound keeps the match small. */
-const MAX_ATTRIBUTES = 64;
-const NAME = `[^\\s=<>"'/!?&]+`;
-const VALUE = `(?:"[^"<]*"|'[^'<]*')`;
-/** One piece of markup from its `<`: a comment, CDATA, an instruction or a well-formed tag. */
-const MARKUP = new RegExp(
-  [
-    "<!--[\\s\\S]*?-->",
-    "<!\\[CDATA\\[[\\s\\S]*?\\]\\]>",
-    "<\\?[\\s\\S]*?\\?>",
-    `</?${NAME}(?:\\s+${NAME}\\s*=\\s*${VALUE}){0,${MAX_ATTRIBUTES}}\\s*/?>`,
-  ].join("|"),
-  "y",
-);
+/** Markup that holds no declaration, by how it opens and what ends it. */
+const SKIPPED = [
+  ["<!--", "-->"],
+  ["<![CDATA[", "]]>"],
+  ["<?", "?>"],
+] as const;
+// Bounded, and matched at one place only, so a hostile list costs no stack and little time.
+const TAG_NAME = /<\/?[^\s=<>"'/!?&]{1,256}/y;
+const ATTRIBUTE_NAME =
+  /\s{1,1024}([^\s=<>"'/!?&]{1,256})\s{0,1024}=\s{0,1024}/y;
+const TAG_END = /\s{0,1024}\/?>/y;
+
+function matchAt(pattern: RegExp, xml: string, at: number) {
+  pattern.lastIndex = at;
+  return pattern.exec(xml);
+}
+
+/** The end of a comment, CDATA or instruction that starts here; 0 when none does, null when it never ends. */
+function skippedEnd(xml: string, at: number): number | null {
+  const kind = SKIPPED.find(([opens]) => xml.startsWith(opens, at));
+  if (!kind) return 0;
+  const [opens, ends] = kind;
+  const end = xml.indexOf(ends, at + opens.length);
+  return end < 0 ? null : end + ends.length;
+}
+
+/** Reads one well-formed tag, adding its `Type` and `ContentType` values; its end, or null when it is not one. */
+function readTag(xml: string, start: number, types: string[]): number | null {
+  const name = matchAt(TAG_NAME, xml, start);
+  if (!name) return null;
+  let at = start + name[0].length;
+  for (;;) {
+    const end = matchAt(TAG_END, xml, at);
+    if (end) return at + end[0].length;
+    const attribute = matchAt(ATTRIBUTE_NAME, xml, at);
+    if (!attribute) return null;
+    const open = at + attribute[0].length;
+    const quote = xml[open];
+    if (quote !== '"' && quote !== "'") return null;
+    const close = xml.indexOf(quote, open + 1);
+    if (close < 0) return null;
+    if (/^(?:content)?type$/i.test(attribute[1]))
+      types.push(xml.slice(open + 1, close));
+    at = close + 1;
+  }
+}
 
 /**
- * The element tags of a document, in order; null when a piece cannot be read.
+ * Every type a part list declares; null when any piece of it cannot be read.
  * A DTD is such a piece: the format forbids one, and it could spell a type
  * through an entity.
  */
-function tagsOf(xml: string): string[] | null {
-  const tags: string[] = [];
-  for (let at = xml.indexOf("<"); at >= 0;) {
-    MARKUP.lastIndex = at;
-    const piece = MARKUP.exec(xml)?.[0];
-    if (!piece) return null;
-    if (!/^<[!?]/.test(piece)) tags.push(piece);
-    at = xml.indexOf("<", at + piece.length);
-  }
-  return tags;
-}
-
-const TAG_NAME = new RegExp(`^</?${NAME}`);
-const ATTRIBUTE = new RegExp(`\\s+(${NAME})\\s*=\\s*(${VALUE})`, "y");
-
-/** The values of a tag's `Type` and `ContentType`, read attribute by attribute. */
-function typesOf(tag: string): string[] {
+function declaredTypes(xml: string): string[] | null {
   const types: string[] = [];
-  const attributes = tag.replace(TAG_NAME, "");
-  ATTRIBUTE.lastIndex = 0;
-  for (
-    let found = ATTRIBUTE.exec(attributes);
-    found;
-    found = ATTRIBUTE.exec(attributes)
-  ) {
-    const [, name, quoted] = found;
-    if (/^(?:content)?type$/i.test(name))
-      types.push(unescapeXml(quoted.slice(1, -1)).trim().toLowerCase());
+  for (let at = xml.indexOf("<"); at >= 0;) {
+    const end = skippedEnd(xml, at) || readTag(xml, at, types);
+    if (end === null) return null;
+    at = xml.indexOf("<", end);
   }
   return types;
 }
 
-/** A named reference other than XML's own five, which only a DTD could define. */
-const UNKNOWN_REFERENCE = /&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-f]+);)/i;
+/** A reference `unescapeXml` does not resolve: a name only a DTD could define, or a padded number. */
+const UNKNOWN_REFERENCE =
+  /&(?!(?:amp|lt|gt|quot|apos|#\d{1,16}|#x[0-9a-f]{1,16});)/i;
 
 /** The first forbidden part a part list declares, or null. */
 export function partListProblem(bytes: Uint8Array): OfficePartProblem | null {
   const xml = decode(bytes);
-  const tags = xml === null ? null : tagsOf(xml);
-  if (tags === null) return "PART_LIST_UNREADABLE";
-  if (tags.some((tag) => UNKNOWN_REFERENCE.test(tag)))
+  const types = xml === null ? null : declaredTypes(xml);
+  if (types === null || types.some((type) => UNKNOWN_REFERENCE.test(type)))
     return "PART_LIST_UNREADABLE";
-  for (const type of tags.flatMap(typesOf)) {
+  for (const written of types) {
+    const type = unescapeXml(written).trim().toLowerCase();
     if (MACRO.test(type)) return "OFFICE_MACRO";
     if (OBJECT.test(type)) return "EMBEDDED_OBJECT";
   }
