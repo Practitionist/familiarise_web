@@ -146,9 +146,6 @@ export function WebinarDetails({
     { label: "Format", value: "Live online" },
     { label: "Language", value: plan.language ?? "English" },
     { label: "Level", value: planLevelLabel(plan.level) },
-    ...(plan.certificateProvided
-      ? [{ label: "Certificate", value: "Included" }]
-      : []),
     ...(plan.recordingEnabled
       ? [{ label: "Recording", value: "Up to the host" }]
       : []),

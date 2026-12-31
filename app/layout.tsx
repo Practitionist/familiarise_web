@@ -5,6 +5,8 @@ import HeaderSpacer from "@/components/HeaderSpacer";
 import Navbar from "@/components/Navbar";
 import NavigationProgress from "@/components/NavigationProgress";
 import { Toaster } from "@/components/ui/toaster";
+import { BuyerPriceProvider } from "@/components/pricing/BuyerPriceProvider";
+import { isPlatformGstRegistered } from "@/lib/pdf/supplier";
 import { AnnouncementBarProvider } from "@/providers/AnnouncementBarProvider";
 import AuthSyncProvider from "@/providers/AuthSyncProvider";
 import ReauthProvider from "@/components/auth/ReauthDialog";
@@ -89,7 +91,12 @@ export default function RootLayout({
               <AnnouncementBar />
               <Navbar />
               <HeaderSpacer />
-              <div className="flex-1 w-full">{children}</div>
+              <div className="flex-1 w-full">
+                {/* Every page that names a price to a buyer reads it here. */}
+                <BuyerPriceProvider gstRegistered={isPlatformGstRegistered()}>
+                  {children}
+                </BuyerPriceProvider>
+              </div>
               <Footer />
             </AnnouncementBarProvider>
           </MaintenanceProvider>

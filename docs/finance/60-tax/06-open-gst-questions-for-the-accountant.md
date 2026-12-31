@@ -25,7 +25,7 @@ Each is one line, because the code already follows one answer.
 **Today.**
 
 - `deriveCheckoutAmount` applies credits after GST, against the tax-inclusive total, so GST is charged on the pre-credit value.
-- `mintConsumerInvoice` bills the cash paid plus the credits applied: in [the money system explainer](../../start-here/02-money-system-hld.md), an invoice of ₹2,124.00 against a card payment of ₹2,007.55.
+- `mintConsumerInvoice` bills the cash paid plus the credits applied: in [the money system explainer](../../start-here/02-money-system-hld.md), an invoice of ₹2,124.00 against a card payment of ₹2,007.55. The PDF names both under the total ("Paid with referral credits", "Paid by you").
 - `applyRefundCascade` asks `mintConsumerCreditNote` for a note sized on the cash refunded, spread over the invoice's total. So a full cash refund of an order partly paid with credits credits less than the invoice total.
 - `reverseCreditsForPayment` restores credits and issues no tax document. A partial refund restores the same share of the credits as of the cash; a lapsed credit is restored only when the expert or the platform caused the refund.
 - Only an order paid entirely with credits gets a note sized on the credits (`reverseFreeCreditSettlement` in `booking-refund.ts`).

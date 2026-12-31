@@ -29,7 +29,7 @@ export const POLICY_DATES = {
   refundLastUpdated: "December 24, 2026",
   grievanceLastUpdated: "December 30, 2026",
   reviewsPolicyLastUpdated: "December 2026",
-  howWeRankLastUpdated: "December 18, 2026",
+  howWeRankLastUpdated: "December 30, 2026",
 } as const;
 
 export const ANTI_SCAM_NOTICE =

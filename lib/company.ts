@@ -74,8 +74,8 @@ export interface DarkPatternAudit {
 
 /**
  * Empty until the director signs the annual dark-pattern self-audit
- * (docs/compliance/06-dark-pattern-self-audit.md). Filling the signatory, the date, the
- * period, the next due date and the outcome publishes the certificate page.
+ * (docs/compliance/06-dark-pattern-self-audit.md). Filling every field publishes the
+ * certificate page and its links.
  */
 export const DARK_PATTERN_AUDIT: DarkPatternAudit = {
   signatoryName: "",
@@ -87,16 +87,20 @@ export const DARK_PATTERN_AUDIT: DarkPatternAudit = {
   outcomeSummary: "",
 };
 
-/** The certificate is public only once a named signatory has signed on a date and the audit period, due date and outcome are filled. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The certificate is public only once a named signatory with a designation has signed, and every date and the outcome are filled. */
 export function isDarkPatternAuditSigned(audit: DarkPatternAudit): boolean {
-  return [
-    audit.signatoryName,
-    audit.signedOn,
-    audit.periodFrom,
-    audit.periodTo,
-    audit.nextDueOn,
-    audit.outcomeSummary,
-  ].every((field) => field.trim() !== "");
+  return (
+    [
+      audit.signatoryName,
+      audit.signatoryDesignation,
+      audit.outcomeSummary,
+    ].every((field) => field.trim() !== "") &&
+    [audit.signedOn, audit.periodFrom, audit.periodTo, audit.nextDueOn].every(
+      (field) => ISO_DATE.test(field),
+    )
+  );
 }
 
 /** Where /contactus inquiries are delivered. */

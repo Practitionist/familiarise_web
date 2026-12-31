@@ -53,7 +53,7 @@ A pull request merges into `dev` when all four of these are true.
 
 Not every finding blocks. A finding blocks when it could lose money, lose or expose data, or let the wrong person in during normal use. Anything else becomes an issue with a priority. A red check is not a finding, and it always blocks.
 
-The rule is kept by whoever merges. On 22 December 2026 GitHub enforces a pull request and resolved threads on `dev` and `prod`, but no status check. Making `TypeScript, Tests & Build` required is **(planned)**.
+On `dev` and `prod` GitHub enforces a pull request, resolved threads and the check `TypeScript, Tests & Build`. The other checks, `Browser journeys` among them, are not enforced, so whoever merges reads them.
 
 ### 3.1 One push per finished round
 
