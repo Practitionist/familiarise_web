@@ -98,7 +98,7 @@ P0 blocks signing. P1 is a misstatement a buyer can see. P2 is a gap or a harden
 | F-09 | 5                | P2  | No "plan ends soon" notice. Nothing renews or charges by itself, so nobody is trapped.                                                                                       | Accepted                             |
 | F-10 | 8                | P2  | Checkout lists the price before GST, then GST, then the total. The total equals the price shown before.                                                                      | Accepted                             |
 | F-11 | 8                | P2  | A lower charge on exports. No consumer sale is an export.                                                                                                                    | Closed                               |
-| F-12 | D                | P1  | Every complainant can keep the complaint as recorded. Appeals and organisation cases follow in #3555.                                                                        | Fixed with #3555                     |
+| F-12 | D                | P1  | Every complainant can keep the complaint as recorded. Appeals and organisation cases included (#3555).                                                                       | Fixed                                |
 | F-13 | E                | P0  | Publish the officer's name and designation, and an email, a landline and a mobile for the officer and for customer care.                                                     | Owner                                |
 | F-14 | F                | P0  | `/how-we-rank` did not exist.                                                                                                                                                | Fixed                                |
 | F-15 | G                | P0  | This record and the certificate page did not exist. The certificate now needs every field, a designation included, and states what rule 4(15) asks.                          | Fixed; the signature is the owner's  |
@@ -120,7 +120,7 @@ P0 blocks signing. P1 is a misstatement a buyer can see. P2 is a gap or a harden
 
 ## 7. Outcome
 
-Of 30 findings, 18 are fixed, F-12 is fixed once #3555 merges, F-11 and F-18 are closed, and five are accepted or partly fixed P2 items with a reason (F-07 to F-10 and F-20). F-16 and F-22 are questions for counsel. F-13 needs the owner, and so does the signature on F-15. No open finding leaves one of the 13 patterns in a buyer flow.
+Of 30 findings, 19 are fixed, F-11 and F-18 are closed, and five are accepted or partly fixed P2 items with a reason (F-07 to F-10 and F-20). F-16 and F-22 are questions for counsel. F-13 needs the owner, and so does the signature on F-15. No open finding leaves one of the 13 patterns in a buyer flow.
 
 Proposed `outcomeSummary`, for the signatory to accept or change after section 8 is complete:
 
