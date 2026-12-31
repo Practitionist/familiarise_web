@@ -631,6 +631,21 @@ describe("what a document's own part lists declare", () => {
     ],
     [TYPES, types("application/vnd.ms-office.activeX+xml"), "EMBEDDED_OBJECT"],
     [RELS, relates(`${MS_REL}/vbaProject`), "OFFICE_MACRO"],
+    [
+      TYPES,
+      `<!-- Type=" -->${types("application/vnd.ms-office.vbaProject")}`,
+      "OFFICE_MACRO",
+    ],
+    [
+      TYPES,
+      `<Types><Override PartName="/a Type='" ContentType="application/vnd.ms-office.vbaProject"/></Types>`,
+      "OFFICE_MACRO",
+    ],
+    [
+      TYPES,
+      `<Types><Override ContentType="text/xml</Types>`,
+      "PART_LIST_UNREADABLE",
+    ],
     [RELS, relates(`${REL}/oleObject`), "EMBEDDED_OBJECT"],
     [RELS, relates(`${REL}/control`), "EMBEDDED_OBJECT"],
     [
@@ -691,6 +706,12 @@ describe("what a document's own part lists declare", () => {
         false,
       ),
     ).resolves.toMatchObject({ problem: "PART_LIST_UNREADABLE" });
+  });
+
+  it("ignores what a comment only mentions", async () => {
+    await expect(
+      document(TYPES, `<!-- ContentType="vbaProject" -->${types("text/xml")}`),
+    ).resolves.toMatchObject({ ok: true });
   });
 
   it("passes a clean document, a chart's workbook and form controls included", async () => {
