@@ -16,6 +16,7 @@ import { CallingState } from "@stream-io/video-client";
 import { describeCallingState } from "../../lib/stream/connection-state";
 import {
   applyIncomingVideoSetting,
+  defaultIncomingVideo,
   incomingVideoSettingToResolution,
   resolveIncomingVideoSetting,
 } from "../../lib/stream/incoming-video";
@@ -125,6 +126,20 @@ describe("incoming video quality maps to what the SFU is asked for", () => {
     ).toBeLessThan(
       call.setPreferredIncomingVideoResolution.mock.invocationCallOrder[0],
     );
+  });
+
+  it("fits a group's cameras to their tiles and starts a 1:1 at 480p", () => {
+    const group = makeCall();
+    applyIncomingVideoSetting(asCall(group), defaultIncomingVideo(true));
+    expect(group.setIncomingVideoEnabled).toHaveBeenCalledWith(true);
+    expect(group.setPreferredIncomingVideoResolution).not.toHaveBeenCalled();
+
+    const pair = makeCall();
+    applyIncomingVideoSetting(asCall(pair), defaultIncomingVideo(false));
+    expect(pair.setPreferredIncomingVideoResolution).toHaveBeenCalledWith({
+      width: 640,
+      height: 480,
+    });
   });
 
   it("reads the call's own state back into the menu selection", () => {
