@@ -30,6 +30,7 @@ Start with the system overview in [docs/start-here/06-chat-and-video-system-hld.
 | [Setup and configuration](./02-setup-configuration.md)                               | Environment variables, control-plane settings and the call type    |
 | [Chat and video architecture](./00-overview/01-architecture.md)                      | The parts, who owns which fact, and the rules that always hold     |
 | [Chat, video and recording routes](./00-overview/02-routes.md)                       | Every chat, video and recording route, with who may call it        |
+| [Rules at a glance](./00-overview/03-rules-at-a-glance.md)                           | Every rule, its number, and who can change it                      |
 | [Channels and membership](./10-chat/01-channels-and-membership.md)                   | Which chats exist, who is in them, and who may open one            |
 | [Channel lifecycle](./10-chat/02-channel-lifecycle.md)                               | How a change reaches a chat, and when it freezes or is deleted     |
 | [Access revocation](./10-chat/03-access-revocation.md)                               | How chat and call access is taken away                             |

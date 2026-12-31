@@ -3,7 +3,7 @@ title: Video rooms and calls
 type: explanation
 audience: engineers who change how a video room is made, who owns it or what a person may do in it
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-31
 ---
 
 # Video rooms and calls
@@ -199,17 +199,36 @@ Stream gives a call's creator powers over it, so no person is one. `system-video
 
 ## Video, screen share and recording quality
 
-Quality is one platform row, `PlatformVideoConfig` (`id = "singleton"`), that an admin edits on the back-office Video quality page (`videoConfig.manage`, `PATCH /api/admin/video-config`, with a reason). Each change writes one `OpsActionLog` row with the values before and after. A missing or unreadable row means the defaults, so a room is never refused over quality.
+Camera and recording quality are one platform row, `PlatformVideoConfig` (`id = "singleton"`), that an admin edits on the back-office Video quality page (`videoConfig.manage`, `PATCH /api/admin/video-config`, with a reason). Each change writes one `OpsActionLog` row with the values before and after. A missing or unreadable row means the defaults, so a room is never refused over quality.
 
-| Setting      | Choices                 | Default | Stream field                                       |
-| ------------ | ----------------------- | ------- | -------------------------------------------------- |
-| Call video   | `480p`, `720p`, `1080p` | 720p    | `video.target_resolution`                          |
-| Screen share | `720p`, `1080p`         | 1080p   | `screensharing.target_resolution`                  |
-| Recording    | `720p`, `1080p`         | 720p    | `recording.quality`, sent with `mode: "available"` |
+The shared screen is the plan's own choice, `screenShare` on each of the four plan types.
 
-The column type is the Postgres enum `VideoResolution`, so no other value can be stored. `lib/stream/video-quality.ts` holds the choices and `buildCallSettingsOverride` applies them. A change reaches calls created, reopened or extended afterwards. An existing call keeps its settings until then. Stream accepts recording up to 1440p; the page offers no 4K or 1440p.
+| What         | Set on   | Choices                          | Default | Stream field                                       |
+| ------------ | -------- | -------------------------------- | ------- | -------------------------------------------------- |
+| Camera       | platform | `480p`, `720p`, `1080p`          | 720p    | `video.target_resolution`                          |
+| Recording    | platform | `720p`, `1080p`                  | 720p    | `recording.quality`, sent with `mode: "available"` |
+| Screen share | the plan | `NONE`, `P720`, `P1080`, `P1440` | `P720`  | `screensharing.target_resolution` and `enabled`    |
 
-### Why quality is a platform setting
+`lib/stream/video-quality.ts` holds the choices and `buildCallSettingsOverride` applies them. A change reaches calls created, reopened or extended afterwards. An existing call keeps its settings until then. 4K is not offered anywhere.
+
+- **`NONE`** turns `screensharing` off, access requests included. The Share button is hidden for everyone, hosts too, on the bar and under More. Someone who is sharing when an extension turns it off still sees **Stop sharing**.
+- **An extra session** takes the choice of its class or mentorship (`withParentPlan`, `planScreenShareOf`). A booking with no plan gets 720p.
+- **A trial** has a 480p camera, no screen sharing and recording `disabled`, whatever its plan says. The recording routes refuse it too (`isRecordingEnabledForAppointment`).
+- **The plan form** does not offer the choice yet, so every plan has `P720` **(planned)**.
+- **`PlatformVideoConfig.screenshareTargetResolution`** is an unused column from the platform-wide setting. Nothing reads or writes it.
+
+### What each person receives
+
+The settings above limit what is sent. What a person receives is decided in their own browser (`lib/stream/incoming-video.ts`), and that is what Stream bills.
+
+| Room             | Starts at | What the SDK asks Stream for                                     |
+| ---------------- | --------- | ---------------------------------------------------------------- |
+| webinar or class | Auto      | each camera at the size of its tile, again when the tile changes |
+| 1:1              | 480p      | 480p for the one camera, however large the tile                  |
+
+A fixed choice replaces the tile size for **every** camera, so a class held at 720p would send each small tile at full size. A shared screen ignores the choice and is always asked for at the size it is shown. Anyone can change theirs under More, Video you receive.
+
+### Why camera and recording quality are platform settings
 
 **Enforced by** the row above and the back-office surface.
 
@@ -223,15 +242,29 @@ Quality is the largest per-minute cost and changes with the plan and with what c
 
 **Example.** An admin raises recording to 1080p at 14:00 IST. A room made at 15:00 records in 1080p; one made at 13:00 keeps 720p. Costs are on [costs and limits](../40-platform/05-costs-and-limits.md#quality-and-money).
 
+### Why screen sharing is the plan's choice
+
+**Decided** December 2026. **Enforced by** the `screenShare` column and `buildCallSettingsOverride`.
+
+A shared screen adds more pixels than any camera, so it decides what a session costs ([costs](../40-platform/05-costs-and-limits.md#how-video-is-billed)), and only the host knows whether they will share code, slides or nothing.
+
+| Considered                                      | Why not                                                      |
+| ----------------------------------------------- | ------------------------------------------------------------ |
+| Keep the platform setting beside the plan's     | Two answers to one question                                  |
+| Hide the host's camera while a screen is shared | Seeing the host is part of what was bought                   |
+| Offer 480p sharing                              | Slide text and code are hard to read                         |
+| Offer 4K sharing                                | A 4K screen with a camera passes Stream's top published tier |
+
 ## Where in code
 
 - `actions/stream/meetings/meeting.action.ts`, `lib/meeting.ts`
 - `lib/meetings/call-provisioning.ts`, `call-roles.ts`, `room-ready.ts`, `room-type.ts`, `seat-call-members.ts`, `duration-cap.ts`, `occurrence-meeting.ts`
-- `lib/stream/call-cid.ts`, `system-video-user.ts`, `system-users.ts`, `control-plane-contract.ts`, `video-config.ts`, `video-quality.ts`
+- `lib/stream/call-cid.ts`, `system-video-user.ts`, `system-users.ts`, `control-plane-contract.ts`, `video-config.ts`, `video-quality.ts`, `incoming-video.ts`
 - `lib/events/capacity.ts`
 
 ## Deprecated & Superseded Approaches
 
 - A browser creating the call with `getOrCreate`, or one call for each booking or expert.
 - Calls created by their expert, powers from Stream's creator grants, and learners muted by a per-user revoke. Delete any code that reads a call's creator to decide who hosts.
+- One screen-share resolution for the whole platform, set by staff, and a fixed 720p for every camera received in a webinar or class.
 - A `slot-` call id prefix. The parser still reads it, and new rooms use `occurrence-`.

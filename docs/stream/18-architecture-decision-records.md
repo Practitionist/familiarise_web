@@ -275,6 +275,7 @@ The values are strings guarded by a CHECK, and `lib/stream/video-quality.ts` is 
 
 ### Consequences
 
+- Screen share is no longer part of this row: each plan now holds its own choice ([why](./20-video/01-rooms-and-calls.md#why-screen-sharing-is-the-plans-choice)).
 - 4K is not offered, and recording stops at 1080p in the UI although Stream accepts up to 1440p.
 - A change reaches calls created, reopened or extended after it; rooms already running keep their quality.
 - A 1:1 room now sends a full video block copied from the `default` call type, so changing the call type's camera defaults no longer affects 1:1 rooms.
