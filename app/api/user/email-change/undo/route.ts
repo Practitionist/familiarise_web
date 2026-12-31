@@ -29,7 +29,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     if (!parsed.success) {
       return badRequest(EMAIL_CHANGE_REFUSALS.UNDO_LINK_INVALID.error);
     }
-    return emailChangeAnswer(await undoEmailChange(parsed.data.token));
+    const answer = await undoEmailChange(parsed.data.token);
+    if (typeof answer === "string") return emailChangeAnswer(answer);
+    return emailChangeAnswer(null, answer ?? {});
   } catch (error) {
     return emailChangeFailed(error, "email-change-undo");
   }

@@ -78,6 +78,42 @@ export function unconfirmedNewsletterRetentionCutoff(now: Date): Date {
   );
 }
 
+const LEAD_CLOSED_MONTHS = 12;
+const LEAD_OPEN_MONTHS = 24;
+const INVITATION_RETENTION_DAYS = 90;
+
+function monthsBefore(now: Date, months: number): Date {
+  const cutoff = new Date(now);
+  cutoff.setUTCMonth(cutoff.getUTCMonth() - months);
+  return cutoff;
+}
+
+/** A closed lead accepts no further change, so its last write is when it was closed. */
+export function leadPruneWhere(now: Date): Prisma.LeadWhereInput {
+  return {
+    OR: [
+      {
+        status: { in: ["CLOSED_WON", "CLOSED_LOST"] },
+        updatedAt: { lt: monthsBefore(now, LEAD_CLOSED_MONTHS) },
+      },
+      {
+        status: { in: ["NEW", "CONTACTED", "QUALIFIED"] },
+        createdAt: { lt: monthsBefore(now, LEAD_OPEN_MONTHS) },
+      },
+    ],
+  };
+}
+
+/** A cancelled invitation stores no time of its own, so both count from the day the link would have ended. */
+export function invitationPruneWhere(now: Date): Prisma.InvitationWhereInput {
+  return {
+    status: { in: ["EXPIRED", "CANCELED"] },
+    expiresAt: {
+      lt: new Date(now.getTime() - INVITATION_RETENTION_DAYS * DAY_MS),
+    },
+  };
+}
+
 export const STRANDED_ERROR = "stranded (no heartbeat)";
 
 export interface MessagingRetentionPruneResult {
@@ -95,6 +131,8 @@ export interface SecondaryRetentionPruneResult {
   cookiePreferencesPruned: number;
   unconfirmedNewsletterPruned: number;
   meetingPresencePruned: number;
+  leadsPruned: number;
+  invitationsPruned: number;
   streamRevocationRetriesPruned: number;
   hasMore: boolean;
 }
@@ -319,7 +357,7 @@ async function pruneMessagingRetentionPages(
   };
 }
 
-/** Export jobs, anonymous cookie choices, unconfirmed sign-ups, meeting presence and settled revocation rows; one bounded page each. */
+/** Export jobs, anonymous cookie choices, unconfirmed sign-ups, meeting presence, leads, invitations and settled revocation rows; one bounded page each. */
 async function pruneSecondaryRetentionPages(
   now: Date,
   limit: number,
@@ -424,15 +462,55 @@ async function pruneSecondaryRetentionPages(
         where: { ...settledRevocationWhere, id: { in: ids } },
       }),
   );
+  const leadWhere = leadPruneWhere(now);
+  const leads = await mutateRetentionPage(
+    limit,
+    deadline,
+    (take) =>
+      prisma.lead.findMany({
+        where: leadWhere,
+        select: { id: true },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (ids) =>
+      prisma.lead.deleteMany({
+        where: { AND: [leadWhere, { id: { in: ids } }] },
+      }),
+  );
+  const invitationWhere = invitationPruneWhere(now);
+  const invitations = await mutateRetentionPage(
+    limit,
+    deadline,
+    (take) =>
+      prisma.invitation.findMany({
+        where: invitationWhere,
+        select: { id: true },
+        orderBy: [{ expiresAt: "asc" }, { id: "asc" }],
+        take,
+      }),
+    (ids) =>
+      prisma.invitation.deleteMany({
+        where: { ...invitationWhere, id: { in: ids } },
+      }),
+  );
   return {
+    leadsPruned: leads.count,
+    invitationsPruned: invitations.count,
     dataExportJobsPruned: exportJobs.count,
     cookiePreferencesPruned: cookies.count,
     unconfirmedNewsletterPruned: unconfirmed.count,
     meetingPresencePruned: presence.count,
     streamRevocationRetriesPruned: revocations.count,
-    hasMore: [exportJobs, cookies, unconfirmed, presence, revocations].some(
-      (p) => p.hasMore,
-    ),
+    hasMore: [
+      exportJobs,
+      cookies,
+      unconfirmed,
+      presence,
+      revocations,
+      leads,
+      invitations,
+    ].some((p) => p.hasMore),
   };
 }
 

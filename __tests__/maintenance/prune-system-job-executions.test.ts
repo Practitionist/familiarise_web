@@ -59,6 +59,8 @@ vi.mock("../../lib/prisma", () => ({
         "cookiePreference",
         "newsletterMailingListMember",
         "meetingPresence",
+        "lead",
+        "invitation",
         "streamRevocationOutbox",
       ].map((model) => [
         model,

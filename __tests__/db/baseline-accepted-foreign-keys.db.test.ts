@@ -11,7 +11,7 @@ import {
   isUniqueViolation,
 } from "../../lib/db/pg-errors";
 import { mintInvoiceRefundCreditNote } from "../../lib/payments/operations/refund";
-import { unverifiedUserPurgeWhere } from "../../lib/auth/purge-unverified-users";
+import { unverifiedUserPurgeWhere } from "../../lib/auth/unfinished-account-rules";
 import { fkInsert } from "./fk-insert-harness";
 import { inRolledBackTransaction } from "./rollback-harness";
 
