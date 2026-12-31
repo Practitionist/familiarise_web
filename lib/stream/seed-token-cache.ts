@@ -11,9 +11,9 @@ export interface SeededTokenCache {
 /**
  * Turn the tokens the page arrived with into cache entries for `userId`, or
  * `null` when they belong to someone else or the cache window has passed (a
- * tab restored hours later). Only the types that were minted are seeded, so
- * `enableChat`/`enableVideo` keep their meaning. Pure, so it is pinned without
- * React. #1124 / FAMILIARISE_WEB-4A
+ * tab restored hours later). Only the types that were minted are seeded, so a
+ * page minted for video alone asks for its chat token when chat opens. Pure, so
+ * it is pinned without React.
  */
 export function seedFromInitialTokens(
   initial: StreamInitialTokens | null | undefined,

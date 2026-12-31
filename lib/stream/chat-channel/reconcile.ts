@@ -56,7 +56,7 @@ import {
   planTeamSeed,
   type ChatChannelSeed,
 } from "./marks";
-import { DM_READ_ONLY_AFTER_DAYS, purgeBlockedUntil, retryAt } from "./rules";
+import { EVENT_SLOW_MODE, purgeBlockedUntil, retryAt } from "./rules";
 import { OPENABLE_EVENT_STATUSES } from "@/lib/stream/dm-eligibility-statuses";
 
 const RECONCILE_CHAT_CHANNELS_JOB = "reconcile-chat-channels";
@@ -387,8 +387,9 @@ async function createStreamChannel(
       ...(state.organizationId
         ? { organization_id: state.organizationId }
         : {}),
-      ...(state.channelType === "team" && roster.length >= 100
-        ? { cooldown: 3 }
+      ...(state.channelType === "team" &&
+      roster.length >= EVENT_SLOW_MODE.fromMembers
+        ? { cooldown: EVENT_SLOW_MODE.seconds }
         : {}),
     } as Record<string, unknown>,
   );
@@ -470,9 +471,9 @@ async function applyMembers(
   ctx.result.membersRemoved += plan.remove.length;
 }
 
-const dormancyNotice = () =>
-  `This conversation has been archived after ${DM_READ_ONLY_AFTER_DAYS} days without a session. ` +
-  "The history stays available, and booking again reopens it.";
+const DORMANCY_NOTICE =
+  "This conversation is now read-only because it has been a while since your last session. " +
+  "You can still read it, and booking together again reopens it.";
 
 async function applyFrozen(
   row: ChatChannelRecord,
@@ -488,7 +489,7 @@ async function applyFrozen(
   ctx.freezeWritesLeft--;
   if (frozen === "DORMANT" && row.kind === "DIRECT" && !isFrozen) {
     // Before the freeze: Stream accepts a send into a read-only channel and stores nothing.
-    await sendSystemMessage(row.streamChannelId, dormancyNotice(), {
+    await sendSystemMessage(row.streamChannelId, DORMANCY_NOTICE, {
       event: "chat_frozen_dormant",
     });
   }

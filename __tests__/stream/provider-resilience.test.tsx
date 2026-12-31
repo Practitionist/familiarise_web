@@ -2,6 +2,7 @@
  * StreamProviderImpl keeps the chat surface up through reconnects: a recovered
  * connect clears the failure, a dropped socket is a grace window rather than an
  * instant disconnect, and overlapping connects never downgrade a live client.
+ * Chat connects only once a chat surface has mounted; video does not wait for it.
  */
 import {
   afterEach,
@@ -14,6 +15,7 @@ import {
   type Mock,
 } from "vitest";
 import { act, render } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Handler = (event: { type: string; online?: boolean }) => void;
 
@@ -103,6 +105,10 @@ vi.mock("../../lib/user", () => ({ mapRoleToStream: () => "user" }));
 vi.mock("../../components/stream/StreamInitialTokens", () => ({
   useStreamInitialTokens: () => null,
 }));
+vi.mock("../../components/chat/ChatLayout", () => ({ ChatLayout: () => null }));
+vi.mock("../../components/chat/ChatContainer", () => ({
+  ChatContainer: () => null,
+}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/stream-logger", () => ({
   streamLogger: {
@@ -115,6 +121,7 @@ vi.mock("../../lib/stream-logger", () => ({
 
 import {
   getStreamConnectionSnapshot,
+  requestStreamChat,
   resetStreamConnection,
 } from "@/lib/stream/connection-store";
 import {
@@ -122,6 +129,8 @@ import {
   setGlobalChatClient,
   setGlobalVideoClient,
 } from "@/lib/stream/disconnect";
+import { AppointmentChatSheet } from "@/components/appointments/detail/AppointmentChatSheet";
+import { ChatSurface } from "@/components/chat/ChatSurface";
 
 type ProviderModule = typeof import("@/providers/StreamProviderImpl");
 let Provider: ProviderModule["default"];
@@ -145,6 +154,7 @@ beforeEach(() => {
   setGlobalVideoClient(null);
   setCurrentStreamUserId(null);
   resetStreamConnection();
+  requestStreamChat();
 });
 
 afterEach(() => {
@@ -200,7 +210,7 @@ describe("a consent refusal on a chat-only mount", () => {
     upsertUserToStream.mockResolvedValueOnce({ refused: "consent" });
     mockUserData.current = { userDetails: { ...USER, id: "u-consent" } };
 
-    render(<Provider userId="u-consent" enableChat enableVideo={false} />);
+    render(<Provider userId="u-consent" enableVideo={false} />);
     await advance(10);
     await advance(5_000);
 
@@ -274,6 +284,89 @@ describe("overlapping connects", () => {
     await settleVideoConnects();
 
     expect(getStreamConnectionSnapshot().clients?.chat).toBe(mockChat);
+    expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
+    expect(mockVideoCtor).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("chat on demand", () => {
+  beforeEach(() => {
+    resetStreamConnection();
+    succeedChatConnect();
+  });
+
+  async function pageWithoutChat() {
+    const view = render(<Provider userId="u1" />);
+    await advance(10);
+    await settleVideoConnects();
+    await advance(10_000);
+    return view;
+  }
+
+  it("connects video and never chat on a page with no chat surface", async () => {
+    await pageWithoutChat();
+
+    const { videoConnected, chatConnected } = getStreamConnectionSnapshot();
+    expect(videoConnected).toBe(true);
+    expect(chatConnected).toBe(false);
+    expect(mockChat.connectUser).not.toHaveBeenCalled();
+  });
+
+  it("connects chat when a surface mounts, and leaves the live video client alone", async () => {
+    const view = await pageWithoutChat();
+    const video = getStreamConnectionSnapshot().clients?.video;
+
+    view.rerender(
+      <>
+        <Provider userId="u1" />
+        <ChatSurface />
+      </>,
+    );
+    await advance(10);
+
+    expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
+    expect(getStreamConnectionSnapshot().chatConnected).toBe(true);
+    expect(getStreamConnectionSnapshot().clients?.video).toBe(video);
+    expect(video?.disconnectUser).not.toHaveBeenCalled();
+    expect(mockVideoCtor).toHaveBeenCalledTimes(1);
+  });
+
+  it("connects chat from the appointment's chat sheet", async () => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <Provider userId="u1" />
+        <AppointmentChatSheet
+          target={{
+            title: "Chat with Liam",
+            messagesHref: "/messages",
+            kind: "dm",
+            counterpartyUserId: "liam",
+            appointmentId: "apt-1",
+          }}
+          onClose={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    await advance(10);
+    await settleVideoConnects();
+
+    expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens no socket again when sign-out clears the request", async () => {
+    requestStreamChat();
+    await pageWithoutChat();
+    expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
+
+    mockChat.userID = undefined;
+    mockChat.wsConnection = null;
+    setGlobalChatClient(null);
+    setGlobalVideoClient(null);
+    setCurrentStreamUserId(null);
+    act(() => resetStreamConnection());
+    await advance(10_000);
+
+    expect(getStreamConnectionSnapshot().chatWanted).toBe(false);
     expect(mockChat.connectUser).toHaveBeenCalledTimes(1);
     expect(mockVideoCtor).toHaveBeenCalledTimes(1);
   });

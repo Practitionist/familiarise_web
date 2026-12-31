@@ -6,6 +6,9 @@ import type { LucideIcon } from "lucide-react";
  * assert every href resolves to a real page instead of regex-scanning layouts.
  */
 
+/** A count, or `"dot"` when only "something is waiting" is known. */
+export type NavBadge = number | "dot" | undefined;
+
 export interface NavItem {
   name: string;
   icon: LucideIcon;

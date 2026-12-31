@@ -19,6 +19,7 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet";
 import {
+  NavBadgeDot,
   SidebarNavGroups,
   formatNavBadge,
   type CollapsibleSidebarGroup,
@@ -133,6 +134,9 @@ export function MobileNav({
                       : "text-zinc-400 dark:text-zinc-500",
                   )}
                 />
+                {item.badge === "dot" && (
+                  <NavBadgeDot className="absolute -right-1 -top-0.5" />
+                )}
                 {badge && (
                   <span className="absolute -right-2.5 -top-1.5 min-w-[16px] rounded-full bg-red-700 px-1 text-center text-[9px] font-semibold leading-4 text-white">
                     {badge}

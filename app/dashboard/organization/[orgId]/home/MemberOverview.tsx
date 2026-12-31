@@ -182,7 +182,7 @@ function NextBlock({
   );
   // Join needs a connected video client, so it connects only when offered.
   return joinable ? (
-    <StreamProvider userId={viewerId} enableChat={false} enableVideo={true}>
+    <StreamProvider userId={viewerId} enableVideo={true}>
       {block}
     </StreamProvider>
   ) : (
