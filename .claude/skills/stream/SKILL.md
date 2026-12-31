@@ -23,7 +23,7 @@ mcp__streamio__app_get_rate_limits   {}
 
 ## 2. Architecture Map (`Where Things Live`)
 
-Every rule with its number and who can change it: `docs/stream/00-overview/03-rules-at-a-glance.md`. Change a number and its row together; `__tests__/stream/video-rules-at-a-glance.test.ts` compares them.
+Every rule and its number: `docs/stream/00-overview/03-rules-at-a-glance.md`. Change a number and its row together.
 
 | Subsystem / Concern                    | Primary Files                                                                                                                                                                                                                                                                                                                                                                                                        |
 | -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -146,9 +146,10 @@ Every rule with its number and who can change it: `docs/stream/00-overview/03-ru
    - There is no `MeetingAttendance` table and no `MeetingPresence.closedByEnd` column: attendance is Stream's settled record in `MeetingPresence`.
    - Supports persistent questions (`qa_<uuid>`), upvoting, host answers, lower-third stage banners (`custom.activeStageBanner`), and `<ReactionsButton />`.
    - **What a person sees follows their own capabilities.** A lobby whose capabilities lack `send-audio` opens no microphone and tests none; a stage grant that arrives in the room switches the microphone off and says so, because a device left on before the grant publishes nothing. Below 640 px the speaker layout's participants bar sits under the speaker (`CallLayout`).
-7. **Video Quality: Platform Row for Camera and Recording (`PlatformVideoConfig` — `ADR-08`), Plan for the Shared Screen**:
-   - Camera and recording quality come from the `id = "singleton"` row via `getPlatformVideoConfig(db)` (both 720p when absent, no cache, no env var); the shared screen comes from the plan's `screenShare` (`NONE`, `P720`, `P1080`, `P1440`) through `planScreenShareOf`, passed an appointment that went through `withParentPlan`. A trial is always a 480p camera, no sharing, recording `disabled`. All are applied only by `buildCallSettingsOverride` for 1:1 and 1:N rooms at provisioning, reopen, extension and presenter-role sync. A `settings_override` block replaces the call type's block, so send every switch the block needs (`screensharing.enabled` and `access_request_enabled`); joining or preparing an existing room rewrites no setting. Never hard-code a `target_resolution` elsewhere; the keys, Stream mapping and cost hints live in `lib/stream/video-quality.ts`. Never set a fixed incoming resolution on a group room: it replaces the tile size of every camera (`defaultIncomingVideo`).
-   - An admin edits the row at `PATCH /api/admin/video-config` (`videoConfig.manage`, reason required, `OpsActionLog` row). A per-call `recording` override must carry `mode`; a 1:1 `video` override must be the complete block.
+7. **Video Quality (`ADR-08`)**:
+   - Camera and recording quality come from the `PlatformVideoConfig` row (`getPlatformVideoConfig`, both 720p when absent); the shared screen from the plan's `screenShare` (`planScreenShareOf`, after `withParentPlan`). A trial is always a 480p camera, no sharing, recording `disabled`. Only `buildCallSettingsOverride` applies them, at provisioning, reopen and extension. A `settings_override` block replaces the call type's block, so send every switch it needs (a `recording` one needs `mode`).
+   - Never hard-code a `target_resolution`; use `lib/stream/video-quality.ts`. Never set a fixed incoming resolution on a group room: it replaces every camera's tile size (`defaultIncomingVideo`).
+   - An admin edits the row at `PATCH /api/admin/video-config` (`videoConfig.manage`, reason required, `OpsActionLog` row).
 
 ---
 
