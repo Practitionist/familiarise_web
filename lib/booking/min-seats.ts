@@ -34,7 +34,7 @@ const LEARNER_SEAT = {
 } satisfies Prisma.AppointmentParticipantWhereInput;
 
 /** Unsettled events whose first session is close and has not started. */
-const dueAppointments = (now: Date) =>
+export const minSeatsDueWhere = (now: Date) =>
   ({
     deletedAt: null,
     occurrences: {
@@ -211,20 +211,6 @@ async function askHost(tx: Tx, event: MinSeatsEvent): Promise<boolean> {
   return true;
 }
 
-/** Any unsettled event close enough to need a look; the job is idle without one. */
-export async function hasMinSeatsWork(
-  db: Pick<PrismaLike, "appointment">,
-  now: Date,
-  outOfTime: () => boolean,
-): Promise<boolean> {
-  if (outOfTime()) return true;
-  const row = await db.appointment.findFirst({
-    where: dueAppointments(now),
-    select: { id: true },
-  });
-  return row !== null;
-}
-
 export interface MinSeatsRun {
   confirmed: number;
   asked: number;
@@ -243,7 +229,7 @@ export async function settleMinSeats(args: {
 }): Promise<MinSeatsRun> {
   const { db, now, inTx, cancel, pastDeadline } = args;
   const rows = await db.appointment.findMany({
-    where: dueAppointments(now),
+    where: minSeatsDueWhere(now),
     select: SELECT,
     orderBy: { id: "asc" },
     take: EVENTS_PER_RUN,

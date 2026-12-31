@@ -124,7 +124,7 @@ const plansOf = (org: SeededOrg) =>
 const KEPT = {
   title: CONTENT.title,
   subtitle: CONTENT.subtitle,
-  pricePaise: 50_000,
+  pricePaise: 200_000,
   prerequisites: CONTENT.prerequisites,
   learningOutcomes: CONTENT.learningOutcomes,
   targetAudience: CONTENT.targetAudience,

@@ -2312,7 +2312,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
     },
     idle: {
       hasWork: async (db, now, outOfTime) => {
-        const { hasMinSeatsWork } = await import("@/lib/booking/min-seats");
+        const { hasMinSeatsWork } = await import("@/lib/booking/min-seats-job");
         return hasMinSeatsWork(db, now, outOfTime);
       },
     },

@@ -77,6 +77,8 @@ const base = prisma as unknown as Record<string, Record<string, Mock>>;
 
 const PLAN = {
   id: "plan-1",
+  pricePaise: 100_000,
+  screenShare: "P720",
   expertProfileId: "cp-1",
   expertProfile: { id: "cp-1", userId: "user-1" },
   durationInHours: 1,

@@ -73,7 +73,8 @@ export async function assertScreenShareNotLowered(
   change: { stored: PlanScreenShare; edited: PlanScreenShare },
   now = new Date(),
 ): Promise<void> {
-  if (RANK[change.edited] >= RANK[change.stored]) return;
+  const { stored, edited } = change;
+  if (edited === stored || RANK[edited] > RANK[stored]) return;
   const buyer = await db.appointment.findFirst({
     where: buyersAhead(plan.kind, plan.id, now),
     select: { id: true },

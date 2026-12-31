@@ -33,6 +33,8 @@ const EXEMPT: Record<string, string> = {
     "Only moves the remedy's due date forward; the refund runs in the settle job, which DEGRADED and OFFLINE hold.",
   "POST /api/admin/sessions/[occurrenceId]/attendance":
     "Re-reads Stream attendance and returns a verdict; stamps no outcome and starts no refund.",
+  "POST /api/appointments/[appointmentId]/run-anyway":
+    "Confirms an event so it is not cancelled for low numbers; moves no money, and the cancel it prevents is held in maintenance.",
   "POST /api/dev/mock-webhook":
     "Answers only when NODE_ENV is development; production refuses it.",
   "POST /api/admin/organizations/[orgId]/verify":

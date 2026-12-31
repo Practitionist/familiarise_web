@@ -66,7 +66,7 @@ const PLAN = {
   title: "Career mentorship",
   description: "Twelve weeks of weekly calls on your next career move.",
   durationInMonths: 3,
-  pricePaise: 500_000,
+  pricePaise: 1_000_000,
   priceCurrency: "INR",
   sessionsPerWeek: 1,
   language: "English",

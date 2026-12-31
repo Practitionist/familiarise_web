@@ -4,6 +4,7 @@ import { z } from "zod";
 import { assertMoneyDoorsOpen } from "@/lib/backoffice/maintenance-gate";
 import { grantTooFewSeatsCancel } from "@/lib/booking/platform-cancel";
 import {
+  minSeatsDueWhere,
   settleMinSeats,
   type MinSeatsEvent,
   type MinSeatsRun,
@@ -11,7 +12,7 @@ import {
 import { TOO_FEW_SEATS_REASON } from "@/lib/booking/min-seats-rules";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
-import prisma from "@/lib/prisma";
+import prisma, { type PrismaLike } from "@/lib/prisma";
 
 const refusalSchema = z.object({
   error: z.string().optional(),
@@ -45,6 +46,20 @@ async function cancelForTooFewSeats(event: MinSeatsEvent): Promise<boolean> {
   throw new Error(
     `cancel answered ${response.status} ${code ?? ""} ${body.success ? (body.data.error ?? "") : ""}`.trim(),
   );
+}
+
+/** Any unsettled event close enough to need a look; the job is idle without one. */
+export async function hasMinSeatsWork(
+  db: Pick<PrismaLike, "appointment">,
+  now: Date,
+  outOfTime: () => boolean,
+): Promise<boolean> {
+  if (outOfTime()) return true;
+  const row = await db.appointment.findFirst({
+    where: minSeatsDueWhere(now),
+    select: { id: true },
+  });
+  return row !== null;
 }
 
 /** Fail-closed: the cancel owes refunds, so two runs never overlap. */
