@@ -439,6 +439,30 @@ describe("an address that already has a password account", () => {
     );
   });
 
+  it("is told once that it joined", async () => {
+    const { domain, providerId } = await sso.organisation();
+    const { email } = sso.identify(`asha@${domain}`);
+    const userId = await accountAt(email);
+
+    await sso.signIn(providerId);
+    await sso.signIn(providerId);
+
+    expect(
+      await prisma.emailOutbox.count({
+        where: { emailType: "ORG_WELCOME", recipient: email },
+      }),
+    ).toBe(1);
+    const bells = await prisma.notificationOutbox.findMany({
+      where: { recipients: { has: userId } },
+      select: { payload: true },
+    });
+    expect(
+      bells.filter((bell) =>
+        JSON.stringify(bell.payload).includes("ORGANIZATION_JOINED"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("is refused while that account's address was never confirmed", async () => {
     const { domain, providerId } = await sso.organisation();
     const { email } = sso.identify(`asha@${domain}`);

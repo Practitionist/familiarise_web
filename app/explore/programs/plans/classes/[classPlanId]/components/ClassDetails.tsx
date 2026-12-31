@@ -130,9 +130,6 @@ export function ClassDetails({
     ...(plan.language ? [{ label: "Language", value: plan.language }] : []),
     { label: "Format", value: "Live online" },
     ...(lateJoin ? [{ label: "Late joining", value: "Allowed" }] : []),
-    ...(plan.certificateProvided
-      ? [{ label: "Certificate", value: "On completion" }]
-      : []),
     ...(plan.recordingEnabled
       ? [{ label: "Recording", value: "Up to the host" }]
       : []),
