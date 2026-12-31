@@ -62,9 +62,7 @@ export function referralCheckText(check: ReferralCodeCheck): string {
     case "checking":
       return "Checking the code…";
     case "valid":
-      return check.referrerName
-        ? `Referred by ${check.referrerName} — you'll get a welcome bonus after your first booking.`
-        : "Valid code — you'll get a welcome bonus after your first booking.";
+      return `${check.referrerName ? `Referred by ${check.referrerName}.` : "Valid code."} A welcome discount comes off your first eligible booking. Checkout shows the amount before you pay.`;
     case "invalid":
       return "We don't recognise this code. You can still sign up without it.";
     default:
