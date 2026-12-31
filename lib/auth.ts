@@ -81,6 +81,7 @@ import { stripSessionToken } from "@/lib/auth/strip-session-token";
 import { notifySecurityEvents } from "@/lib/auth/security-event-hook";
 import { revokeSessionById } from "@/lib/auth/session-revoke";
 import {
+  answerEndedSignIn,
   endSessionsAfterNewPassword,
   endSessionsWithinRequest,
   noteSignInStart,
@@ -248,6 +249,7 @@ export const auth = betterAuth({
       await assertOperatorMayRegisterPasskey(ctx);
     }),
     after: createAuthMiddleware(async (ctx) => {
+      await answerEndedSignIn(ctx);
       await refusePasskeyOfEndedSession(ctx);
       await notifySecurityEvents(ctx);
       return stripSessionToken(ctx);
@@ -547,7 +549,7 @@ export const auth = betterAuth({
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
-          await refuseEndedSignIn(session, ctx);
+          await refuseEndedSignIn(session);
           await recordSignIn(session.userId);
         },
       },

@@ -3,6 +3,7 @@
  * all sessions of the person are ended: the sign-in has checked its credential
  * and is held just before it writes, so what it writes comes too late.
  */
+import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcrypt";
 import {
@@ -20,10 +21,12 @@ const meanwhile = vi.hoisted(() => ({
   session: null as (() => Promise<unknown>) | null,
   link: null as (() => Promise<unknown>) | null,
 }));
+const outside = AsyncResource.bind((run: () => Promise<unknown>) => run());
 async function once(step: "session" | "link") {
   const run = meanwhile[step];
   meanwhile[step] = null;
-  await run?.();
+  // In a request of its own: the library would otherwise count it as part of the sign-in's.
+  if (run) await outside(run);
 }
 vi.mock("../../lib/sso/enforce-session", async () => {
   const actual = await vi.importActual<

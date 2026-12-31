@@ -2,6 +2,8 @@
 import { randomBytes } from "node:crypto";
 import { defineRequestState, hasRequestState } from "@better-auth/core/context";
 import { APIError } from "better-auth/api";
+import { deleteSessionCookie } from "better-auth/cookies";
+import type { AuthHookContext } from "@/lib/auth/security-event-hook";
 import {
   stampSessionEnds,
   type EndedSessions,
@@ -13,14 +15,18 @@ import {
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 
-/** What had committed when the request began, and the revocations the request itself made. */
 interface SignInStart {
+  /** What had committed when the request began. */
   snapshot: string | null;
+  /** The revocations the request itself made. */
   own: string[];
+  /** Something it wrote came too late and was removed. */
+  refused: boolean;
 }
 const start = defineRequestState<SignInStart>(() => ({
   snapshot: null,
   own: [],
+  refused: false,
 }));
 
 /** Reads a session on every page and writes none, so it needs no start. */
@@ -31,7 +37,7 @@ export async function noteSignInStart(path: string | undefined): Promise<void> {
   if (READ_ONLY_PATHS.has(path ?? "") || (await start.get()).snapshot) return;
   const [{ snapshot }] = await prisma.$queryRaw<{ snapshot: string }[]>`
     SELECT pg_current_snapshot()::text AS snapshot`;
-  await start.set({ snapshot, own: [] });
+  await start.set({ snapshot, own: [], refused: false });
 }
 
 /**
@@ -76,18 +82,14 @@ async function stillValidOrRefuse(userId: string): Promise<boolean> {
 }
 
 /** Right after a session is written: ends it when the person's sessions were ended since the request began. */
-export async function refuseEndedSignIn(
-  session: { id: string; userId: string },
-  ctx: { path?: string; redirect: (url: string) => Error } | null,
-): Promise<void> {
+export async function refuseEndedSignIn(session: {
+  id: string;
+  userId: string;
+}): Promise<void> {
   if (await stillValidOrRefuse(session.userId)) return;
   const { ended } = await revokeSessionById(prisma, session.userId, session.id);
   await stampSessionEnds(ended);
-  // A provider's callback is a page load, so the person lands on the sign-in page.
-  if (ctx?.path?.includes("/callback/")) {
-    throw ctx.redirect(`/auth/signin?error=${SIGN_IN_ENDED}`);
-  }
-  throw signInEndedError();
+  throw await refused();
 }
 
 /** Right after a password or provider link is added: removes it for the same reason. */
@@ -99,6 +101,28 @@ export async function refuseEndedSignInLink(account: {
   await prisma.account.deleteMany({
     where: { id: account.id, userId: account.userId },
   });
+  throw await refused();
+}
+
+/** The library swallows what a hook throws after a first company sign-in, so the answer is settled in `answerEndedSignIn`. */
+async function refused(): Promise<APIError> {
+  if (await hasRequestState()) {
+    await start.set({ ...(await start.get()), refused: true });
+  }
+  return signInEndedError();
+}
+
+/**
+ * `hooks.after`: a request whose session or link was removed answers so, without a cookie. A provider's
+ * callback is a page load, so the person lands on the sign-in page.
+ */
+export async function answerEndedSignIn(ctx: AuthHookContext): Promise<void> {
+  if (!(await start.get()).refused) return;
+  ctx.context.setNewSession(null);
+  deleteSessionCookie(ctx);
+  if (ctx.path?.includes("/callback/")) {
+    throw ctx.redirect(`/auth/signin?error=${SIGN_IN_ENDED}`);
+  }
   throw signInEndedError();
 }
 
@@ -115,8 +139,8 @@ export async function endSessionsWithinRequest(
     const { ended } = await revokeAllUserSessions(tx, userId);
     const [{ id }] = await tx.$queryRaw<{ id: string }[]>`
       SELECT pg_current_xact_id()::text AS id`;
-    const { snapshot, own } = await start.get();
-    await start.set({ snapshot, own: [...own, id] });
+    const state = await start.get();
+    await start.set({ ...state, own: [...state.own, id] });
     return ended;
   });
 }
