@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireApiAuth } from "@/lib/auth-helpers";
 import { applyRateLimit, spamLimiter } from "@/lib/rate-limit";
+import { formatReportReference } from "@/lib/moderation/report-reference";
 import { reportDigitalProductSchema } from "@/schemas/digital-products";
 import { jsonError, parseBody } from "@/lib/digital-products/creator";
 
@@ -27,5 +28,13 @@ export async function POST(request: Request, { params }: RouteParams) {
     data: { productId, reporterId, reason: body.data.reason },
     select: { id: true },
   });
-  return NextResponse.json({ data: report }, { status: 201 });
+  return NextResponse.json(
+    {
+      data: {
+        id: report.id,
+        reportReference: formatReportReference(report.id),
+      },
+    },
+    { status: 201 },
+  );
 }
