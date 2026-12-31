@@ -69,14 +69,16 @@ const ACCOUNT = {
 } as const;
 
 /** The live account, its row locked: every change and undo of one account waits for the other. */
-async function lockAccount(tx: Tx, userId: string) {
+export async function lockAccount(tx: Tx, userId: string) {
   await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR UPDATE`;
   return tx.user.findFirst({
     where: { id: userId, erasedAt: null },
     select: ACCOUNT,
   });
 }
-type LockedAccount = NonNullable<Awaited<ReturnType<typeof lockAccount>>>;
+export type LockedAccount = NonNullable<
+  Awaited<ReturnType<typeof lockAccount>>
+>;
 
 type EmailModule = typeof import("@/lib/email");
 
@@ -184,7 +186,7 @@ async function takeCode(
   return tries + 1 >= MAX_TRIES ? "TOO_MANY_ATTEMPTS" : "INVALID_OTP";
 }
 
-interface Moved {
+export interface Moved {
   ended: EndedSessions[];
   notices: StagedNotificationBundle;
 }
@@ -193,7 +195,7 @@ interface Moved {
  * Gives the account `to`: ends every session and emailed code or link, and stages the notice to
  * the address it leaves and the one to its owner. An address another account holds fails the write.
  */
-async function moveAccount(
+export async function moveAccount(
   tx: Tx,
   account: LockedAccount,
   to: string,
@@ -239,7 +241,7 @@ async function changeAddress(
   });
   if (!before) return gone;
   const replaced = await prepareEmailReplacedNotice(before, {
-    undone,
+    kind: undone ? "undone" : "changed",
     occurredAt: new Date(),
   });
   let result: Moved | EmailChangeRefusal;

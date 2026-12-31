@@ -15,6 +15,7 @@ import { OperatorTime } from "@/lib/time/operator-time";
 
 import { PrivacyRequestPanel } from "./PrivacyRequestPanel";
 import { postDoor } from "./post-door";
+import { addressMovesSchema, CompanyAddressPanel } from "./CompanyAddressPanel";
 import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
 const sessionsSchema = z.object({
@@ -28,6 +29,7 @@ const sessionsSchema = z.object({
     }),
   ),
   companySignIn: companySignInSchema.nullable(),
+  addressMoves: addressMovesSchema,
 });
 
 /**
@@ -111,6 +113,15 @@ export function SignInsTab({
           name={name}
           company={company}
           onDone={() => queryClient.invalidateQueries({ queryKey })}
+        />
+      )}
+      {sessions.data && (
+        <CompanyAddressPanel
+          userId={userId}
+          name={name}
+          moves={sessions.data.addressMoves}
+          canMove={can("compliance.manage")}
+          onMoved={() => queryClient.invalidateQueries({ queryKey })}
         />
       )}
       {can("compliance.manage") && (

@@ -1,0 +1,44 @@
+import { z } from "zod";
+
+import { sendMoveCode } from "@/lib/auth/company-address-move";
+import {
+  assertFactsAndCall,
+  identityCheckShape,
+} from "@/lib/backoffice/identity-check";
+import { withOpsAction } from "@/lib/backoffice/ops-action-log";
+import { sendNotice } from "@/lib/compliance/erasure/notices";
+
+/**
+ * POST /api/admin/users/[userId]/company-address/code — mails a code to the new address of somebody
+ * who left an organisation. Never to the old one, which the organisation controls.
+ */
+export const POST = withOpsAction(
+  "compliance.manage",
+  "user.send-address-code",
+  {
+    email: z.string().trim().toLowerCase().email().max(320),
+    ...identityCheckShape,
+  },
+  {
+    mode: "tx",
+    run: async (tx, { params, body }) => {
+      const { kind, notice } = await sendMoveCode(
+        tx,
+        params.userId,
+        body.email,
+      );
+      return {
+        target: { kind: "User", id: params.userId },
+        after: { kind, facts: body.facts ?? [] },
+        response: { sent: true, kind },
+        afterCommit: () => sendNotice(notice),
+      };
+    },
+  },
+  {
+    stepUp: true,
+    strictBody: true,
+    precheck: async ({ body }) =>
+      assertFactsAndCall(body, "Check two facts and make a video call first."),
+  },
+);

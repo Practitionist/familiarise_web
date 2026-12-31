@@ -20,10 +20,10 @@ import {
 
 import { postDoor } from "./post-door";
 
-const FACTS = Object.entries(IDENTITY_FACTS) as [IdentityFact, string][];
+export const FACTS = Object.entries(IDENTITY_FACTS) as [IdentityFact, string][];
 const WHY = { label: "Why, without personal details" };
 
-function Check({
+export function Check({
   id,
   label,
   checked,

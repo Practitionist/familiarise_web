@@ -187,6 +187,31 @@ export function stageIdentityCodeTx(
   );
 }
 
+/**
+ * The code for a new address, read back to staff. It has no delivery policy, because the address is
+ * not the account's yet, and it names neither the account nor its person to whoever reads it.
+ */
+export async function stageCompanyAddressCodeTx(
+  tx: NoticeTx,
+  { userId, to }: { userId: string; to: string },
+  code: string,
+): Promise<StagedNotice> {
+  const emailType = "COMPANY_ADDRESS_CODE";
+  const message: RenderedEmail = {
+    ...notice(to, "Your code to move a Familiarise account to this address", [
+      "Give this code to Familiarise support only if you are on a call with them about moving your account to this address.",
+      `The code is ${code}. It works for 30 minutes.`,
+      "If you know nothing about this, ignore this email. Somebody typed the wrong address, and nothing happens without the code.",
+    ]),
+    from: SENDERS.security,
+  };
+  const staged = await stage(message, emailType, {
+    tx,
+    entityRef: `user:${userId}`,
+  });
+  return { staged, message, emailType };
+}
+
 /** The single-use link to a copy of the account's data. */
 export function stageExportLinkTx(
   tx: NoticeTx,

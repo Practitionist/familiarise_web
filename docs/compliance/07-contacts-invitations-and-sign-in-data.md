@@ -10,15 +10,16 @@ last-reviewed: 2026-12-30
 
 This page answers one question: how long do we keep the details of people who wrote to us, were invited or signed in with a provider? The windows of every other table are in [DPDP and privacy](./02-dpdp-and-privacy.md#retention-windows).
 
-| Data                                                | How long                                                                | Enforced by                                           |
-| --------------------------------------------------- | ----------------------------------------------------------------------- | ----------------------------------------------------- |
-| `Lead`, won or lost                                 | 12 months after it was closed                                           | `prune-system-job-executions`                         |
-| `Lead`, never closed                                | 24 months after it arrived; working on it does not extend this          | `prune-system-job-executions`                         |
-| `Invitation`, expired or cancelled                  | 90 days after the link would have expired                               | `prune-system-job-executions`                         |
-| `Invitation`, accepted                              | As long as the organisation; the address goes when the person is erased | `scrubMailFootprintTx`                                |
-| An address in an organisation's audit log           | Stored masked, with a keyed hash; the row goes after 2 years            | `lib/enterprise/audit-address.ts`, `prune-audit-logs` |
-| An unfinished account nobody uses                   | 12 months without a sign-in, an email, then 14 days                     | `purge-unverified-users`                              |
-| The ID token of Google, LinkedIn or company sign-in | Never stored; the daily `auth-tokens` job clears any left over          | `account` hooks in `lib/auth.ts`                      |
+| Data                                                | How long                                                                                       | Enforced by                                           |
+| --------------------------------------------------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------- |
+| `Lead`, won or lost                                 | 12 months after it was closed                                                                  | `prune-system-job-executions`                         |
+| `Lead`, never closed                                | 24 months after it arrived; working on it does not extend this                                 | `prune-system-job-executions`                         |
+| `Invitation`, expired or cancelled                  | 90 days after the link would have expired                                                      | `prune-system-job-executions`                         |
+| `Invitation`, accepted                              | As long as the organisation; the address goes when the person is erased                        | `scrubMailFootprintTx`                                |
+| An address in an organisation's audit log           | Stored masked, with a keyed hash; the row goes after 2 years                                   | `lib/enterprise/audit-address.ts`, `prune-audit-logs` |
+| The staff log of a move off a company address       | As long as the account; then 2 years from the move. Erasure clears the hash of the old address | `prune-audit-logs`, `forgetMovedAddressTx`            |
+| An unfinished account nobody uses                   | 12 months without a sign-in, an email, then 14 days                                            | `purge-unverified-users`                              |
+| The ID token of Google, LinkedIn or company sign-in | Never stored; the daily `auth-tokens` job clears any left over                                 | `account` hooks in `lib/auth.ts`                      |
 
 **Example.** A school writes to us on 3 March 2027 and we mark the lead lost on 10 April 2027. The lead is deleted after 10 April 2028. An invitation sent on 1 June 2027 whose link ends on 8 June is deleted after 6 September 2027, also when it was cancelled on 2 June.
 

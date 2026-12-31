@@ -53,6 +53,7 @@ There is no captcha on sign-in, no email or SMS second factor, no permanent pass
 | [Architecture](./architecture.md)                            | Before touching auth code: hooks, plugins, lifetimes, sessions, tables |
 | [Sign-in flows](./sign-in-flows.md)                          | Changing a way in, a code, 2FA, passkeys, step-up or password reset    |
 | [Changing an email](./email-change.md)                       | Changing how an account moves to another address, or undoes it         |
+| [Leaving a company address](./leaving-a-company-address.md)  | Somebody left a company and wants to keep their account                |
 | [Redirects and navigation](./redirects-and-navigation.md)    | Changing redirects, sign-out or multi-tab behaviour                    |
 | [Staff onboarding](./staff-onboarding.md)                    | Adding, suspending or recovering an operator                           |
 | [Single sign-on](./sso.md)                                   | Organisation OIDC: approval, proof, enforcement, joining               |

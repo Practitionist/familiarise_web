@@ -117,6 +117,7 @@ const SESSIONS = {
     bookings: 3,
     payments: 2,
   },
+  addressMoves: [],
 };
 
 interface Write {

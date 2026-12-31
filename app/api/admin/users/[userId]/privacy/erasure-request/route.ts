@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+import {
+  assertFactsAndCall,
+  identityCheckShape,
+} from "@/lib/backoffice/identity-check";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { sendNotice } from "@/lib/compliance/erasure/notices";
@@ -7,16 +11,6 @@ import {
   openErasureForPerson,
   takeIdentityCode,
 } from "@/lib/compliance/locked-out-rights";
-import type { IdentityFact } from "@/lib/compliance/privacy-link";
-
-const FACT_KINDS = [
-  "last-booking-date",
-  "booked-with",
-  "booked-title",
-  "last-payment-date",
-  "last-payment-amount",
-  "invoice-number",
-] as const satisfies readonly IdentityFact[];
 
 const REFUSED =
   "Check two facts and make a video call, or use the code sent to their email.";
@@ -35,9 +29,7 @@ export const POST = withOpsAction(
       .trim()
       .regex(/^\d{6}$/, "Enter the 6-digit code.")
       .optional(),
-    /** The kinds of fact the person got right, never what they said. */
-    facts: z.array(z.enum(FACT_KINDS)).max(FACT_KINDS.length).optional(),
-    videoCallMade: z.boolean().optional(),
+    ...identityCheckShape,
   },
   {
     mode: "tx",
@@ -72,8 +64,8 @@ export const POST = withOpsAction(
           );
         }
         await takeIdentityCode(params.userId, body.code);
-      } else if (new Set(body.facts).size < 2 || !body.videoCallMade) {
-        throw new OpsRefusal("IDENTITY_NOT_CHECKED", REFUSED, 400);
+      } else {
+        assertFactsAndCall(body, REFUSED);
       }
     },
   },

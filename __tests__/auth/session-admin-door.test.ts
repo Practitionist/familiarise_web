@@ -30,6 +30,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     opsActionLog: {
       create: (...a: unknown[]) => opsActionLogCreate(...a),
+      findMany: async () => [],
     },
   },
 }));
@@ -101,6 +102,7 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
     await expect(res.json()).resolves.toEqual({
       sessions: [],
       companySignIn: null,
+      addressMoves: [],
     });
   });
 

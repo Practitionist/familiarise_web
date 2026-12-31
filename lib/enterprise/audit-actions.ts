@@ -181,6 +181,8 @@ export const AUDIT_ACTIONS = {
     SSO_SIGN_IN_REFUSED: "SSO_SIGN_IN_REFUSED",
     // Support removed one person's stale identity at the provider, at an owner's request.
     SSO_IDENTITY_UNLINKED: "SSO_IDENTITY_UNLINKED",
+    // Support moved a former member's account off the organisation's address, or back.
+    MEMBER_ADDRESS_MOVED: "MEMBER_ADDRESS_MOVED",
     DOMAIN_CLAIMED: "DOMAIN_CLAIMED",
     // Emitted by POST /organizations/[orgId]/domain-claims/[domain]/verify
     // after the DNS TXT record at `_familiarise-verify.<domain>` matches
