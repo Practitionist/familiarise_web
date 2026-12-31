@@ -427,6 +427,8 @@ async function withDedupe(
   input: {
     paymentId: string;
     amountPaise?: number;
+    /** A credit return's sessions: a replay must name the same count. */
+    sessions?: number;
     dedupeKey?: string;
     replayOnly?: boolean;
   },

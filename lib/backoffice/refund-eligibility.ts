@@ -167,6 +167,7 @@ export async function assertRefundDoorOpen(
       amountPaise: true,
       status: true,
       purpose: true,
+      metadata: true,
     },
   });
   if (spent && RETURNED_REFUND_STATUSES.has(spent.status)) {

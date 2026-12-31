@@ -366,6 +366,7 @@ export async function assertSessionRefundable(args: {
       amountPaise: true,
       status: true,
       purpose: true,
+      metadata: true,
     },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
