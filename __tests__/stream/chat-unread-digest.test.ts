@@ -33,6 +33,7 @@ vi.mock("../../lib/prisma", () => {
       user: {
         findUnique: (...a: unknown[]) => mockFindUnique(...a),
         findMany: (...a: unknown[]) => mockFindMany(...a),
+        updateMany: vi.fn(async () => ({ count: 1 })),
       },
       appointmentOccurrence: {
         findFirst: vi.fn(async function () {

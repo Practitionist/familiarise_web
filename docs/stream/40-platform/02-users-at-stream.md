@@ -33,7 +33,7 @@ A few Stream users have no `User` row, never log in and never get a token:
 
 ## When a user is written
 
-A user is upserted when their browser connects, and before the server names them in a channel or a call. Recent writes are remembered in memory for five minutes. From the browser a person can write only themselves, staff and admins may write others, and a banned account is refused.
+A user is upserted when their browser connects to chat, and before the server names them in a channel or a call. Someone who never opens chat is still written by those two server paths, and the video client sends their current name and avatar each time it connects, so what others see stays fresh. Recent writes are remembered in memory for five minutes. From the browser a person can write only themselves, staff and admins may write others, and a banned account is refused.
 
 - **Consent.** Without `STREAM_DATA_PROCESSING` consent nobody is written. A batch leaves them out and writes the rest.
 - **A deleted or deactivated account** makes Stream refuse the whole batch and name it. It is taken out, the rest are sent again, and the run reports it once. A single connect for such an account is answered as `account-disabled`, and a person without consent as `consent`. Both are returned values, not errors: production hides the text of an error a server action throws, so the browser could not tell them apart.

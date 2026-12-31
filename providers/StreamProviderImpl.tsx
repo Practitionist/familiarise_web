@@ -15,6 +15,7 @@ import {
   useEffect,
   useState,
   useRef,
+  useSyncExternalStore,
   type MutableRefObject,
 } from "react";
 import { StreamChat } from "stream-chat";
@@ -28,7 +29,12 @@ import { useUserData } from "@/hooks/useUserData";
 import { useSession } from "@/lib/auth-client";
 import { mapRoleToStream } from "@/lib/user";
 import { streamLogger } from "@/lib/stream-logger";
-import { setStreamConnection } from "@/lib/stream/connection-store";
+import {
+  getStreamConnectionServerSnapshot,
+  getStreamConnectionSnapshot,
+  setStreamConnection,
+  subscribeStreamConnection,
+} from "@/lib/stream/connection-store";
 import {
   classifyConnectFailure,
   type ConnectFailure,
@@ -201,7 +207,6 @@ function reportRetryableConnectExhausted(
  */
 export interface StreamConnectorProps {
   userId: string;
-  enableChat?: boolean;
   enableVideo?: boolean;
 }
 // Shared module-level client refs now live in an SDK-free module so SDK-free
@@ -261,9 +266,18 @@ function mergeSettledClients(
 
 const StreamProviderImpl = ({
   userId,
-  enableChat = true,
   enableVideo = true,
 }: StreamConnectorProps) => {
+  const chatWanted = useSyncExternalStore(
+    subscribeStreamConnection,
+    () => getStreamConnectionSnapshot().chatWanted,
+    () => getStreamConnectionServerSnapshot().chatWanted,
+  );
+  // Latched for this mount: sign-out clears the flag, and that must not re-run
+  // the connect effect and reopen the sockets it just closed.
+  const [enableChat, setEnableChat] = useState(chatWanted);
+  if (chatWanted && !enableChat) setEnableChat(true);
+
   const [clients, setClients] = useState<SettledStreamClients | null>(null);
   const [chatConnected, setChatConnected] = useState(false);
   const [videoConnected, setVideoConnected] = useState(false);
@@ -493,7 +507,7 @@ const StreamProviderImpl = ({
     [getCachedToken],
   );
 
-  // Prefetch both tokens at mount — BEFORE userDetails resolve. Token minting
+  // Prefetch the tokens in use at mount — BEFORE userDetails resolve. Token minting
   // needs only `userId`, but connectUser used to wait for useUserData first and
   // only THEN paid a server-action round trip for the token: two serial waits
   // on the critical path of every dashboard/meetings load. Starting the fetch

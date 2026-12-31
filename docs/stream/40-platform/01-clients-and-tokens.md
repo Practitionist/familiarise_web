@@ -3,7 +3,7 @@ title: Clients and tokens
 type: explanation
 audience: engineers who change how the browser connects to Stream, mints tokens or handles a failed connection
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # Clients and tokens
@@ -19,7 +19,16 @@ The provider is split in two so that the SDKs stay out of every page's first loa
 - `providers/StreamProvider.tsx` renders the page at once and loads the connector only in the browser.
 - `providers/StreamProviderImpl.tsx` renders nothing. It connects and publishes the result to a small store (`lib/stream/connection-store.ts`) that pages read with `useStreamConnection`.
 
-The SDK's React contexts are mounted only by the screens that use them (`StreamChatScope`, `StreamVideoScope`). The expert and learner dashboards connect both, an organisation's Messages page connects chat only and the meeting pages video only. Wrapping the whole dashboard in the SDKs, as before, changed the element type above the page when a socket settled, which remounted everything and tore down a join that was in progress.
+The SDK's React contexts are mounted only by the screens that use them (`StreamChatScope`, `StreamVideoScope`). Wrapping the whole dashboard in the SDKs, as before, changed the element type above the page when a socket settled, which remounted everything and tore down a join that was in progress.
+
+### Chat connects only when a chat opens
+
+Stream bills chat by the people who connect in a month, so opening a dashboard must not connect it. `ChatSurface` asks for chat when it mounts (`requestStreamChat`), and only then does the connector open the chat socket. That covers the expert, learner and organisation Messages pages and the chat sheet on an appointment. A new chat screen gets the same by using `ChatSurface`.
+
+- The request stays on until sign-out (`resetStreamConnection`), so moving between pages does not drop chat.
+- Nothing above the page changes shape when chat joins, and a live video client is adopted, not reconnected.
+- Video connects where `enableVideo` is on: the personal dashboards, the meeting pages, and an organisation's appointments.
+- The sidebar's unread dot needs no connection ([messages](../10-chat/04-messages.md#the-unread-dot)).
 
 ## Tokens
 
@@ -39,7 +48,7 @@ The browser reuses a token for at most 45 minutes: it caches it for 50 (`STREAM_
 
 ### The first token arrives with the page
 
-The dashboard and meeting layouts mint the first tokens while rendering (`lib/stream/initial-tokens.ts`), so the first connection does not wait for a second request. The browser stores them once, only if they belong to the signed-in user and the cache window has not passed. This gives identity only; every later token comes from the action, which checks the live session. If the mint fails, the browser asks the action as usual.
+The dashboard and meeting layouts mint the first tokens (chat's too, though most visits never use it) while rendering (`lib/stream/initial-tokens.ts`), so the first connection does not wait for a second request. The browser stores them once, only if they belong to the signed-in user and the cache window has not passed. This gives identity only; every later token comes from the action, which checks the live session. If the mint fails, the browser asks the action as usual.
 
 ## Connecting
 
@@ -132,6 +141,7 @@ The chat client times out after 30 seconds and the video client after 15, under 
 
 ## Deprecated & Superseded Approaches
 
+- Connecting chat on every expert and learner dashboard page, switched by an `enableChat` prop.
 - Two separate state hooks for the two clients, and SDK providers wrapping the whole dashboard.
 - Loading the Stream SDKs in the root bundle.
 - Disconnecting sockets when a page unmounts.
