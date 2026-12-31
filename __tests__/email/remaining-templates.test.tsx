@@ -198,7 +198,11 @@ describe("organization email templates", () => {
         orgName="Acme Academy"
         role="MEMBER"
         dashboardUrl="https://app.test/dashboard/organization/org_1/home"
+        leaveUrl="https://app.test/dashboard/organization/org_1/my-program"
       />,
+    );
+    expect(out).toContain(
+      'href="https://app.test/dashboard/organization/org_1/my-program"',
     );
     expect(out).toContain("Welcome to Acme Academy on Familiarise");
     expect(out).toContain("Asha");

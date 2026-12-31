@@ -1046,6 +1046,7 @@ export type OrgExpertRemovedPayload = OrgNotificationScope & {
 
 export type AccountSecurityNoticeKind =
   | "WELCOME"
+  | "ORGANIZATION_JOINED"
   | "PASSWORD_CHANGED"
   | "ACCOUNT_LINKED"
   | "TWO_FACTOR_ENABLED"
