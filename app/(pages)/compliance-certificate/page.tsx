@@ -20,9 +20,6 @@ export function generateMetadata(): Metadata {
   };
 }
 
-const DEFAULT_OUTCOME =
-  "Each finding was recorded, fixed where it could be, and tracked until closed. Anything still open at signing is kept in the audit record held by the company.";
-
 function formatDate(isoDate: string): string {
   const parsed = new Date(`${isoDate}T00:00:00Z`);
   return Number.isNaN(parsed.getTime())
@@ -38,11 +35,6 @@ function formatDate(isoDate: string): string {
 export default function ComplianceCertificatePage() {
   const audit = DARK_PATTERN_AUDIT;
   if (!isDarkPatternAuditSigned(audit)) notFound();
-
-  const period =
-    audit.periodFrom && audit.periodTo
-      ? `${formatDate(audit.periodFrom)} to ${formatDate(audit.periodTo)}`
-      : null;
 
   return (
     <PolicyPage
@@ -68,17 +60,23 @@ export default function ComplianceCertificatePage() {
         <p>
           <strong>Audit date:</strong> {formatDate(audit.signedOn)}
         </p>
-        {period ? (
-          <p>
-            <strong>Audit period:</strong> {period}
-          </p>
-        ) : null}
-        {audit.nextDueOn ? (
-          <p>
-            <strong>Next audit due:</strong> {formatDate(audit.nextDueOn)}
-          </p>
-        ) : null}
+        <p>
+          <strong>Audit period:</strong> {formatDate(audit.periodFrom)} to{" "}
+          {formatDate(audit.periodTo)}
+        </p>
+        <p>
+          <strong>Next audit due:</strong> {formatDate(audit.nextDueOn)}
+        </p>
       </div>
+
+      <h2>Certificate</h2>
+      <p>
+        {COMPANY_INFO.name} certifies, under rule 4(15) of the Consumer
+        Protection (E-Commerce) Rules, 2020, that it has audited Familiarise
+        against the 13 dark patterns named in the Guidelines, and that on the
+        date of signing the platform is free from them. Anything the audit left
+        open is stated under Outcome.
+      </p>
 
       <h2>What was audited</h2>
       <p>
@@ -100,7 +98,7 @@ export default function ComplianceCertificatePage() {
       </p>
 
       <h2>Outcome</h2>
-      <p>{audit.outcomeSummary.trim() || DEFAULT_OUTCOME}</p>
+      <p>{audit.outcomeSummary}</p>
 
       <h2>What this does not cover</h2>
       <p>
@@ -110,8 +108,8 @@ export default function ComplianceCertificatePage() {
 
       <div className={POLICY_BOX}>
         <p>
-          <strong>Signed by:</strong> {audit.signatoryName}
-          {audit.signatoryDesignation ? `, ${audit.signatoryDesignation}` : ""}
+          <strong>Signed by:</strong> {audit.signatoryName},{" "}
+          {audit.signatoryDesignation}
         </p>
         <p>
           <strong>For:</strong> {COMPANY_INFO.name}
