@@ -26,4 +26,4 @@ Stream dashboard, Usage and Billing: usage alerts at 70 percent of MAU and minut
 
 ## 5. Monitor
 
-Stream MCP: `video_query_aggregate_call_stats`, `video_query_call_stats`, `app_get_rate_limits`. Dashboard: Usage.
+Stream MCP: `video_query_aggregate_call_stats`, `video_query_call_stats`, `app_get_rate_limits`. Dashboard: Usage. The daily ops digest prints the month's estimated video cost as a range ([how it is worked out](../../../../docs/stream/40-platform/05-costs-and-limits.md#the-estimate-in-the-daily-digest)); it is an estimate, not a meter.
