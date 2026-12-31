@@ -79,7 +79,10 @@ function skippedEnd(xml: string, at: number): number | null {
   return end < 0 ? null : end + ends.length;
 }
 
-/** Reads one well-formed tag, adding its `Type` and `ContentType` values; its end, or null when it is not one. */
+// Real types stay under 100 characters.
+const MAX_TYPE = 1_000;
+
+/** Reads one well-formed tag, adding its `Type` and `ContentType` values; its end, or null when it is not one or a type is too long. */
 function readTag(xml: string, start: number, types: string[]): number | null {
   const name = matchAt(TAG_NAME, xml, start);
   if (!name) return null;
@@ -94,41 +97,42 @@ function readTag(xml: string, start: number, types: string[]): number | null {
     if (quote !== '"' && quote !== "'") return null;
     const close = xml.indexOf(quote, open + 1);
     if (close < 0) return null;
-    if (/^(?:content)?type$/i.test(attribute[1]))
+    if (/^(?:content)?type$/i.test(attribute[1])) {
+      if (close - open > MAX_TYPE + 1) return null;
       types.push(xml.slice(open + 1, close));
+    }
     at = close + 1;
   }
-}
-
-/**
- * Every type a part list declares; null when any piece of it cannot be read.
- * A DTD is such a piece: the format forbids one, and it could spell a type
- * through an entity.
- */
-function declaredTypes(xml: string): string[] | null {
-  const types: string[] = [];
-  for (let at = xml.indexOf("<"); at >= 0;) {
-    const end = skippedEnd(xml, at) || readTag(xml, at, types);
-    if (end === null) return null;
-    at = xml.indexOf("<", end);
-  }
-  return types;
 }
 
 /** A reference `unescapeXml` does not resolve: a name only a DTD could define, or a padded number. */
 const UNKNOWN_REFERENCE =
   /&(?!(?:amp|lt|gt|quot|apos|#\d{1,16}|#x[0-9a-f]{1,16});)/i;
 
-/** The first forbidden part a part list declares, or null. */
+function typeProblem(written: string): OfficePartProblem | null {
+  if (UNKNOWN_REFERENCE.test(written)) return "PART_LIST_UNREADABLE";
+  const type = unescapeXml(written).trim().toLowerCase();
+  if (MACRO.test(type)) return "OFFICE_MACRO";
+  return OBJECT.test(type) ? "EMBEDDED_OBJECT" : null;
+}
+
+/**
+ * The first forbidden part a part list declares, or null. A list with a piece
+ * that cannot be read is refused. A DTD is such a piece: the format forbids
+ * one, and it could spell a type through an entity.
+ */
 export function partListProblem(bytes: Uint8Array): OfficePartProblem | null {
   const xml = decode(bytes);
-  const types = xml === null ? null : declaredTypes(xml);
-  if (types === null || types.some((type) => UNKNOWN_REFERENCE.test(type)))
-    return "PART_LIST_UNREADABLE";
-  for (const written of types) {
-    const type = unescapeXml(written).trim().toLowerCase();
-    if (MACRO.test(type)) return "OFFICE_MACRO";
-    if (OBJECT.test(type)) return "EMBEDDED_OBJECT";
+  if (xml === null) return "PART_LIST_UNREADABLE";
+  for (let at = xml.indexOf("<"); at >= 0;) {
+    const types: string[] = [];
+    const end = skippedEnd(xml, at) || readTag(xml, at, types);
+    if (end === null) return "PART_LIST_UNREADABLE";
+    for (const type of types) {
+      const problem = typeProblem(type);
+      if (problem) return problem;
+    }
+    at = xml.indexOf("<", end);
   }
   return null;
 }

@@ -5,6 +5,7 @@
 /** Every way a part list can write a type is read; whatever cannot be read is refused. */
 
 import { describe, expect, it } from "vitest";
+import { ZIP_LIMITS } from "@/lib/digital-products/constants";
 import {
   isPartList,
   partListProblem,
@@ -72,6 +73,8 @@ describe("a list that cannot be read in full is refused", () => {
     ],
     ["a padded reference", part(`vba&#${"0".repeat(20)}80;roject`)],
     ["an undefined reference", part("vba&unknown;Project")],
+    ["a type longer than any real one", part("a".repeat(1_001))],
+    ["a type of many references", part("&#9;".repeat(251))],
   ])("%s", (_what, xml) => {
     expect(read(xml)).toBe("PART_LIST_UNREADABLE");
   });
@@ -95,8 +98,15 @@ it("passes harmless types and what is only mentioned in a comment or text", () =
   ).toBeNull();
 });
 
+it("reads a long value that is not a type", () => {
+  const link = `https://example.com/?q=${"a".repeat(5_000)}`;
+  expect(
+    read(`<Relationship Type="http://x/hyperlink" Target="${link}"/>`),
+  ).toBeNull();
+});
+
 it("answers quickly on hostile lists of the largest size", () => {
-  const size = 8 * 1024 * 1024;
+  const size = ZIP_LIMITS.maxPartListBytes;
   const fill = (piece: string) => piece.repeat(size / piece.length);
   const started = performance.now();
   for (const xml of [
