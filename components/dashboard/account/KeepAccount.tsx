@@ -20,6 +20,8 @@ const requestsSchema = z.object({
     z.object({
       status: z.nativeEnum(ErasureStatus),
       requestedAt: z.string(),
+      /** Set when support opened the request for them. */
+      processAfter: z.string().nullish(),
     }),
   ),
 });
@@ -92,9 +94,11 @@ export function KeepAccount({
   return (
     <div className="space-y-3">
       <p className="text-sm">
-        You asked us to delete this account on {asked}. We have not started yet,
-        so you can still keep it. While the request is open you can&apos;t make
-        new bookings.
+        {request.processAfter
+          ? `Our support team was asked to delete this account on ${asked}.`
+          : `You asked us to delete this account on ${asked}.`}{" "}
+        We have not started yet, so you can still keep it. While the request is
+        open you can&apos;t make new bookings.
       </p>
       <ConfirmDialog
         trigger={<Button className="h-10">Keep my account</Button>}

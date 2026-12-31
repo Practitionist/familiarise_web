@@ -84,6 +84,7 @@ Declared with `makeLimiter` in `lib/rate-limit.ts`, each with its budget and Red
 | `POST /api/auth/two-factor-recovery/request`        | 3 / 24 h per account        | Plugin  |
 | `POST /api/user/email-change`                       | 5 / hour per user           | Handler |
 | `/api/user/email-change/undo*`                      | 10 / 15 min per IP and door | Handler |
+| `/api/privacy/*`                                    | 10 / 15 min per IP and door | Handler |
 | `GET /api/referrals/code/check/[code]`              | 10 / min per IP             | Handler |
 
 The app's doors under `/api/mobile/v1` have budgets of their own, listed in [the app's API](../api/mobile-v1.md#4-limits-and-maintenance).

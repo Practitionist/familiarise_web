@@ -129,6 +129,7 @@ import {
   requestEmailChangeUndo,
   undoEmailChange,
 } from "../../lib/auth/email-change";
+import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
 import { forwardedRequest } from "../mobile/harness";
@@ -761,6 +762,25 @@ describe("Google", () => {
     expect(await prisma.user.count({ where: { email: gmail } })).toBe(0);
   });
 
+  it("records the sign-in, by a code, a password or Google", async () => {
+    const recorded = async () => {
+      const { lastSignInAt } = await prisma.user.findUniqueOrThrow({
+        where: { email: gmail },
+      });
+      await prisma.user.update({
+        where: { email: gmail },
+        data: { lastSignInAt: null },
+      });
+      return lastSignInAt;
+    };
+    await customer(gmail);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await logIn(gmail)).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await withGoogle(googleToken(claims()))).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+  });
+
   it("signs in an account of a mailbox Google runs, then takes each token once", async () => {
     await customer(gmail);
     const token = googleToken(claims());
@@ -775,6 +795,32 @@ describe("Google", () => {
     expect(
       (await withGoogle(googleToken({ ...claims(), jti: "2" }))).status,
     ).toBe(200);
+  });
+
+  it("keeps no ID token, at the link or a later sign-in", async () => {
+    await customer(gmail);
+    const google = { user: { email: gmail }, providerId: "google" };
+    for (const jti of ["1", "2"]) {
+      const answer = await withGoogle(googleToken({ ...claims(), jti }));
+      expect(answer.status).toBe(200);
+      expect(
+        await prisma.account.findMany({
+          where: google,
+          select: { idToken: true },
+        }),
+      ).toEqual([{ idToken: null }]);
+      await prisma.account.updateMany({
+        where: google,
+        data: { idToken: "left-behind" },
+      });
+    }
+    // One an older release left behind goes in the daily clean-up.
+    await cleanupAuthTokens();
+    expect(
+      await prisma.account.count({
+        where: { ...google, idToken: { not: null } },
+      }),
+    ).toBe(0);
   });
 
   it("refuses a nonce that is not the token's, and a token signed by somebody else", async () => {

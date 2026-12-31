@@ -342,7 +342,7 @@ describe("GET /api/user/privacy/export, files and purchases", () => {
     expect(activitySummary.digitalProductPurchases).toEqual([
       {
         productTitle: "Interview workbook",
-        sellerName: "Hannah Iyer",
+        sellerName: null,
         amountPaise: 49_900,
         amount: "₹499.00",
         status: "SUCCEEDED",

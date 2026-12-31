@@ -1335,6 +1335,7 @@ describe("a refusal recorded while an erasure holds the queue", () => {
               emailOutbox: tx.emailOutbox,
               consentArtifact: tx.consentArtifact,
               $executeRaw: tx.$executeRaw.bind(tx),
+              invitation: tx.invitation,
               $queryRaw: tx.$queryRaw.bind(tx),
               emailBatchOutbox: {
                 ...tx.emailBatchOutbox,
