@@ -19,12 +19,13 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 - URL `…/appointments/unscheduled-class-<id>/timings`; title "Manage timings: qa-CL-13 — Familiarise".
 - First possible day = today (in IST) if now + 1 h is still today, else tomorrow.
-- Rows: 2 rows for 2 a week: **Mon 18:00** and **Thu 18:00** (`defaultRows`: spread from Monday, gap 3).
-- Preview: "8 of 8 sessions", each "Mon <date>, 6:00 PM" style in IST, Mondays labelled Free (inside 18:00–21:00), Thursdays labelled **Outside your hours** (Thursday hours are 07:00–09:00); dates past 28 days "Checked when you save".
+- Rows: 2 rows for 2 a week, once the calendar has loaded: **Mon 18:00** and **Thu 08:00** (the usual Mon and Thu, each at its open time nearest the evening), with "Suggested from your open hours."
+- Preview: "8 of 8 sessions", each "Mon <date>, 6:00 PM" style in IST, all labelled Open (Monday hours are 18:00–21:00, Thursday 07:00–09:00) unless booked; dates past 28 days "Checked when you save". The line beside the count reads "8 fit · 0 outside your hours · 0 clash · 0 not checked", and its four numbers add up to 8.
 
 **Probe further:**
 
-- A host whose plan says 3 a week gets Mon/Wed/Fri; 7 a week gets every day. Spot-check one.
+- A host whose plan says 3 a week gets Mon/Wed/Fri when those days are open; a closed one is swapped for an open weekday. A host with no hours at all gets 18:00. Spot-check one.
+- Change a row before the calendar loads (slow network): the suggestion must not overwrite it. While it loads every session is "not checked", never "outside your hours".
 - Is "Outside your hours" a warning or just a label? A host may run a class outside hours (save is not blocked). Is that clear?
 
 ## CL-14 — Save the pattern
@@ -121,9 +122,9 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 1. In `qa-CL-08`'s scheduler, click **Use the calendar view instead**. Read the grid's context row and tray.
 2. Click **Schedule from a weekly pattern instead**.
 
-**Expect:** the week grid (desktop) with the class's cadence chip ("Plan: 2 a week · 1 hr each" or similar), the per-day cap of 2, and Auto-schedule / Save. Switching back shows the scheduler with its previous rows (record whether state is kept).
+**Expect:** the week grid (desktop) with the class's cadence chip ("Plan: 2 a week · 1 hr each" or similar), the per-day cap of 2, and Auto-schedule / Save. Pick a session, go to another week, then switch back and forth: the scheduler keeps its rows and First possible day, and the calendar keeps its week and its picks.
 
-**Probe further:** at 390×844 the calendar view shows the desktop-only notice, the pattern scheduler should be fully usable (CL-24).
+**Probe further:** at 390×844 the other view is the one-by-one time picker (CL-24); its picks survive the switch too.
 
 ## CL-21 — Auto-schedule spreads sessions before stacking two a day
 

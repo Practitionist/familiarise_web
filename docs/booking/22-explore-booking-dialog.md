@@ -53,6 +53,8 @@ The marks and times come from one read of the visible month (`useAvailabilityMon
 
 Free times show by default. When a day has taken times, a button reads "Show 1 taken time" (then "Hide taken times") and lists each greyed with "Notify me". A time already waited on reads "Waiting" with "Withdraw". The list opens by itself when the request door refuses the pick as held, or a poll shows it taken. Waiting reserves nothing: the first to book gets the time.
 
+A taken time that is the signed-in buyer's own (a booking, a request, an unpaid order or a session they host) reads "You are already busy then" and has no "Notify me": nobody else holds it for them to wait on. The grid read marks it `viewerBusy`, only when the caller asks about themselves, so the expert, an operator and staff see the time taken and not why.
+
 `POST /api/scheduling/backup-interest` records it (`registerBackupInterest()`), accepts any future window and is capped at three open waits per learner (`BACKUP_INTEREST_CAP`); the refusal shows under the button. A signed-out visitor's "Notify me" stashes the time (`waitOn`), signs in and reopens the dialog on that day with the list open. Waiters hear when the time frees: a cancel, an abandoned checkout, a lapsed request or a move tells them. A booking that needs no payment capture, free or organisation-funded, marks the booker's own wait as booked.
 
 ### Why every taken time offers "Notify me"
@@ -72,7 +74,7 @@ Free times show by default. When a day has taken times, a button reads "Show 1 t
 
 ## 4. The pick and the button
 
-A pick is filled with a check. It carries the availability row it was cut from, which the checkout URL and the request body name (`lib/booking/picked-time.ts`). If a later read shows the time gone, the pick clears, the pane says "That time was just taken — pick another." and the button disables.
+A pick is filled with a check. It carries the availability row it was cut from, which the checkout URL and the request body name (`lib/booking/picked-time.ts`). If a later read shows the time gone, the pick clears, the pane says "That time was just taken — pick another." ("You are already busy at that time — pick another." when it is the buyer's own) and the button disables.
 
 `consultationCtaFor()` reads the expert's booking mode alone:
 
@@ -101,7 +103,7 @@ A guest's pick survives sign-in in session storage and is restored once, opening
 
 ## 6. Back from checkout when the time is gone
 
-Checkout returns the buyer to the same plan with nothing picked whenever the refusal means this time can never be bought as picked (`chooseAnotherTimeHref`, `?conflict=1&plan=<planId>`). `conflict=1` skips the browser cache, and the link outranks a saved intent. It works once: a guest who picks or presses "Notify me" from it signs in without those parameters, so the new pick is restored.
+Checkout returns the buyer to the same plan and day with nothing picked whenever the refusal means this time can never be bought as picked (`chooseAnotherTimeHref`, `?conflict=1&plan=<planId>&day=<refused start>`). `day` opens the picker on that day with the taken list open; a time already past is ignored. `conflict=1` skips the browser cache, and the link outranks a saved intent. It works once: a guest who picks or presses "Notify me" from it signs in without those parameters, so the new pick is restored.
 
 | Refusal                                                                                       | What happens                                                      |
 | --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |

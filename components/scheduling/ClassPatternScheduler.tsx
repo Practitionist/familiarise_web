@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
@@ -20,6 +20,10 @@ import {
   startDatePhase,
   type PatternRow,
 } from "@/lib/booking/class-pattern";
+import {
+  openWeeklyTimes,
+  rowsFromOpenTimes,
+} from "@/lib/booking/class-pattern-open-hours";
 import { eventLeadMs } from "@/lib/booking/event-time-rules";
 import {
   atomIndex,
@@ -119,9 +123,21 @@ export function ClassPatternScheduler({
   );
   const phase = startDatePhase(startDate, zone);
   const times = useMemo(() => dayTimes(phase), [phase]);
-  const [rows, setRows] = useState<PatternRow[]>(() =>
-    defaultRows(sessionsPerWeek, phase),
+  const usualRows = useMemo(
+    () => defaultRows(sessionsPerWeek, phase),
+    [sessionsPerWeek, phase],
   );
+  // The host's weekly open times, read once so the rows don't move under them.
+  const [openTimes, setOpenTimes] = useState<PatternRow[]>([]);
+  const suggestedRows = useMemo(
+    () => rowsFromOpenTimes(openTimes, usualRows),
+    [openTimes, usualRows],
+  );
+  // Null until the host changes a row; from then on the rows are theirs.
+  const [ownRows, setOwnRows] = useState<PatternRow[] | null>(null);
+  const rows = ownRows ?? suggestedRows;
+  const setRows = (change: (all: PatternRow[]) => PatternRow[]) =>
+    setOwnRows(change(rows));
   const [saving, setSaving] = useState(false);
   const [confirmOutside, setConfirmOutside] = useState(false);
   const [keyFor] = useState(createSubmissionKeys);
@@ -175,16 +191,37 @@ export function ClassPatternScheduler({
     () => atomIndex(availability.data),
     [availability.data],
   );
-  const labelled = starts.map((start) => {
-    if (start.getTime() >= previewEnd.getTime()) {
-      return {
-        start,
-        label: "Checked when you save",
-        blocking: false,
-        outside: false,
-        outsideCoHost: false,
-      };
+  const unread = !availability.data;
+  const readFromMs = previewStart.getTime();
+  useEffect(() => {
+    if (openTimes.length > 0 || atoms.size === 0) return;
+    const free = singleSessionOptions({
+      atoms,
+      dayStartMs: readFromMs,
+      dayEndMs: readFromMs + PREVIEW_DAYS * 86_400_000,
+      sessionMinutes,
+      notBeforeMs,
+    }).filter((option) => option.state === "free");
+    if (free.length > 0) {
+      setOpenTimes(
+        openWeeklyTimes(
+          free.map((option) => option.startMs),
+          zone,
+        ),
+      );
     }
+  }, [openTimes, atoms, readFromMs, sessionMinutes, notBeforeMs, zone]);
+
+  const labelled = starts.map((start) => {
+    const unchecked = {
+      start,
+      label: "Checked when you save",
+      checked: false,
+      blocking: false,
+      outside: false,
+      outsideCoHost: false,
+    };
+    if (unread || start.getTime() >= previewEnd.getTime()) return unchecked;
     const [option] = singleSessionOptions({
       atoms,
       dayStartMs: start.getTime(),
@@ -192,17 +229,10 @@ export function ClassPatternScheduler({
       sessionMinutes,
       notBeforeMs,
     });
-    if (!option) {
-      return {
-        start,
-        label: "Checked when you save",
-        blocking: false,
-        outside: false,
-        outsideCoHost: false,
-      };
-    }
+    if (!option) return unchecked;
     return {
       start,
+      checked: true,
       label: SINGLE_SESSION_STATE_LABEL[option.state],
       blocking: !option.selectable,
       outside: option.state === "outside-hours",
@@ -213,6 +243,11 @@ export function ClassPatternScheduler({
   const coHostCount = labelled.filter((row) => row.outsideCoHost).length;
   const busyCount = blockedCount - coHostCount;
   const outsideCount = labelled.filter((row) => row.outside).length;
+  const uncheckedCount = labelled.filter((row) => !row.checked).length;
+  const fitCount =
+    labelled.length - blockedCount - outsideCount - uncheckedCount;
+  // Nothing read yet: the host's hours are unknown, so Save asks first.
+  const asksFirst = outsideCount > 0 || unread;
   const short = !problem && starts.length < totalSessions;
 
   const save = async () => {
@@ -360,12 +395,20 @@ export function ClassPatternScheduler({
             onClick={() =>
               setRows((all) => [
                 ...all,
-                { weekday: 1, startMinutes: 18 * 60 + phase },
+                openTimes.find(
+                  (open) => !all.some((row) => row.weekday === open.weekday),
+                ) ?? { weekday: 1, startMinutes: 18 * 60 + phase },
               ])
             }
           >
             <Plus className="mr-1 h-4 w-4" /> Add a day
           </Button>
+          {ownRows === null && openTimes.length > 0 && (
+            <p className="text-xs text-muted-foreground">
+              Suggested from {ownHoursOnly ? "the expert's" : "your"} open
+              hours. Change any day or time.
+            </p>
+          )}
           {rows.length !== sessionsPerWeek && (
             <p className="text-xs text-muted-foreground">
               The plan says {sessionsPerWeek} a week; this pattern meets{" "}
@@ -383,6 +426,19 @@ export function ClassPatternScheduler({
               ? patternProblemCopy(problem, pattern, sessionMinutes)
               : `${starts.length} of ${totalSessions} sessions`}
           </span>
+          {starts.length > 0 && (
+            <span className="text-xs text-muted-foreground">
+              {[
+                `${fitCount} fit`,
+                `${outsideCount} outside ${ownHoursOnly ? "the expert's" : "your"} hours`,
+                ...(coHostCount > 0
+                  ? [`${coHostCount} outside a co-host's hours`]
+                  : []),
+                `${busyCount} clash`,
+                `${uncheckedCount} not checked`,
+              ].join(" · ")}
+            </span>
+          )}
           {busyCount > 0 && (
             <span className="text-xs text-destructive">
               {busyCount} clash with your calendar — change those days or times
@@ -458,16 +514,14 @@ export function ClassPatternScheduler({
           )}
           <Button
             type="button"
-            onClick={() =>
-              outsideCount > 0 ? setConfirmOutside(true) : void save()
-            }
+            onClick={() => (asksFirst ? setConfirmOutside(true) : void save())}
             disabled={
               saving ||
               Boolean(problem) ||
               Boolean(collision) ||
               short ||
               blockedCount > 0 ||
-              (ownHoursOnly && outsideCount > 0)
+              (ownHoursOnly && asksFirst)
             }
           >
             {saving ? (
@@ -485,8 +539,16 @@ export function ClassPatternScheduler({
       <ConfirmDialog
         open={confirmOutside}
         onOpenChange={setConfirmOutside}
-        title="Schedule outside your published hours?"
-        description={`${outsideCount} of ${starts.length} sessions fall outside the hours you publish. Learners see the times you pick.`}
+        title={
+          unread
+            ? "Schedule without checking your hours?"
+            : "Schedule outside your published hours?"
+        }
+        description={
+          unread
+            ? "Your calendar has not loaded, so these times are not checked against your published hours. A time that clashes with a booking is still refused."
+            : `${outsideCount} of ${starts.length} sessions fall outside the hours you publish. Learners see the times you pick.`
+        }
         confirmLabel={
           mode === "retime"
             ? `Move ${starts.length} sessions`

@@ -808,6 +808,21 @@ describe("an expert buyer's own calendar", () => {
     for (const cell of busy) expect(cell.overlappingAppointments).toEqual([]);
   });
 
+  it("marks a cell as the viewer's own busy time for that viewer alone", async () => {
+    type Own = Cell & { viewerBusy?: boolean };
+    const own = async (query: string) =>
+      ((await cellsOf(await GET(request(query), { params }))) as Own[])
+        .filter((cell) => cell.viewerBusy)
+        .map((cell) => cell.startsAt.slice(11, 16));
+    // The host sees the time taken, never by whom.
+    expect(await own(BUYER_QUERY)).toEqual([]);
+    mockedSession.mockResolvedValue({ user: { id: "user-buyer" } });
+    expect(await own(`${DAY_QUERY}&learnerUserId=user-buyer`)).toEqual([
+      "10:30",
+      "11:00",
+    ]);
+  });
+
   it("reads a buyer with no expert profile by their seats alone", async () => {
     mockedProfile.mockImplementation(
       async ({ where }: { where: { id?: string; userId?: string } }) =>
@@ -1520,13 +1535,20 @@ describe("host-only cell flags", () => {
       }
     });
 
-    it("a signed-in learner reading their own calendar gets the public body", async () => {
+    it("a signed-in learner reading their own calendar gets the public body, plus only which time is theirs", async () => {
       const expected = await publicBody();
       mockedSession.mockResolvedValue(LEARNER);
 
-      expect(
-        (await read(`${DAY_QUERY}&learnerUserId=user-learner`)).body,
-      ).toEqual(expected);
+      const { body } = await read(`${DAY_QUERY}&learnerUserId=user-learner`);
+      const withoutOwn = JSON.parse(
+        JSON.stringify(body, (key, value) =>
+          key === "viewerBusy" ? undefined : value,
+        ),
+      );
+      expect(withoutOwn).toEqual(expected);
+      for (const key of HOST_ONLY_KEYS) {
+        expect(JSON.stringify(body)).not.toContain(key);
+      }
     });
 
     it("leaves out the learner's own seats only when they ask about themselves", async () => {

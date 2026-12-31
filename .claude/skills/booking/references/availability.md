@@ -683,6 +683,8 @@ owns it. Rules an agent must keep:
   `data-slot-*` attributes; cells carry no visible text.
 - The click and the hover ghost share `expandToSession`; a click on a picked
   session removes the whole session (`splitIntoSessions`).
+- A class's pattern opens on the host's hours, and the pattern and the calendar
+  both stay mounted: `docs/calendar/class-pattern-and-calendar.md`.
 - Picks, meters, the shortage, the ways forward and the actions live in
   `SessionTray`; the legend opens from the "Key" button (`SlotKeyButton`);
   facts about the plan live in `SchedulingContextBar`, never in stacked
