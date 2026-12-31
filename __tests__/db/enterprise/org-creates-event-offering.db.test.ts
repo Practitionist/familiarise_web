@@ -58,7 +58,7 @@ const CONTENT = {
   title: "Reading a balance sheet",
   subtitle: "For founders",
   description: "How to read a balance sheet before you raise money.",
-  price: 500,
+  price: 2000,
   prerequisites: "A company of your own",
   learningOutcomes: ["Know where to start"],
   topics: ["Career"],
