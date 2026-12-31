@@ -25,8 +25,8 @@ import {
 const order: string[] = [];
 const deleteTokens = vi.fn();
 const db = {
-  $queryRaw: vi.fn(async () => {
-    order.push("end sign-ins");
+  $queryRaw: vi.fn(async (sql: TemplateStringsArray) => {
+    if (sql.join("").includes("UPDATE")) order.push("end sign-ins");
     return [{ email: "asha@example.test" }];
   }),
   verification: { deleteMany: deleteTokens },
@@ -36,9 +36,7 @@ const db = {
       return deleteMany(...args);
     },
   },
-} as unknown as Parameters<
-  typeof revokeAllUserSessions
->[0];
+} as unknown as Parameters<typeof revokeAllUserSessions>[0];
 
 beforeEach(() => {
   vi.clearAllMocks();

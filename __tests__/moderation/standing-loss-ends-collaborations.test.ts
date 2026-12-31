@@ -160,9 +160,7 @@ const tx = {
     }),
     findMany: vi.fn(async () => []),
   },
-  $queryRaw: vi.fn(async () => [
-    { ready: false, email: "ravi@example.test" },
-  ]),
+  $queryRaw: vi.fn(async () => [{ ready: false, email: "ravi@example.test" }]),
   verification: { deleteMany: vi.fn() },
   session: {
     findMany: vi.fn(async () => []),
