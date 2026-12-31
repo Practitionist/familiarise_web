@@ -1,6 +1,10 @@
-import { crc32, createInflateRaw } from "node:zlib";
+import { crc32, createInflateRaw, inflateRawSync } from "node:zlib";
 import { once } from "node:events";
 import { ZIP_LIMITS } from "@/lib/digital-products/constants";
+import {
+  isPartList,
+  partListProblem,
+} from "@/lib/digital-products/office-parts";
 
 /** Reads bytes [start, endInclusive] of the archive. */
 export type RangeReader = (
@@ -25,6 +29,7 @@ export type ZipProblem =
   | "EXECUTABLE_ENTRY"
   | "OFFICE_MACRO"
   | "EMBEDDED_OBJECT"
+  | "PART_LIST_UNREADABLE"
   | "LOCAL_HEADER_MISMATCH"
   | "UNLISTED_DATA"
   | "EMPTY_ARCHIVE"
@@ -798,6 +803,61 @@ async function inspectLocalHeaders(
     }
   });
   await deepScan(read, deep, headerEnds);
+  if (!options.checkEntryTypes) {
+    await inspectPartLists(
+      read,
+      sorted.filter((e) => isPartList(e.name)),
+      headerEnds,
+    );
+  }
+}
+
+/** Refuse a document whose own part lists declare a macro or an embedded object. */
+async function inspectPartLists(
+  read: RangeReader,
+  lists: readonly CentralEntry[],
+  headerEnds: ReadonlyMap<CentralEntry, number>,
+): Promise<void> {
+  const unreadable = (entry: CentralEntry) =>
+    new ZipFault("PART_LIST_UNREADABLE", entry.name);
+  let total = 0;
+  for (const entry of lists) {
+    total += Math.max(entry.uncompressed, entry.compressed);
+    if (total > ZIP_LIMITS.maxPartListBytes) throw unreadable(entry);
+  }
+  const spans = lists
+    .filter((entry) => entry.compressed > 0)
+    .map((entry) => {
+      const start = headerEnds.get(entry) ?? 0;
+      return { start, endInclusive: start + entry.compressed - 1 };
+    });
+  const chunks = await readSpans(read, spans);
+  for (const entry of lists) {
+    const stored = bytesAt(
+      chunks,
+      headerEnds.get(entry) ?? 0,
+      entry.compressed,
+    );
+    if (!stored) throw unreadable(entry);
+    let bytes: Uint8Array = stored;
+    if (entry.method === DEFLATE) {
+      try {
+        bytes = inflateRawSync(stored, {
+          maxOutputLength: Math.max(1, entry.uncompressed),
+        });
+      } catch {
+        throw unreadable(entry);
+      }
+    } else if (entry.method !== STORED) {
+      throw unreadable(entry);
+    }
+    // An extractor must read the same list that was checked here.
+    if (bytes.length !== entry.uncompressed || crc32(bytes) !== entry.crc) {
+      throw unreadable(entry);
+    }
+    const problem = partListProblem(bytes);
+    if (problem) throw new ZipFault(problem, entry.name);
+  }
 }
 
 /** Where "PK" plus a record signature tail first starts in `bytes`, or -1. */
