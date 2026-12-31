@@ -57,6 +57,7 @@ There is no captcha on sign-in, no email or SMS second factor, no permanent pass
 | [Staff onboarding](./staff-onboarding.md)                    | Adding, suspending or recovering an operator                           |
 | [Single sign-on](./sso.md)                                   | Organisation OIDC: approval, proof, enforcement, joining               |
 | [Removing an old company sign-in](./sso-identity-removal.md) | A company re-created a person and their sign-in is refused             |
+| [Rare account cases](./rare-account-cases.md)                | An owner or expert dies, somebody returns, a backup is restored        |
 | [Rate limiting and abuse](./rate-limiting-and-abuse.md)      | Budgets, Turnstile, the sign-in wait, the mail cap                     |
 | [Errors](./errors.md)                                        | Adding or changing what a customer is told                             |
 | [Failure modes](./failure-modes.md)                          | On call: what breaks when a dependency fails                           |

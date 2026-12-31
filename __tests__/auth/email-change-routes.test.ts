@@ -114,4 +114,9 @@ it("undoes signed out, by the link's token alone", async () => {
   expect((await undo(post({ token: "tok_1" }))).status).toBe(200);
   expect(world.undo).toHaveBeenCalledWith("tok_1");
   expect((await undo(post({ token: "../x" }))).status).toBe(400);
+
+  world.undo.mockResolvedValue({ erasureUnderWay: true });
+  const res = await undo(post({ token: "tok_1" }));
+  expect(res.status).toBe(200);
+  expect(await res.json()).toEqual({ status: true, erasureUnderWay: true });
 });

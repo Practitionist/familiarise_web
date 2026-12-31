@@ -12,6 +12,7 @@ const world = vi.hoisted(() => {
   return {
     tasks: [] as (() => unknown)[],
     mail: [] as { kind: string; email: string; secret: string }[],
+    notices: [] as { userId: string; event: SecurityEvent }[],
   };
 });
 vi.mock("../../lib/api/after-safe", () => ({
@@ -31,6 +32,17 @@ vi.mock("../../lib/email", () => ({
   },
   attemptStagedEmail: async () => undefined,
 }));
+vi.mock("../../lib/auth/stage-security-event", async () => {
+  const { stageSecurityEvent } = await vi.importActual<
+    typeof import("../../lib/auth/stage-security-event")
+  >("../../lib/auth/stage-security-event");
+  return {
+    stageSecurityEvent: (tx: Tx, userId: string, event: SecurityEvent) => {
+      world.notices.push({ userId, event });
+      return stageSecurityEvent(tx, userId, event);
+    },
+  };
+});
 vi.mock("../../lib/novu/service", () => ({
   notifyAccountSecurityNotice: async () => [],
 }));
@@ -39,6 +51,8 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 }));
 
 import type { Prisma } from "@prisma/client";
+import type { SecurityEvent } from "../../lib/auth/security-email";
+import type { Tx } from "../../lib/prisma";
 import "../fixtures/erasure-vendors-succeed";
 import {
   confirmEmailChange,
@@ -46,6 +60,12 @@ import {
   requestEmailChangeUndo,
   undoEmailChange,
 } from "../../lib/auth/email-change";
+import {
+  keepAccountByLink,
+  openErasureForPerson,
+  sendExportLink,
+  takeExportLink,
+} from "../../lib/compliance/locked-out-rights";
 import { scrubMailFootprintTx } from "../../lib/compliance/erasure/mail-footprint";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
@@ -105,6 +125,7 @@ async function undoAt(email: string) {
 beforeEach(() => {
   world.tasks.length = 0;
   world.mail.length = 0;
+  world.notices.length = 0;
 });
 
 describe("asking for a change", () => {
@@ -457,5 +478,109 @@ describe("erasure after a change", () => {
     expect(
       await prisma.emailOutbox.count({ where: { recipient: typed } }),
     ).toBe(0);
+  });
+});
+
+describe("links mailed for a privacy request", () => {
+  const tokenOf = (notice: { message: { text?: string } } | null) =>
+    /#token=([\w-]+)/.exec(notice?.message.text ?? "")?.[1] ?? "";
+  const exportLink = async (id: string) =>
+    tokenOf(await prisma.$transaction((tx) => sendExportLink(tx, id)));
+
+  it("opens no copy of the data once the account has another address", async () => {
+    const { id } = await account();
+    const [beforeChange, control] = [await exportLink(id), await account()];
+    await change(id, address("new"));
+    expect(await takeExportLink(beforeChange)).toBeNull();
+    expect(await takeExportLink(await exportLink(control.id))).toBe(control.id);
+  });
+
+  it("ends the link the replaced address got when the change is undone", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const toTheNewAddress = await exportLink(id);
+    expect(await undoAt(email)).toBeNull();
+    expect(await takeExportLink(toTheNewAddress)).toBeNull();
+  });
+
+  it("still keeps the account by the link its first address got, after a change and its undo", async () => {
+    const { id: openedById } = await account({ role: "ADMIN" });
+    for (const undone of [false, true]) {
+      const { id, email } = await account();
+      const { notice } = await prisma.$transaction((tx) =>
+        openErasureForPerson(tx, { userId: id, openedById }),
+      );
+      await change(id, address("new"));
+      if (undone) expect(await undoAt(email)).toBeNull();
+      expect(await keepAccountByLink(tokenOf(notice))).not.toBeNull();
+      expect(
+        await prisma.erasureRequest.findMany({ where: { userId: id } }),
+      ).toMatchObject([{ status: "WITHDRAWN" }]);
+    }
+  });
+});
+
+describe("an erasure request when the change is undone", () => {
+  const toldOwner = (id: string) =>
+    world.notices.findLast((n) => n.userId === id)?.event;
+  const open = async (id: string) => {
+    const { id: openedById } = await account({ role: "ADMIN" });
+    return prisma.$transaction((tx) =>
+      openErasureForPerson(tx, { userId: id, openedById }),
+    );
+  };
+  const requests = (id: string) =>
+    prisma.erasureRequest.findMany({ where: { userId: id } });
+
+  it("is withdrawn when it was opened since, and the owner is told", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const request = await open(id);
+
+    expect(await undoAt(email)).toBeNull();
+
+    expect(await requests(id)).toMatchObject([{ status: "WITHDRAWN" }]);
+    const [opening] = await prisma.emailOutbox.findMany({
+      where: { entityRef: `erasure:${request.id}` },
+    });
+    expect(opening.status).toBe("DEAD_LETTER");
+    expect(JSON.stringify(opening)).not.toContain("keep-account");
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "stopped",
+    });
+  });
+
+  it("stays when it was opened before the change", async () => {
+    const { id, email } = await account();
+    await open(id);
+    await change(id, address("new"));
+
+    expect(await undoAt(email)).toBeNull();
+
+    expect(await requests(id)).toMatchObject([{ status: "PENDING" }]);
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "none",
+    });
+  });
+
+  it("cannot be stopped once started, and the undo says so", async () => {
+    const { id, email } = await account();
+    await change(id, address("new"));
+    const request = await open(id);
+    await prisma.erasureRequest.update({
+      where: { id: request.id },
+      data: { status: "IN_PROGRESS" },
+    });
+
+    expect(await undoAt(email)).toEqual({ erasureUnderWay: true });
+
+    expect(await emailOf(id)).toBe(email);
+    expect(await requests(id)).toMatchObject([{ status: "IN_PROGRESS" }]);
+    expect(toldOwner(id)).toEqual({
+      kind: "email-change-undone",
+      erasure: "under-way",
+    });
   });
 });

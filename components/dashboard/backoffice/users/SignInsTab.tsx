@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
 
+import { PrivacyRequestPanel } from "./PrivacyRequestPanel";
 import { postDoor } from "./post-door";
 import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
@@ -111,6 +112,9 @@ export function SignInsTab({
           company={company}
           onDone={() => queryClient.invalidateQueries({ queryKey })}
         />
+      )}
+      {can("compliance.manage") && (
+        <PrivacyRequestPanel userId={userId} name={name} />
       )}
       <p className="text-[13px] text-muted-foreground">
         Looking at this list is logged.

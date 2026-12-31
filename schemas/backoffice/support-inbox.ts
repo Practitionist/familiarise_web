@@ -59,6 +59,7 @@ export const inboxCountsResponseSchema = z.object({
     "sla-at-risk": count,
     "evidence-overdue": count,
     appeals: count,
+    privacy: count,
     "financial-pending": count,
   }),
 });

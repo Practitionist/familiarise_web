@@ -71,6 +71,7 @@ vi.mock("../../lib/prisma", () => {
         updateMany: vi.fn(),
       },
       orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
+      account: { updateMany: vi.fn(async () => ({ count: 0 })) },
       $transaction: vi.fn(),
     },
   };
@@ -149,7 +150,7 @@ describe("stale invitation expiry in cleanupAuthTokens", () => {
         category: "MEMBER",
         action: "INVITE_EXPIRED",
         details: expect.objectContaining({
-          email: "alice@acme.com",
+          email: "a***@acme.com",
           role: "LEARNER",
         }),
       }),

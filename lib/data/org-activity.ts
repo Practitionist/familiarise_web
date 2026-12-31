@@ -3,6 +3,7 @@ import type { OrgRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { auditRowScope } from "@/lib/enterprise/audit-visibility";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
+import { sanitizeAuditDetails } from "@/lib/enterprise/audit-sanitize";
 
 /**
  * Latest audit-log rows for an org's home activity feed.
@@ -32,5 +33,6 @@ export async function getOrgActivityFeed(
   return rows.map((r, i) => ({
     ...r,
     description: descriptions[i] ?? r.description,
+    details: sanitizeAuditDetails(r.details),
   }));
 }
