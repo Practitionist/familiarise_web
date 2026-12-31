@@ -264,17 +264,27 @@ export async function readInboxCounts(viewerId: string): Promise<InboxCounts> {
     prisma.supportCase.count({
       where: inboxWhere(inboxViewFilters(viewerId, view)),
     });
-  const [needsReply, mine, unassigned, all, atRisk, evidence, appeals, money] =
-    await Promise.all([
-      count("needs-reply"),
-      count("mine"),
-      count("unassigned"),
-      count("all"),
-      count("sla-at-risk"),
-      count("evidence-overdue"),
-      count("appeals"),
-      count("financial-pending"),
-    ]);
+  const [
+    needsReply,
+    mine,
+    unassigned,
+    all,
+    atRisk,
+    evidence,
+    appeals,
+    privacy,
+    money,
+  ] = await Promise.all([
+    count("needs-reply"),
+    count("mine"),
+    count("unassigned"),
+    count("all"),
+    count("sla-at-risk"),
+    count("evidence-overdue"),
+    count("appeals"),
+    count("privacy"),
+    count("financial-pending"),
+  ]);
   return {
     "needs-reply": needsReply,
     mine,
@@ -283,6 +293,7 @@ export async function readInboxCounts(viewerId: string): Promise<InboxCounts> {
     "sla-at-risk": atRisk,
     "evidence-overdue": evidence,
     appeals,
+    privacy,
     "financial-pending": money,
   };
 }

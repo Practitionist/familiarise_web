@@ -87,6 +87,7 @@ import {
   endReasonForPath,
   recordSessionEnds,
   recordSessionStart,
+  recordSignIn,
   sessionSnapshot,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
@@ -118,6 +119,9 @@ const staffAc = defaultAc.newRole({
 });
 
 const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
+
+/** The provider's ID token names the person and is needed only by the checks at sign-in, so no row keeps it. */
+const WITHOUT_ID_TOKEN = { data: { idToken: null } };
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
@@ -534,6 +538,7 @@ export const auth = betterAuth({
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
+          await recordSignIn(session.userId);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke
@@ -601,6 +606,7 @@ export const auth = betterAuth({
               throw refusal;
             }
           }
+          return WITHOUT_ID_TOKEN;
         },
         after: async (account) => {
           if (await removeErasedAccountLink(account)) return;
@@ -610,6 +616,7 @@ export const auth = betterAuth({
       update: {
         before: async (account) => {
           await assertSsoAccountUpdate(account);
+          return WITHOUT_ID_TOKEN;
         },
       },
     },
