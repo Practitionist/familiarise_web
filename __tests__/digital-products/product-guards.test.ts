@@ -280,7 +280,7 @@ it("prices a paid product at the minimum or above, or free", () => {
   ]);
   expect(
     readFileSync(
-      "prisma/migrations/20261231140200_digital_product_min_price/migration.sql",
+      "prisma/migrations/20261231150200_digital_product_min_price/migration.sql",
       "utf8",
     ),
   ).toContain(
