@@ -7,6 +7,7 @@ import { HEADING, LEAD, WRAP } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import {
   COMPANY_INFO,
+  CUSTOMER_CARE,
   DARK_PATTERN_AUDIT,
   isDarkPatternAuditSigned,
 } from "@/lib/company";
@@ -18,6 +19,7 @@ import {
   PAGE_META,
   BUSINESS_HOURS,
   SUPPORT_LINKS,
+  contactNumberRows,
   getMailtoLink,
   getTelLink,
 } from "../constants";
@@ -80,16 +82,16 @@ export default function ContactUsPage() {
                 {COMPANY_INFO.email}
               </a>
             </Detail>
-            {COMPANY_INFO.phone ? (
-              <Detail label="Phone">
-                <a href={getTelLink()} className={LINK}>
-                  {COMPANY_INFO.phone}
+            {contactNumberRows(CUSTOMER_CARE).map((row) => (
+              <Detail key={row.label} label={row.label}>
+                <a href={getTelLink(row.value)} className={LINK}>
+                  {row.value}
                 </a>
                 <span className="block text-sm text-zinc-600">
                   (Available during business hours)
                 </span>
               </Detail>
-            ) : null}
+            ))}
             <Detail label="Business hours">
               {BUSINESS_HOURS.weekdays}
               <br />
