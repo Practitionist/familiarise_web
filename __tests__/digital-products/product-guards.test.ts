@@ -323,7 +323,7 @@ it("purges a published listing after its edit commits, and leaves a draft's alon
   expect(revalidatePath).not.toHaveBeenCalled();
 
   state.status = "PUBLISHED";
-  expect((await PATCH(req({ pricePaise: 4900 }), params)).status).toBe(200);
+  expect((await PATCH(req({ pricePaise: 14_900 }), params)).status).toBe(200);
   expect(purgesAtCommit).toBe(0);
   expect(revalidatePath).toHaveBeenCalledWith("/explore/products/guide-1");
   expect(revalidatePath).toHaveBeenCalledWith("/explore/experts/cp_owner");
