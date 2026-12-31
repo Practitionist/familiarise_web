@@ -21,6 +21,7 @@
  * a GSTR-1 line needs.
  */
 
+import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -63,6 +64,16 @@ function resolvePeriod(period?: string): {
   return { periodStart, periodEnd: nextMonthStart(periodStart) };
 }
 
+/** The period's SUCCEEDED consumer payments that have no tax invoice. */
+const withoutInvoiceWhere = (periodStart: Date, periodEnd: Date) =>
+  ({
+    ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
+    paymentStatus: "SUCCEEDED",
+    deletedAt: null,
+    createdAt: { gte: periodStart, lt: periodEnd },
+    consumerInvoice: null,
+  }) satisfies Prisma.PaymentWhereInput;
+
 /**
  * Mint the consumer invoice for up to `limit` SUCCEEDED, non-deleted payments
  * in the period that still have none, oldest first. A minted payment leaves the
@@ -76,13 +87,7 @@ async function ensureConsumerInvoicesForPeriod(
   signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
   const candidates = await prisma.payment.findMany({
-    where: {
-      ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
-      paymentStatus: "SUCCEEDED",
-      deletedAt: null,
-      createdAt: { gte: periodStart, lt: periodEnd },
-      consumerInvoice: null,
-    },
+    where: withoutInvoiceWhere(periodStart, periodEnd),
     select: { id: true },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit,
@@ -323,6 +328,8 @@ export interface GstOutwardRegisterExportResult {
   storagePath: string;
   mintedByHealer: number;
   skippedByHealer: number;
+  /** Payments of the period still without an invoice; once minted, each is on its issue month's register. */
+  withoutInvoice: number;
   documentCount: number;
   warnings: number;
   skipped?: ConfigSkip;
@@ -350,6 +357,7 @@ export async function runGstOutwardRegisterExport(opts: {
       storagePath: "",
       mintedByHealer: 0,
       skippedByHealer: 0,
+      withoutInvoice: 0,
       documentCount: 0,
       warnings: 0,
       skipped,
@@ -383,6 +391,10 @@ export async function runGstOutwardRegisterExport(opts: {
           minted: healed.minted,
         });
       }
+
+      const withoutInvoice = await prisma.payment.count({
+        where: withoutInvoiceWhere(periodStart, periodEnd),
+      });
 
       const { rows, ids } = await collectRows(periodStart, periodEnd);
       const register = buildOutwardRegister(rows, periodStart, periodEnd);
@@ -463,6 +475,7 @@ export async function runGstOutwardRegisterExport(opts: {
           storagePath,
           mintedByHealer: healed.minted,
           skippedByHealer: healed.skipped,
+          withoutInvoice,
           ...register.totals,
           commercialNotesExcluded: commercialNotes,
           warnings: register.warnings.length,
@@ -475,6 +488,7 @@ export async function runGstOutwardRegisterExport(opts: {
         storagePath,
         mintedByHealer: healed.minted,
         skippedByHealer: healed.skipped,
+        withoutInvoice,
         documentCount: register.totals.documentCount,
         warnings: register.warnings.length,
       };
