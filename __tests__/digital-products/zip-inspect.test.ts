@@ -649,6 +649,20 @@ describe("what a document's own part lists declare", () => {
     },
   );
 
+  it("reads a list known only by its Unicode Path name", async () => {
+    const zip = buildZip([
+      {
+        name: "metadata.dat",
+        flags: 0,
+        extra: unicodePath("metadata.dat", TYPES),
+        ...deflated(types("application/vnd.ms-office.vbaProject")),
+      },
+    ]);
+    await expect(inspect(zip, false)).resolves.toMatchObject({
+      problem: "OFFICE_MACRO",
+    });
+  });
+
   it("reads a list written in UTF-16", async () => {
     const data = Buffer.concat([
       Buffer.from([0xff, 0xfe]),

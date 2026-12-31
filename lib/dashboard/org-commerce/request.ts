@@ -157,7 +157,8 @@ export async function getJson<S extends z.ZodTypeAny>(
 
 export async function sendJson(
   url: string,
-  method: "POST" | "PATCH" | "PUT" | "DELETE",
+  /** GET only for a read that asks for a fresh sign-in. */
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   body?: unknown,
 ): Promise<unknown> {
   const res = await fetchWithReauth(url, {

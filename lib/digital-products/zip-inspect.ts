@@ -408,6 +408,8 @@ function policeNames(names: readonly string[], options: ZipInspectOptions) {
 
 interface CentralEntry {
   name: string;
+  /** Every name an extractor may give it: the legacy one and its Unicode Path names. */
+  names: string[];
   rawName: Uint8Array;
   localOffset: number;
   /** Bit 3: the CRC and sizes trail the data in a descriptor. */
@@ -501,6 +503,7 @@ function readCentralDirectory(
     }
     entries.push({
       name,
+      names,
       rawName,
       localOffset: sizes.localOffset,
       descriptor: (flags & 0x0008) !== 0,
@@ -724,7 +727,10 @@ async function inspectLocalHeaders(
       "LOCAL_HEADER_MISMATCH",
     );
     const unicodeName = unicodePath(fields, localRaw);
-    if (unicodeName !== null) policeNames([unicodeName], options);
+    if (unicodeName !== null) {
+      policeNames([unicodeName], options);
+      entry.names.push(unicodeName);
+    }
     if (!entry.descriptor) {
       const local = localSizes(fixed, fields);
       if (
@@ -806,7 +812,7 @@ async function inspectLocalHeaders(
   if (!options.checkEntryTypes) {
     await inspectPartLists(
       read,
-      sorted.filter((e) => isPartList(e.name)),
+      sorted.filter((e) => e.names.some(isPartList)),
       headerEnds,
     );
   }

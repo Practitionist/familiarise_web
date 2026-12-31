@@ -24,6 +24,8 @@ vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: async () => ({ session: stale }),
 }));
 
+import * as auditExport from "@/app/api/organizations/[orgId]/audit/export/route";
+import * as downloadExport from "@/app/api/organizations/[orgId]/data-exports/[exportId]/download/route";
 import * as dataExports from "@/app/api/organizations/[orgId]/data-exports/route";
 import * as domain from "@/app/api/organizations/[orgId]/domain-claims/[domain]/route";
 import * as verifyDomain from "@/app/api/organizations/[orgId]/domain-claims/[domain]/verify/route";
@@ -56,6 +58,8 @@ it.each([
   ["delete a webhook", door(webhook.DELETE), "DELETE"],
   ["rotate a webhook secret", door(rotateSecret.POST), "POST"],
   ["ask for a data export", door(dataExports.POST), "POST"],
+  ["download a data export", door(downloadExport.GET), "GET"],
+  ["download the activity log", door(auditExport.GET), "GET"],
   ["reverse a referral credit", door(reverseCredit.POST), "POST"],
   ["release a held top-up", door(topUpHold.POST), "POST"],
 ])("%s asks an old sign-in to confirm", async (_name, handler, method) => {
@@ -65,11 +69,12 @@ it.each([
     domain: "acme.test",
     endpointId: "e-1",
     creditId: "c-1",
+    exportId: "x-1",
   };
   const response = await handler(
     new NextRequest("http://x/api", {
       method,
-      ...(method !== "DELETE" && { body: "{}" }),
+      ...(!["GET", "DELETE"].includes(method) && { body: "{}" }),
     }),
     { params: Promise.resolve(params as never) },
   );
