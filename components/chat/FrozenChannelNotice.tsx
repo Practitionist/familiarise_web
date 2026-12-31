@@ -15,7 +15,7 @@ type FrozenReason = z.infer<typeof frozenReasonSchema>;
 
 const DIRECT_REASONS: Record<FrozenReason, string> = {
   DORMANT:
-    "This conversation is read-only after 30 days without a session. It reopens when you book a session together again.",
+    "This conversation is read-only because it has been a while since your last session. It reopens when you book together again.",
   EVENT_CANCELLED: "This conversation is read-only.",
   ORG_DEACTIVATED:
     "This conversation is read-only because its organization was deactivated.",

@@ -303,7 +303,7 @@ describe("reconcileChatChannels", () => {
 
     expect(mockSystemMessage).toHaveBeenCalledWith(
       "dm1",
-      expect.stringContaining("30 days"),
+      expect.stringContaining("now read-only"),
       {
         event: "chat_frozen_dormant",
       },

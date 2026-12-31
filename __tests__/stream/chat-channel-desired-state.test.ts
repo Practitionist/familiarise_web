@@ -65,6 +65,7 @@ vi.mock("@/lib/prisma", () => ({
 import { desiredChatChannelStates } from "@/lib/stream/chat-channel/desired-state";
 import {
   CHAT_HISTORY_RETENTION_DAYS,
+  CHAT_OPEN_DAYS,
   DAY_MS,
   frozenReason,
   nextDueAt,
@@ -123,6 +124,43 @@ function consultation(
     appointment: {
       organizationId: null,
       occurrences: [{ endsAt: daysAgo(endedDaysAgo) }],
+    },
+  };
+}
+
+function mentorship(endedDaysAgo: number) {
+  return {
+    status: "COMPLETED",
+    requestedById: "lp-b",
+    requestedAt: daysAgo(endedDaysAgo + 90),
+    planEndsAt: null,
+    schedulingPeriodStartsAt: null,
+    schedulingTimezone: null,
+    mentorshipPlan: {
+      expertProfileId: "ep-a",
+      organizationId: null,
+      durationInMonths: 1,
+    },
+    appointment: {
+      organizationId: null,
+      occurrences: [{ endsAt: daysAgo(endedDaysAgo) }],
+    },
+  };
+}
+
+/** A webinar the learner holds a paid seat in, as the direct-chat read returns it. */
+function seatedWebinar(endedDaysAgo: number) {
+  return {
+    webinarPlan: {
+      expertProfileId: "ep-a",
+      organizationId: null,
+      collaborators: [],
+    },
+    appointment: {
+      organizationId: null,
+      createdAt: daysAgo(endedDaysAgo + 10),
+      occurrences: [{ endsAt: daysAgo(endedDaysAgo) }],
+      participants: [{ userId: LEARNER, organizationId: null }],
     },
   };
 }
@@ -198,19 +236,19 @@ describe("rules", () => {
 });
 
 describe("a direct message", () => {
-  it("requires both people and stays open up to 30 days after the last session", async () => {
-    db.consultations = [consultation(29)];
+  it("requires both people and stays open up to 14 days after a one-off session", async () => {
+    db.consultations = [consultation(13)];
     const state = await stateOf(pairRow());
     expect([...state.required.keys()].sort()).toEqual([EXPERT, LEARNER].sort());
     expect(state.frozen).toBeNull();
     expect(state.exists).toBe(true);
     expect(state.nextDueAt).toEqual(
-      new Date(daysAgo(29).getTime() + 30 * DAY_MS),
+      new Date(daysAgo(13).getTime() + CHAT_OPEN_DAYS.singleSession * DAY_MS),
     );
   });
 
-  it("goes read-only at 30 days and is deleted at 180", async () => {
-    db.consultations = [consultation(30)];
+  it("goes read-only at 14 days and is deleted at 180", async () => {
+    db.consultations = [consultation(14)];
     expect((await stateOf(pairRow())).frozen).toBe("DORMANT");
     db.consultations = [consultation(180)];
     const purged = await stateOf(pairRow());
@@ -241,6 +279,44 @@ describe("a direct message", () => {
     const state = await stateOf(pairRow());
     expect(state.frozen).toBeNull();
     expect(state.lastSessionEndsAt).toEqual(daysAgo(5));
+  });
+
+  it.each([
+    ["a mentorship", "mentorships", mentorship],
+    ["a webinar seat", "dmWebinars", seatedWebinar],
+  ] as const)(
+    "stays open up to 30 days after %s",
+    async (_label, table, booking) => {
+      db[table] = [booking(29)];
+      const open = await stateOf(pairRow());
+      expect(open.frozen).toBeNull();
+      expect(open.nextDueAt).toEqual(new Date(NOW.getTime() + DAY_MS));
+      db[table] = [booking(30)];
+      expect((await stateOf(pairRow())).frozen).toBe("DORMANT");
+    },
+  );
+
+  it("closes at the latest closing date, not the last session under the longest window", async () => {
+    // The mentorship closed on day 30; the later one-off session keeps it open to its own day 14.
+    db.mentorships = [mentorship(40)];
+    db.consultations = [consultation(13)];
+    expect((await stateOf(pairRow())).frozen).toBeNull();
+    db.consultations = [consultation(14)];
+    const closed = await stateOf(pairRow());
+    expect(closed.frozen).toBe("DORMANT");
+    expect(closed.lastSessionEndsAt).toEqual(daysAgo(14));
+
+    // And the other way round: an older mentorship outlasts a newer one-off session.
+    db.mentorships = [mentorship(29)];
+    db.consultations = [consultation(20)];
+    expect((await stateOf(pairRow())).frozen).toBeNull();
+  });
+
+  it("reopens at once for a new booking", async () => {
+    db.consultations = [consultation(100)];
+    expect((await stateOf(pairRow())).frozen).toBe("DORMANT");
+    db.consultations = [consultation(100), consultation(-3)];
+    expect((await stateOf(pairRow())).frozen).toBeNull();
   });
 
   it("removes both people when no booking stands in its scope", async () => {
