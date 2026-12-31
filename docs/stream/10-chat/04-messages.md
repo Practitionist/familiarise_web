@@ -3,7 +3,7 @@ title: Messages
 type: explanation
 audience: engineers who change the chat screens or what reaches a person about them
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # Messages
@@ -23,7 +23,7 @@ Chat is text only: `scripts/stream/ensure-chat-text-only.ts` turns file uploads 
 | Leaving            | There is no leaving a DM and no clearing your own copy: a thread is one record that support, moderation and retention rely on                                                                                                                                    |
 | Search             | The box narrows the loaded list at once, and asks the server only for what the list cannot hold: people, plan titles, an event host, a session date. It needs 2 characters and returns at most 20 conversations (`GET /api/stream/channels/search-appointments`) |
 | New message        | `+` lists or searches up to 50 recent connections from consultations and mentorships (`mode=people`). A chat that exists only through a webinar or class is not offered there after **Remove from list**; it returns with its next message or a deep link        |
-| Badge              | Starts from Stream's total unread and subtracts organisation chats, which belong to the organisation's own badge (`hooks/useChatUnreadCount.ts`)                                                                                                                 |
+| Unread             | Each conversation in the list shows its own unread count, live from Stream. The sidebar and phone tab show only [a dot](#the-unread-dot)                                                                                                                         |
 | A send that failed | **Not sent** with a Retry that resends the same message id; while sending, **Sending…**                                                                                                                                                                          |
 
 A pin, unpin or hide moves rows across the next page's offset, so `ChatSidebar` re-reads the loaded rows and resets the offset. Without that, "Load more" could skip a conversation.
@@ -98,7 +98,8 @@ sequenceDiagram
   W->>D: store the receipt
   W-->>S: 200
   W->>H: after the response
-  H->>D: recipient live, counterparts not erased
+  H->>D: recipient live, move the unread dot forward
+  H->>D: counterparts not erased
   H->>D: claim the window, stage bell and email
   alt already claimed
     D-->>H: unique violation, nothing sent
@@ -114,7 +115,21 @@ sequenceDiagram
 - **Skipped:** the support user, ids with no user row, banned and erased recipients, erased counterparts, and a chat with only system messages.
 - **Opting out** uses the `appointments` notification preference and the usual email and in-app switches; chat has no separate switch. The window's claim is kept for 24 hours.
 
-**Example.** Charlotte sends Hannah two messages at 10:02 and 10:10 IST on Monday 11 January 2027 and Hannah does not read them. Stream raises a reminder at about 10:32, which claims the 10:30 window and produces one bell and one email. A retried delivery of the same event produces nothing.
+### The unread dot
+
+Messages in the sidebar and the phone tabs shows a dot, not a number, because a number would need a chat connection on every page. It comes from two times on the person's `User` row (`lib/stream/chat/unread-dot.ts`):
+
+- **`chatUnreadAt`** is when the newest unread message was sent. The same reminder moves it forward, never back, before the digest runs. So a muted digest, or one already sent in this window, still lights the dot.
+- **`chatSeenAt`** is when the person last opened Messages.
+
+The dot shows while `chatUnreadAt` is later than `chatSeenAt`, or nothing was ever seen. Comparing the message's own time is what stops a reminder that arrives late from lighting the dot for a message already seen.
+
+- Only personal direct chats (`dm-`, `dmh-`) count. An organisation's chats belong to its own dashboard, and team and event chats never light it.
+- Opening the expert or learner Messages page puts it out. One appointment's chat sheet does not, because the other chats may still be unread, and neither does an organisation's Messages.
+- It appears about 30 minutes after the message, when Stream's reminder arrives, and at the next page load or return to the tab.
+- **Never ask Stream's server for an unread count instead.** Stream counts that person as an active user for the month.
+
+**Example.** Charlotte sends Hannah two messages at 10:02 and 10:10 IST on Monday 11 January 2027 and Hannah does not read them. Stream raises a reminder at about 10:32, which claims the 10:30 window and produces one bell and one email. A retried delivery of the same event produces nothing. Hannah's dot shows until she opens Messages.
 
 ## Why a booking tag, not a posted card
 
@@ -144,11 +159,12 @@ Stream already knows who has not read what and names the channels and members in
 
 - `components/chat/`, `components/appointments/detail/AppointmentChatSheet.tsx`
 - `app/api/stream/channels/preference/route.ts`, `channels/search-appointments/route.ts`, `app/api/stream/booking-tag/route.ts`, `app/api/stream/users/block/route.ts`
-- `lib/stream/chat/unread-digest.ts`, `lib/stream/booking-tag.ts`, `hooks/useChatUnreadCount.ts`, `lib/stream/control-plane-contract.ts`
+- `lib/stream/chat/unread-digest.ts`, `lib/stream/booking-tag.ts`, `lib/stream/chat/unread-dot.ts`, `hooks/useChatUnreadDot.ts`, `app/api/stream/unread/route.ts`, `lib/stream/control-plane-contract.ts`
 
 ## Deprecated & Superseded Approaches
 
 - Server-posted booking cards (`booking-ctx-…`, user `system-booking-context`). Old ones are hidden from the message list.
+- A live unread number in the sidebar, read from the chat client on every dashboard page. It connected everyone, chat user or not.
 - Event channels listed above conversations, and a pin change kept only in the browser's order.
 - Leaving a DM and relying on `create()` to add the person back. **Remove from list** hides it instead.
 - A moderator assigned to the expert in a DM. Both people are plain members.

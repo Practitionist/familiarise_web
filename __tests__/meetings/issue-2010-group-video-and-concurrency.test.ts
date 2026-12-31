@@ -39,6 +39,7 @@ describe("Issue #2010 Part 1 — Webinar & Class Stream Video Settings Contract"
         3600,
         undefined,
         DEFAULT_VIDEO_CONFIG,
+        "P720",
       );
       expect(settingsOverride).toBeDefined();
       expect(() =>

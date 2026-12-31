@@ -1,13 +1,20 @@
-import type { ChatChannelKind, ChatFrozenReason, Prisma } from "@prisma/client";
+import type { ChatFrozenReason, Prisma } from "@prisma/client";
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** A direct message goes read-only this long after the pair's last session in its scope. */
-export const DM_READ_ONLY_AFTER_DAYS = 30;
-/** An event chat or a plan's team chat goes read-only this long after its last session. */
-export const EVENT_READ_ONLY_AFTER_DAYS = 7;
+/** Days a chat stays open after the last session. */
+export const CHAT_OPEN_DAYS = {
+  // Shorter: 7, 30, 2. Close at the end: 0, 0, 0.
+  singleSession: 14,
+  mentorship: 30, // packs included
+  event: 7, // an event's own chat and its plan's team chat
+} as const;
+export type ChatWindow = keyof typeof CHAT_OPEN_DAYS;
 /** A chat and its history are deleted this long after its last session, never while a message is younger. */
 export const CHAT_HISTORY_RETENTION_DAYS = 180;
+
+/** An event chat created with this many people takes one message per person in this many seconds. */
+export const EVENT_SLOW_MODE = { fromMembers: 100, seconds: 3 } as const;
 
 /** An open channel is audited against Stream at least this often. */
 export const LIVE_AUDIT_INTERVAL_MS = DAY_MS;
@@ -43,22 +50,16 @@ export interface FrozenFacts {
   readOnlyAt: Date | null;
 }
 
-export function readOnlyAfterDays(kind: ChatChannelKind): number {
-  return kind === "DIRECT"
-    ? DM_READ_ONLY_AFTER_DAYS
-    : EVENT_READ_ONLY_AFTER_DAYS;
-}
-
 const addDays = (at: Date, days: number) =>
   new Date(at.getTime() + days * DAY_MS);
 
-/** When the channel goes read-only for dormancy; null when nothing dates it yet. */
-export function readOnlyAt(
-  kind: ChatChannelKind,
+/** When a chat closes for this window; null when nothing dates it yet. */
+export function chatClosesAt(
+  window: ChatWindow,
   lastSessionEndsAt: Date | null,
 ): Date | null {
   return lastSessionEndsAt
-    ? addDays(lastSessionEndsAt, readOnlyAfterDays(kind))
+    ? addDays(lastSessionEndsAt, CHAT_OPEN_DAYS[window])
     : null;
 }
 

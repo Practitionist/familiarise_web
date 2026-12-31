@@ -1,5 +1,5 @@
 /**
- * GET   /api/admin/video-config — the staff-chosen call, screen-share and recording quality.
+ * GET   /api/admin/video-config — the staff-chosen camera and recording quality.
  * PATCH /api/admin/video-config — STAFF + ADMIN edit with a reason; audited in OpsActionLog.
  */
 import { NextResponse } from "next/server";
@@ -29,15 +29,10 @@ export const PATCH = withOpsAction(
   {
     mode: "tx",
     run: async (tx, ctx) => {
-      const {
-        callTargetResolution,
-        recordingQuality,
-        screenshareTargetResolution,
-      } = ctx.body;
+      const { callTargetResolution, recordingQuality } = ctx.body;
       if (
         callTargetResolution === undefined &&
-        recordingQuality === undefined &&
-        screenshareTargetResolution === undefined
+        recordingQuality === undefined
       ) {
         throw new OpsRefusal("EMPTY_PATCH", "Change at least one value.", 400);
       }
@@ -52,9 +47,6 @@ export const PATCH = withOpsAction(
           recordingQuality: videoResolutionOf(
             recordingQuality ?? before.recordingQuality,
           ),
-          screenshareTargetResolution: videoResolutionOf(
-            screenshareTargetResolution ?? before.screenshareTargetResolution,
-          ),
         },
         update: {
           callTargetResolution: callTargetResolution
@@ -62,9 +54,6 @@ export const PATCH = withOpsAction(
             : undefined,
           recordingQuality: recordingQuality
             ? videoResolutionOf(recordingQuality)
-            : undefined,
-          screenshareTargetResolution: screenshareTargetResolution
-            ? videoResolutionOf(screenshareTargetResolution)
             : undefined,
         },
       });

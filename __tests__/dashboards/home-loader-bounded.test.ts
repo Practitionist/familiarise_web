@@ -174,7 +174,10 @@ describe("expert Home loader", () => {
     expect(m.appointmentOccurrence.groupBy).not.toHaveBeenCalled();
     expect(m.consultation.findMany).not.toHaveBeenCalled();
     expect(m.mentorship.findMany).not.toHaveBeenCalled();
-    expect(m.appointment.findMany).not.toHaveBeenCalled();
+    // One bounded read finds events below their minimum group; no booking is loaded for display.
+    expect(
+      m.appointment.findMany.mock.calls.filter(([args]) => !args.take),
+    ).toEqual([]);
   });
 
   it("keeps one read in flight on a one-connection pool", async () => {

@@ -1,6 +1,6 @@
 /**
  * `user.unread_message_reminder` → one unread digest (email plus bell) per user
- * per 30-minute window. Stream ids are our user ids; the support user and any id
+ * per 30-minute window, and the unread dot on Messages. Stream ids are our user ids; the support user and any id
  * without a live, unbanned, unerased user row are skipped. Message text is never
  * read: the schema does not declare it.
  */
@@ -18,7 +18,12 @@ import { DEFAULT_NOTIFICATION_TIMEZONE } from "@/lib/novu/humanize";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { NOVU_WORKFLOWS, notificationScope } from "@/lib/novu/workflows";
-import { DM_ORG_PREFIX } from "@/lib/stream-channel-ids";
+import {
+  DM_HASHED_PREFIX,
+  DM_ORG_PREFIX,
+  DM_PREFIX,
+} from "@/lib/stream-channel-ids";
+import { recordUnreadChatMessage } from "@/lib/stream/chat/unread-dot";
 import { streamLogger } from "@/lib/stream-logger";
 import { resolveViewerZone } from "@/lib/time/viewer-zone";
 import { getAppUrl } from "@/lib/url";
@@ -62,13 +67,30 @@ export function countNewMessages(
   };
 }
 
+function newestMessageAt(
+  messages: ReminderEntry["messages"],
+  recipientId: string,
+): Date | null {
+  const newest = messages.find(
+    (m) => m.type === "regular" && m.user?.id !== recipientId,
+  );
+  const at = newest?.created_at ? new Date(newest.created_at) : null;
+  return at && !Number.isNaN(at.getTime()) ? at : null;
+}
+
 interface CandidateThread {
   channelId: string;
   orgScoped: boolean;
   counterpartIds: string[];
   newMessages: number;
   capped: boolean;
+  /** When the newest unread message was sent, if Stream said. */
+  newestAt: Date | null;
 }
+
+/** Not an organisation's chat, which has its own dashboard, nor a plan's team chat. */
+const isPersonalDm = (channelId: string) =>
+  channelId.startsWith(DM_PREFIX) || channelId.startsWith(DM_HASHED_PREFIX);
 
 function candidateThreads(
   event: StreamUnreadMessageReminderEvent,
@@ -88,6 +110,7 @@ function candidateThreads(
         counterpartIds,
         newMessages: count,
         capped,
+        newestAt: newestMessageAt(entry.messages, recipientId),
       },
     ];
   });
@@ -206,6 +229,19 @@ export async function handleUnreadMessageReminder(
 
   const candidates = candidateThreads(event);
   if (candidates.length === 0) return;
+
+  // The dot comes first and stands alone: a muted digest, or one already sent in
+  // this window, still leaves the message unread.
+  const unreadSince = candidates
+    .filter((c) => isPersonalDm(c.channelId))
+    .map((c) => (c.newestAt ?? createdAt).getTime());
+  if (unreadSince.length > 0) {
+    await recordUnreadChatMessage(
+      recipientId,
+      new Date(Math.max(...unreadSince)),
+    );
+  }
+
   const { threads, organizationId } = await buildThreads(
     recipientId,
     candidates,

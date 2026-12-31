@@ -3,7 +3,7 @@ title: Channel lifecycle
 type: explanation
 audience: engineers who change anything that changes who may chat
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # Channel lifecycle
@@ -108,13 +108,25 @@ stateDiagram-v2
 
 A **live session** is one that is not deleted, not tentative, and not `CANCELLED` or `RESCHEDULED`; future ones count. `lastSessionEndsAt` is the latest over every booking that ties the channel's people together in its scope. A paid mentorship counts until its paid period ends. A booking with no session counts from its request, and a class with none from its scheduling period's end.
 
-| Reason, strongest first | When                                                                      | Reopens                                  |
-| ----------------------- | ------------------------------------------------------------------------- | ---------------------------------------- |
-| `MEMBER_ERASED`         | a side of a DM is erased or gone                                          | never                                    |
-| `ORG_DEACTIVATED`       | the organisation is `DEACTIVATED` or deleted                              | when it is active again                  |
-| `MAINTENANCE`           | a room of the event is frozen for maintenance and not yet recovered       | on recovery                              |
-| `EVENT_CANCELLED`       | the event is cancelled, deleted or gone                                   | never                                    |
-| `DORMANT`               | 30 days after the last session for a DM, 7 days for an event or team chat | when a new session moves that date later |
+| Reason, strongest first | When                                                                | Reopens                                  |
+| ----------------------- | ------------------------------------------------------------------- | ---------------------------------------- |
+| `MEMBER_ERASED`         | a side of a DM is erased or gone                                    | never                                    |
+| `ORG_DEACTIVATED`       | the organisation is `DEACTIVATED` or deleted                        | when it is active again                  |
+| `MAINTENANCE`           | a room of the event is frozen for maintenance and not yet recovered | on recovery                              |
+| `EVENT_CANCELLED`       | the event is cancelled, deleted or gone                             | never                                    |
+| `DORMANT`               | the chat's window has passed (below)                                | when a new session moves that date later |
+
+How long a chat stays open is `CHAT_OPEN_DAYS` (`rules.ts`), counted from the last session:
+
+| What ties the people together                           | Days |
+| ------------------------------------------------------- | ---- |
+| A one-off session                                       | 14   |
+| A one-off booking with no session yet, from its request | 30   |
+| A mentorship or pack                                    | 30   |
+| A paid seat in a webinar or class, for its DM           | 30   |
+| An event chat, or a plan's team chat                    | 7    |
+
+Each booking of a pair gives its own closing date and the **latest date** wins, not the longest window. A mentorship that ended 40 days ago does not lengthen a one-off session from last week. When no booking is left to name a window, the short one applies. An open channel is audited at least daily, so a change to these numbers reaches existing chats within about a day.
 
 The reason is written to the channel as `frozen_reason`, and `FrozenChannelNotice` tells the person which rule closed it. A DM that goes dormant also gets an archive notice, sent **before** the freeze: Stream accepts a send into a read-only channel and stores nothing, so no code may take a successful send as stored.
 
@@ -192,9 +204,10 @@ Charlotte pays for Hannah's webinar on Monday 4 January 2027 at 10:00 IST.
 | Mon 4 Jan, 10:00 IST | The payment writes an `APPOINTMENT` mark; the pass creates the event row and Charlotte's DM row, and adds her |
 | Sat 9 Jan            | The only session ends                                                                                         |
 | Sat 16 Jan           | The event chat goes read-only                                                                                 |
-| Mon 8 Feb            | The DM goes read-only, with its notice                                                                        |
+| Mon 8 Feb            | The DM goes read-only, 30 days after the webinar, with its notice                                             |
 | Wed 10 Feb           | Charlotte books a consultation with Hannah; the mark moves the DM's last session forward and it reopens       |
 | Fri 19 Feb           | The consultation ends, and nobody writes again                                                                |
+| Fri 5 Mar            | The DM goes read-only again, 14 days later                                                                    |
 | Wed 18 Aug 2027      | The DM is deleted, 180 days later                                                                             |
 
 ## Why one ledger and one reconciler
@@ -235,5 +248,6 @@ The other person keeps the history and cannot post to someone who is gone. No ne
 
 - Creators on approval, payment and accept, a login-time sync in the browser, a daily membership sweep and a daily expiry job, each writing members. The ledger and reconciler replaced them.
 - Retention of 90 or 365 days, or an organisation's `chatRetentionDays`. One 180-day rule replaced them. The unused columns (`chatFrozenAt`, `chatChannelEnsuredAt`, `chatRetentionDays`, `StreamRevocationOutbox.counterpartUserId`) are still in the schema; dropping them, and removing the backfill script, is **(planned)**.
+- One 30-day window for every DM, whatever the pair had booked.
 - Treating an accepted delete, or an empty query, as deleted.
 - Unfreezing a team chat when it was opened.

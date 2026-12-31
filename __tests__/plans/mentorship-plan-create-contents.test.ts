@@ -41,7 +41,6 @@ vi.mock("@/lib/trials/pricing-config", () => ({
   getMinTrialPriceInPaise: vi.fn(async () => 0),
 }));
 vi.mock("@/lib/api/plans/plan-edit-guard", () => ({
-  assertMentorshipPlanFloor: vi.fn(),
   planEditRefusal: vi.fn(() => null),
 }));
 vi.mock("next/cache", () => ({
@@ -66,7 +65,7 @@ const PLAN = {
   title: "Career mentorship",
   description: "Twelve weeks of weekly calls on your next career move.",
   durationInMonths: 3,
-  pricePaise: 500_000,
+  pricePaise: 1_000_000,
   priceCurrency: "INR",
   sessionsPerWeek: 1,
   language: "English",

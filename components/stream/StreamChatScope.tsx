@@ -17,9 +17,8 @@ import {
  * the element type at that position and remounted everything under it (#248).
  *
  * Scoping it here is safe because every `useChatContext` consumer lives under
- * `components/chat/`. The sidebar's unread badge is deliberately NOT one of
- * them — `hooks/useChatUnreadCount` reads the `StreamChat` singleton directly
- * and documents that it works outside the provider.
+ * `components/chat/`. The sidebar's unread dot is not one of them: it comes from
+ * our own database (`hooks/useChatUnreadDot`).
  *
  * Renders children unwrapped until the client connects; chat consumers already
  * guard a null client, and this keeps the surface visible while connecting.

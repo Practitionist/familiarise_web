@@ -1,13 +1,25 @@
+import type { PlanScreenShare, Prisma } from "@prisma/client";
+
+import { withParentPlan } from "@/lib/booking/extra-sessions";
+import { MAX_CALL_DURATION_MS } from "@/lib/meetings/duration-cap";
+import {
+  isOneToManyAppointmentType,
+  planScreenShareOf,
+  TRIAL_CALL_RESOLUTION,
+} from "@/lib/meetings/room-ready";
+import { roomAppointmentType } from "@/lib/meetings/room-type";
 import prisma from "@/lib/prisma";
+import { PAIR_INCOMING_VIDEO } from "@/lib/stream/incoming-video";
+import { RECORDING_USD, receivedVideoUsd } from "@/lib/stream/list-prices";
+import { getPlatformVideoConfig } from "@/lib/stream/video-config";
+import {
+  SCREEN_SHARE_TARGETS,
+  TARGET_RESOLUTIONS,
+  type CallResolution,
+} from "@/lib/stream/video-quality";
 
 /** Maximum billable minutes attributed to a single device presence interval (4 hours). */
 export const MAX_INTERVAL_MINUTES = 240;
-
-/** Stream video pricing per 1,000 participant-minutes at 480p (1:1 sessions). */
-export const RATE_PER_1000_PM_480P_USD = 0.75;
-
-/** Stream video pricing per 1,000 participant-minutes at 720p (webinars & classes). */
-export const RATE_PER_1000_PM_720P_USD = 1.5;
 
 export interface StreamUsageEstimate {
   from: Date;
@@ -16,7 +28,12 @@ export interface StreamUsageEstimate {
   oneOnOneParticipantMinutes: number;
   groupParticipantMinutes: number;
   totalParticipantMinutes: number;
-  estimatedCostUsd: number;
+  recordingCallMinutes: number;
+  recordingCostUsd: number;
+  /** Everybody receives one camera all the time, plus the recordings. */
+  lowCostUsd: number;
+  /** The same with a screen shared throughout at the plan's resolution. */
+  highCostUsd: number;
 }
 
 export interface EstimateStreamUsageOptions {
@@ -25,10 +42,62 @@ export interface EstimateStreamUsageOptions {
   now?: Date;
 }
 
+const plan = { select: { screenShare: true } } as const;
+
+/** What an extra session takes from the class or mentorship it follows. */
+const soldPlans = {
+  appointmentType: true,
+  mentorship: { select: { mentorshipPlan: plan } },
+  class: { select: { classPlan: plan } },
+} satisfies Prisma.AppointmentSelect;
+
+const presenceSelect = {
+  joinedAt: true,
+  leftAt: true,
+  meeting: { select: { endedAt: true } },
+  occurrence: {
+    select: {
+      endsAt: true,
+      appointment: {
+        select: {
+          ...soldPlans,
+          consultation: { select: { consultationPlan: plan } },
+          webinar: { select: { webinarPlan: plan } },
+          extraOf: { select: soldPlans },
+        },
+      },
+    },
+  },
+} satisfies Prisma.MeetingPresenceSelect;
+
+const round = (value: number, places: number) =>
+  Math.round(value * 10 ** places) / 10 ** places;
+
+/** One camera, and that camera with a shared screen; a trial or a NONE plan shares no screen. */
+function minuteRates(
+  roomType: string | null,
+  screenShare: PlanScreenShare,
+  groupCamera: CallResolution,
+): { low: number; high: number } {
+  const isTrial = roomType === "TRIAL";
+  let camera: CallResolution = PAIR_INCOMING_VIDEO;
+  if (isTrial) camera = TRIAL_CALL_RESOLUTION;
+  else if (isOneToManyAppointmentType(roomType)) camera = groupCamera;
+  const low = receivedVideoUsd(TARGET_RESOLUTIONS[camera]);
+  if (isTrial || screenShare === "NONE") return { low, high: low };
+  return {
+    low,
+    high: receivedVideoUsd(
+      TARGET_RESOLUTIONS[camera],
+      SCREEN_SHARE_TARGETS[screenShare],
+    ),
+  };
+}
+
 /**
- * Estimates Stream Video participant-minutes and USD cost over `[from, to]`
- * from the stored `MeetingPresence` intervals, which hold Stream's settled
- * record, so a session counts once its attendance has settled.
+ * Estimates Stream Video minutes and a low to high USD cost over `[from, to]` at list prices, from the stored
+ * `MeetingPresence` intervals (Stream's settled record, so a session counts once its attendance has settled) and the
+ * recordings Stream made. Today's quality settings price the whole window. No invoice has been compared with it.
  *
  * A row with no `leftAt` falls back to `meeting.endedAt`, then
  * `occurrence.endsAt`, then `now`, capped at `MAX_INTERVAL_MINUTES`.
@@ -37,39 +106,29 @@ export async function estimateStreamVideoUsage(
   options: EstimateStreamUsageOptions,
 ): Promise<StreamUsageEstimate> {
   const { from, to, now = new Date() } = options;
+  const config = await getPlatformVideoConfig();
 
-  // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
   const rows = await prisma.meetingPresence.findMany({
+    relationLoadStrategy: "join",
     where: {
+      // No call outlasts the cap, so nobody who joined earlier can still have been there at `from`.
       joinedAt: {
+        gte: new Date(from.getTime() - MAX_CALL_DURATION_MS),
         lte: to,
       },
     },
-    include: {
-      meeting: {
-        select: {
-          endedAt: true,
-        },
-      },
-      occurrence: {
-        select: {
-          endsAt: true,
-          appointment: {
-            select: {
-              consultationId: true,
-              mentorshipId: true,
-              webinarId: true,
-              classId: true,
-            },
-          },
-        },
-      },
-    },
+    select: presenceSelect,
+  });
+  const recorded = await prisma.recording.aggregate({
+    where: { origin: "STREAM", recordedAt: { gte: from, lte: to } },
+    _sum: { durationInMinutes: true },
   });
 
   let oneOnOneParticipantMinutes = 0;
   let groupParticipantMinutes = 0;
   let totalIntervals = 0;
+  let lowVideoUsd = 0;
+  let highVideoUsd = 0;
 
   for (const row of rows) {
     const effectiveLeftAt =
@@ -80,39 +139,44 @@ export async function estimateStreamVideoUsage(
       continue;
     }
     totalIntervals += 1;
-    const rawMinutes =
-      (intervalEnd.getTime() - intervalStart.getTime()) / 60_000;
     const durationMinutes = Math.min(
       MAX_INTERVAL_MINUTES,
-      Math.max(0, rawMinutes),
+      (intervalEnd.getTime() - intervalStart.getTime()) / 60_000,
     );
 
-    const appointment = row.occurrence?.appointment;
-    const isGroupEvent = Boolean(
-      appointment?.webinarId || appointment?.classId,
-    );
-
-    if (isGroupEvent) {
+    const { appointment } = row.occurrence;
+    const roomType = roomAppointmentType(appointment);
+    if (isOneToManyAppointmentType(roomType)) {
       groupParticipantMinutes += durationMinutes;
     } else {
       oneOnOneParticipantMinutes += durationMinutes;
     }
+    const rates = minuteRates(
+      roomType,
+      planScreenShareOf(withParentPlan(appointment)),
+      config.callTargetResolution,
+    );
+    lowVideoUsd += (durationMinutes / 1000) * rates.low;
+    highVideoUsd += (durationMinutes / 1000) * rates.high;
   }
 
-  const totalParticipantMinutes =
-    oneOnOneParticipantMinutes + groupParticipantMinutes;
-  const estimatedCostUsd =
-    (oneOnOneParticipantMinutes / 1000) * RATE_PER_1000_PM_480P_USD +
-    (groupParticipantMinutes / 1000) * RATE_PER_1000_PM_720P_USD;
+  const recordingCallMinutes = recorded._sum.durationInMinutes ?? 0;
+  const recordingCostUsd =
+    (recordingCallMinutes / 1000) * RECORDING_USD[config.recordingQuality];
 
   return {
     from,
     to,
     totalIntervals,
-    oneOnOneParticipantMinutes:
-      Math.round(oneOnOneParticipantMinutes * 100) / 100,
-    groupParticipantMinutes: Math.round(groupParticipantMinutes * 100) / 100,
-    totalParticipantMinutes: Math.round(totalParticipantMinutes * 100) / 100,
-    estimatedCostUsd: Math.round(estimatedCostUsd * 10_000) / 10_000,
+    oneOnOneParticipantMinutes: round(oneOnOneParticipantMinutes, 2),
+    groupParticipantMinutes: round(groupParticipantMinutes, 2),
+    totalParticipantMinutes: round(
+      oneOnOneParticipantMinutes + groupParticipantMinutes,
+      2,
+    ),
+    recordingCallMinutes,
+    recordingCostUsd: round(recordingCostUsd, 4),
+    lowCostUsd: round(lowVideoUsd + recordingCostUsd, 4),
+    highCostUsd: round(highVideoUsd + recordingCostUsd, 4),
   };
 }

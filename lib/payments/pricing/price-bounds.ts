@@ -1,43 +1,22 @@
 /**
- * Per-format price floors and suggested defaults, in paise. Floors bind 1:1
- * plans and packs when a plan is created or edited; no format has a maximum.
+ * The lowest price each plan may be saved at, in paise, from the numbers in
+ * `./floors`. Checked when a plan is created and when an edit changes its
+ * price, length or screen share; no plan has a maximum here.
  */
+import type { PlanScreenShare } from "@prisma/client";
+
+import {
+  ACTIVE_GROUP_FLOORS,
+  LONG_SESSION_HOURLY,
+  MAX_PACK_DISCOUNT_BPS,
+  SCREEN_SHARE_ADDITION_PER_HOUR_PAISE,
+  SESSION_BUCKETS,
+} from "./floors";
 
 const RUPEE_PAISE = 100;
 const BPS = 10_000;
-
-/** 1:1 length buckets: the first bucket whose `maxMinutes` covers the session applies. */
-const SESSION_BUCKETS = [
-  { maxMinutes: 30, minPaise: 49_900, defaultPaise: 79_900 },
-  { maxMinutes: 45, minPaise: 79_900, defaultPaise: 119_900 },
-  { maxMinutes: 60, minPaise: 99_900, defaultPaise: 149_900 },
-] as const;
-
-/** Past 60 minutes both prices pro-rate these hourly rates by the minute, rounded up to the rupee. */
-const LONG_SESSION_HOURLY = {
-  minPaise: 99_900,
-  defaultPaise: 149_900,
-} as const;
-
-/** A pack's per-session price may sit at most this far below the single-session floor. */
-export const MAX_PACK_DISCOUNT_BPS = 2_500;
-
-/** Only a weeks plan of at most this many weeks is a pack; longer and month-based plans are unfloored. */
-export const PACK_MAX_WEEKS = 4;
-
-/** Whether a mentorship plan of this length is a short pack held to the pack floor. */
-export function isShortPack(durationInWeeks: number | null): boolean {
-  return durationInWeeks !== null && durationInWeeks <= PACK_MAX_WEEKS;
-}
-
-/** Suggestions for the listing UI until each format launches; nothing enforces them. */
-export const SUGGESTED_DEFAULT_PRICE_PAISE = {
-  WEBINAR_SEAT: 14_900,
-  CLASS_ENROLMENT: 49_900,
-  MENTORSHIP_MONTH: 49_900,
-  DIGITAL_PRODUCT: 9_900,
-  REPLAY: 9_900,
-} as const;
+/** A webinar or a lesson up to this long costs the listed minimum; a longer one grows by the minute. */
+const GROUP_BASE_MINUTES = 60;
 
 /** `numerator / denominator` paise, rounded up to a whole rupee. */
 function ceilToRupee(numerator: number, denominator: number): number {
@@ -50,42 +29,89 @@ function assertPositiveMinutes(minutes: number): void {
   }
 }
 
+function assertWholeSessions(sessions: number): void {
+  if (!Number.isSafeInteger(sessions) || sessions <= 0) {
+    throw new RangeError(
+      `A plan must hold a positive whole number of sessions, got ${sessions}`,
+    );
+  }
+}
+
 function sessionPrice(
   minutes: number,
   pick: "minPaise" | "defaultPaise",
+  screenShare: PlanScreenShare,
 ): number {
   assertPositiveMinutes(minutes);
   const bucket = SESSION_BUCKETS.find((b) => minutes <= b.maxMinutes);
-  return bucket
+  const base = bucket
     ? bucket[pick]
     : ceilToRupee(LONG_SESSION_HOURLY[pick] * minutes, 60);
+  return (
+    base +
+    ceilToRupee(SCREEN_SHARE_ADDITION_PER_HOUR_PAISE[screenShare] * minutes, 60)
+  );
 }
 
-/** The lowest price a 1:1 session of this many minutes may be listed at. */
-export function minPriceForSession(minutes: number): number {
-  return sessionPrice(minutes, "minPaise");
+/** The lowest price of one 1:1 session. */
+export function minPriceForSession(
+  minutes: number,
+  screenShare: PlanScreenShare,
+): number {
+  return sessionPrice(minutes, "minPaise", screenShare);
 }
 
-/** The suggested listing price for a 1:1 session of this many minutes. */
-export function defaultPriceForSession(minutes: number): number {
-  return sessionPrice(minutes, "defaultPaise");
+/** The price the editor suggests for one 1:1 session. */
+export function defaultPriceForSession(
+  minutes: number,
+  screenShare: PlanScreenShare,
+): number {
+  return sessionPrice(minutes, "defaultPaise", screenShare);
 }
 
-/** The lowest total price for a pack: the single-session floor less the largest pack discount, per session. */
+/** The lowest total price of a pack, mentorship or monthly plan, whatever its length. */
 export function minPriceForPack(
   sessionMinutes: number,
   totalSessions: number,
+  screenShare: PlanScreenShare,
 ): number {
-  if (!Number.isSafeInteger(totalSessions) || totalSessions <= 0) {
-    throw new RangeError(
-      `A pack must hold a positive whole number of sessions, got ${totalSessions}`,
-    );
-  }
+  assertWholeSessions(totalSessions);
   return ceilToRupee(
-    minPriceForSession(sessionMinutes) *
+    minPriceForSession(sessionMinutes, screenShare) *
       totalSessions *
       (BPS - MAX_PACK_DISCOUNT_BPS),
     BPS,
+  );
+}
+
+function groupUnitPrice(basePaise: number, minutes: number): number {
+  assertPositiveMinutes(minutes);
+  return ceilToRupee(
+    basePaise * Math.max(minutes, GROUP_BASE_MINUTES),
+    GROUP_BASE_MINUTES,
+  );
+}
+
+/** The lowest price of a webinar seat that is not free. */
+export function minPriceForWebinarSeat(
+  minutes: number,
+  screenShare: PlanScreenShare,
+): number {
+  return groupUnitPrice(ACTIVE_GROUP_FLOORS.webinarSeat[screenShare], minutes);
+}
+
+/** The lowest price of a class seat: one lesson's minimum, times its lessons. */
+export function minPriceForClass(
+  lessonMinutes: number,
+  totalLessons: number,
+  screenShare: PlanScreenShare,
+): number {
+  assertWholeSessions(totalLessons);
+  return (
+    groupUnitPrice(
+      ACTIVE_GROUP_FLOORS.classLesson[screenShare],
+      lessonMinutes,
+    ) * totalLessons
   );
 }
 
@@ -103,37 +129,74 @@ export class PlanPriceBelowFloorError extends Error {
   }
 }
 
-export type PlanPriceInput =
-  | { kind: "SESSION"; pricePaise: number; durationInHours: number }
+export type PlanPriceInput = {
+  pricePaise: number;
+  screenShare: PlanScreenShare;
+} & (
+  | { kind: "SESSION" | "WEBINAR"; durationInHours: number }
   | {
-      kind: "PACK";
-      pricePaise: number;
+      kind: "PACK" | "CLASS";
       sessionDurationInHours: number;
       totalSessions: number;
-    };
+    }
+);
 
 const rupees = (paise: number) =>
   `₹${(paise / RUPEE_PAISE).toLocaleString("en-IN")}`;
+const minutesOf = (hours: number) => Math.round(hours * 60);
+const counted = (n: number, noun: string) =>
+  `${n} ${noun}${n === 1 ? "" : "s"}`;
 
-/** Throws `PlanPriceBelowFloorError` when a 1:1 plan or pack is priced under its floor. */
-export function assertPlanPriceWithinBounds(plan: PlanPriceInput): void {
-  if (plan.kind === "SESSION") {
-    const minutes = Math.round(plan.durationInHours * 60);
-    const minPaise = minPriceForSession(minutes);
-    if (plan.pricePaise < minPaise) {
-      throw new PlanPriceBelowFloorError(
-        minPaise,
-        `A ${minutes}-minute session must be priced at ${rupees(minPaise)} or more.`,
-      );
+/** The plan's minimum and the words that name it; only a webinar may also be free. */
+function floorOf(plan: PlanPriceInput): { minPaise: number; subject: string } {
+  switch (plan.kind) {
+    case "SESSION": {
+      const minutes = minutesOf(plan.durationInHours);
+      return {
+        minPaise: minPriceForSession(minutes, plan.screenShare),
+        subject: `A ${minutes}-minute session`,
+      };
     }
-    return;
+    case "WEBINAR": {
+      const minutes = minutesOf(plan.durationInHours);
+      return {
+        minPaise: minPriceForWebinarSeat(minutes, plan.screenShare),
+        subject: `A seat in a ${minutes}-minute webinar`,
+      };
+    }
+    case "PACK": {
+      const minutes = minutesOf(plan.sessionDurationInHours);
+      return {
+        minPaise: minPriceForPack(
+          minutes,
+          plan.totalSessions,
+          plan.screenShare,
+        ),
+        subject: `A plan of ${counted(plan.totalSessions, `${minutes}-minute session`)}`,
+      };
+    }
+    case "CLASS": {
+      const minutes = minutesOf(plan.sessionDurationInHours);
+      return {
+        minPaise: minPriceForClass(
+          minutes,
+          plan.totalSessions,
+          plan.screenShare,
+        ),
+        subject: `A class of ${counted(plan.totalSessions, `${minutes}-minute lesson`)}`,
+      };
+    }
   }
-  const minutes = Math.round(plan.sessionDurationInHours * 60);
-  const minPaise = minPriceForPack(minutes, plan.totalSessions);
-  if (plan.pricePaise < minPaise) {
-    throw new PlanPriceBelowFloorError(
-      minPaise,
-      `A plan of ${plan.totalSessions} ${minutes}-minute sessions must be priced at ${rupees(minPaise)} or more.`,
-    );
-  }
+}
+
+/** Throws `PlanPriceBelowFloorError` when a plan is priced under its minimum. */
+export function assertPlanPriceWithinBounds(plan: PlanPriceInput): void {
+  const mayBeFree = plan.kind === "WEBINAR";
+  if (mayBeFree && plan.pricePaise === 0) return;
+  const { minPaise, subject } = floorOf(plan);
+  if (plan.pricePaise >= minPaise) return;
+  throw new PlanPriceBelowFloorError(
+    minPaise,
+    `${subject} must be priced at ${rupees(minPaise)} or more${mayBeFree ? ", or be free" : ""}.`,
+  );
 }

@@ -3,7 +3,7 @@ title: In the room
 type: reference
 audience: engineers who change what people can do during a call
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-31
 ---
 
 # In the room
@@ -176,16 +176,16 @@ Everything lives in Redis for 24 hours. Losing Redis loses only this live state.
 
 ## Controls
 
-| Control                | Who                           | What it does                                                                                                                                                                                           |
-| ---------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Mute everyone          | a role holding `mute-users`   | in People; asks to confirm, then mutes all microphones; people can unmute themselves                                                                                                                   |
-| Screen share           | where the browser can capture | hidden where it cannot, such as iOS Safari; it is a feature check, not a browser check                                                                                                                 |
-| Incoming video quality | anyone                        | what this person receives: auto, 1080p, 720p, 480p or audio only; the room starts at 480p in a 1:1 and 720p in a webinar or class ([costs](../40-platform/05-costs-and-limits.md#how-video-is-billed)) |
-| Weak connection line   | anyone                        | warns the person whose own connection is poor, offers **Use less data**, and names videos Stream has paused                                                                                            |
-| Extend                 | host or co-presenter          | [extending a session](03-ending-reopening-and-attendance.md#extending-a-session)                                                                                                                       |
-| Record                 | the session's expert          | [consent and control](../30-recordings/01-consent-and-control.md)                                                                                                                                      |
-| Report a problem       | anyone, in every room         | under More; opens this booking's support request page in the person's own dashboard, in a new tab                                                                                                      |
-| Leave                  | anyone                        | asks first; a host chooses between leaving and ending it for everyone                                                                                                                                  |
+| Control                | Who                           | What it does                                                                                                                                                                |
+| ---------------------- | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Mute everyone          | a role holding `mute-users`   | in People; asks to confirm, then mutes all microphones; people can unmute themselves                                                                                        |
+| Screen share           | where the browser can capture | hidden where it cannot, such as iOS Safari, and when [the plan or a trial shares no screen](01-rooms-and-calls.md#video-screen-share-and-recording-quality)                 |
+| Incoming video quality | anyone                        | what this person receives: auto, 1080p, 720p, 480p or audio only; a 1:1 starts at 480p, a webinar or class at auto ([why](01-rooms-and-calls.md#what-each-person-receives)) |
+| Weak connection line   | anyone                        | warns the person whose own connection is poor, offers **Use less data**, and names videos Stream has paused                                                                 |
+| Extend                 | host or co-presenter          | [extending a session](03-ending-reopening-and-attendance.md#extending-a-session)                                                                                            |
+| Record                 | the session's expert          | [consent and control](../30-recordings/01-consent-and-control.md)                                                                                                           |
+| Report a problem       | anyone, in every room         | under More; opens this booking's support request page in the person's own dashboard, in a new tab                                                                           |
+| Leave                  | anyone                        | asks first; a host chooses between leaving and ending it for everyone                                                                                                       |
 
 The recording control keeps the last known state through a server error, a rate limit or a network failure and retries with a growing delay, up to 30 seconds. A `404` or a refusal is a verdict and clears it. After a start or stop, the button stays busy until Stream's recording event arrives, and after 15 seconds the page reads the call again.
 

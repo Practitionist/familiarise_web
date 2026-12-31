@@ -518,7 +518,6 @@ export default async function RootLayout({
         {session?.user?.id ? (
           <StreamProvider
             userId={session.user.id}
-            enableChat={true}
             enableVideo={true}
           >
             {children}
@@ -536,8 +535,9 @@ export default async function RootLayout({
 **Props:**
 
 - `userId` - Authenticated user ID (required)
-- `enableChat` - Enable chat client (default: true)
 - `enableVideo` - Enable video client (default: true)
+
+Chat has no prop: it connects when a `ChatSurface` mounts ([clients and tokens](./40-platform/01-clients-and-tokens.md#chat-connects-only-when-a-chat-opens)).
 
 ---
 

@@ -97,6 +97,7 @@ const SOLD_PLAN_INCLUDE = {
     include: {
       mentorshipPlan: {
         select: {
+          screenShare: true,
           title: true,
           organizationId: true,
           expertProfileId: true,
@@ -110,6 +111,7 @@ const SOLD_PLAN_INCLUDE = {
     include: {
       classPlan: {
         select: {
+          screenShare: true,
           id: true,
           title: true,
           maxParticipants: true,
@@ -132,6 +134,7 @@ const MEETING_SESSION_INCLUDE = {
             include: {
               consultationPlan: {
                 select: {
+                  screenShare: true,
                   title: true,
                   organizationId: true,
                   expertProfileId: true,
@@ -145,6 +148,7 @@ const MEETING_SESSION_INCLUDE = {
             include: {
               webinarPlan: {
                 select: {
+                  screenShare: true,
                   id: true,
                   title: true,
                   organizationId: true,

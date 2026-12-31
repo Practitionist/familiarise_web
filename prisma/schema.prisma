@@ -43,6 +43,10 @@ model User {
   privacyAcceptedAt DateTime? @db.Timestamptz(3)
   /// Server time the user confirmed they are 18 or older when completing onboarding.
   adultConfirmedAt  DateTime? @db.Timestamptz(3)
+  /// The newest unread direct message Stream reminded us of; the sidebar dot shows while it is later than `chatSeenAt`.
+  chatUnreadAt DateTime? @db.Timestamptz(3)
+  /// When the person last opened Messages.
+  chatSeenAt DateTime? @db.Timestamptz(3)
 
   // Professional background (consolidated from profile level)
   workExperiences WorkExperience[]
@@ -3904,6 +3908,8 @@ model ConsultationPlan {
   // OFF — a 1:1 is the most sensitive session type on the platform, so
   // recording it stays an explicit per-plan opt-in by the expert.
   recordingEnabled Boolean   @default(false)
+  /// The host's screen-share choice; it sets the plan's minimum price and what the room allows.
+  screenShare PlanScreenShare @default(P720)
   language         String    @default("English")
   level            PlanLevel @default(BEGINNER)
   prerequisites    String?
@@ -4066,6 +4072,8 @@ model MentorshipPlan {
   // OFF — a 1:1 is the most sensitive session type on the platform, so
   // recording it stays an explicit per-plan opt-in by the expert.
   recordingEnabled       Boolean          @default(false)
+  /// The host's screen-share choice; it sets the plan's minimum price and what the room allows.
+  screenShare PlanScreenShare @default(P720)
   // #1011 — was `callsPerWeek`. Renamed to match ClassPlan so both recurring
   // plan types name the same quantity the same way before the schema freeze.
   sessionsPerWeek        Int              @default(1)
@@ -4333,6 +4341,10 @@ model WebinarPlan {
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                     Int?
   recordingEnabled                Boolean   @default(false) // Allow expert to record sessions
+  /// The host's screen-share choice; it sets the plan's minimum price and what the room allows.
+  screenShare PlanScreenShare @default(P720)
+  /// The fewest paid seats the host will run for; null runs with any number.
+  minSeats Int?
   // An ended session of a run with no playable recording catches up from the same session of another run.
   shareRecordingsWithAllAttendees Boolean   @default(false)
   durationInHours                 Float     @default(1) // Duration in hours
@@ -4415,6 +4427,10 @@ model Webinar {
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
   retimeDeadlineAt DateTime? @db.Timestamptz(3)
+  /// The first-session start the host was asked about when too few seats had sold; a moved event is asked again.
+  minSeatsAskedFor DateTime? @db.Timestamptz(3)
+  /// Set once enough seats sold or the host chose to run: never cancelled for low numbers after this.
+  minSeatsConfirmedAt DateTime? @db.Timestamptz(3)
 
   webinarPlan   WebinarPlan @relation(fields: [webinarPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   webinarPlanId String @db.Uuid
@@ -4470,6 +4486,10 @@ model ClassPlan {
   // null = MAX_GROUP_SESSION_PARTICIPANTS; the 200 ceiling is enforced in Zod.
   waitlistMax                  Int?
   recordingEnabled             Boolean          @default(false) // Allow expert to record sessions
+  /// The host's screen-share choice; it sets the plan's minimum price and what the room allows.
+  screenShare PlanScreenShare @default(P720)
+  /// The fewest paid seats the host will run for; null runs with any number.
+  minSeats Int?
   durationInMonths             Int              @default(1) // Duration in months
   // Was `meetingsPerWeek`. See MentorshipPlan.sessionsPerWeek.
   sessionsPerWeek              Int              @default(1)
@@ -4562,6 +4582,10 @@ model Class {
 
   /// Set by a host re-time: attendees may leave with a full refund until then.
   retimeDeadlineAt DateTime? @db.Timestamptz(3)
+  /// The first-session start the host was asked about when too few seats had sold; a moved event is asked again.
+  minSeatsAskedFor DateTime? @db.Timestamptz(3)
+  /// Set once enough seats sold or the host chose to run: never cancelled for low numbers after this.
+  minSeatsConfirmedAt DateTime? @db.Timestamptz(3)
 
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   classPlanId String @db.Uuid
@@ -7875,6 +7899,14 @@ enum PlanLevel {
   INTERMEDIATE
   ADVANCED
   ALL_LEVELS
+}
+
+/// What a host may share in the room, by the shared screen's height.
+enum PlanScreenShare {
+  NONE
+  P720
+  P1080
+  P1440
 }
 
 enum PlanEmailSupport {

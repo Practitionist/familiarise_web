@@ -74,7 +74,6 @@ describe("getPlatformVideoConfig", () => {
     expect(DEFAULT_VIDEO_CONFIG).toEqual({
       callTargetResolution: "720p",
       recordingQuality: "720p",
-      screenshareTargetResolution: "1080p",
     });
   });
 
@@ -83,12 +82,10 @@ describe("getPlatformVideoConfig", () => {
     mockFindUnique.mockResolvedValue({
       callTargetResolution: "P1080",
       recordingQuality: "P480",
-      screenshareTargetResolution: "P720",
     });
     await expect(getPlatformVideoConfig()).resolves.toEqual({
       callTargetResolution: "1080p",
       recordingQuality: "720p",
-      screenshareTargetResolution: "720p",
     });
   });
 });
@@ -128,6 +125,15 @@ describe("/api/admin/video-config", () => {
     expect(mockUpsert).not.toHaveBeenCalled();
   });
 
+  it("no longer takes a screen-share setting, which each plan holds", async () => {
+    const res = await patch({
+      screenshareTargetResolution: "1080p",
+      reason: "sharper slides",
+    });
+    expect(res.status).toBe(400);
+    expect(mockUpsert).not.toHaveBeenCalled();
+  });
+
   it("refuses an empty change", async () => {
     expect((await patch({ reason: "nothing to do" })).status).toBe(400);
     expect(mockUpsert).not.toHaveBeenCalled();
@@ -137,7 +143,6 @@ describe("/api/admin/video-config", () => {
     mockFindUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({
       callTargetResolution: "P720",
       recordingQuality: "P1080",
-      screenshareTargetResolution: "P1080",
     });
     const res = await patch({
       recordingQuality: "1080p",

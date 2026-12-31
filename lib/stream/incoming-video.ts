@@ -1,19 +1,9 @@
-import { type Call, SfuModels } from "@stream-io/video-react-sdk";
+import type { Call, SfuModels } from "@stream-io/video-react-sdk";
 
 /**
- * Incoming video quality, as a user-facing choice (#1134).
- *
- * This is a cost lever before it is a UX one. Stream bills video by the
- * AGGREGATED RECEIVED resolution per 1,000 participant-minutes, so what each
- * participant subscribes to is what we pay for:
- *
- *   1080p  $3.00      720p  $1.50      480p  $0.75      audio only  $0.30
- *
- * A consultation held at "HD" costs 2x the same consultation at "SD" and 10x
- * one held with video off, for a picture nobody asked for on a laptop-sized
- * tile. It is also the honest answer to "my connection is bad": dropping the
- * resolution you RECEIVE is the one thing a participant can do about their own
- * downlink, and until now the app offered nothing.
+ * The video quality a person chooses to receive. Stream bills each person by the pixels they receive, so this decides
+ * the cost as well as the picture. `auto` sets no preference: the SDK asks for each camera at the size of its tile. A
+ * fixed choice replaces that size for every camera, small tiles too, and never touches a shared screen.
  */
 export const incomingVideoSettings = [
   "auto",
@@ -24,6 +14,13 @@ export const incomingVideoSettings = [
 ] as const;
 
 export type IncomingVideoSetting = (typeof incomingVideoSettings)[number];
+
+/** What a one-to-one room starts at: one large tile, so a fixed size saves more than fitting it. */
+export const PAIR_INCOMING_VIDEO = "480p" satisfies IncomingVideoSetting;
+
+/** What a person receives until they choose: a webinar or class fits each camera to its tile. */
+export const defaultIncomingVideo = (isGroup: boolean): IncomingVideoSetting =>
+  isGroup ? "auto" : PAIR_INCOMING_VIDEO;
 
 const RESOLUTIONS: Record<
   Exclude<IncomingVideoSetting, "auto" | "off">,
@@ -39,7 +36,7 @@ export const incomingVideoLabels: Record<
   IncomingVideoSetting,
   { label: string; hint: string }
 > = {
-  auto: { label: "Auto", hint: "Matches your connection" },
+  auto: { label: "Auto", hint: "Fits each picture on your screen" },
   "1080p": { label: "Full HD", hint: "Sharpest — uses the most data" },
   "720p": { label: "HD", hint: "Good detail, moderate data" },
   "480p": { label: "SD", hint: "Steadier on a weak connection" },

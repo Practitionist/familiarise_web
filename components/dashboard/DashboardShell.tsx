@@ -33,7 +33,11 @@ import { MobileNav } from "@/components/dashboard/MobileNav";
 import { NotificationInbox } from "@/components/notifications/NotificationInbox";
 import { DashboardErrorBoundary } from "@/components/DashboardErrorBoundary";
 import { useNovuSubscriberSync } from "@/hooks/useNovuSubscriberSync";
-import type { DashboardNav, NavItem } from "@/lib/dashboard/nav/types";
+import type {
+  DashboardNav,
+  NavBadge,
+  NavItem,
+} from "@/lib/dashboard/nav/types";
 import { isBackofficeTree } from "@/lib/backoffice/capability";
 import {
   buildFindIndex,
@@ -47,8 +51,8 @@ export interface DashboardShellProps {
   /** Keys the persisted sidebar-collapse state. */
   kind: DashboardShellKind;
   nav: DashboardNav;
-  /** Counts keyed by `NavItem.badgeKey`. */
-  badges?: Record<string, number | undefined>;
+  /** Badges keyed by `NavItem.badgeKey`. */
+  badges?: Record<string, NavBadge>;
   /** Rendered at the sidebar top and in the mobile Menu sheet. */
   switcher: ReactNode;
   /** The header avatar menu's person; the rail has no account chip. */
@@ -66,7 +70,7 @@ export interface DashboardShellProps {
 
 function withBadge(
   item: NavItem,
-  badges: Record<string, number | undefined> | undefined,
+  badges: Record<string, NavBadge> | undefined,
 ): CollapsibleSidebarItem {
   return item.badgeKey ? { ...item, badge: badges?.[item.badgeKey] } : item;
 }

@@ -77,6 +77,7 @@ export async function POST(request: NextRequest) {
       kind: "SESSION",
       pricePaise: Math.round(validatedData.pricePaise),
       durationInHours: validatedData.durationInHours,
+      screenShare: validatedData.screenShare,
     });
 
     // Find or create topics by name
@@ -98,6 +99,7 @@ export async function POST(request: NextRequest) {
         whatsIncluded: validatedData.whatsIncluded,
         faqs: faqCreateNested(validatedData.faqs),
         recordingEnabled: validatedData.recordingEnabled,
+        screenShare: validatedData.screenShare,
         // #1527 Q4 — absent means PUBLISHED on create and unchanged on update.
         status: validatedData.status,
         expertProfile: { connect: { id: expertProfileId } },

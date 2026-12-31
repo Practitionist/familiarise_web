@@ -21,7 +21,6 @@ const mockCaptureException = vi.hoisted(() => vi.fn());
 const configuredQuality = {
   callTargetResolution: "P1080",
   recordingQuality: "P1080",
-  screenshareTargetResolution: "P720",
 };
 const configuredSettings = {
   video: expect.objectContaining({
@@ -30,9 +29,17 @@ const configuredSettings = {
   screensharing: {
     enabled: true,
     access_request_enabled: true,
-    target_resolution: { width: 1280, height: 720, bitrate: 1500000 },
+    target_resolution: { width: 2560, height: 1440, bitrate: 5000000 },
   },
   recording: { mode: "available", quality: "1080p" },
+};
+/** A trial ignores the staff quality and its plan's choice. */
+const trialSettings = {
+  video: expect.objectContaining({
+    target_resolution: { width: 640, height: 480, bitrate: 750000 },
+  }),
+  screensharing: expect.objectContaining({ enabled: false }),
+  recording: { mode: "disabled", quality: "1080p" },
 };
 
 vi.mock("@sentry/nextjs", () => ({
@@ -157,12 +164,13 @@ describe("buildCallSettingsOverride & isAwaitingHostGoLive", () => {
       maxDurationSeconds,
       undefined,
       DEFAULT_VIDEO_CONFIG,
+      "P720",
     );
   const qualitySettings = {
     screensharing: {
       enabled: true,
       access_request_enabled: true,
-      target_resolution: { width: 1920, height: 1080, bitrate: 3000000 },
+      target_resolution: { width: 1280, height: 720, bitrate: 1500000 },
     },
     recording: { mode: "available", quality: "720p" },
   };
@@ -179,7 +187,7 @@ describe("buildCallSettingsOverride & isAwaitingHostGoLive", () => {
       },
       ...qualitySettings,
     };
-    for (const appointmentType of ["CONSULTATION", "MENTORSHIP", "TRIAL"]) {
+    for (const appointmentType of ["CONSULTATION", "MENTORSHIP"]) {
       expect(build(appointmentType, 4500)).toEqual({
         ...pairSettings,
         limits: { max_duration_seconds: 4500 },
@@ -225,11 +233,16 @@ describe("buildCallSettingsOverride & isAwaitingHostGoLive", () => {
     const chosen = {
       callTargetResolution: "1080p",
       recordingQuality: "1080p",
-      screenshareTargetResolution: "720p",
     } as const;
     for (const appointmentType of ["CONSULTATION", "WEBINAR"]) {
       expect(
-        buildCallSettingsOverride(appointmentType, null, undefined, chosen),
+        buildCallSettingsOverride(
+          appointmentType,
+          null,
+          undefined,
+          chosen,
+          "P720",
+        ),
       ).toMatchObject({
         video: {
           target_resolution: { width: 1920, height: 1080, bitrate: 3000000 },
@@ -301,18 +314,15 @@ describe("provisionAppointmentMeeting", () => {
       appointmentId: "appt-1",
       expertProfileId: "cp-host",
       appointment: {
-        appointmentType: "TRIAL",
+        appointmentType: "CONSULTATION",
         organizationId: null,
         deletedAt: null,
         participants: [],
-        consultation: null,
-        mentorship: null,
-        webinar: null,
-        class: null,
-        trial: {
-          status: "SCHEDULED",
-          mentorshipPlan: {
-            title: "Trial Session",
+        consultation: {
+          status: "APPROVED",
+          consultationPlan: {
+            title: "Career Session",
+            screenShare: "P1440",
             expertProfile: {
               id: "cp-host",
               userId: "host-1",
@@ -320,6 +330,10 @@ describe("provisionAppointmentMeeting", () => {
             },
           },
         },
+        mentorship: null,
+        webinar: null,
+        class: null,
+        trial: null,
       },
     });
     mockParticipantFindMany.mockResolvedValue([
@@ -414,6 +428,7 @@ describe("provisionAppointmentMeeting", () => {
     mockParticipantFindMany.mockResolvedValue([]);
     mockUpsertUsersToStream.mockResolvedValue({ droppedIds: [] });
     mockGetOrCreate.mockResolvedValue({ members: [] });
+    mockVideoConfigFindUnique.mockResolvedValue(configuredQuality);
 
     const results = await Promise.all([
       provisionAppointmentMeeting({ id: "slot-1" }),
@@ -425,6 +440,13 @@ describe("provisionAppointmentMeeting", () => {
       { ok: true, streamCallId: "occurrence-slot-1" },
     ]);
     expect(rows).toHaveLength(1);
+    expect(mockGetOrCreate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          settings_override: expect.objectContaining(trialSettings),
+        }),
+      }),
+    );
     expect(mockCaptureException).not.toHaveBeenCalled();
     expect(mockMeetingCreate).toHaveBeenCalledWith({
       data: expect.objectContaining({ appointmentOccurrenceId: "slot-1" }),
@@ -775,6 +797,7 @@ describe("provisionAppointmentMeeting", () => {
           webinarPlan: {
             maxParticipants: 100,
             title: "Launch webinar",
+            screenShare: "P1440",
             collaborators: [],
             expertProfile: {
               id: "cp-host",

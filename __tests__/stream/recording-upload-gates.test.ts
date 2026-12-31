@@ -280,6 +280,26 @@ describe("POST /api/stream/recordings/uploads gates", () => {
       "RECORDING_NOT_ENABLED",
     ],
     [
+      "session is a trial, whatever its plan records",
+      () => {
+        const base = oneToOne();
+        return {
+          ...base,
+          appointment: {
+            ...base.appointment,
+            consultation: null,
+            trial: {
+              id: "t-1",
+              expertProfileId: "cp-1",
+              mentorshipPlan: plan(),
+            },
+          },
+        };
+      },
+      400,
+      "RECORDING_NOT_ENABLED",
+    ],
+    [
       "session has not ended",
       () => oneToOne({ endsAt: new Date(Date.now() + 60_000) }),
       409,

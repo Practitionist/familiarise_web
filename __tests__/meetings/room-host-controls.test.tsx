@@ -8,6 +8,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 let capabilities: string[] = vi.hoisted(() => []);
 const toast = vi.hoisted(() => vi.fn());
 const call = vi.hoisted(() => ({ muteAllUsers: vi.fn() }));
+let sharingAllowed: boolean | undefined;
+let isSharing = false;
+const toggleShare = vi.hoisted(() => vi.fn());
 
 vi.mock("../../components/ui/use-toast", () => ({
   toast: (...args: unknown[]) => toast(...args),
@@ -18,6 +21,14 @@ vi.mock("@stream-io/video-react-sdk", () => ({
   ScreenShareButton: () => <div data-testid="screen-share" />,
   useCall: () => call,
   useCallStateHooks: () => ({
+    useCallSettings: () =>
+      sharingAllowed === undefined
+        ? undefined
+        : { screensharing: { enabled: sharingAllowed } },
+    useScreenShareState: () => ({
+      optimisticIsMute: !isSharing,
+      screenShare: { toggle: toggleShare },
+    }),
     useHasPermissions: (...wanted: string[]) =>
       wanted.every((capability) => capabilities.includes(capability)),
   }),
@@ -47,6 +58,34 @@ afterEach(() => {
 });
 
 describe("ScreenShareControl", () => {
+  beforeEach(() => {
+    sharingAllowed = undefined;
+    isSharing = false;
+  });
+
+  it("is hidden for everyone when the call's settings turn sharing off", () => {
+    setMediaDevices({ getDisplayMedia: vi.fn() });
+    sharingAllowed = false;
+    render(<ScreenShareControl />);
+    expect(screen.queryByTestId("screen-share")).toBeNull();
+  });
+
+  it("is shown when the call's settings allow sharing", () => {
+    setMediaDevices({ getDisplayMedia: vi.fn() });
+    sharingAllowed = true;
+    render(<ScreenShareControl />);
+    expect(screen.getByTestId("screen-share")).toBeTruthy();
+  });
+
+  it("still lets someone stop when sharing was turned off while they shared", () => {
+    setMediaDevices({ getDisplayMedia: vi.fn() });
+    sharingAllowed = false;
+    isSharing = true;
+    render(<ScreenShareControl />);
+    fireEvent.click(screen.getByText("Stop sharing"));
+    expect(toggleShare).toHaveBeenCalledOnce();
+  });
+
   it("is hidden where the browser cannot capture a screen", () => {
     setMediaDevices({});
     const { container } = render(<ScreenShareControl />);
