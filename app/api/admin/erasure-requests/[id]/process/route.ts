@@ -23,6 +23,7 @@ import { LastAdminError } from "@/lib/auth/operator-role";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { isId } from "@/schemas/common/id";
 import {
   describeLiveBookings,
@@ -95,7 +96,12 @@ async function openRequestUserId(id: string): Promise<string> {
   const request = isId(id)
     ? await prisma.erasureRequest.findUnique({
         where: { id },
-        select: { status: true, userId: true },
+        select: {
+          status: true,
+          userId: true,
+          processAfter: true,
+          openedByCleanUp: true,
+        },
       })
     : null;
   if (!request) {
@@ -108,6 +114,20 @@ async function openRequestUserId(id: string): Promise<string> {
     throw new OpsRefusal(
       "ERASURE_ACCOUNT_REMOVED",
       "The account has already been removed. The retry sweep closes this request on its next run.",
+    );
+  }
+  // Once started, whoever opened it, an admin may retry the steps still owed.
+  if (request.status !== "PENDING") return request.userId;
+  if (request.openedByCleanUp) {
+    throw new OpsRefusal(
+      "ERASURE_BY_CLEAN_UP",
+      "The daily clean-up opened this request for an unused account. It checks the account again and erases it by itself.",
+    );
+  }
+  if (request.processAfter && request.processAfter > new Date()) {
+    throw new OpsRefusal(
+      "ERASURE_WAITING",
+      `Support opened this request, so it can start only after ${formatOperatorInstant(request.processAfter)}. Until then the account's owner can still stop it.`,
     );
   }
   return request.userId;
