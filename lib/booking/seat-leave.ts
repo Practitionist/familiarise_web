@@ -17,7 +17,11 @@
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
-import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
+import { unpaidChargeLine } from "@/lib/appointments/payment-display";
+import {
+  oneAtSessionPrice,
+  unpaidChargeAfter,
+} from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { Prisma } from "@prisma/client";
 
@@ -762,31 +766,38 @@ export async function leaveEventSeat(args: {
     [args.userId],
     released.seatRevocation,
   );
-  // A free removal, or a refund still settling, has no refund notice yet: tell the attendee here.
+  const byMember = released.payment?.paidByMember;
+  const unpaidCharge =
+    byMember && released.owed
+      ? unpaidChargeAfter(
+          byMember,
+          released.owed.amountPaise ?? byMember.leftPaise,
+        )
+      : null;
+  const isUnpaid = !!unpaidCharge && unpaidCharge.cancelledPaise > 0;
+  // A free removal, one not paid for, or a refund still settling, has no refund notice yet: tell the attendee here.
   const pendingRefund =
     refund?.pending === true && refund.amountRefundedPaise > 0;
-  if (
-    !args.isSelfLeave &&
-    ((!released.owed && !refund?.rail) || pendingRefund)
-  ) {
+  let moneyText: string | undefined;
+  if (isUnpaid) moneyText = unpaidChargeLine(unpaidCharge);
+  else if (pendingRefund) {
+    moneyText = refundStartedText(refund.amountRefundedPaise, "INR");
+  }
+  if (!args.isSelfLeave && ((!released.owed && !refund?.rail) || moneyText)) {
     await scheduleAfter(
       () =>
         notifySeatRemoved({
           appointmentId: eventAppointment.id,
           attendeeUserId: args.userId,
-          ...(pendingRefund && refund
-            ? {
-                refundText: refundStartedText(
-                  refund.amountRefundedPaise,
-                  "INR",
-                ),
-              }
-            : {}),
+          ...(moneyText && { refundText: moneyText }),
         }),
       "seat-leave.removed-notice",
     );
   }
-  return { refund, supportReason: released.supportReason };
+  return {
+    refund: refund && isUnpaid ? { ...refund, unpaidCharge } : refund,
+    supportReason: released.supportReason,
+  };
 }
 
 /** The refund summary for a seat that owes nothing: nothing was paid, or every held session was delivered. */

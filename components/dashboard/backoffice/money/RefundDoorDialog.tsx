@@ -308,7 +308,13 @@ function MoneyDialog({
     (how === "amount" || how === "share") &&
     !presetSession;
 
-  const beside = useBeside(p, { how, paise, percent, percentOk, purpose });
+  const beside = useBeside(p, {
+    how,
+    paise,
+    percent,
+    percentOk,
+    purpose: asksPurpose ? purpose : null,
+  });
 
   // The amount the typed word is judged on; a percentage is at most everything left.
   let atStakePaise = 0;

@@ -701,6 +701,9 @@ async function refundAndTell(
       dedupeKey: args.dedupeKey,
       keepSeat: true,
     });
+    // A member who had not paid gets no money: their own notice names what they no longer owe.
+    if (refund.rail === "GATEWAY" && refund.amountRefundedPaise <= 0)
+      return true;
     const formattedAmount = formatNotificationMoney(
       refund.amountRefundedPaise,
       SETTLEMENT_CURRENCY,

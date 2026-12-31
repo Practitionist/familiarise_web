@@ -410,7 +410,7 @@ async function refundBookingPaymentOnRail(
           amountRefundedPaise: back.memberPaise,
           // It goes to the card the member paid with, once their own payment's refund is sent.
           rail: "GATEWAY",
-          status: back.memberPaise > 0 ? "PENDING" : "SUCCEEDED",
+          status: back.status,
           ...(back.settledOwed ? { settledOwed: back.settledOwed } : {}),
         },
         revocation: endedFor(back.seat?.revocationGeneration),

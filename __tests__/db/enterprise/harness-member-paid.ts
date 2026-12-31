@@ -179,7 +179,7 @@ export async function moveFirst({ appointmentId }: PaidWhole, hours: number) {
 }
 
 /** The first session ended three hours ago, long after the booking; `judged` false leaves its outcome unknown. */
-async function endFirst(c: PaidWhole, judged = true) {
+export async function endFirst(c: PaidWhole, judged = true) {
   const session = await moveFirst(c, -3);
   const joinedAt = new Date(Date.now() - 90 * DAY_MS);
   await prisma.appointmentParticipant.updateMany({

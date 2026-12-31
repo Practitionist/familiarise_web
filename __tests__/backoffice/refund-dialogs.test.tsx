@@ -295,6 +295,34 @@ describe("the refund dialog", () => {
     });
   });
 
+  it("goodwill chosen for a plan is not the reason of the next payment looked up", async () => {
+    const other = PAY.replace("aa", "cc");
+    const call = {
+      ...payment(300_000, { paymentIntent: "org_wallet_1" }),
+      id: other,
+    };
+    const asked = vi.fn();
+    serve({
+      [`/api/admin/payments/${PAY}`]: plan,
+      [`/api/admin/payments/${other}`]: call,
+      [ISSUE]: (url: URL) => {
+        asked(Object.fromEntries(url.searchParams));
+        return { memberRefundPaise: 30_000, memberCancelledPaise: 0 };
+      },
+    });
+    renderConsole(<RefundDoorDialog door="issue" onClose={vi.fn()} />);
+    type("Payment number", PAY);
+    fireEvent.click(screen.getByLabelText(/Another amount/));
+    type("Amount in rupees", "1500");
+    fireEvent.click(await screen.findByLabelText(/Goodwill/));
+    type("Payment number", other);
+    expect(await screen.findByText(/₹300\.00 the learner paid/)).toBeVisible();
+    expect(asked).toHaveBeenLastCalledWith({
+      paymentId: other,
+      amountPaise: "150000",
+    });
+  });
+
   it("asks nothing for a class seat or a held top-up, and names no top-up on a full refund, which returns more than it", async () => {
     const topUp = `owed-already-held:${PAY}:k`;
     await open({ presetAmountRupees: "500", presetTopUpRef: topUp }, plan);

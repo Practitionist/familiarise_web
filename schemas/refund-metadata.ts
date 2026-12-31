@@ -64,6 +64,8 @@ export const refundMetadataSchema = z
       pricePaise: z.number().int().nonnegative(),
       /** What went back to the member's own payment for it. */
       sentPaise: z.number().int().nonnegative(),
+      /** What of a charge not paid yet it cancelled. */
+      cancelledPaise: z.number().int().nonnegative().optional(),
       askedPaise: z.number().int().positive().optional(),
     }),
     /** The gateway refund's whole amount when only the part the sale could still bear was booked on this row. */

@@ -76,3 +76,11 @@ export function seatLeaveRequest(args: {
 
 /** The seat quote a leave click binds to: the cancel quote's fields, and whether a person sizes it. */
 export type ShownSeatQuote = ShownCancelQuote & { supportDecides?: boolean };
+
+/** The share of one session the learner's dialog showed; a different one now is refused, never sent. */
+export const GiveUpSessionSchema = z.object({
+  amountPaise: z.number().int().nonnegative(),
+  /** What of a charge they had not paid is cancelled instead; none is nothing. */
+  cancelledPaise: z.number().int().nonnegative().optional(),
+  credit: z.boolean(),
+});

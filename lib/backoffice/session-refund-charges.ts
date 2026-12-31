@@ -61,6 +61,7 @@ import {
 } from "@/lib/payments/refundable-balance";
 import {
   committedSupportPaiseByPayment,
+  unsentSupportPaiseByPayment,
   type RefundCharge,
 } from "@/lib/support/money-policy";
 import { planEndMarker } from "@/scripts/appointments/settle-cancelled-sessions";
@@ -421,7 +422,11 @@ export interface CommittedRefund {
   /** A member paid for a session past the limit here, so a refund can give money back beside it. */
   hasPaidCharges: boolean;
   /** The member pays all of it: a door's refund is of the session's price, and only the member's payment is judged. */
-  paidByMember: { paymentId: string | null } | null;
+  paidByMember: {
+    paymentId: string | null;
+    /** Approved support remedies on the booking whose money is not on the member's payment yet. */
+    approvedPaise: number;
+  } | null;
 }
 
 /** Unsent money is read first, so a refund a job sends meanwhile is counted twice for a moment, never missed. */
@@ -440,6 +445,11 @@ async function committedOn(
     payments.map((p) => p.id),
     opts,
   );
+  const unsentRemedies = await unsentSupportPaiseByPayment(
+    db,
+    payments.flatMap((p) => (p.paidByMember ? [p.id] : [])),
+    opts,
+  );
   return new Map(
     payments.map((payment, i) => [
       payment.id,
@@ -449,7 +459,10 @@ async function committedOn(
         returnedPaise: returned.get(payment.id) ?? 0,
         hasPaidCharges: money.withPaidCharges.has(payment.id),
         paidByMember: payment.paidByMember
-          ? { paymentId: memberPaymentOf(payment.paidByMember) }
+          ? {
+              paymentId: memberPaymentOf(payment.paidByMember),
+              approvedPaise: unsentRemedies.get(payment.id) ?? 0,
+            }
           : null,
       },
     ]),
@@ -555,6 +568,8 @@ export async function chargesWithMembers(
         id,
         {
           ...own,
+          returnedPaise:
+            own.returnedPaise + (on.paidByMember?.approvedPaise ?? 0),
           missedPaise: own.owedPaise + (pays === "all" ? 0 : missed),
           owedPaise: paid,
         },
