@@ -22,11 +22,7 @@ export default async function MeetingsLayout({
 
   return (
     <StreamInitialTokensProvider tokens={streamTokens}>
-      <StreamProvider
-        userId={session.user.id}
-        enableChat={false}
-        enableVideo={true}
-      >
+      <StreamProvider userId={session.user.id} enableVideo={true}>
         {/* /meetings is the video surface, so the SDK context is mounted for the
             whole route rather than per-page. StreamProvider no longer supplies it
             — see components/stream/StreamVideoScope. */}

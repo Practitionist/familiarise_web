@@ -25,6 +25,8 @@ export interface StreamClients {
 }
 
 export interface StreamConnectionSnapshot {
+  /** A chat surface has mounted since sign-in; Stream bills each person who connects chat in a month. */
+  chatWanted: boolean;
   clients: StreamClients | null;
   chatConnected: boolean;
   videoConnected: boolean;
@@ -36,6 +38,7 @@ export interface StreamConnectionSnapshot {
 }
 
 const INITIAL: StreamConnectionSnapshot = {
+  chatWanted: false,
   clients: null,
   chatConnected: false,
   videoConnected: false,
@@ -76,6 +79,11 @@ export function setStreamConnection(
   if (unchanged) return;
   snapshot = next;
   for (const l of listeners) l();
+}
+
+/** Asks the connector for chat; it stays asked for until `resetStreamConnection`. */
+export function requestStreamChat(): void {
+  setStreamConnection({ chatWanted: true });
 }
 
 /** Test/logout helper — drops connection state without touching the clients. */

@@ -27,11 +27,11 @@ import {
   usePendingNav,
   usePendingNavContext,
 } from "@/components/dashboard/PendingNav";
-import type { NavItem } from "@/lib/dashboard/nav/types";
+import type { NavBadge, NavItem } from "@/lib/dashboard/nav/types";
 
 export interface CollapsibleSidebarItem extends NavItem {
-  /** Resolved count (from the shell's badge map); hidden when 0/undefined. */
-  badge?: number;
+  /** Resolved from the shell's badge map; hidden when 0/undefined. */
+  badge?: NavBadge;
 }
 
 /**
@@ -43,10 +43,19 @@ export interface CollapsibleSidebarGroup {
   items: CollapsibleSidebarItem[];
 }
 
-/** "99+" cap; null hides the pill. */
-export function formatNavBadge(count: number | undefined): string | null {
-  if (!count || count <= 0) return null;
+/** "99+" cap; null hides the pill, as for a badge that is only a dot. */
+export function formatNavBadge(count: NavBadge): string | null {
+  if (!count || count === "dot" || count <= 0) return null;
   return count > 99 ? "99+" : String(count);
+}
+
+/** A badge with no number: red dot for the eye, "unread" for a screen reader. */
+export function NavBadgeDot({ className }: Readonly<{ className?: string }>) {
+  return (
+    <span className={cn("h-2 w-2 shrink-0 rounded-full bg-red-600", className)}>
+      <span className="sr-only"> unread</span>
+    </span>
+  );
 }
 
 const SidebarCollapsedContext = createContext(false);
@@ -195,6 +204,7 @@ export function SidebarNavLink({
   const href = `${basePath}/${item.path}`;
   const active = isActiveRoute(nav?.shownKey ?? pathname, basePath, item.path);
   const badge = formatNavBadge(item.badge);
+  const dot = item.badge === "dot";
   const link = (
     <IntentPrefetchLink
       href={href}
@@ -202,7 +212,7 @@ export function SidebarNavLink({
         onNavigate?.();
         if (nav && !active) nav.onNavClick(href)(event);
       }}
-      aria-label={collapsed ? item.name : undefined}
+      aria-label={collapsed ? `${item.name}${dot ? " unread" : ""}` : undefined}
       aria-current={active ? "page" : undefined}
       className={cn(
         "relative flex items-center font-medium transition-colors",
@@ -224,6 +234,11 @@ export function SidebarNavLink({
         <span className="sr-only">{item.name}</span>
       ) : (
         <span className="min-w-0 flex-1 truncate">{item.name}</span>
+      )}
+      {dot && (
+        <NavBadgeDot
+          className={collapsed ? "absolute right-1.5 top-1.5" : "ml-auto"}
+        />
       )}
       {badge &&
         (collapsed ? (
@@ -248,6 +263,7 @@ export function SidebarNavLink({
       <TooltipContent side="right">
         {item.name}
         {badge ? ` (${badge})` : ""}
+        {dot && " (unread)"}
       </TooltipContent>
     </Tooltip>
   );

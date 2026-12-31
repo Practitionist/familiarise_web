@@ -1503,6 +1503,8 @@ async function scrubAsRead(
         dateOfBirth: null,
         gender: null,
         twoFactorEnabled: false,
+        chatUnreadAt: null,
+        chatSeenAt: null,
         // city + country stay populated for geographic compliance
         // reporting (the regulator may need "how many users in IN
         // exercised erasure last quarter") — they don't identify the

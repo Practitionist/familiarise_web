@@ -109,9 +109,9 @@ async function AppointmentsTabBody({
   );
 
   return (
-    // Video-only Stream client, scoped to this subtree so Join has a
-    // connected client without connecting video on every org route.
-    <StreamProvider userId={userId} enableChat={false} enableVideo={true}>
+    // Scoped to this subtree so Join has a connected video client without
+    // connecting video on every org route; chat connects if the sheet opens.
+    <StreamProvider userId={userId} enableVideo={true}>
       <MyAppointmentsClient
         orgId={orgId}
         viewerId={userId}
