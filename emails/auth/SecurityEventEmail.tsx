@@ -7,6 +7,7 @@ import {
   heading,
   paragraph,
 } from "@/emails/components/styles";
+import { ERASURE_UNDER_WAY } from "@/lib/auth/email-change-contract";
 
 export type SecurityEvent =
   | { kind: "authenticator-added" }
@@ -26,7 +27,11 @@ export type SecurityEvent =
   | { kind: "payout-account-changed"; freezeUrl: string }
   | { kind: "sso-identity-unlinked" }
   | { kind: "email-changed" }
-  | { kind: "email-change-undone" };
+  | {
+      kind: "email-change-undone";
+      /** What became of a request to erase the account that was opened since the change. */
+      erasure: "none" | "stopped" | "under-way";
+    };
 
 export interface SecurityEventEmailProps {
   recipientName: string;
@@ -154,6 +159,12 @@ function eventLines(
       return [
         `This address became your account's email again on ${when}. Every device was signed out, and the password and connected sign-ins were removed.`,
         'Choose a new password with "Forgot password?" on the sign-in page.',
+        ...(event.erasure === "stopped"
+          ? [
+              "Since the change, somebody asked us to erase your account. We stopped that request, so your account stays.",
+            ]
+          : []),
+        ...(event.erasure === "under-way" ? [ERASURE_UNDER_WAY] : []),
       ];
   }
 }

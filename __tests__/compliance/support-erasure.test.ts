@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 
 import { describe, expect, it, vi } from "vitest";
-import { unverifiedUserPurgeWhere } from "../../lib/auth/purge-unverified-users";
+import { unverifiedUserPurgeWhere } from "../../lib/auth/unfinished-account-rules";
 import {
   ERASED_SUPPORT_TEXT,
   scrubSupportPiiTx,

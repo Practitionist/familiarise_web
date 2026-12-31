@@ -8,6 +8,7 @@
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
+import { clearOpeningNoticeTx } from "@/lib/compliance/erasure/notices";
 import { OPEN_ERASURE_STATUSES } from "@/lib/compliance/erasure/request-completion";
 import type { Tx } from "@/lib/prisma";
 import { isId } from "@/schemas/common/id";
@@ -59,6 +60,7 @@ export const POST = withOpsAction(
         },
       });
       if (!updated) throw await rejectRefusal(tx, id);
+      await clearOpeningNoticeTx(tx, id);
       return {
         target: { kind: "ErasureRequest", id },
         before: { requestStatus: "PENDING" },

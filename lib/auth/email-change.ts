@@ -15,7 +15,9 @@ import {
   type EndedSessions,
 } from "@/lib/auth/session-access-log";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
+import type { SecurityEvent } from "@/lib/auth/security-email";
 import { stageSecurityEvent } from "@/lib/auth/stage-security-event";
+import { withdrawErasuresSinceTx } from "@/lib/compliance/erasure/keep-account";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import type { StagedSend } from "@/lib/email";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -196,7 +198,7 @@ async function moveAccount(
   account: LockedAccount,
   to: string,
   replaced: PreparedRecipientEmails,
-  kind: "email-changed" | "email-change-undone",
+  event: SecurityEvent,
 ): Promise<Moved> {
   await freeUnverifiedAddress(tx, to);
   await tx.user.update({
@@ -211,7 +213,7 @@ async function moveAccount(
     now: new Date(),
   });
   const { ended } = await revokeAllUserSessions(tx, account.id);
-  const notices = await stageSecurityEvent(tx, account.id, { kind });
+  const notices = await stageSecurityEvent(tx, account.id, event);
   notices.emails?.push({
     list: await stagePreparedEmails(tx, replaced),
     emailType: replaced.emailType,
@@ -281,7 +283,9 @@ export function confirmEmailChange(
           expiresAt: fromNow(UNDO_WINDOW_MS),
         },
       });
-      return moveAccount(tx, account, taken.email, replaced, "email-changed");
+      return moveAccount(tx, account, taken.email, replaced, {
+        kind: "email-changed",
+      });
     },
     "OTP_EXPIRED",
   );
@@ -327,11 +331,12 @@ export function requestEmailChangeUndo(oldEmail: string): void {
 
 /**
  * Gives the account back the address the link was mailed to, whatever it was changed to since.
- * Whoever changed it knew a way in, so every password, connected sign-in and passkey goes.
+ * Whoever changed it knew a way in, so every password, connected sign-in and passkey goes, and so
+ * does a request to erase the account made since, unless that erasure has started.
  */
 export async function undoEmailChange(
   token: string,
-): Promise<EmailChangeRefusal | null> {
+): Promise<EmailChangeRefusal | { erasureUnderWay: true } | null> {
   const invalid = "UNDO_LINK_INVALID";
   const link = {
     identifier: undoLinkIdentifier(token),
@@ -340,7 +345,8 @@ export async function undoEmailChange(
   const found = await prisma.verification.findFirst({ where: link });
   if (!found) return invalid;
   const [userId, changeId] = found.value.split(":");
-  return changeAddress(
+  let erasureUnderWay = false;
+  const refusal = await changeAddress(
     userId,
     true,
     async (tx, account, replaced) => {
@@ -360,14 +366,18 @@ export async function undoEmailChange(
       });
       await tx.account.deleteMany({ where: { userId } });
       await tx.passkey.deleteMany({ where: { userId } });
-      return moveAccount(
+      const erasure = await withdrawErasuresSinceTx(
         tx,
-        account,
-        oldEmail,
-        replaced,
-        "email-change-undone",
+        userId,
+        change.createdAt,
       );
+      erasureUnderWay = erasure === "under-way";
+      return moveAccount(tx, account, oldEmail, replaced, {
+        kind: "email-change-undone",
+        erasure,
+      });
     },
     invalid,
   );
+  return refusal ?? (erasureUnderWay ? { erasureUnderWay } : null);
 }

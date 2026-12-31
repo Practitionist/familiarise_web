@@ -1,4 +1,5 @@
 import prisma from "@/lib/prisma";
+import { auditAddress } from "@/lib/enterprise/audit-address";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 
@@ -21,15 +22,15 @@ export async function recordSsoRefusal(input: {
   email: string;
   path?: string | null;
 }): Promise<void> {
-  const email = input.email.toLowerCase();
   try {
+    const address = auditAddress(input.email);
     const recent = await prisma.orgAuditLog.findFirst({
       where: {
         organizationId: input.organizationId,
         action: AUDIT_ACTIONS.SETTINGS.SSO_SIGN_IN_REFUSED,
         createdAt: { gte: new Date(Date.now() - DEDUPE_WINDOW_MS) },
         AND: [
-          { details: { path: ["email"], equals: email } },
+          { details: { path: ["emailHash"], equals: address.emailHash } },
           { details: { path: ["code"], equals: input.code } },
         ],
       },
@@ -41,8 +42,8 @@ export async function recordSsoRefusal(input: {
         organizationId: input.organizationId,
         category: "SETTINGS",
         action: AUDIT_ACTIONS.SETTINGS.SSO_SIGN_IN_REFUSED,
-        description: `Sign-in refused for ${email} (${REFUSAL_REASON[input.code]})`,
-        details: { email, code: input.code, path: input.path ?? null },
+        description: `Sign-in refused for ${address.email} (${REFUSAL_REASON[input.code]})`,
+        details: { ...address, code: input.code, path: input.path ?? null },
       },
     });
   } catch (error) {
