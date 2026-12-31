@@ -4,6 +4,7 @@
  */
 
 import { RefundStatus, type Prisma } from "@prisma/client";
+import { z } from "zod";
 
 import {
   refundMetadataSchema,
@@ -58,6 +59,27 @@ export function storedSeatIntent(
 ): SeatIntent | undefined {
   const parsed = STORED_SEAT_INTENT.safeParse(metadata);
   return parsed.success ? parsed.data.seatIntent : undefined;
+}
+
+const STORED_INITIATOR = z.object({ initiatedByUserId: z.string().uuid() });
+
+/**
+ * Who a seat's end is recorded against: the caller's actor when given, else the person the refund row says asked
+ * for it, while that account exists (the history's actor is a foreign key, so a removed one would fail the settle).
+ */
+async function seatActorOf(
+  tx: Tx,
+  metadata: Prisma.JsonValue | null,
+  given: string | null | undefined,
+): Promise<string | null> {
+  if (given !== undefined) return given;
+  const parsed = STORED_INITIATOR.safeParse(metadata);
+  if (!parsed.success) return null;
+  const user = await tx.user.findUnique({
+    where: { id: parsed.data.initiatedByUserId },
+    select: { id: true },
+  });
+  return user?.id ?? null;
 }
 
 /** The history row of an event learner seat a refund ends; a 1:1 seat gets none. */
@@ -127,16 +149,17 @@ export async function settleRefundSeatTx(
     throw new Error(`Refund ${refundRowId} left SUCCEEDED while settling`);
   }
   if (!endsSeat) return KEEP_SEAT;
+  const actorUserId = await seatActorOf(tx, row.metadata, opts.actorUserId);
   await transitionParticipant(
     tx,
     { paymentId: row.paymentId },
     "REFUNDED",
-    refundedSeat(opts.actorUserId),
+    refundedSeat(actorUserId),
   );
   let bookingOver = false;
   if (payment.appointmentId) {
     await syncExtraSeats(tx, payment.appointmentId);
-    const ending = { at: new Date(), actorUserId: opts.actorUserId };
+    const ending = { at: new Date(), actorUserId };
     await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
     // Replaying a refund from before its intent was stored settles the seat, never the booking.
     if (stored)
