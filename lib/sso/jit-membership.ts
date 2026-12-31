@@ -225,6 +225,7 @@ export async function provisionSsoMembership(
             orgName: org.name,
             role: joinRole,
             persona: joinPersona,
+            joinedBy: invitationId ?? created.id,
           });
           return { role: joinRole, notices };
         },

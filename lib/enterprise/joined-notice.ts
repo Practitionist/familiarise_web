@@ -4,13 +4,16 @@ import type { StagedTrigger } from "@/lib/novu";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { memberRoleLabel } from "@/lib/labels/org-labels";
 
-/** The page on which this member finds "Leave". */
-function leavePage(role: OrgRole, persona: Persona | null): string {
-  if (role === "OWNER") return "settings/owners";
-  if (persona === "EXPERT") return "compensation";
-  return persona === "LEARNER" ? "my-program" : "members";
+/** The page on which this member finds "Leave", by the permissions those pages show it on. */
+function leavePage(member: { role: OrgRole; persona: Persona | null }): string {
+  if (hasOrgPermission(member, "myProgram.read")) return "my-program";
+  if (hasOrgPermission(member, "myArrangement.read")) return "compensation";
+  return hasOrgPermission(member, "settings.manage")
+    ? "settings/owners"
+    : "members";
 }
 
 /**
@@ -27,6 +30,8 @@ export async function stageJoinedNoticesTx(
     orgName: string;
     role: OrgRole;
     persona: Persona | null;
+    /** What let them in, once per join: a membership row is used again on a rejoin. */
+    joinedBy: string;
   },
 ) {
   const label = memberRoleLabel(joined.role, joined.persona);
@@ -39,6 +44,7 @@ export async function stageJoinedNoticesTx(
         message: `You joined ${joined.orgName} as ${label}.`,
         dashboardUrl: `${base}/home`,
       },
+      `org-joined:${joined.joinedBy}`,
       { tx },
     )) ?? [];
   const bells: StagedTrigger[] = results.flatMap((r) =>
@@ -51,7 +57,7 @@ export async function stageJoinedNoticesTx(
       orgName: joined.orgName,
       role: label,
       dashboardUrl: `${base}/home`,
-      leaveUrl: `${base}/${leavePage(joined.role, joined.persona)}`,
+      leaveUrl: `${base}/${leavePage(joined)}`,
     },
     tx,
   );

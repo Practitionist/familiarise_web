@@ -24,6 +24,8 @@ it.each([
   ["MEMBER", "EXPERT", "compensation"],
   ["MANAGER", null, "members"],
   ["OWNER", null, "settings/owners"],
+  ["MAINTAINER", null, "settings/owners"],
+  ["MAINTAINER", "LEARNER", "my-program"],
 ] as const)("%s with %s leaves from %s", async (role, persona, page) => {
   await stageJoinedNoticesTx({} as Tx, {
     userId: "u-1",
@@ -32,6 +34,7 @@ it.each([
     orgName: "Acme",
     role,
     persona,
+    joinedBy: "invitation-1",
   });
 
   const base = "https://app.test/dashboard/organization/org-1";
@@ -42,6 +45,7 @@ it.each([
       message: expect.stringContaining("You joined Acme as "),
       dashboardUrl: `${base}/home`,
     }),
+    "org-joined:invitation-1",
     { tx: {} },
   );
   expect(email).toHaveBeenCalledWith(

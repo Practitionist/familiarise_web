@@ -457,6 +457,7 @@ export async function POST(req: NextRequest) {
         orgName: org.name,
         role: normalizedRole,
         persona,
+        joinedBy: inv.id,
       });
       const operatorRows = tx.orgMembership?.findMany
         ? await tx.orgMembership.findMany({
