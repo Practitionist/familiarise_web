@@ -111,6 +111,7 @@ export function HomeTab({
     rescheduleReplies: needsYou?.rescheduleReplies ?? [],
     owedMakeUps: needsYou?.owedMakeUps ?? [],
     missedWebinars: needsYou?.missedWebinars ?? [],
+    shortGroups: needsYou?.shortGroups ?? [],
     collabInvites: needsYou?.collabInvites ?? 0,
     reviewsToReply: needsYou?.reviewsToReply ?? 0,
     basePath: base,

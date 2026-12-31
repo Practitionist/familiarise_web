@@ -20,9 +20,8 @@ import { MessagesClient } from "./MessagesClient";
  * member conversations, and ADR 20 says so. Stream only ever returns channels
  * the viewer is a member of, so the floor is also the ceiling here.
  *
- * `enableChat` is true only on this route rather than on the org layout, so the
- * rest of the org tree keeps the video-only client it already had and no other
- * org page opens a chat websocket.
+ * No video here, and `ChatSurface` is what connects chat, so an org page without
+ * a chat surface opens no chat websocket.
  */
 export default async function OrgMessagesPage({
   params,
@@ -45,7 +44,7 @@ export default async function OrgMessagesPage({
           Messages tabs (the breadcrumb already says Messages). A header above
           a viewport-height panel is what pushed its bottom off-screen. */}
       <div className="-m-6 h-dashboard-fill overflow-hidden border-border bg-card">
-        <StreamProvider userId={userId} enableChat={true} enableVideo={false}>
+        <StreamProvider userId={userId} enableVideo={false}>
           <MessagesClient />
         </StreamProvider>
       </div>

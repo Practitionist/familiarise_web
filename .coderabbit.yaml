@@ -98,7 +98,7 @@ reviews:
         do not acknowledge a failed business operation as successful. Test replay,
         invalid signatures and out-of-order events without logging raw secrets or
         PII. Internal handlers must preserve the authenticated ingress boundary.
-    - path: "{lib/stream/**,lib/stream*.ts,actions/stream/**,providers/StreamProvider*.tsx,components/{chat,stream}/**,app/api/stream/**,schemas/stream-*.ts,hooks/useChatUnreadCount.ts,scripts/stream/**,__tests__/{chat,stream}/**}"
+    - path: "{lib/stream/**,lib/stream*.ts,actions/stream/**,providers/StreamProvider*.tsx,components/{chat,stream}/**,app/api/stream/**,schemas/stream-*.ts,hooks/useChatUnreadDot.ts,scripts/stream/**,__tests__/{chat,stream}/**}"
       instructions: |
         Stream Chat and Video share identity but have separate capabilities.
         Tokens are server-issued for the current authorized user; verify channel

@@ -91,6 +91,7 @@ const streamStatsReportReadySchema = streamCallBaseEventSchema.extend({
 // Message `text` is deliberately undeclared, so no message content is ever parsed or stored.
 const streamReminderMessageSchema = z.object({
   type: z.string(),
+  created_at: z.string().optional(),
   user: z.object({ id: z.string() }).optional(),
 });
 

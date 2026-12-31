@@ -18,11 +18,12 @@ import {
   OPENABLE_EVENT_STATUSES,
 } from "@/lib/stream/dm-eligibility-statuses";
 import {
+  chatClosesAt,
   frozenReason,
   LIVE_SESSION_WHERE,
   nextDueAt,
   purgeAt as purgeAtOf,
-  readOnlyAt as readOnlyAtOf,
+  type ChatWindow,
 } from "./rules";
 
 export type ChatMemberRole = "member" | "moderator";
@@ -91,6 +92,8 @@ interface Draft {
   maintenance: boolean;
   eventCancelled: boolean;
   lastSessionEndsAt: Date | null;
+  /** `DIRECT` only: the latest closing time among the pair's bookings, each with its own window. */
+  closesAt: Date | null;
   /** The owner row is gone, so the stored date still dates the purge. */
   parentGone: boolean;
   organizationId: string | null;
@@ -109,6 +112,7 @@ function emptyDraft(row: ChatChannelRecord): Draft {
     maintenance: false,
     eventCancelled: false,
     lastSessionEndsAt: null,
+    closesAt: null,
     parentGone: false,
     organizationId: row.organizationId,
     seatSponsors: new Map(),
@@ -280,6 +284,8 @@ interface PairLink {
   /** The organisation that paid for the learner's seat; the link holds only while they stay in it. */
   sponsorOrganizationId?: string | null;
   lastSessionEndsAt: Date | null;
+  /** How long this booking keeps the pair's chat open after that time. */
+  window: ChatWindow;
 }
 
 type DirectBookings = Awaited<ReturnType<typeof loadDirectBookings>>;
@@ -294,6 +300,8 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
       appointment: c.appointment,
     }),
     lastSessionEndsAt: c.appointment?.occurrences[0]?.endsAt ?? c.requestedAt,
+    // With no session to count from (a new time is being agreed), the booking keeps the longer window.
+    window: c.appointment?.occurrences[0] ? "singleSession" : "mentorship",
   }));
   for (const m of mentorships) {
     // A paid mentorship keeps the conversation open through its paid period.
@@ -309,6 +317,7 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
         m.appointment?.occurrences[0]?.endsAt ?? m.requestedAt,
         paidUntil,
       ),
+      window: "mentorship",
     });
   }
   return links;
@@ -334,6 +343,8 @@ function eventLinks([webinars, classes]: EventBookings): PairLink[] {
         sponsorOrganizationId: seat.organizationId,
         lastSessionEndsAt:
           appointment.occurrences[0]?.endsAt ?? appointment.createdAt,
+        // The event window is for the group's own chat; a seat keeps its direct chat for the long one.
+        window: "mentorship",
       });
     }
   }
@@ -481,6 +492,9 @@ async function draftDirect(
     }
     const joined = pairLinks(links, a, b, row.organizationId);
     draft.lastSessionEndsAt = latest(...joined.map((l) => l.lastSessionEndsAt));
+    draft.closesAt = latest(
+      ...joined.map((l) => chatClosesAt(l.window, l.lastSessionEndsAt)),
+    );
     draft.createdById = a.id;
     // Read from the pair, not its links; the erased person then drops out as out of scope.
     draft.memberErased = a.erased || b.erased;
@@ -831,7 +845,11 @@ function finish(
     : (draft.lastSessionEndsAt ??
       row.lastSessionEndsAt ??
       (row.kind === "DIRECT" ? row.createdAt : null));
-  const readOnlyAt = readOnlyAtOf(row.kind, lastSessionEndsAt);
+  // With no booking left to name a window, the stored date takes the short one.
+  const readOnlyAt =
+    row.kind === "DIRECT"
+      ? (draft.closesAt ?? chatClosesAt("singleSession", lastSessionEndsAt))
+      : chatClosesAt("event", lastSessionEndsAt);
   const purgeAt = purgeAtOf(lastSessionEndsAt);
   const frozen = frozenReason({ ...draft, readOnlyAt }, now);
   const required = new Map(draft.candidates);

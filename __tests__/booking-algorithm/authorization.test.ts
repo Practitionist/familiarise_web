@@ -87,7 +87,10 @@ import {
 } from "@/lib/auth-helpers";
 import { POST as rescheduleHandler } from "@/app/api/appointments/[appointmentId]/reschedule/route";
 import { POST as cancelHandler } from "@/app/api/appointments/[appointmentId]/cancel/route";
-import { grantPlatformCancel } from "@/lib/booking/platform-cancel";
+import {
+  grantPlatformCancel,
+  grantTooFewSeatsCancel,
+} from "@/lib/booking/platform-cancel";
 import { grantPlatformReschedule } from "@/lib/booking/platform-reschedule";
 import { createMockRevocationRetryTable } from "../fixtures/stream-mocks";
 
@@ -1293,6 +1296,32 @@ describe("Cancel Route — Authorization", () => {
       expect(prisma.$transaction).not.toHaveBeenCalled();
     },
   );
+
+  it("should cancel for the minimum-group job with no session, only on the request it granted", async () => {
+    (getSession as Mock).mockResolvedValue(null);
+    (prisma.appointment.findUnique as Mock).mockResolvedValue(
+      makeWebinarAppointment(),
+    );
+    const ungranted = await cancelHandler(
+      makeCancelRequest("apt-1"),
+      makeParams("apt-1"),
+    );
+    expect(ungranted.status).toBe(401);
+
+    const mockTx = makeMockTx();
+    (prisma.$transaction as Mock).mockImplementation(
+      async (callback: (tx: typeof mockTx) => unknown) => callback(mockTx),
+    );
+    const req = makeCancelRequest("apt-1");
+    grantTooFewSeatsCancel(req, {
+      hostUserId: "expert-user",
+      expertProfileId: "cp-001",
+    });
+    // The mocked booking was never asked about, so the last look refuses it.
+    const res = await cancelHandler(req, makeParams("apt-1"));
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("MIN_SEATS_SETTLED");
+  });
 
   it("should reject learner from cancelling webinar (expert-only)", async () => {
     (getSession as Mock).mockResolvedValue(learnerSession());

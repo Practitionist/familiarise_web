@@ -8,17 +8,17 @@ import {
   DIGITAL_PRODUCT_MAX_SECTIONS,
   DIGITAL_PRODUCT_MAX_UPLOAD_BYTES,
   DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES,
-  DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE,
   SELECTABLE_DIGITAL_PRODUCT_CATEGORIES,
   isDigitalProductMime,
   type DigitalProductMimeType,
 } from "@/lib/digital-products/constants";
+import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/payments/pricing/floors";
 
 /** ₹5,00,000 ceiling on a single file sale. */
 const MAX_PRICE_PAISE = 50_000_000;
 
 /** The one wording of the price rule, for the editor and the API alike. */
-export const DIGITAL_PRODUCT_PRICE_RULE = "Free (₹0), or at least ₹1";
+export const DIGITAL_PRODUCT_PRICE_RULE = `Free (₹0), or at least ₹${DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE / 100}`;
 
 /** The cover is written only by the image commit route, so it always names a plan-images object. */
 const productFields = {

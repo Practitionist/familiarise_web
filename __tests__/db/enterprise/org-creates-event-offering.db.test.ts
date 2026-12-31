@@ -58,7 +58,7 @@ const CONTENT = {
   title: "Reading a balance sheet",
   subtitle: "For founders",
   description: "How to read a balance sheet before you raise money.",
-  price: 500,
+  price: 2000,
   prerequisites: "A company of your own",
   learningOutcomes: ["Know where to start"],
   topics: ["Career"],
@@ -124,7 +124,7 @@ const plansOf = (org: SeededOrg) =>
 const KEPT = {
   title: CONTENT.title,
   subtitle: CONTENT.subtitle,
-  pricePaise: 50_000,
+  pricePaise: 200_000,
   prerequisites: CONTENT.prerequisites,
   learningOutcomes: CONTENT.learningOutcomes,
   targetAudience: CONTENT.targetAudience,

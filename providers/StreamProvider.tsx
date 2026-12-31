@@ -57,7 +57,6 @@ export const useStreamConnection = (): StreamConnectionState => {
 export interface StreamProviderProps {
   children: React.ReactNode;
   userId: string;
-  enableChat?: boolean;
   enableVideo?: boolean;
 }
 

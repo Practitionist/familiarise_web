@@ -4,6 +4,7 @@ import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 import { notFound } from "next/navigation";
 
 import prisma from "@/lib/prisma";
+import StreamProvider from "@/providers/StreamProvider";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
   hasAnyOrgPermission,
@@ -190,12 +191,15 @@ export default async function OrgAppointmentDetailPage({
   if (owns) {
     return (
       <SwitchableZoneProvider zone={viewerZone.zone}>
-        <DetailPageClient
-          orgId={orgId}
-          appointmentId={appointmentId}
-          learnerId={profile.id}
-          readOnly={suspended}
-        />
+        {/* Join needs video, and the chat sheet connects chat when it opens. */}
+        <StreamProvider userId={userId} enableVideo={true}>
+          <DetailPageClient
+            orgId={orgId}
+            appointmentId={appointmentId}
+            learnerId={profile.id}
+            readOnly={suspended}
+          />
+        </StreamProvider>
       </SwitchableZoneProvider>
     );
   }
@@ -204,12 +208,15 @@ export default async function OrgAppointmentDetailPage({
   if (expertProfile && appointmentViewerSides(userId, detail).asExpert) {
     return (
       <SwitchableZoneProvider zone={viewerZone.zone}>
-        <DelivererDetailClient
-          orgId={orgId}
-          appointmentId={appointmentId}
-          expertId={expertProfile.id}
-          readOnly={suspended}
-        />
+        {/* Join needs video, and the chat sheet connects chat when it opens. */}
+        <StreamProvider userId={userId} enableVideo={true}>
+          <DelivererDetailClient
+            orgId={orgId}
+            appointmentId={appointmentId}
+            expertId={expertProfile.id}
+            readOnly={suspended}
+          />
+        </StreamProvider>
       </SwitchableZoneProvider>
     );
   }

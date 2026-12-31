@@ -158,3 +158,24 @@ it("asks the expert for a missed webinar's new date, with the time it must be se
     }),
   ]);
 });
+
+it("asks the expert whether an event below their minimum should run", () => {
+  const items = deriveExpertActionItems({
+    pendingApprovals: 0,
+    basePath: EXPERT_BASE,
+    shortGroups: [
+      {
+        appointmentId: "apt-s",
+        title: "Pitch clinic",
+        deadline: "2026-12-23T12:00:00.000Z",
+      },
+    ],
+  });
+  expect(items).toEqual([
+    expect.objectContaining({
+      title: "Decide if Pitch clinic should run",
+      body: expect.stringMatching(/23 Dec.*5:30.*refund everyone/),
+      ctaHref: `${EXPERT_BASE}/appointments/apt-s`,
+    }),
+  ]);
+});

@@ -21,10 +21,8 @@ import { purgePlanSurfaces } from "@/lib/data/public-cache";
 import { mentorshipPlanTotals } from "@/lib/booking/entitlement";
 
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
-import {
-  assertMentorshipPlanFloor,
-  planEditRefusal,
-} from "@/lib/api/plans/plan-edit-guard";
+import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
+import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 
 import * as Sentry from "@sentry/nextjs";
 export async function GET(request: NextRequest) {
@@ -103,11 +101,12 @@ export async function POST(request: NextRequest) {
       sessionDurationInHours,
     });
 
-    assertMentorshipPlanFloor({
+    assertPlanPriceWithinBounds({
+      kind: "PACK",
       pricePaise: Math.round(validatedData.pricePaise),
       sessionDurationInHours,
       totalSessions,
-      durationInWeeks,
+      screenShare: validatedData.screenShare,
     });
 
     // A published plan must be deliverable from the expert's published hours.
@@ -175,6 +174,7 @@ export async function POST(request: NextRequest) {
         whatsIncluded: validatedData.whatsIncluded,
         faqs: faqCreateNested(validatedData.faqs),
         recordingEnabled: validatedData.recordingEnabled,
+        screenShare: validatedData.screenShare,
         // #1527 Q4 — absent means PUBLISHED on create and unchanged on update.
         status: validatedData.status,
         trialEnabled,

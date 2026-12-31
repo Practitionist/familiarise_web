@@ -35,6 +35,9 @@ vi.mock("../../lib/prisma", () => ({
 const m = prisma as unknown as Record<string, Record<string, Mock>>;
 const slotFindMany = m.appointmentOccurrence.findMany;
 const apptFindMany = m.appointment.findMany;
+/** Reads that load named bookings to show; the bounded minimum-group read names none. */
+const displayReads = () =>
+  apptFindMany.mock.calls.flatMap(([args]) => (args.where.id ? [args] : []));
 
 // 2026-10-31 20:00 UTC is already 1 Nov 01:30 in Kolkata.
 const NOW = new Date("2026-10-31T20:00:00Z");
@@ -114,7 +117,7 @@ describe("expert Home read shape", () => {
 
   it("issues no display read at all when there is nothing upcoming", async () => {
     await getExpertDashboard("cp-1", NOW);
-    expect(apptFindMany).not.toHaveBeenCalled();
+    expect(displayReads()).toEqual([]);
   });
 
   it("still issues the display read when there IS something upcoming", async () => {
@@ -124,8 +127,8 @@ describe("expert Home read shape", () => {
 
     await getExpertDashboard("cp-1", NOW);
 
-    expect(apptFindMany).toHaveBeenCalledTimes(1);
-    const [display] = apptFindMany.mock.calls[0];
+    expect(displayReads()).toHaveLength(1);
+    const [display] = displayReads();
     expect(display.where.id.in).toEqual(["appt-1"]);
     expect(display.relationLoadStrategy).toBe("join");
   });
@@ -176,7 +179,7 @@ describe("expert Home read shape", () => {
 
     const { appointments } = await getExpertDashboard("cp-1", NOW);
 
-    const [display] = apptFindMany.mock.calls[0];
+    const [display] = displayReads();
     expect(display.select.rescheduleRequests.select).toMatchObject({
       initiatorRole: true,
       initiatedById: true,
@@ -222,7 +225,7 @@ describe("expert Home read shape", () => {
 
     const { appointments } = await getExpertDashboard("cp-1", NOW);
 
-    const [display] = apptFindMany.mock.calls[0];
+    const [display] = displayReads();
     expect(display.select._count).toBeDefined();
     expect(
       appointments[0].occurrences.map(

@@ -37,7 +37,7 @@ import { accountSettingsHref } from "@/lib/dashboard/account-href";
 import { personalAccessDecision } from "@/lib/dashboard/personal-access";
 import { personalShellPeople } from "@/lib/dashboard/operator-view";
 import { fetchUserDetails } from "@/lib/user";
-import type { DashboardNav } from "@/lib/dashboard/nav/types";
+import type { DashboardNav, NavBadge } from "@/lib/dashboard/nav/types";
 import type { FindSettingsGroup } from "@/lib/dashboard/nav/find-index";
 
 /** Minimal user shape the core reads. Fetchers return richer types. */
@@ -71,8 +71,8 @@ export interface PersonalDashboardCoreProps<P> {
   nav: DashboardNav;
   /** This tree's Settings sections, listed in Find for the owner. */
   settingsGroups?: FindSettingsGroup[];
-  /** Counts keyed by `NavItem.badgeKey`. */
-  badges?: Record<string, number | undefined>;
+  /** Badges keyed by `NavItem.badgeKey`. */
+  badges?: Record<string, NavBadge>;
   /** Avatar-menu role ("Expert" / "Learner") + identity fallback name. */
   chipRole: string;
   identityFallbackName: string;
@@ -376,11 +376,7 @@ export function PersonalDashboardLayoutCore<P>({
   const memoizedStreamContent = useMemo(
     () =>
       streamUserId ? (
-        <StreamProvider
-          userId={streamUserId}
-          enableChat={true}
-          enableVideo={true}
-        >
+        <StreamProvider userId={streamUserId} enableVideo={true}>
           {children}
         </StreamProvider>
       ) : (

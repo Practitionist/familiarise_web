@@ -50,8 +50,6 @@ export function maxFileBytesFor(mimeType: string): number {
 
 /** Files above this go up in resumable parts; smaller ones in one create-only PUT. */
 export const DIGITAL_PRODUCT_MULTIPART_THRESHOLD_BYTES = 100 * MB;
-/** Razorpay's ₹1 order floor; CHECK `digital_product_price_free_or_min_paid` enforces free or at least this. */
-export const DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE = 100;
 /** A struck-through earlier price is the lowest of this many days before a reduction, which the publication must span. */
 export const PRIOR_PRICE_LOOKBACK_DAYS = 30;
 /** Days a struck-through earlier price stays shown after the reduction. */

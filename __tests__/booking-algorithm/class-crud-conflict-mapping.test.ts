@@ -106,7 +106,7 @@ const VALID_POST_BODY = {
   title: "Advanced Pottery",
   description: "A long enough description to satisfy the plan schema rules.",
   durationInMonths: 1,
-  pricePaise: 5000,
+  pricePaise: 200_000,
   priceCurrency: "INR",
   maxParticipants: 10,
   language: "English",
@@ -248,6 +248,9 @@ describe("#627/#784 — class PATCH maps its two rejections", () => {
       sessionsPerWeek: 1,
       durationInMonths: 1,
       sessionDurationInHours: 1,
+      pricePaise: 200_000,
+      totalSessions: 4,
+      screenShare: "P720",
     });
     base.class.findFirst.mockResolvedValue({
       id: "class-1",

@@ -119,6 +119,7 @@ const put = (body: unknown) =>
 const monthPlan = {
   id: "plan-1",
   pricePaise: 5_000_000,
+  screenShare: "P720",
   sessionsPerWeek: 2,
   sessionDurationInHours: 1,
   totalSessions: 8,
@@ -231,7 +232,7 @@ it("never re-polices a published plan on an edit that leaves its terms alone", a
   expect(planPublishFeasibility).not.toHaveBeenCalled();
 });
 
-it("refuses a short pack priced under the pack floor in plain words, before any write", async () => {
+it("refuses a pack priced under its minimum in plain words, before any write", async () => {
   db.mentorshipPlan.findUnique.mockResolvedValueOnce({
     ...monthPlan,
     durationInWeeks: 4,
@@ -239,16 +240,16 @@ it("refuses a short pack priced under the pack floor in plain words, before any 
   const res = await put({ pricePaise: 100_000 });
   expect(res.status).toBe(400);
   expect(await res.json()).toEqual({
-    error: "A plan of 8 60-minute sessions must be priced at ₹5,994 or more.",
+    error: "A plan of 8 60-minute sessions must be priced at ₹6,394 or more.",
     code: "PLAN_PRICE_BELOW_FLOOR",
   });
   expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
-it("leaves a month-based plan unfloored", async () => {
+it("holds a month-based plan to the same minimum", async () => {
   const res = await put({ pricePaise: 100_000 });
-  expect(res.status).toBe(200);
-  expect(tx.mentorshipPlan.update).toHaveBeenCalled();
+  expect(res.status).toBe(400);
+  expect(tx.mentorshipPlan.update).not.toHaveBeenCalled();
 });
 
 it("lets a full-form save that re-sends a short pack's stored price and terms through", async () => {

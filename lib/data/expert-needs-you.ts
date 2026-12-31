@@ -16,6 +16,7 @@ import {
   newDateWindow,
   webinarAbsenceDueWhere,
 } from "@/lib/booking/misses";
+import { minSeatsAnswerBy } from "@/lib/booking/min-seats-rules";
 import { answerableBy, countRequestsToAnswer } from "@/lib/data/needs-you";
 import { countReviewsNeedingReply } from "@/lib/reviews-needs-reply";
 import { SUPPORT_NAME } from "@/lib/appointments/move-side";
@@ -42,6 +43,8 @@ export interface ExpertNeedsYou {
   }[];
   /** A webinar this expert confirmedly missed, with days left to set its new date. */
   missedWebinars: { appointmentId: string; title: string; deadline: string }[];
+  /** Webinars and classes below this expert's own minimum, waiting for them to decide. */
+  shortGroups: { appointmentId: string; title: string; deadline: string }[];
   /** Learner uploads waiting on this expert's review. */
   documentsAwaitingReview: number;
   /** Collaboration invitations this expert has not answered. */
@@ -214,6 +217,55 @@ async function readMissedWebinars(expertProfileId: string, now: Date) {
   );
 }
 
+/** Events the minimum-group job asked this expert about and nobody has settled. */
+async function readShortGroups(expertProfileId: string, now: Date) {
+  const asked = {
+    status: "SCHEDULED",
+    minSeatsConfirmedAt: null,
+    minSeatsAskedFor: { gt: now },
+  } as const;
+  const plan = { expertProfileId, ...PERSONAL_PLAN_HOST };
+  const rows = await prisma.appointment.findMany({
+    where: {
+      deletedAt: null,
+      OR: [
+        { webinar: { ...asked, webinarPlan: plan } },
+        { class: { ...asked, classPlan: plan } },
+      ],
+    },
+    orderBy: { id: "asc" },
+    take: LIST_TAKE,
+    select: {
+      id: true,
+      webinar: {
+        select: {
+          minSeatsAskedFor: true,
+          webinarPlan: { select: { title: true } },
+        },
+      },
+      class: {
+        select: {
+          minSeatsAskedFor: true,
+          classPlan: { select: { title: true } },
+        },
+      },
+    },
+    relationLoadStrategy: "join",
+  });
+  return rows.flatMap((row) => {
+    const askedFor = (row.webinar ?? row.class)?.minSeatsAskedFor;
+    const title = row.webinar?.webinarPlan.title ?? row.class?.classPlan.title;
+    if (!askedFor || !title) return [];
+    return [
+      {
+        appointmentId: row.id,
+        title,
+        deadline: minSeatsAnswerBy(askedFor).toISOString(),
+      },
+    ];
+  });
+}
+
 export async function readExpertNeedsYou(
   expertProfileId: string,
   now: Date = new Date(),
@@ -224,6 +276,7 @@ export async function readExpertNeedsYou(
   const rescheduleReplies = await readRescheduleReplies(expertProfileId, now);
   const owedMakeUps = await readOwedMakeUps(expertProfileId, now);
   const missedWebinars = await readMissedWebinars(expertProfileId, now);
+  const shortGroups = await readShortGroups(expertProfileId, now);
   const documentsAwaitingReview = await prisma.appointmentDocument.count({
     where: {
       deletedAt: null,
@@ -246,6 +299,7 @@ export async function readExpertNeedsYou(
     rescheduleReplies,
     owedMakeUps,
     missedWebinars,
+    shortGroups,
     documentsAwaitingReview,
     collabInvites,
     reviewsToReply,

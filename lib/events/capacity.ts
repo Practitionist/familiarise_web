@@ -25,6 +25,9 @@ import {
   type SeatBearingAppointment,
 } from "@/lib/payments/utils/participants";
 
+/** The smallest minimum group a host may set; it covers the running costs at every screen-share choice. */
+export const LOWEST_MIN_SEATS = 3;
+
 /** Launch ceiling for a webinar or class; Stream rooms are interactive WebRTC. */
 export const MAX_GROUP_SESSION_PARTICIPANTS = 200;
 

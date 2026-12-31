@@ -128,6 +128,7 @@ export class ConsultationService {
         topics: plan.topics ?? [],
         ...positioningPayload(plan),
         ...recordingPayload(plan),
+        screenShare: plan.screenShare,
         // #1527 Q4 — absent keeps the stored status (PUBLISHED on create).
         ...(plan.status ? { status: plan.status } : {}),
         expertProfileId: expertId,

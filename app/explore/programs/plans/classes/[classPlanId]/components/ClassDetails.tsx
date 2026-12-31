@@ -126,6 +126,14 @@ export function ClassDetails({
       label: "Participants",
       value: batchSeatsLabel(cards, plan.maxParticipants),
     },
+    ...(plan.minSeats
+      ? [
+          {
+            label: "Minimum",
+            value: `${plan.minSeats} people. If it is cancelled for fewer, you are refunded in full.`,
+          },
+        ]
+      : []),
     { label: "Level", value: planLevelLabel(plan.level) },
     ...(plan.language ? [{ label: "Language", value: plan.language }] : []),
     { label: "Format", value: "Live online" },

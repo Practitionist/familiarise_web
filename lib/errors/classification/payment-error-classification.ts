@@ -580,6 +580,7 @@ const BUSINESS_ERROR_ENTRIES = [
   ...(
     [
       "MENTORSHIP_UNPAID",
+      "MIN_SEATS_SETTLED",
       "TRIAL_UNPAID",
       "PAYMENT_ALREADY_EXISTS",
       "ALREADY_PAID",

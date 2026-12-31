@@ -340,7 +340,7 @@ How a refund ends a seat's access:
 ### Consequences
 
 - A user can keep access for the time between a failed removal and its retry, at most hours in the normal case, but the cancellation itself is never blocked by a Stream outage.
-- A direct message is reconciled like every other managed chat: when every booking of the pair has ended, both people leave it; it goes read-only 30 days after the pair's last session and is deleted 180 days after it.
+- A direct message is reconciled like every other managed chat: when every booking of the pair has ended, both people leave it; it goes read-only when the latest of its bookings' windows has passed (14 days after a one-off session, 30 after a mentorship or group seat) and is deleted 180 days after it.
 - The client no longer takes part. The browser sync gates, the process-local set and the session flag are deleted.
 - The retry sweep and the chat reconciler run on the ticker.
 - Known limit: an organisation-member, DM or event-channel removal that Stream refuses six times is abandoned with one Sentry error, and the person keeps that access until a human acts or a later revocation re-arms the row.

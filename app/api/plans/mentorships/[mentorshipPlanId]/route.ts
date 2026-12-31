@@ -34,8 +34,9 @@ import {
   freezeTrialPrice,
 } from "@/lib/booking/sold-terms";
 import { getMinTrialPriceInPaise } from "@/lib/trials/pricing-config";
+import { assertScreenShareNotLowered } from "@/lib/api/plans/screen-share";
+import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import {
-  assertMentorshipPlanFloor,
   claimPlanTerms,
   editedTerms,
   planEditRefusal,
@@ -201,12 +202,13 @@ export async function PUT(
         }
       : null;
 
-    // Only a short pack whose edit changes the stored price or terms is held to the pack floor.
+    // Only an edit that changes the stored price or terms is held to the floor.
     const storedTerms = {
       pricePaise: existingPlan.pricePaise,
       sessionDurationInHours: existingPlan.sessionDurationInHours,
       totalSessions: existingPlan.totalSessions,
       durationInWeeks: existingPlan.durationInWeeks,
+      screenShare: existingPlan.screenShare,
     };
     const { terms, changed } = editedTerms(storedTerms, {
       pricePaise:
@@ -216,13 +218,15 @@ export async function PUT(
       sessionDurationInHours: validatedData.sessionDurationInHours,
       totalSessions: derived?.totalSessions,
       durationInWeeks,
+      screenShare: validatedData.screenShare,
     });
     if (changed) {
-      assertMentorshipPlanFloor({
+      assertPlanPriceWithinBounds({
+        kind: "PACK",
         pricePaise: terms.pricePaise,
         sessionDurationInHours: terms.sessionDurationInHours,
         totalSessions: terms.totalSessions,
-        durationInWeeks: terms.durationInWeeks,
+        screenShare: terms.screenShare,
       });
     }
 
@@ -322,8 +326,16 @@ export async function PUT(
             sessionsPerWeek: existingPlan.sessionsPerWeek,
             durationInMonths: existingPlan.durationInMonths,
           },
-          data: { pricePaise: terms.pricePaise },
+          data: {
+            pricePaise: terms.pricePaise,
+            screenShare: terms.screenShare,
+          },
         }),
+      );
+      await assertScreenShareNotLowered(
+        tx,
+        { kind: "mentorship", id: mentorshipPlanId },
+        { stored: storedTerms.screenShare, edited: terms.screenShare },
       );
       // If mentorshipContents is provided, delete existing and create new ones
       if (mentorshipContents !== undefined) {

@@ -308,7 +308,6 @@ describe("the price hint names the lowest price the server takes", () => {
       .find((field) => field.name === "price");
   const lead = (manifest: OfferingManifest, values: Record<string, unknown>) =>
     priceOf(manifest)?.leadFor?.(values);
-  const FREE = "Use ₹0 for a free offering.";
 
   it.each([
     [1, "₹999"],
@@ -316,20 +315,45 @@ describe("the price hint names the lowest price the server takes", () => {
     [2, "₹1,998"],
   ])("a %d-hour consultation", (durationInHours, min) => {
     expect(lead(CONSULTATION_MANIFEST, { durationInHours })).toBe(
-      `The lowest price at this length is ${min}.`,
+      `The lowest price for these choices is ${min}.`,
     );
   });
 
-  it("a mentorship of up to four weeks, and none for a longer one", () => {
+  it("a mentorship of any length, in weeks or months", () => {
     const plan = { sessionDurationInHours: 1, sessionsPerWeek: 1 };
+    const say = (min: string) =>
+      `The lowest price for these choices is ${min}.`;
     expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 4 })).toBe(
-      "The lowest price at this length is ₹2,997.",
+      say("₹3,197"),
     );
     expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: 5 })).toBe(
-      FREE,
+      say("₹3,996"),
     );
-    expect(lead(MENTORSHIP_MANIFEST, { ...plan, durationInWeeks: null })).toBe(
-      FREE,
+    expect(
+      lead(MENTORSHIP_MANIFEST, {
+        ...plan,
+        durationInWeeks: null,
+        durationInMonths: 2,
+      }),
+    ).toBe(say("₹6,394"));
+  });
+
+  it("moves with the screen share the host picks", () => {
+    const webinar = (screenShare: string) =>
+      lead(WEBINAR_MANIFEST, { durationInHours: 1, screenShare });
+    expect(webinar("P720")).toBe(
+      "Use ₹0 for a free webinar, or ₹499 or more. At that price, about 2 paid seats cover the running costs.",
+    );
+    expect(webinar("P1080")).toContain("₹799 or more");
+    expect(
+      lead(CLASS_MANIFEST, {
+        sessionDurationInHours: 1,
+        sessionsPerWeek: 1,
+        durationInMonths: 1,
+        screenShare: "NONE",
+      }),
+    ).toBe(
+      "The lowest price for these choices is ₹1,500. At that price, about 2 paid seats cover the running costs.",
     );
   });
 
@@ -355,17 +379,14 @@ describe("the price hint names the lowest price the server takes", () => {
     }
   });
 
-  it("a webinar and a class may be free", () => {
-    expect(priceOf(WEBINAR_MANIFEST)?.description).toBe(FREE);
-    expect(priceOf(CLASS_MANIFEST)?.description).toContain(FREE);
-    for (const manifest of [WEBINAR_MANIFEST, CLASS_MANIFEST]) {
-      expect(priceOf(manifest)?.leadFor).toBeUndefined();
-    }
+  it("only a webinar says it may be free", () => {
+    expect(lead(WEBINAR_MANIFEST, {})).toBe("Use ₹0 for a free webinar.");
+    expect(lead(CLASS_MANIFEST, {})).toBe("");
   });
 
   it("the class price says the expert is paid once, after the last session", () => {
     expect(priceOf(CLASS_MANIFEST)?.description).toBe(
-      `${FREE} You're paid for each session after it is held and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.`,
+      `You're paid for each session after it is held and a 7-day hold, in the Tuesday payout after that. New experts have 3 extra days added to each hold, until 30 days have passed since your first paid booking and you have earned ₹10,000.`,
     );
   });
 });
