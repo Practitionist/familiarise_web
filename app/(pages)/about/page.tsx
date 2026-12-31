@@ -11,12 +11,13 @@ import { PALETTES } from "@/components/marketing/palettes";
 import { LEAD, Section, SUBHEADING } from "@/components/marketing/Section";
 import { Shell } from "@/components/marketing/Shell";
 import { Trust } from "@/components/marketing/Trust";
-import { COMPANY_INFO } from "@/lib/company";
+import { COMPANY_INFO, CUSTOMER_CARE } from "@/lib/company";
 import { cn } from "@/utils/tailwind";
 
-import { getMailtoLink, getTelLink } from "../constants";
+import { contactNumberRows, getMailtoLink, getTelLink } from "../constants";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/about" },
   title: "About Familiarise | Someone to ask",
   description:
     "Some people have a cousin at the company or a mentor at work. Familiarise is for everyone else: live sessions with experts, with the price shown before you pay.",
@@ -121,13 +122,13 @@ export default function AboutPage() {
               {COMPANY_INFO.email}
             </a>
           </Detail>
-          {COMPANY_INFO.phone ? (
-            <Detail label="Phone">
-              <a href={getTelLink()} className={LINK}>
-                {COMPANY_INFO.phone}
+          {contactNumberRows(CUSTOMER_CARE).map((row) => (
+            <Detail key={row.label} label={row.label}>
+              <a href={getTelLink(row.value)} className={LINK}>
+                {row.value}
               </a>
             </Detail>
-          ) : null}
+          ))}
           <Detail label="Support">
             For any questions or support, please{" "}
             <Link href="/contactus" className={LINK}>

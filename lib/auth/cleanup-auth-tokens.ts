@@ -1,6 +1,8 @@
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { auditAddress } from "@/lib/enterprise/audit-address";
+import { maskAddress } from "@/lib/enterprise/mask-address";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import {
@@ -121,6 +123,18 @@ async function cleanupAuthTokensUnlocked(
   hasMore ||= inviteResult.hasMore;
   for (const err of inviteResult.errors) {
     errors.push(`Stale invitation cleanup: ${err}`);
+  }
+
+  // Nothing stores one now, but a release that did may still run right after the migration that cleared them.
+  if (!outOfTime()) {
+    await prisma.account
+      .updateMany({
+        where: { idToken: { not: null } },
+        data: { idToken: null },
+      })
+      .catch((error: unknown) => {
+        errors.push(`ID token cleanup: ${messageOf(error)}`);
+      });
   }
 
   const totalCleaned =
@@ -294,10 +308,10 @@ async function expireStaleInvitations(
               actorOrgMembershipId: null,
               category: "MEMBER",
               action: AUDIT_ACTIONS.MEMBER.INVITE_EXPIRED,
-              description: `Invitation for ${invite.email} auto-expired after its window lapsed`,
+              description: `Invitation for ${maskAddress(invite.email)} auto-expired after its window lapsed`,
               details: {
                 invitationId: invite.id,
-                email: invite.email,
+                ...auditAddress(invite.email),
                 role: invite.role,
                 expiresAt: invite.expiresAt.toISOString(),
               },

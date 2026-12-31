@@ -55,6 +55,7 @@ export async function lockPersonsMail(
     SELECT count(*) FROM (
       SELECT "id" FROM "EmailOutbox"
       WHERE "deliveryUserId" = ${person.userId}::uuid
+        OR ("deliveryUserId" IS NULL AND "entityRef" = ${`user:${person.userId}`})
         OR lower("recipient") = lower(${person.email})
         OR lower("replyTo") = lower(${person.email})
         OR lower("entityRef") = lower(${`newsletter:${person.email}`})

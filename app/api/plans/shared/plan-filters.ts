@@ -4,6 +4,7 @@ import { unstable_cache } from "next/cache";
 import prisma from "@/lib/prisma";
 import { Prisma, type OrgPlanVisibility } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
+import { recentSessionWhere } from "@/lib/data/recent-sessions";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import { normaliseSearchTerm } from "@/lib/explore/programs";
 import { publicCacheHeaders } from "@/lib/api/cdn-cache";
@@ -313,8 +314,6 @@ async function webinarTrendingRankUncached(
   whereKey: string,
 ): Promise<{ id: string; count: number }[]> {
   const where = JSON.parse(whereKey) as Prisma.WebinarPlanWhereInput;
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.webinarPlan.findMany({
     relationLoadStrategy: "join",
@@ -325,9 +324,8 @@ async function webinarTrendingRankUncached(
         select: {
           appointment: {
             select: {
-              occurrences: {
-                where: { createdAt: { gte: thirtyDaysAgo } },
-                select: { id: true },
+              _count: {
+                select: { occurrences: { where: recentSessionWhere() } },
               },
             },
           },
@@ -341,7 +339,7 @@ async function webinarTrendingRankUncached(
       .map((p) => ({
         id: p.id,
         count: p.webinars.reduce(
-          (sum, w) => sum + (w.appointment?.occurrences?.length ?? 0),
+          (sum, w) => sum + (w.appointment?._count.occurrences ?? 0),
           0,
         ),
       }))
@@ -361,8 +359,6 @@ async function classTrendingRankUncached(
   whereKey: string,
 ): Promise<{ id: string; count: number }[]> {
   const where = JSON.parse(whereKey) as Prisma.ClassPlanWhereInput;
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const plansForRanking = await prisma.classPlan.findMany({
     relationLoadStrategy: "join",
@@ -374,19 +370,9 @@ async function classTrendingRankUncached(
           appointment: {
             select: {
               id: true,
-              // #1554 — one row per held call, so the count is the rows.
+              // One row per held call, so the count is the rows.
               _count: {
-                select: {
-                  occurrences: {
-                    where: {
-                      createdAt: { gte: thirtyDaysAgo },
-                      deletedAt: null,
-                      completionStatus: {
-                        notIn: ["CANCELLED", "RESCHEDULED"],
-                      },
-                    },
-                  },
-                },
+                select: { occurrences: { where: recentSessionWhere() } },
               },
             },
           },

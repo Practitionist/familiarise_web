@@ -23,6 +23,7 @@ import { CHECKLIST, CTA, FAQS, ROUNDS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/use-cases/college-students" },
   title: "Mock Interviews for College Students in India | Familiarise",
   description:
     "Practise your placement interview 1:1 on video with a verified expert you choose. Prices in rupees, and a full refund if you cancel 24 hours ahead.",

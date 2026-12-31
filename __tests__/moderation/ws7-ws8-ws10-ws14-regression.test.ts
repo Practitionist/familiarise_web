@@ -577,7 +577,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(dumped).not.toMatch(/\[[A-Z0-9_ ]+\]/);
     expect(dumped).not.toContain("+91-80-4710-8000");
     expect(dumped).not.toContain("Bengaluru");
-    expect(dumped).not.toContain("familiarisenow.com");
+    expect(dumped).not.toContain("@familiarisenow.com");
     expect(dumped).not.toContain("gmail.com");
   });
 

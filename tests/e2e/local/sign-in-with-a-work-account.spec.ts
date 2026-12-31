@@ -3,6 +3,7 @@ import { onboardingGateScreen } from "../screens/onboarding-gate";
 import { organisationHomeScreen } from "../screens/organisation-home";
 import { organisationSignInScreen } from "../screens/organisation-sign-in";
 import { signInAs, signInScreen } from "../screens/sign-in";
+import { expectAccessible } from "../support/accessibility";
 import { openDatabase } from "../support/database";
 import { publishTxt } from "../support/dns";
 import { IDP_CLIENT_ID, IDP_URL } from "../support/local-env";
@@ -65,6 +66,7 @@ test("an owner connects the organisation's sign-in service, and a colleague join
   await theirSignIn.signInWithWork(SSO_COLLEAGUE.email, SSO_ORGANISATION.name);
   const gate = onboardingGateScreen(theirPage);
   await expect(gate.heading).toBeVisible();
+  await expectAccessible(theirPage);
   await gate.finish("1994-05-17");
   await expect(theirPage).toHaveURL(
     new RegExp(`/dashboard/organization/${organisationId}/home`),

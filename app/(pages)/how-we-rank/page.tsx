@@ -6,6 +6,7 @@ import { POLICY_DATES } from "../constants";
 import { PolicyPage } from "../_policy/PolicyPage";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/how-we-rank" },
   title: `How We Rank Experts & Programs | ${COMPANY_INFO.name}`,
   description:
     "The plain-language parameters behind every sort and ranked row on Familiarise, in order of importance, and our commitment that placement is never paid for.",
@@ -92,11 +93,12 @@ export default function HowWeRankPage() {
       <h2>4. Programs</h2>
       <ul>
         <li>
-          <strong>Most active:</strong> (1) how many sessions were scheduled for
-          the program in the last 30 days, highest first. This counts sessions
-          scheduled, not seats sold. (2) Programs with the same count are placed
-          in a fixed order so the list does not shuffle between visits. Programs
-          with no recent sessions stay in the list, after the others.
+          <strong>Most active:</strong> (1) how many sessions were put on the
+          calendar for the program in the last 30 days, highest first; cancelled
+          and moved sessions are not counted. This counts sessions, not seats
+          sold. (2) Programs with the same count are placed in a fixed order so
+          the list does not shuffle between visits. Programs with no recent
+          sessions stay in the list, after the others.
         </li>
         <li>
           <strong>Newest:</strong> (1) the date the program was created, newest
@@ -134,7 +136,25 @@ export default function HowWeRankPage() {
         </li>
       </ul>
 
-      <h2>6. Highlighted rows</h2>
+      <h2>6. Organisations</h2>
+      <ul>
+        <li>
+          <strong>Recommended:</strong> (1) how many kinds of booking the
+          organisation offers (calls, mentorships, classes, webinars, digital
+          products), highest first. (2) The number of its experts, highest
+          first. (3) Its name. This is the order you see when you have not
+          chosen a sort. An organisation with nothing to book is not listed.
+        </li>
+        <li>
+          <strong>Most people:</strong> (1) the number of its experts, highest
+          first. (2) Its name.
+        </li>
+        <li>
+          <strong>Name, A to Z:</strong> (1) its name.
+        </li>
+      </ul>
+
+      <h2>7. Highlighted rows</h2>
       <p>
         The rows on the Explore pages, such as Highest rated experts, Recently
         reviewed experts, Newly Joined, Most active this month and Newly Added,
@@ -144,7 +164,7 @@ export default function HowWeRankPage() {
         None of them is placed by payment.
       </p>
 
-      <h2>7. Questions and reviews</h2>
+      <h2>8. Questions and reviews</h2>
       <p>
         How ratings are collected and moderated is explained in{" "}
         <Link href="/reviews-policy" className="underline underline-offset-4">

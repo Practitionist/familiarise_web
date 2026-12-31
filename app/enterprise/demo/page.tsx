@@ -11,6 +11,7 @@ import { DEMO_USE_CASE_VALUES, type DemoUseCase } from "./constants";
 import { DemoForm } from "./DemoForm";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/demo" },
   title: "Talk to Us | Familiarise for Business",
   description:
     "Tell us about your team and what they keep getting stuck on. Seats or a shared budget for sessions with experts outside the company.",

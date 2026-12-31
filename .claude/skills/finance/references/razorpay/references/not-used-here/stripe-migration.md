@@ -10,35 +10,34 @@
 
 Migrate an existing Stripe integration to Razorpay. Covers concept mapping, code patterns, parallel provider strategies, and gotchas that bite during the switch.
 
-
 ## Concept Mapping
 
-| Stripe | Razorpay | Notes |
-|--------|----------|-------|
-| Customer | Customer | Similar API, different fields |
-| Price / Product | Plan | Razorpay uses a single Plan object (no separate Price) |
-| Subscription | Subscription | Different lifecycle states and params |
-| PaymentIntent | Order | Razorpay Orders are simpler — no confirm step |
-| Checkout Session | Hosted checkout (`short_url`) | Razorpay returns a URL on subscription creation |
-| Webhook | Webhook | Different event names, different signature scheme |
-| `stripe.webhooks.constructEvent()` | Manual HMAC verification | See signature section below |
-| Stripe CLI (`stripe listen`) | ngrok + Razorpay Dashboard | No local CLI forwarding tool |
-| Customer portal | No equivalent | Must build subscription management UI yourself |
+| Stripe                             | Razorpay                      | Notes                                                  |
+| ---------------------------------- | ----------------------------- | ------------------------------------------------------ |
+| Customer                           | Customer                      | Similar API, different fields                          |
+| Price / Product                    | Plan                          | Razorpay uses a single Plan object (no separate Price) |
+| Subscription                       | Subscription                  | Different lifecycle states and params                  |
+| PaymentIntent                      | Order                         | Razorpay Orders are simpler — no confirm step          |
+| Checkout Session                   | Hosted checkout (`short_url`) | Razorpay returns a URL on subscription creation        |
+| Webhook                            | Webhook                       | Different event names, different signature scheme      |
+| `stripe.webhooks.constructEvent()` | Manual HMAC verification      | See signature section below                            |
+| Stripe CLI (`stripe listen`)       | ngrok + Razorpay Dashboard    | No local CLI forwarding tool                           |
+| Customer portal                    | No equivalent                 | Must build subscription management UI yourself         |
 
 ## Webhook Event Mapping
 
-| Stripe Event | Razorpay Event | Notes |
-|-------------|----------------|-------|
-| `checkout.session.completed` | `subscription.activated` | Razorpay fires on first successful charge |
-| `customer.subscription.created` | `subscription.authenticated` | Card/mandate authorized; first charge not yet captured |
-| `invoice.paid` | `subscription.charged` | Recurring payment success |
-| `invoice.payment_failed` | `payment.failed` | Check `subscription_id` in payload to link |
-| `invoice.payment_action_required` | `subscription.pending` | Retries ongoing — consider a soft warning |
-| `customer.subscription.paused` | `subscription.paused` | Subscription paused |
-| `customer.subscription.resumed` | `subscription.resumed` | Subscription resumed after pause |
-| `customer.subscription.deleted` | `subscription.cancelled` | Also check `subscription.completed` and `subscription.halted` |
-| `customer.subscription.updated` | `subscription.updated` | Detect plan changes via `plan_id` field |
-| `charge.refunded` | `refund.processed` | No `payment.` prefix — refund events are top-level. Different payload structure |
+| Stripe Event                      | Razorpay Event               | Notes                                                                           |
+| --------------------------------- | ---------------------------- | ------------------------------------------------------------------------------- |
+| `checkout.session.completed`      | `subscription.activated`     | Razorpay fires on first successful charge                                       |
+| `customer.subscription.created`   | `subscription.authenticated` | Card/mandate authorized; first charge not yet captured                          |
+| `invoice.paid`                    | `subscription.charged`       | Recurring payment success                                                       |
+| `invoice.payment_failed`          | `payment.failed`             | Check `subscription_id` in payload to link                                      |
+| `invoice.payment_action_required` | `subscription.pending`       | Retries ongoing — consider a soft warning                                       |
+| `customer.subscription.paused`    | `subscription.paused`        | Subscription paused                                                             |
+| `customer.subscription.resumed`   | `subscription.resumed`       | Subscription resumed after pause                                                |
+| `customer.subscription.deleted`   | `subscription.cancelled`     | Also check `subscription.completed` and `subscription.halted`                   |
+| `customer.subscription.updated`   | `subscription.updated`       | Detect plan changes via `plan_id` field                                         |
+| `charge.refunded`                 | `refund.processed`           | No `payment.` prefix — refund events are top-level. Different payload structure |
 
 ## Code Migration Patterns
 
@@ -71,10 +70,10 @@ const session = await stripe.checkout.sessions.create({
 
 // ── Razorpay ──
 const subscription = await razorpay.subscriptions.create({
-  plan_id: planId,          // Must create plan first (no inline prices)
-  total_count: 60,          // Max billing cycles
+  plan_id: planId, // Must create plan first (no inline prices)
+  total_count: 60, // Max billing cycles
   quantity: 1,
-  customer_notify: true,    // boolean, not 1
+  customer_notify: true, // boolean, not 1
   notes: { userId, planKey },
 });
 // Redirect to subscription.short_url
@@ -87,7 +86,7 @@ const subscription = await razorpay.subscriptions.create({
 const event = stripe.webhooks.constructEvent(
   rawBody,
   request.headers["stripe-signature"],
-  process.env.STRIPE_WEBHOOK_SECRET!
+  process.env.STRIPE_WEBHOOK_SECRET!,
 );
 
 // ── Razorpay ──
@@ -96,12 +95,12 @@ import crypto from "crypto";
 const signature = request.headers.get("x-razorpay-signature");
 const expected = crypto
   .createHmac("sha256", process.env.RAZORPAY_WEBHOOK_SECRET!)
-  .update(rawBody)  // MUST be raw body string, not parsed JSON
+  .update(rawBody) // MUST be raw body string, not parsed JSON
   .digest("hex");
 
 const isValid = crypto.timingSafeEqual(
   Buffer.from(expected, "hex"),
-  Buffer.from(signature!, "hex")
+  Buffer.from(signature!, "hex"),
 );
 ```
 
@@ -172,8 +171,12 @@ interface BillingProvider {
   handleWebhook(request: Request): Promise<void>;
 }
 
-class StripeBilling implements BillingProvider { /* ... */ }
-class RazorpayBilling implements BillingProvider { /* ... */ }
+class StripeBilling implements BillingProvider {
+  /* ... */
+}
+class RazorpayBilling implements BillingProvider {
+  /* ... */
+}
 
 // Route to the correct provider based on user's existing subscription
 async function getBillingProvider(userId: string): Promise<BillingProvider> {

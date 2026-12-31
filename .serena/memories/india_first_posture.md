@@ -12,7 +12,7 @@ the residency position and the open questions: **`docs/compliance/01-india-first
 ## The traps
 
 1. **Dates.** DPDP ss.3-17 etc. commence **13 May 2027** (G.S.R. 843(E),
-   13 Nov 2025). The 14 Nov date floating around is the *PIB press release* date,
+   13 Nov 2025). The 14 Nov date floating around is the _PIB press release_ date,
    not the notification. Consent Managers (s.6(9)/r.4) come earlier:
    **13 Nov 2026**. MeitY has publicly proposed cutting 18 months to 12, so
    13 Nov 2026 is a live possibility. IT Act s.43A + SPDI Rules 2011 are
@@ -23,10 +23,10 @@ the residency position and the open questions: **`docs/compliance/01-india-first
    ones first.
 3. **GDPR shapes are wrong here.** No "sale/share", no cookie CMP/GCM, no SCC
    programme, no Art.27 rep, no HIPAA. A US-first stack misses the things that
-   actually bite: notice architecture, *purpose* inventory, grievance
-   *workflow*, proactive s.8(7) erasure, processor erasure fan-out.
+   actually bite: notice architecture, _purpose_ inventory, grievance
+   _workflow_, proactive s.8(7) erasure, processor erasure fan-out.
 4. **DPDP is not a localisation law.** s.16/Rule 15 is a may-restrict power about
-   exposure to a *foreign State*. The only hard India-storage rules are CERT-In
+   exposure to a _foreign State_. The only hard India-storage rules are CERT-In
    logs and RBI payment data. Sentry has no India region and the choice is
    immutable. Keep payment data out of Sentry entirely — that is what breaks
    Razorpay's RBI compliance.
@@ -43,7 +43,7 @@ the residency position and the open questions: **`docs/compliance/01-india-first
 - When asked for a privacy/compliance recommendation, lead with the Indian
   requirement and cite it. Cite GDPR/CCPA only for the ~10% foreign slice, and
   say so explicitly.
-- Prefer a *purpose* inventory to a data-category inventory; DPDP s.5/s.7 run on
+- Prefer a _purpose_ inventory to a data-category inventory; DPDP s.5/s.7 run on
   purposes.
 - Flag the genuinely unsettled points (withdrawal-implies-erasure; 22-language
   notice; s.194-O vs s.194-J) for counsel rather than picking a side silently.

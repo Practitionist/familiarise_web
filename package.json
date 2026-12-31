@@ -5,8 +5,8 @@
   "scripts": {
     "blog:diagrams": "tsx scripts/blog/diagrams.mts",
     "help:generate": "tsx scripts/help/generate.mts",
-    "build": "npm run cron:coverage && npm run db:generate && next build --turbopack",
-    "build:analyze": "npm run db:generate && ANALYZE=true next build",
+    "build": "npm run cron:coverage && npm run db:generate && tsx scripts/ci/next-react-ping.ts && next build --turbopack && tsx scripts/ci/next-react-ping.ts --built",
+    "build:analyze": "npm run db:generate && tsx scripts/ci/next-react-ping.ts && ANALYZE=true next build && tsx scripts/ci/next-react-ping.ts --built",
     "db:generate": "prisma generate",
     "db:pull": "prisma db pull",
     "db:check": "npx tsx scripts/ci/check-db-sidecars.ts",
@@ -44,9 +44,9 @@
     "cron:coverage": "tsx scripts/maintenance/check-job-coverage.ts"
   },
   "dependencies": {
-    "@better-auth/core": "1.7.30",
-    "@better-auth/passkey": "1.7.30",
-    "@better-auth/sso": "1.7.30",
+    "@better-auth/core": "1.7.32",
+    "@better-auth/passkey": "1.7.32",
+    "@better-auth/sso": "1.7.32",
     "@hookform/resolvers": "^5.9.1",
     "@mdx-js/mdx": "^3.1.1",
     "@novu/api": "^3.19.1",
@@ -84,7 +84,7 @@
     "@vercel/functions": "3.12.1",
     "bad-words": "^4.1.5",
     "bcrypt": "^6.0.0",
-    "better-auth": "1.7.30",
+    "better-auth": "1.7.32",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "date-fns": "^4.4.0",
@@ -92,7 +92,7 @@
     "framer-motion": "^11.18.2",
     "iso-639-1": "^3.1.6",
     "lucide-react": "^0.577.0",
-    "next": "^15.5.29",
+    "next": "^15.5.31",
     "next-nprogress-bar": "^2.4.7",
     "pg": "^8.23.1",
     "pg-connection-string": "^2.14.1",
@@ -120,8 +120,8 @@
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@faker-js/faker": "^10.6.0",
-    "@next/bundle-analyzer": "^15.5.28",
-    "@next/eslint-plugin-next": "^15.5.27",
+    "@next/bundle-analyzer": "^15.5.31",
+    "@next/eslint-plugin-next": "^15.5.31",
     "@playwright/test": "1.63.0",
     "@testing-library/dom": "10.4.2",
     "@testing-library/jest-dom": "6.9.1",
@@ -134,6 +134,7 @@
     "@types/react-dom": "^18.3.7",
     "@vitest/coverage-v8": "5.1.2",
     "autoprefixer": "^10.6.2",
+    "axe-core": "^4.14.1",
     "chalk": "^5.6.2",
     "dotenv": "^17.4.2",
     "eslint": "^9.39.5",
@@ -166,9 +167,10 @@
     "deepmerge-ts": "^8.0.2",
     "seroval": "^1.6.8",
     "source-map-js": "^1.2.2",
+    "parse5": "^8.1.1",
     "effect": "^3.22.5",
     "engine.io-client": {
-      "ws": "^8.23.0"
+      "ws": "^8.23.4"
     }
   }
 }

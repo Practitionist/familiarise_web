@@ -144,7 +144,6 @@ export async function readFilesExport(userId: string) {
         product: {
           select: {
             title: true,
-            expertProfile: { select: { user: { select: { name: true } } } },
             organization: { select: { name: true } },
           },
         },
@@ -272,11 +271,8 @@ export async function readFilesExport(userId: string) {
       const amountPaise = Number(p.amountPaise);
       return {
         productTitle: p.product.title,
-        // The seller: the expert, or the organisation that owns the product.
-        sellerName:
-          p.product.expertProfile?.user.name ??
-          p.product.organization?.name ??
-          null,
+        // An organisation's name only: a selling expert is another person.
+        sellerName: p.product.organization?.name ?? null,
         amountPaise,
         amount: formatCurrencyAmount(amountPaise, "INR"),
         status: p.status,

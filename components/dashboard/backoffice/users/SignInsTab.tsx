@@ -13,7 +13,9 @@ import { Button } from "@/components/ui/button";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
 
+import { PrivacyRequestPanel } from "./PrivacyRequestPanel";
 import { postDoor } from "./post-door";
+import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
 const sessionsSchema = z.object({
   sessions: z.array(
@@ -25,6 +27,7 @@ const sessionsSchema = z.object({
       lastSeenAt: z.string(),
     }),
   ),
+  companySignIn: companySignInSchema.nullable(),
 });
 
 /**
@@ -48,6 +51,7 @@ export function SignInsTab({
       ),
   });
   const rows = sessions.data?.sessions ?? [];
+  const company = sessions.data?.companySignIn;
 
   return (
     <div className="max-w-3xl space-y-3">
@@ -101,6 +105,17 @@ export function SignInsTab({
           />
         ))}
       </ListPanel>
+      {company && (
+        <CompanySignInPanel
+          userId={userId}
+          name={name}
+          company={company}
+          onDone={() => queryClient.invalidateQueries({ queryKey })}
+        />
+      )}
+      {can("compliance.manage") && (
+        <PrivacyRequestPanel userId={userId} name={name} />
+      )}
       <p className="text-[13px] text-muted-foreground">
         Looking at this list is logged.
         {!can("users.moderate") && " Only an admin can sign someone out."}

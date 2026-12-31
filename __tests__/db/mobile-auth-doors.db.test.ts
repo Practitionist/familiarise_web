@@ -65,6 +65,15 @@ vi.mock("../../lib/email", () => {
     sendWelcomeEmail: sender("welcome"),
     sendPasswordChangedEmail: sender("changed"),
     sendAccountLinkedEmail: sender("linked"),
+    attemptStagedEmail: async () => undefined,
+    stageEmailChangeCodeEmail: async (m: { email: string; code: string }) => {
+      world.mail.push({ kind: "change-code", email: m.email, otp: m.code });
+      return null;
+    },
+    stageEmailChangeUndoEmail: async (m: { email: string; token: string }) => {
+      world.mail.push({ kind: "change-undo", email: m.email, otp: m.token });
+      return null;
+    },
   };
 });
 vi.mock("../../lib/novu/service", () => ({
@@ -114,6 +123,13 @@ import {
   SignedInResponse,
 } from "../../schemas/mobile/v1/auth";
 import { newId } from "../../lib/ids/new-id";
+import {
+  confirmEmailChange,
+  requestEmailChange,
+  requestEmailChangeUndo,
+  undoEmailChange,
+} from "../../lib/auth/email-change";
+import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
 import { forwardedRequest } from "../mobile/harness";
@@ -746,6 +762,25 @@ describe("Google", () => {
     expect(await prisma.user.count({ where: { email: gmail } })).toBe(0);
   });
 
+  it("records the sign-in, by a code, a password or Google", async () => {
+    const recorded = async () => {
+      const { lastSignInAt } = await prisma.user.findUniqueOrThrow({
+        where: { email: gmail },
+      });
+      await prisma.user.update({
+        where: { email: gmail },
+        data: { lastSignInAt: null },
+      });
+      return lastSignInAt;
+    };
+    await customer(gmail);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await logIn(gmail)).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+    expect((await withGoogle(googleToken(claims()))).status).toBe(200);
+    expect(await recorded()).toBeInstanceOf(Date);
+  });
+
   it("signs in an account of a mailbox Google runs, then takes each token once", async () => {
     await customer(gmail);
     const token = googleToken(claims());
@@ -760,6 +795,32 @@ describe("Google", () => {
     expect(
       (await withGoogle(googleToken({ ...claims(), jti: "2" }))).status,
     ).toBe(200);
+  });
+
+  it("keeps no ID token, at the link or a later sign-in", async () => {
+    await customer(gmail);
+    const google = { user: { email: gmail }, providerId: "google" };
+    for (const jti of ["1", "2"]) {
+      const answer = await withGoogle(googleToken({ ...claims(), jti }));
+      expect(answer.status).toBe(200);
+      expect(
+        await prisma.account.findMany({
+          where: google,
+          select: { idToken: true },
+        }),
+      ).toEqual([{ idToken: null }]);
+      await prisma.account.updateMany({
+        where: google,
+        data: { idToken: "left-behind" },
+      });
+    }
+    // One an older release left behind goes in the daily clean-up.
+    await cleanupAuthTokens();
+    expect(
+      await prisma.account.count({
+        where: { ...google, idToken: { not: null } },
+      }),
+    ).toBe(0);
   });
 
   it("refuses a nonce that is not the token's, and a token signed by somebody else", async () => {
@@ -845,6 +906,71 @@ describe("Google", () => {
     );
     expect(await prisma.session.count(ownedBy(gmail))).toBe(0);
     expect(await prisma.account.count(ownedBy(gmail))).toBe(1);
+  });
+});
+
+describe("a changed email", () => {
+  async function change(from: string, to: string) {
+    const { id } = await userRow(from);
+    expect(await requestEmailChange(id, to)).toBeNull();
+    await runTasks();
+    expect(
+      await confirmEmailChange(id, lastCode("change-code", to)),
+    ).toBeNull();
+  }
+
+  it("ends the app's session; only the new address signs in", async () => {
+    const token = await customer(lena);
+    const next = `next-${lena}`;
+    await change(lena, next);
+
+    expect((await whoAmI(token)).status).toBe(401);
+    expect((await logIn(lena)).status).toBe(401);
+    expect((await logIn(next)).status).toBe(200);
+  });
+
+  it("keeps Google the way in for an account that has only Google", async () => {
+    await customer(gmail);
+    const { id } = await userRow(gmail);
+    await prisma.account.deleteMany(ownedBy(gmail));
+    await prisma.account.create({
+      data: { userId: id, providerId: "google", accountId: gmail },
+    });
+    const next = `next-${lena}`;
+    await change(gmail, next);
+
+    const answer = await withGoogle(googleToken({ sub: gmail, email: gmail }));
+    expect(answer.status).toBe(200);
+    const { token } = SignedInResponse.parse(await answer.json()).session;
+    const me = CurrentSessionResponse.parse(await (await whoAmI(token)).json());
+    expect(me.user).toMatchObject({ id, email: next });
+  });
+
+  it("undone, takes the password away until the old address sets a new one", async () => {
+    await customer(lena);
+    const next = `next-${lena}`;
+    await change(lena, next);
+    const { session } = SignedInResponse.parse(
+      await (await logIn(next)).json(),
+    );
+
+    requestEmailChangeUndo(lena);
+    await runTasks();
+    expect(await undoEmailChange(lastCode("change-undo", lena))).toBeNull();
+
+    expect((await whoAmI(session.token)).status).toBe(401);
+    for (const email of [lena, next]) {
+      expect((await logIn(email)).status).toBe(401);
+    }
+    await post(forgotPassword.POST, "/auth/forgot-password", { email: lena });
+    await runTasks();
+    const reset = await post(resetPassword.POST, "/auth/reset-password", {
+      email: lena,
+      code: lastCode("reset-code", lena),
+      newPassword: "a-new-password-1",
+    });
+    expect(reset.ok).toBe(true);
+    expect((await logIn(lena, "a-new-password-1")).status).toBe(200);
   });
 });
 

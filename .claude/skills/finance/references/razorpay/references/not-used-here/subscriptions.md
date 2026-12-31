@@ -10,10 +10,10 @@
 
 Build a production-grade subscription creation flow. This handles duplicate prevention, hosted checkout, signature verification, and popup-blocked fallback. Razorpay auto-creates the customer at the authentication transaction, so you don't pre-create one.
 
-
 ## Architecture: Hosted Checkout (Not JS SDK)
 
 Use Razorpay's hosted checkout (`short_url`) instead of the JS SDK popup. Why:
+
 - Works on all browsers (no popup blockers)
 - No client-side SDK bundle needed
 - Razorpay handles the entire payment UI
@@ -37,7 +37,9 @@ export async function POST(request: Request) {
     // 2. Check for pending subscription (prevent duplicates)
     const existing = await getSubscriptionByUserId(user.id);
     if (existing) {
-      const isPending = ["created", "authenticated", "pending"].includes(existing.status);
+      const isPending = ["created", "authenticated", "pending"].includes(
+        existing.status,
+      );
       const isRecent = Date.now() - existing.createdAt.getTime() < 3600_000; // 1 hour
 
       if (isPending && isRecent) {
@@ -45,18 +47,23 @@ export async function POST(request: Request) {
         // Fetch the subscription from Razorpay to get the short_url
         let shortUrl: string | null = null;
         try {
-          const rzpSub = await razorpay.subscriptions.fetch(existing.razorpaySubscriptionId);
+          const rzpSub = await razorpay.subscriptions.fetch(
+            existing.razorpaySubscriptionId,
+          );
           shortUrl = rzpSub.short_url || null;
         } catch {
           // If fetch fails, allow creating a fresh subscription below
         }
 
         if (shortUrl) {
-          return Response.json({
-            shortUrl,
-            subscriptionId: existing.razorpaySubscriptionId,
-            message: "Subscription already pending. Resuming checkout.",
-          }, { status: 200 });
+          return Response.json(
+            {
+              shortUrl,
+              subscriptionId: existing.razorpaySubscriptionId,
+              message: "Subscription already pending. Resuming checkout.",
+            },
+            { status: 200 },
+          );
         }
         // If no short_url available, fall through to create a new subscription
       }
@@ -64,7 +71,10 @@ export async function POST(request: Request) {
       if (isPending && !isRecent) {
         // Stale pending — cancel on Razorpay (best-effort)
         try {
-          await razorpay.subscriptions.cancel(existing.razorpaySubscriptionId, false);
+          await razorpay.subscriptions.cancel(
+            existing.razorpaySubscriptionId,
+            false,
+          );
         } catch {
           // Ignore — may already be cancelled
         }
@@ -79,7 +89,7 @@ export async function POST(request: Request) {
       plan_id: planId,
       total_count: totalCountFor(planKey),
       quantity: 1,
-      customer_notify: true,  // boolean — lets Razorpay notify the customer
+      customer_notify: true, // boolean — lets Razorpay notify the customer
       notes: {
         userId: user.id,
         planKey,
@@ -184,12 +194,14 @@ export function CheckoutButton({ planKey }: { planKey: string }) {
 ## Key Patterns
 
 ### Pending Subscription Dedup
+
 - Check for existing `created|authenticated|pending` subscriptions
 - If recent (< 1 hour): return 200 with the existing subscription's `short_url` (idempotent re-entry — matches the route example above; don't 409, the user just lost the checkout tab)
 - If stale (> 1 hour): cancel on Razorpay, allow new creation
 - NEVER allow two active subscriptions for the same plan
 
 ### Customer Handling
+
 - Do NOT pass `customer_id` to `subscriptions.create()` — it is not a documented create param. Razorpay auto-creates the customer at the authentication transaction and returns `customer_id` on the subscription.
 - Pre-creating a customer (`razorpay.customers.create({ ..., fail_existing: 0 as 0 | 1 })`) is an optional, undocumented convenience if you want the customer record up front; if you do, strip phone formatting with `.replace(/[^\d+]/g, "")` and omit `contact` entirely when phone is null. It is not required for subscriptions.
 
@@ -210,6 +222,7 @@ Two caveats worth knowing before you rely on it. Razorpay will not prefill these
 Source: <https://razorpay.com/docs/api/payments/subscriptions/create-subscription-link/>
 
 ### Popup-Blocked Detection
+
 ```javascript
 const popup = window.open(url, "_blank");
 if (!popup || popup.closed) {
@@ -218,6 +231,7 @@ if (!popup || popup.closed) {
 ```
 
 ### Payment Completion Detection
+
 Use `visibilitychange` event — fires when user switches back to your tab after completing payment in Razorpay's tab. Poll your status endpoint to check if webhook has activated the subscription.
 
 ## Billing Intervals: Monthly, Yearly, and Upfront
@@ -233,15 +247,15 @@ export const PLANS = {
     razorpayPlanId: process.env.RAZORPAY_PLAN_ID_MONTHLY!,
     name: "Monthly",
     interval: "monthly",
-    totalCount: 60,    // Max 60 charges = 5 years
-    amount: 49900,     // ₹499 in paise
+    totalCount: 60, // Max 60 charges = 5 years
+    amount: 49900, // ₹499 in paise
   },
   yearly: {
     razorpayPlanId: process.env.RAZORPAY_PLAN_ID_YEARLY!,
     name: "Yearly",
     interval: "yearly",
-    totalCount: 5,     // Max 5 charges = 5 years
-    amount: 499900,    // ₹4,999 in paise
+    totalCount: 5, // Max 5 charges = 5 years
+    amount: 499900, // ₹4,999 in paise
   },
 } as const;
 ```
@@ -256,14 +270,18 @@ By default, Razorpay charges the first payment immediately when the user complet
 
 ```typescript
 const trialDays = 14;
-const startAt = Math.floor(Date.now() / 1000) + (trialDays * 86400);
+const startAt = Math.floor(Date.now() / 1000) + trialDays * 86400;
 
 const subscription = await razorpay.subscriptions.create({
   plan_id: planId,
   total_count: totalCountFor(planKey),
   quantity: 1,
-  start_at: startAt,  // First charge happens after trial
-  notes: { userId: user.id, planKey, trialEndsAt: new Date(startAt * 1000).toISOString() },
+  start_at: startAt, // First charge happens after trial
+  notes: {
+    userId: user.id,
+    planKey,
+    trialEndsAt: new Date(startAt * 1000).toISOString(),
+  },
 });
 ```
 
@@ -283,7 +301,7 @@ const subscription = await razorpay.subscriptions.create({
     {
       item: {
         name: "Setup fee",
-        amount: 99900,      // ₹999 in paise
+        amount: 99900, // ₹999 in paise
         currency: "INR",
       },
     },
@@ -304,7 +322,7 @@ const subscription = await razorpay.subscriptions.create({
   plan_id: planId,
   total_count: totalCountFor(planKey),
   quantity: 1,
-  offer_id: "offer_XXXXX",  // Created in Razorpay Dashboard
+  offer_id: "offer_XXXXX", // Created in Razorpay Dashboard
   notes: { userId: user.id, planKey },
 });
 ```

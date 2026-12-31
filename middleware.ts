@@ -70,6 +70,8 @@ const ROUTE_PATTERNS = {
     "/api/auth/",
     "/api/health/",
     "/api/organizations/public",
+    // The undo of a change of email: the replaced address no longer signs in.
+    "/api/user/email-change/undo",
     "/api/user/experts",
     "/api/user/reviews",
     "/api/plans/classes",

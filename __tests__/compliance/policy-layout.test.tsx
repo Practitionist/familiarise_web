@@ -11,9 +11,13 @@ vi.mock("@/lib/company", async () => ({
   isDarkPatternAuditSigned: () => audit.signed,
 }));
 vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
+  usePathname: () => "/",
+}));
 
 import { policyMenu } from "@/app/(pages)/_policy/policies";
+import Footer from "@/components/Footer";
 import PrivacyPolicyPage from "@/app/(pages)/privacy/page";
 
 it("links every section from the menu and keeps the processors anchor", () => {
@@ -38,11 +42,20 @@ it("folds the sign-up notice ahead of the policy and says which governs", () => 
   expect(short?.textContent).toContain("How we use your information");
 });
 
-it("lists the certificate only once it is signed", () => {
+it("links the certificate from the menu and the footer only once it is signed", () => {
+  const href = "/compliance-certificate";
+  const footerLinks = () => {
+    const { getByRole, unmount } = render(<Footer />);
+    const links = within(getByRole("navigation", { name: "Legal" }))
+      .getAllByRole("link")
+      .map((link) => link.getAttribute("href"));
+    unmount();
+    return links;
+  };
   audit.signed = false;
-  expect(policyMenu().map((p) => p.href)).not.toContain(
-    "/compliance-certificate",
-  );
+  expect(policyMenu().map((p) => p.href)).not.toContain(href);
+  expect(footerLinks()).not.toContain(href);
   audit.signed = true;
-  expect(policyMenu().map((p) => p.href)).toContain("/compliance-certificate");
+  expect(policyMenu().map((p) => p.href)).toContain(href);
+  expect(footerLinks()).toContain(href);
 });

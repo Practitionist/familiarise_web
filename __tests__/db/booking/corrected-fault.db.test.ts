@@ -622,6 +622,9 @@ it("a declared incident over a session already refunded as the expert's puts its
 
 describe("a consultation the expert was paid for, then ruled absent from", () => {
   const PAID = 40_000;
+  /** A day for each test's session, so an earlier test's incident never overlaps it. */
+  let daysAgo = 8;
+
   /** Its one ₹400 share was sent; the ruling refunds the learner in full, and cancels it while it is still approved. */
   async function absent(status: "APPROVED" | "COMPLETED") {
     const { host, payment } = await seedCapturedConsultation();
@@ -652,7 +655,7 @@ describe("a consultation the expert was paid for, then ruled absent from", () =>
         where: { appointmentId },
         select: { id: true },
       });
-    await sessionHeldDaysAgo(occurrenceId, 9);
+    await sessionHeldDaysAgo(occurrenceId, (daysAgo += 1));
     const { startsAt } = await prisma.appointmentOccurrence.update({
       where: { id: occurrenceId },
       data: { outcome: "HELD", completedAt: new Date() },
