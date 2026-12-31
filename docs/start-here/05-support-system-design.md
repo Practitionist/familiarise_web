@@ -282,7 +282,7 @@ The code cannot show whether these are done.
 
 - **Old operator Stream users.** Operators who existed before tokens became self-only keep Stream's global `admin` role until they are upserted again once.
 - **Production support tables.** Production once failed because legacy support tables were dropped while it still read them. The runbook records that both databases were rebuilt from the migration history on 12 December 2026; nobody has confirmed the errors stopped.
-- **Grievance Officer.** `COMPANY_INFO.grievanceOfficerName` is still empty, so `/grievance` omits the row.
+- **Grievance Officer.** `GRIEVANCE_OFFICER_CONTACT.name` is still empty, so `/grievance` omits the row.
 - **Counsel sign-off.** The privacy page's source still asks counsel to confirm the retention periods and what is kept.
 - **Launch gates.** The owner and legal gates are tracked in the issues listed below; the code cannot show their state.
 
