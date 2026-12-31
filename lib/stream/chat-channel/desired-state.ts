@@ -300,7 +300,8 @@ function directLinks([consultations, mentorships]: DirectBookings): PairLink[] {
       appointment: c.appointment,
     }),
     lastSessionEndsAt: c.appointment?.occurrences[0]?.endsAt ?? c.requestedAt,
-    window: "singleSession",
+    // With no session to count from (a new time is being agreed), the booking keeps the longer window.
+    window: c.appointment?.occurrences[0] ? "singleSession" : "mentorship",
   }));
   for (const m of mentorships) {
     // A paid mentorship keeps the conversation open through its paid period.

@@ -118,12 +118,13 @@ A **live session** is one that is not deleted, not tentative, and not `CANCELLED
 
 How long a chat stays open is `CHAT_OPEN_DAYS` (`rules.ts`), counted from the last session:
 
-| What ties the people together                 | Days |
-| --------------------------------------------- | ---- |
-| A one-off session                             | 14   |
-| A mentorship or pack                          | 30   |
-| A paid seat in a webinar or class, for its DM | 30   |
-| An event chat, or a plan's team chat          | 7    |
+| What ties the people together                           | Days |
+| ------------------------------------------------------- | ---- |
+| A one-off session                                       | 14   |
+| A one-off booking with no session yet, from its request | 30   |
+| A mentorship or pack                                    | 30   |
+| A paid seat in a webinar or class, for its DM           | 30   |
+| An event chat, or a plan's team chat                    | 7    |
 
 Each booking of a pair gives its own closing date and the **latest date** wins, not the longest window. A mentorship that ended 40 days ago does not lengthen a one-off session from last week. When no booking is left to name a window, the short one applies. An open channel is audited at least daily, so a change to these numbers reaches existing chats within about a day.
 

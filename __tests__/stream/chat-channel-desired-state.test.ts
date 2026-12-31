@@ -256,6 +256,20 @@ describe("a direct message", () => {
     expect(purged.purgeAt).toEqual(NOW);
   });
 
+  it("keeps the longer window while a one-off booking has no session yet", async () => {
+    const waiting = (requestedDaysAgo: number) => {
+      const booking = consultation(requestedDaysAgo - 1);
+      return {
+        ...booking,
+        appointment: { ...booking.appointment, occurrences: [] },
+      };
+    };
+    db.consultations = [waiting(29)];
+    expect((await stateOf(pairRow())).frozen).toBeNull();
+    db.consultations = [waiting(30)];
+    expect((await stateOf(pairRow())).frozen).toBe("DORMANT");
+  });
+
   it("keeps a paid mentorship open until its plan ends, plus 30 days", async () => {
     db.mentorships = [
       {
