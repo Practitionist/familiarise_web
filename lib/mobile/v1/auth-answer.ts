@@ -9,6 +9,7 @@ import {
   fieldRefusal,
   operatorWebOnly,
   sessionLookupFailed,
+  unauthenticated,
 } from "@/lib/mobile/v1/refusal";
 import { tooMany } from "@/lib/mobile/v1/limits";
 import { SignedInResponse, type MobileUser } from "@/schemas/mobile/v1/auth";
@@ -91,6 +92,8 @@ function refusalFor(refused: AuthCallRefused): Error {
         httpStatus: 403,
         userMessage: "Confirm your email first. We sent you a new code.",
       });
+    case "SIGN_IN_ENDED":
+      return unauthenticated();
     case "BANNED_USER":
       return accountSuspended();
     case "OPERATOR_ACCOUNT_WEB_ONLY":

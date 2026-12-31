@@ -22,12 +22,27 @@ import {
   revokeUserSessionsExcept,
 } from "../../lib/auth/session-revoke";
 
-const db = { session: { deleteMany } } as unknown as Parameters<
+const order: string[] = [];
+const deleteTokens = vi.fn();
+const db = {
+  $queryRaw: vi.fn(async () => {
+    order.push("end sign-ins");
+    return [{ email: "asha@example.test" }];
+  }),
+  verification: { deleteMany: deleteTokens },
+  session: {
+    deleteMany: (...args: unknown[]) => {
+      order.push("delete sessions");
+      return deleteMany(...args);
+    },
+  },
+} as unknown as Parameters<
   typeof revokeAllUserSessions
 >[0];
 
 beforeEach(() => {
   vi.clearAllMocks();
+  order.length = 0;
 });
 
 describe("revokeSessionById (#1856)", () => {
@@ -72,5 +87,8 @@ describe("revokeAllUserSessions (#1856)", () => {
       revoked: 7,
     });
     expect(deleteMany).toHaveBeenCalledWith({ where: { userId: "u1" } });
+    // The other way round, a session written in between would survive.
+    expect(order).toEqual(["end sign-ins", "delete sessions"]);
+    expect(deleteTokens).toHaveBeenCalledTimes(1);
   });
 });

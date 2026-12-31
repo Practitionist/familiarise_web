@@ -79,10 +79,14 @@ import { authRateLimit } from "@/lib/auth/rate-limit";
 import { betterAuthTrustedOrigins } from "@/lib/auth/trusted-origins";
 import { stripSessionToken } from "@/lib/auth/strip-session-token";
 import { notifySecurityEvents } from "@/lib/auth/security-event-hook";
+import { revokeSessionById } from "@/lib/auth/session-revoke";
 import {
-  revokeAllUserSessions,
-  revokeSessionById,
-} from "@/lib/auth/session-revoke";
+  endSessionsAfterNewPassword,
+  endSessionsWithinRequest,
+  noteSignInStart,
+  refuseEndedSignIn,
+  refuseEndedSignInLink,
+} from "@/lib/auth/sign-in-start";
 import {
   endReasonForPath,
   recordSessionEnds,
@@ -220,6 +224,7 @@ export const auth = betterAuth({
       if (ctx.path?.startsWith("/sso/saml2")) {
         throw new APIError("NOT_FOUND");
       }
+      await noteSignInStart(ctx.path);
       // sign-in/sso resolves `organizationSlug` through the organization
       // plugin's model, which is not mounted, so the adapter would throw a
       // 500 (and an auth-error Sentry event) on a junk parameter. Our client
@@ -307,6 +312,7 @@ export const auth = betterAuth({
     // the current session via `revokeOtherSessions: true` instead.)
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: async ({ user }, request) => {
+      await endSessionsAfterNewPassword(user.id);
       await signInThrottle.clear(user.email, networkPrefix(request?.headers));
       await onPasswordReset(user);
     },
@@ -456,8 +462,7 @@ export const auth = betterAuth({
         // device's new one.
         after: async (user, ctx) => {
           if (isTwoFactorEnrolment(user, ctx?.path)) {
-            const { ended } = await revokeAllUserSessions(prisma, user.id);
-            await stampSessionEnds(ended);
+            await stampSessionEnds(await endSessionsWithinRequest(user.id));
             await sendSecurityEventEmail(user, { kind: "authenticator-added" });
           }
         },
@@ -480,6 +485,10 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (session, ctx) => {
+          // A password change writes the password first and opens this session last.
+          if (ctx?.path === "/change-password") {
+            await endSessionsAfterNewPassword(session.userId);
+          }
           const user = await prisma.user.findUnique({
             where: { id: session.userId },
             select: { email: true, role: true, twoFactorEnabled: true },
@@ -538,6 +547,7 @@ export const auth = betterAuth({
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
+          await refuseEndedSignIn(session, ctx);
           await recordSignIn(session.userId);
         },
       },
@@ -610,6 +620,7 @@ export const auth = betterAuth({
         },
         after: async (account) => {
           if (await removeErasedAccountLink(account)) return;
+          await refuseEndedSignInLink(account);
           await notifyAccountLinked(account);
         },
       },

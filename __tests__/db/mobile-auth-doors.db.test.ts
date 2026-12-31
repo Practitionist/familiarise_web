@@ -4,7 +4,12 @@
  * configuration and a real Postgres.
  */
 
-import { createHash, createSign, generateKeyPairSync } from "node:crypto";
+import {
+  createHash,
+  createSign,
+  generateKeyPairSync,
+  randomUUID,
+} from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const world = vi.hoisted(() => {
@@ -130,6 +135,7 @@ import {
   undoEmailChange,
 } from "../../lib/auth/email-change";
 import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
+import { revokeAllUserSessions } from "../../lib/auth/session-revoke";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
 import { forwardedRequest } from "../mobile/harness";
@@ -795,6 +801,29 @@ describe("Google", () => {
     expect(
       (await withGoogle(googleToken({ ...claims(), jti: "2" }))).status,
     ).toBe(200);
+  });
+
+  it("is refused when all sessions end while it runs, with Google or a password, and works right after", async () => {
+    await customer(gmail);
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { email: gmail },
+    });
+    const endAll = async () => {
+      await revokeAllUserSessions(prisma, id);
+      return null;
+    };
+    for (const signInNow of [
+      () => withGoogle(googleToken({ ...claims(), jti: randomUUID() })),
+      () => logIn(gmail),
+    ]) {
+      world.sso.mockImplementationOnce(endAll);
+      expect(await refusal(await signInNow())).toMatchObject({
+        status: 401,
+        code: "UNAUTHENTICATED",
+      });
+      expect(await prisma.session.count({ where: { userId: id } })).toBe(0);
+      expect((await signInNow()).status).toBe(200);
+    }
   });
 
   it("keeps no ID token, at the link or a later sign-in", async () => {

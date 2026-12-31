@@ -1,0 +1,310 @@
+/**
+ * Signing in through the app's own Better Auth instance on real Postgres while
+ * all sessions of the person are ended: the sign-in has checked its credential
+ * and is held just before it writes, so what it writes comes too late.
+ */
+import { randomUUID } from "node:crypto";
+import bcrypt from "bcrypt";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+
+/** Run between the credential's check and the write of the session, or of the provider link. */
+const meanwhile = vi.hoisted(() => ({
+  session: null as (() => Promise<unknown>) | null,
+  link: null as (() => Promise<unknown>) | null,
+}));
+async function once(step: "session" | "link") {
+  const run = meanwhile[step];
+  meanwhile[step] = null;
+  await run?.();
+}
+vi.mock("../../lib/sso/enforce-session", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/sso/enforce-session")
+  >("../../lib/sso/enforce-session");
+  return {
+    ...actual,
+    assertSsoSessionAllowed: async (
+      ...args: Parameters<typeof actual.assertSsoSessionAllowed>
+    ) => {
+      await once("session");
+      return actual.assertSsoSessionAllowed(...args);
+    },
+  };
+});
+vi.mock("../../lib/sso/account-domain", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/sso/account-domain")
+  >("../../lib/sso/account-domain");
+  return {
+    ...actual,
+    assertSsoAccountLink: async (
+      ...args: Parameters<typeof actual.assertSsoAccountLink>
+    ) => {
+      await once("link");
+      return actual.assertSsoAccountLink(...args);
+    },
+  };
+});
+vi.mock("../../lib/api/after-safe", () => ({
+  scheduleAfter: async () => undefined,
+}));
+vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../lib/enterprise/outbound-webhooks/ssrf-guard")
+  >("../../lib/enterprise/outbound-webhooks/ssrf-guard")),
+  assertPublicUrl: async () => undefined,
+}));
+
+import {
+  revokeAllUserSessions,
+  revokeEmailDomainSessions,
+  revokeUserSessionsExcept,
+} from "../../lib/auth/session-revoke";
+import { storedVerificationIdentifier } from "../../lib/auth/verification-rows";
+import prisma from "../../lib/prisma";
+import { holdOpen } from "./erasure-harness";
+import { seedUser, waitForLockWaiters } from "./seed";
+import {
+  cookieHeader,
+  cookies,
+  signedIn,
+  startSso,
+  type Sso,
+} from "./sso-harness";
+
+const PASSWORD = "correct-horse-battery-1";
+const NEXT_PASSWORD = "another-good-password-1";
+
+let sso: Sso;
+let userId: string;
+let email: string;
+beforeAll(async () => {
+  sso = await startSso();
+});
+afterAll(() => sso.stop());
+beforeEach(async () => {
+  meanwhile.session = null;
+  meanwhile.link = null;
+  ({ userId } = await seedUser());
+  ({ email } = await prisma.user.update({
+    where: { id: userId },
+    data: {
+      email: `asha@${randomUUID()}.example`,
+      emailVerified: true,
+      onboardingCompleted: true,
+    },
+  }));
+  await prisma.account.create({
+    data: {
+      userId,
+      accountId: userId,
+      providerId: "credential",
+      password: await bcrypt.hash(PASSWORD, 4),
+    },
+  });
+});
+
+const logIn = (password = PASSWORD) =>
+  sso.post("/sign-in/email", { email, password });
+const sessions = (id = userId) =>
+  prisma.session.count({ where: { userId: id } });
+const endAll = () => revokeAllUserSessions(prisma, userId);
+
+describe("with a password", () => {
+  it.each<[string, () => Promise<unknown>]>([
+    ["all sessions end", endAll],
+    [
+      "all sessions end in a longer transaction",
+      () => prisma.$transaction((tx) => revokeAllUserSessions(tx, userId)),
+    ],
+    [
+      "other devices are signed out",
+      () => revokeUserSessionsExcept(prisma, userId, randomUUID()),
+    ],
+    [
+      "the sign-ins of the email's domain end",
+      () => revokeEmailDomainSessions(prisma, email.split("@")[1]),
+    ],
+  ])("leaves no session when %s meanwhile", async (_what, end) => {
+    meanwhile.session = end;
+    const res = await logIn();
+    expect(res.status).toBe(401);
+    await expect(res.json()).resolves.toMatchObject({ code: "SIGN_IN_ENDED" });
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
+  });
+
+  it("waits for a revocation that has not committed, then leaves no session", async () => {
+    const revocation = await holdOpen((tx) =>
+      revokeAllUserSessions(tx, userId),
+    );
+    const answer = logIn();
+    try {
+      await waitForLockWaiters(1);
+    } finally {
+      await revocation.release();
+    }
+    expect((await answer).status).toBe(401);
+    expect(await sessions()).toBe(0);
+  });
+
+  it("works at once when the revocation came first", async () => {
+    await endAll();
+    expect(signedIn(await logIn())).toBe(true);
+    expect(await sessions()).toBe(1);
+  });
+
+  it("asks about no revocation older than an hour, whose number may be from another database", async () => {
+    await prisma.user.update({
+      where: { id: userId },
+      data: {
+        signInsValidFrom: new Date(Date.now() - 2 * 3_600_000),
+        signInsEndedByTx: "9000000000000000000",
+      },
+    });
+    expect(signedIn(await logIn())).toBe(true);
+  });
+});
+
+describe("with the organisation's provider", () => {
+  async function member() {
+    const { domain, providerId } = await sso.organisation();
+    const person = sso.identify(`asha@${domain}`);
+    await prisma.user.update({
+      where: { id: userId },
+      data: { email: person.email },
+    });
+    return providerId;
+  }
+
+  it("leaves no session, and sends the person back to sign in", async () => {
+    const providerId = await member();
+    meanwhile.session = endAll;
+    const res = await sso.signIn(providerId);
+    expect(res.headers.get("location")).toContain(
+      "/auth/signin?error=SIGN_IN_ENDED",
+    );
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
+    expect(signedIn(await sso.signIn(providerId))).toBe(true);
+  });
+
+  it("leaves no link to the provider either", async () => {
+    const providerId = await member();
+    meanwhile.link = endAll;
+    const res = await sso.signIn(providerId);
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
+    expect(await prisma.account.count({ where: { userId, providerId } })).toBe(
+      0,
+    );
+  });
+});
+
+describe("with a new password", () => {
+  const passwordWorks = async (password: string) =>
+    signedIn(await logIn(password));
+  const resetLink = async () => {
+    const token = randomUUID();
+    await prisma.verification.create({
+      data: {
+        identifier: storedVerificationIdentifier(`reset-password:${token}`),
+        value: userId,
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    return (newPassword: string) =>
+      sso.post("/reset-password", { token, newPassword });
+  };
+
+  it("lets the person sign in right after a reset, which ends a sign-in under way", async () => {
+    const reset = await resetLink();
+    meanwhile.session = async () => {
+      expect((await reset(NEXT_PASSWORD)).status).toBe(200);
+    };
+    expect((await logIn()).status).toBe(401);
+    expect(await sessions()).toBe(0);
+    expect(await passwordWorks(NEXT_PASSWORD)).toBe(true);
+  });
+
+  it("deletes waiting reset links and codes with the sessions", async () => {
+    const reset = await resetLink();
+    await prisma.verification.create({
+      data: {
+        identifier: storedVerificationIdentifier(
+          `forget-password-otp-${email}`,
+        ),
+        value: "hash:0",
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    await endAll();
+    expect((await reset(NEXT_PASSWORD)).status).toBe(400);
+    expect(
+      await prisma.verification.count({
+        where: {
+          identifier: storedVerificationIdentifier(
+            `forget-password-otp-${email}`,
+          ),
+        },
+      }),
+    ).toBe(0);
+  });
+
+  const changePassword = async () => {
+    const jar = cookies(await logIn());
+    return sso.auth.handler(
+      new Request("http://localhost:3000/api/auth/change-password", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: "http://localhost:3000",
+          cookie: cookieHeader(jar),
+        },
+        body: JSON.stringify({
+          currentPassword: PASSWORD,
+          newPassword: NEXT_PASSWORD,
+          revokeOtherSessions: true,
+        }),
+      }),
+    );
+  };
+
+  it("keeps the person signed in when they change it, and signs out the rest", async () => {
+    await logIn();
+    const res = await changePassword();
+    expect(res.status).toBe(200);
+    expect(signedIn(res)).toBe(true);
+    expect(await sessions()).toBe(1);
+  });
+
+  it("refuses a change that overlaps the end of all sessions, and leaves no working password", async () => {
+    // The first comparison is the sign-in's, the second the change's.
+    const original = bcrypt.compare;
+    const compare = vi
+      .spyOn(bcrypt, "compare")
+      .mockImplementation(async (...args: unknown[]) => {
+        const right = await (original as (...a: unknown[]) => Promise<boolean>)(
+          ...args,
+        );
+        if (compare.mock.calls.length === 2) await endAll();
+        return right;
+      });
+    try {
+      const res = await changePassword();
+      expect(signedIn(res)).toBe(false);
+    } finally {
+      compare.mockRestore();
+    }
+    expect(await sessions()).toBe(0);
+    expect(await passwordWorks(NEXT_PASSWORD)).toBe(false);
+  });
+});

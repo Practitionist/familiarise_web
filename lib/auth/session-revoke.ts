@@ -1,5 +1,6 @@
 import type { Prisma, SessionEndReason } from "@prisma/client";
 import { type PrismaLike } from "@/lib/prisma";
+import { singleUseTokensOf } from "@/lib/auth/verification-rows";
 import { endSessions, type EndedSessions } from "@/lib/auth/session-access-log";
 
 /**
@@ -38,6 +39,24 @@ async function end(
 }
 
 /**
+ * Ends the sign-ins under way for a user, pending codes and two-factor steps included:
+ * `signInStillValid` refuses what they write. Always before the delete, so a session
+ * written in between is either deleted or refused.
+ */
+async function endSignIns(db: PrismaLike, userId: string): Promise<void> {
+  const [user] = await db.$queryRaw<{ email: string }[]>`
+    UPDATE "User"
+    SET "signInsValidFrom" = clock_timestamp(),
+        "signInsEndedByTx" = pg_current_xact_id()::text
+    WHERE "id" = ${userId}
+    RETURNING "email"`;
+  if (!user) return;
+  await db.verification.deleteMany({
+    where: singleUseTokensOf({ id: userId, email: user.email }),
+  });
+}
+
+/**
  * End every session for a user. System-initiated (ban, erasure, staff
  * escalation): no caller session required, transaction-safe — pass the
  * ambient `tx` and the deletes join it atomically with the ban flags.
@@ -46,6 +65,7 @@ export async function revokeAllUserSessions(
   db: PrismaLike,
   userId: string,
 ): Promise<RevokeResult> {
+  await endSignIns(db, userId);
   return end(db, { userId });
 }
 
@@ -63,14 +83,14 @@ export async function revokeSessionByToken(
 /**
  * End every session for a user except one. Powers "log out everywhere
  * else": the current session survives so the user is not signed out of
- * the device they are holding. (Password change does its own sweep via
- * BetterAuth's `revokeOtherSessions`.)
+ * the device they are holding.
  */
 export async function revokeUserSessionsExcept(
   db: PrismaLike,
   userId: string,
   keepSessionId: string,
 ): Promise<RevokeResult> {
+  await endSignIns(db, userId);
   return end(db, { userId, id: { not: keepSessionId } });
 }
 
@@ -101,6 +121,11 @@ export async function revokeEmailDomainSessions(
   domain: string,
   keepSessionId?: string,
 ): Promise<RevokeResult> {
+  await db.$executeRaw`
+    UPDATE "User"
+    SET "signInsValidFrom" = clock_timestamp(),
+        "signInsEndedByTx" = pg_current_xact_id()::text
+    WHERE lower(split_part("email", '@', 2)) = ${domain.toLowerCase()}`;
   return end(db, {
     user: { email: { endsWith: `@${domain}`, mode: "insensitive" } },
     ...(keepSessionId ? { id: { not: keepSessionId } } : {}),

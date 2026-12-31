@@ -33,6 +33,7 @@ const mockDb = vi.hoisted(() => ({
   session: { deleteMany: vi.fn() },
   opsActionLog: { create: vi.fn() },
   $transaction: vi.fn(),
+  $queryRaw: async () => [],
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
