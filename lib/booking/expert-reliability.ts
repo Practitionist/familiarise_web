@@ -21,7 +21,7 @@ import {
 
 const PREFIX = "expert-reliability:";
 
-const expertReliabilityCorrelationId = (expertProfileId: string) =>
+export const expertReliabilityCorrelationId = (expertProfileId: string) =>
   `${PREFIX}${expertProfileId}`;
 
 /** A platform void is the platform's miss, never the expert's: it records nothing. */

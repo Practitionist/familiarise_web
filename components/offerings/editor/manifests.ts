@@ -17,14 +17,23 @@ import {
   MessageSquareQuote,
   Video,
 } from "lucide-react";
-import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
+import {
+  LOWEST_MIN_SEATS,
+  MAX_GROUP_SESSION_PARTICIPANTS,
+} from "@/lib/events/capacity";
+import {
+  MIN_SEATS_ASK_HOURS,
+  MIN_SEATS_DECIDE_HOURS,
+} from "@/lib/booking/min-seats-rules";
 import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
+import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/payments/pricing/floors";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import {
-  FREE_OFFERING_HINT,
+  classPriceLead,
   mentorshipPriceLead,
   sessionPriceLead,
+  webinarPriceLead,
 } from "./price-lead";
 import type { FieldSpec, OfferingManifest, SectionSpec } from "./manifest";
 
@@ -193,9 +202,7 @@ const supportLevelField = {
  */
 const priceField = (
   span: 2 | 3,
-  copy: Pick<FieldSpec, "description" | "leadFor"> = {
-    description: FREE_OFFERING_HINT,
-  },
+  copy: Pick<FieldSpec, "description" | "leadFor">,
 ): FieldSpec => ({
   name: "price",
   kind: "price",
@@ -264,6 +271,35 @@ const maxParticipantsField: FieldSpec = {
   description: `From 1 to ${MAX_GROUP_SESSION_PARTICIPANTS} people.`,
   required: true,
   span: 2,
+};
+
+/** What the host may share; it moves the lowest price in the price field above it. */
+const screenShareField: FieldSpec = {
+  name: "screenShare",
+  kind: "select",
+  label: "Screen sharing",
+  description:
+    "Choose a sharper screen for small text, such as code or spreadsheets. It raises the lowest price. After someone pays, you can raise it but not lower it.",
+  required: true,
+  span: 3,
+  options: [
+    { value: "NONE", label: "None, camera only" },
+    { value: "P720", label: "Standard (720p)" },
+    { value: "P1080", label: "Sharp (1080p)" },
+    { value: "P1440", label: "Ultra (1440p)" },
+  ],
+};
+
+/** The fewest paid seats the host runs for. */
+const minSeatsField: FieldSpec = {
+  name: "minSeats",
+  kind: "number",
+  label: "Minimum people",
+  min: LOWEST_MIN_SEATS,
+  max: MAX_GROUP_SESSION_PARTICIPANTS,
+  step: 1,
+  description: `Leave empty to run with any number, or set ${LOWEST_MIN_SEATS} or more. If fewer have paid ${MIN_SEATS_ASK_HOURS / 24} days before it starts, we ask you what to do. With no answer ${MIN_SEATS_DECIDE_HOURS / 24} days before, we cancel it and refund everyone.`,
+  span: 3,
 };
 
 /** The sold-out "Notify me" list: on by default, capped at the room's ceiling. */
@@ -374,6 +410,7 @@ export const CONSULTATION_MANIFEST: OfferingManifest = {
       fields: [
         priceField(3, { leadFor: sessionPriceLead }),
         durationHoursField(3),
+        screenShareField,
       ],
     },
     contentSection("consultation"),
@@ -400,6 +437,7 @@ export const MENTORSHIP_MANIFEST: OfferingManifest = {
         sessionsPerWeekField,
         sessionDurationField("Hours per session, from 30 minutes to 4 hours."),
         planLengthField,
+        screenShareField,
         supportLevelField,
       ],
     },
@@ -430,9 +468,11 @@ export const WEBINAR_MANIFEST: OfferingManifest = {
       title: "Pricing & capacity",
       icon: IndianRupee,
       fields: [
-        priceField(2),
+        priceField(2, { leadFor: webinarPriceLead }),
         durationHoursField(2),
         maxParticipantsField,
+        screenShareField,
+        minSeatsField,
         ...waitlistFields,
       ],
     },
@@ -485,7 +525,8 @@ export const CLASS_MANIFEST: OfferingManifest = {
       icon: IndianRupee,
       fields: [
         priceField(2, {
-          description: `${FREE_OFFERING_HINT} ${CLASS_PAY_NOTE}`,
+          description: CLASS_PAY_NOTE,
+          leadFor: classPriceLead,
         }),
         durationMonthsField,
         maxParticipantsField,
@@ -494,6 +535,8 @@ export const CLASS_MANIFEST: OfferingManifest = {
         // was a one-hour-session class regardless of what its plan said.
         sessionDurationField("Hours per session, in 30-minute steps, up to 4."),
         supportLevelField,
+        screenShareField,
+        minSeatsField,
         ...waitlistFields,
       ],
     },
@@ -599,8 +642,7 @@ export const DIGITAL_PRODUCT_MANIFEST: OfferingManifest = {
           name: "price",
           kind: "price",
           label: "Price (₹)",
-          description:
-            "Use ₹0 to give it away; buyers still sign in to claim it. After you lower the price of a product that has been on sale for 30 days, buyers see the earlier price struck through for 30 days.",
+          description: `Use ₹0 to give it away, or ₹${DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE / 100} or more; buyers still sign in to claim a free one. After you lower the price of a product that has been on sale for 30 days, buyers see the earlier price struck through for 30 days.`,
           required: true,
           span: 3,
         },

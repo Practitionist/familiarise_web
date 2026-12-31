@@ -86,6 +86,7 @@ export const TARGETS = [
   "expire-onboarding-drafts",
   "catch-up-review-scores",
   "drain-admin-run-requests",
+  "settle-min-seats",
   "large-action-digest",
   "ops-digest",
   ...STREAM_LIFECYCLE_JOBS,
@@ -213,6 +214,7 @@ const TARGET_LIMITS: Partial<Record<Target, number | null>> = {
   "expire-onboarding-drafts": null,
   // One open request per after-mode job.
   "drain-admin-run-requests": 2,
+  "settle-min-seats": null,
   "large-action-digest": null,
   "ops-digest": null,
   "expire-recordings": null,
@@ -319,6 +321,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "stream-sync": 60,
   // Every tick at 5 to 60 minutes is full on some day; prompt chat work rides the after-commit pass and the open route.
   "reconcile-chat-channels": 90,
+  // The ask has a 12-hour span and the host a day to answer, so three hours late changes nothing.
+  "settle-min-seats": 180,
 };
 
 /**
@@ -412,6 +416,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-orphaned-recordings": 25,
   "wind-down-deactivated-orgs": 55,
   "stream-sync": 50,
+  "settle-min-seats": 80,
 };
 
 /** Regression ceiling for due work, enforced by the calendar test. */
@@ -643,6 +648,8 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "appointment-reminders": 24_000,
   "expire-stale-requests": 20_000,
   "reschedule-proposals": 20_000,
+  // A cancel started by the 16 s start deadline commits its refunds as owed; the sweep pays the rest.
+  "settle-min-seats": 24_000,
   "settle-cancelled-sessions": 20_000,
   "settle-platform-incidents": 20_000,
   "retry-auto-refunds": 20_000,

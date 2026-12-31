@@ -10,6 +10,7 @@ import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { patchOf } from "@/schemas/common/patch";
 import { ConsultationPlanBodySchema } from "@/schemas/plans";
+import { assertScreenShareNotLowered } from "@/lib/api/plans/screen-share";
 import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import {
   claimPlanTerms,
@@ -129,6 +130,7 @@ export async function PUT(
     const storedTerms = {
       pricePaise: existingPlan.pricePaise,
       durationInHours: existingPlan.durationInHours,
+      screenShare: existingPlan.screenShare,
     };
     const { terms, changed } = editedTerms(storedTerms, {
       pricePaise:
@@ -136,12 +138,14 @@ export async function PUT(
           ? undefined
           : Math.round(validatedData.pricePaise),
       durationInHours: validatedData.durationInHours,
+      screenShare: validatedData.screenShare,
     });
     if (changed) {
       assertPlanPriceWithinBounds({
         kind: "SESSION",
         pricePaise: terms.pricePaise,
         durationInHours: terms.durationInHours,
+        screenShare: terms.screenShare,
       });
     }
 
@@ -155,6 +159,11 @@ export async function PUT(
     }
 
     const consultationPlan = await prisma.$transaction(async (tx) => {
+      await assertScreenShareNotLowered(
+        tx,
+        { kind: "consultation", id: consultationPlanId },
+        { stored: storedTerms.screenShare, edited: terms.screenShare },
+      );
       // Requests made before the column keep the price they were made at.
       if (terms.pricePaise !== storedTerms.pricePaise) {
         await freezeConsultationPrice(tx, consultationPlanId);

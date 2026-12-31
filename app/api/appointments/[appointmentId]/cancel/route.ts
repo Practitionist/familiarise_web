@@ -47,7 +47,10 @@ import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
-import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
+import {
+  platformCancelDoorRefusal,
+  tooFewSeatsGrant,
+} from "@/lib/booking/platform-cancel";
 import {
   recordSystemErrorSafe,
   recordSystemEvent,
@@ -82,7 +85,12 @@ import {
   CANCELLED_FOR_ORGANISATION,
   recordActForOrg,
 } from "@/lib/booking/org-actor";
-import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import {
+  resolveCancelActor,
+  type CancelActorUser,
+} from "@/lib/booking/cancel-actor";
+import { assertStillTooFewSeats } from "@/lib/booking/min-seats";
+import { TOO_FEW_SEATS_REASON } from "@/lib/booking/min-seats-rules";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedResponse,
@@ -729,13 +737,25 @@ export async function POST(
   let opsViewer = false;
   try {
     // #1583 D-P0-02 — fresh, ban-aware read; 401 / 403 / 503 shapes are the helper's.
-    const authResult = await requireApiAuth({ expectUser: true });
-    if (authResult.error) return authResult.error;
-    const { session } = authResult;
-    opsViewer = isPrivileged(session.user.role);
+    // The minimum-group job holds a grant instead of a session and acts for the host.
+    const tooFewSeats = tooFewSeatsGrant(request);
+    let viewer: CancelActorUser;
+    if (tooFewSeats) {
+      viewer = {
+        id: tooFewSeats.hostUserId,
+        expertProfileId: tooFewSeats.expertProfileId,
+      };
+    } else {
+      const authResult = await requireApiAuth({ expectUser: true });
+      if (authResult.error) return authResult.error;
+      viewer = authResult.session.user;
+    }
+    opsViewer = isPrivileged(viewer.role);
     // #1319 — this route triggers refunds/reallocation and had no limiter.
-    const limited = await applyRateLimit(eventMutationLimiter, session.user.id);
-    if (limited) return limited;
+    if (!tooFewSeats) {
+      const limited = await applyRateLimit(eventMutationLimiter, viewer.id);
+      if (limited) return limited;
+    }
 
     const { appointmentId } = await params;
 
@@ -828,7 +848,10 @@ export async function POST(
       );
     }
 
-    const actor = await resolveCancelActor(appointment, session.user);
+    const resolvedActor = await resolveCancelActor(appointment, viewer);
+    const actor = tooFewSeats
+      ? { ...resolvedActor, isExpertSideCancel: false }
+      : resolvedActor;
     const { isParticipant, isPrivilegedUser, orgActor } = actor;
 
     // A platform operator who is not a party cancels only through the audited,
@@ -854,10 +877,7 @@ export async function POST(
     if (
       actor.isLearner &&
       !isPrivilegedUser &&
-      (await isSuspendedInFundingOrg(
-        session.user.id,
-        appointment.organizationId,
-      ))
+      (await isSuspendedInFundingOrg(viewer.id, appointment.organizationId))
     ) {
       return membershipSuspendedResponse();
     }
@@ -949,13 +969,13 @@ export async function POST(
       cancellationReason: (validatedData.reason as CancellationReason) || null,
       cancellationNotes: validatedData.notes || null,
       cancelledAt: new Date(),
-      cancelledById: session.user.id,
+      cancelledById: viewer.id,
     };
 
     // Audit attribution for every BookingStatusHistory row this cancel writes
     // (#1322 A12).
     const auditMeta: CancelAuditMeta = {
-      actorUserId: session.user.id,
+      actorUserId: viewer.id,
       reason: validatedData.reason ?? null,
       organizationId: appointment.organizationId,
     };
@@ -997,7 +1017,9 @@ export async function POST(
     const cancelSide: CancelSide = staffCancel ? "staff" : partySide;
     const eventRefundReason = wholeEventCancelRefundReason(
       eventKind ?? "event",
-      validatedData.reason ?? "cancelled",
+      tooFewSeats
+        ? TOO_FEW_SEATS_REASON.toLowerCase()
+        : (validatedData.reason ?? "cancelled"),
       staffCancel,
     );
 
@@ -1030,6 +1052,7 @@ export async function POST(
               // The CAS below is pinned to this read, so a capture committing
               // after it makes the cancel match zero rows instead of cancelling
               // a paid booking with no refund.
+              if (tooFewSeats) await assertStillTooFewSeats(tx, appointmentId);
               const observedStatus = await readRequestStatus(tx, appointment);
               if (appointment.mentorship)
                 await lockBookingPayments(tx, appointmentId);
@@ -1073,7 +1096,7 @@ export async function POST(
               if (waitsOnVerdict) {
                 const pending = await pendingVoidRefusal(tx, {
                   appointmentId,
-                  readerUserId: session.user.id,
+                  readerUserId: viewer.id,
                   action: pendingVoidCancelAction(appointment),
                 });
                 if (pending) {
@@ -1450,7 +1473,7 @@ export async function POST(
                   "CANCELLED",
                   {
                     reason: "event_cancelled",
-                    actorUserId: session.user.id,
+                    actorUserId: viewer.id,
                     at: cancellationData.cancelledAt,
                   },
                 );
@@ -1509,7 +1532,7 @@ export async function POST(
         // with what that click committed. Otherwise the original 409 stands.
         const replay =
           isNotCancellable(err) || err instanceof CancelRefundQuoteError
-            ? await safeReplayCommittedCancel(appointment, session.user.id)
+            ? await safeReplayCommittedCancel(appointment, viewer.id)
             : null;
         if (replay) return { replay };
         throw err;
@@ -1556,7 +1579,7 @@ export async function POST(
         ? await settleCancelRefund(owed, quote, {
             appointmentId,
             organizationId: appointment.organizationId ?? null,
-            initiatedByUserId: session.user.id,
+            initiatedByUserId: viewer.id,
             refundablePaise: paidPayment.refundablePaise,
             grossPaise: paidPayment.amountPaise,
             outOfTime: deadline,
@@ -1616,7 +1639,7 @@ export async function POST(
         eventKind,
         eventId,
         eventRefundReason,
-        session.user.id,
+        viewer.id,
         { plans: eventPlans, until: deadline.until },
       );
     }
@@ -1631,7 +1654,7 @@ export async function POST(
 
     let canceller: NoticeCanceller = "system";
     if (isExpertSideCancel) canceller = "expert";
-    else if (session.user.id === learnerUserId) canceller = "learner";
+    else if (viewer.id === learnerUserId) canceller = "learner";
 
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
@@ -1677,15 +1700,15 @@ export async function POST(
     // The host side cancelled: the buyer and every attendee hear it whatever
     // their switches say; a staff cancel reaches every party but the actor.
     let toldAlways: (string | undefined)[] = [];
-    if (staffCancel) toldAlways = userIds;
+    if (staffCancel || tooFewSeats) toldAlways = userIds;
     else if (isExpertInitiated) {
       toldAlways = [learnerUserId, ...attendeeUserIds];
     }
     const bookedUserIds = toldAlways.filter(
-      (id): id is string => !!id && id !== session.user.id,
+      (id): id is string => !!id && (!!tooFewSeats || id !== viewer.id),
     );
     const shownReason = reasonWithExtras(
-      validatedData.reason || undefined,
+      tooFewSeats ? TOO_FEW_SEATS_REASON : validatedData.reason || undefined,
       hadExtras,
     );
     if (userIds.length > 0) {

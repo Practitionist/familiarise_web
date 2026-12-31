@@ -3,7 +3,6 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  assertMentorshipPlanFloor,
   claimPlanTerms,
   editedTerms,
   planEditRefusal,
@@ -32,20 +31,6 @@ describe("plan edit guard", () => {
     await expect(
       claimPlanTerms(Promise.resolve({ count: 0 })),
     ).rejects.toBeInstanceOf(StalePlanEditError);
-  });
-
-  it("floors only a short pack", () => {
-    const plan = {
-      pricePaise: 100,
-      sessionDurationInHours: 1,
-      totalSessions: 4,
-    };
-    expect(() =>
-      assertMentorshipPlanFloor({ ...plan, durationInWeeks: 4 }),
-    ).toThrow(PlanPriceBelowFloorError);
-    expect(() =>
-      assertMentorshipPlanFloor({ ...plan, durationInWeeks: null }),
-    ).not.toThrow();
   });
 
   it("answers the typed refusals and passes any other error on", async () => {

@@ -43,6 +43,23 @@ export function platformCancelGrant(
   return grants.get(request) ?? null;
 }
 
+/** The host a too-few-seats cancel acts for; the event's own rule cancels it, so no strike is recorded. */
+type TooFewSeatsGrant = { hostUserId: string; expertProfileId: string };
+
+const tooFewSeatsGrants = new WeakMap<Request, TooFewSeatsGrant>();
+
+/** The scheduled job's one-request grant; a request from outside can never hold one. */
+export function grantTooFewSeatsCancel(
+  request: Request,
+  grant: TooFewSeatsGrant,
+) {
+  tooFewSeatsGrants.set(request, grant);
+}
+
+export function tooFewSeatsGrant(request: Request): TooFewSeatsGrant | null {
+  return tooFewSeatsGrants.get(request) ?? null;
+}
+
 /**
  * The 403 the participant cancel, request status and trial routes answer a
  * privileged caller who is not a party and whose request carries no grant.

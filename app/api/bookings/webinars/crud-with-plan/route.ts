@@ -21,6 +21,13 @@ import {
   withHostSlotBatch,
 } from "@/lib/booking/host-slot-batch";
 import prisma from "@/lib/prisma";
+import {
+  assertGroupEditPrice,
+  minSeatsRefusal,
+} from "@/lib/api/plans/group-plan-edit";
+import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
+import { assertScreenShareNotLowered } from "@/lib/api/plans/screen-share";
+import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
 import { recordParticipants } from "@/lib/booking/participants";
 import {
@@ -224,6 +231,8 @@ export async function POST(request: NextRequest) {
       waitlistEnabled,
       waitlistMax,
       recordingEnabled,
+      screenShare,
+      minSeats,
       shareRecordingsWithAllAttendees,
     } = validatedData;
 
@@ -235,6 +244,15 @@ export async function POST(request: NextRequest) {
     });
     if (resolved.error) return resolved.error;
     const { owner } = resolved;
+
+    const minSeatsRefused = minSeatsRefusal(minSeats, maxParticipants);
+    if (minSeatsRefused) return minSeatsRefused;
+    assertPlanPriceWithinBounds({
+      kind: "WEBINAR",
+      pricePaise,
+      durationInHours,
+      screenShare,
+    });
 
     // Find or create topics by name
     const topicIds = await findOrCreateTopics(topicNames);
@@ -346,6 +364,8 @@ export async function POST(request: NextRequest) {
                   waitlistEnabled,
                   waitlistMax,
                   recordingEnabled,
+                  screenShare,
+                  minSeats,
                   shareRecordingsWithAllAttendees,
                   expertProfile: { connect: { id: expertProfileId } },
                   ...owner.planOwnership,
@@ -485,6 +505,8 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    const refusal = planEditRefusal(error);
+    if (refusal) return refusal;
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
       console.error("Validation Error (POST Catch):", error.issues);
@@ -619,6 +641,8 @@ export async function PATCH(request: NextRequest) {
       waitlistEnabled,
       waitlistMax,
       recordingEnabled,
+      screenShare,
+      minSeats,
       shareRecordingsWithAllAttendees,
     } = validatedData;
 
@@ -729,6 +753,24 @@ export async function PATCH(request: NextRequest) {
         { status: 400 },
       );
     }
+
+    const minSeatsRefused = minSeatsRefusal(
+      minSeats === undefined ? existingPlan.minSeats : minSeats,
+      maxParticipants ??
+        webinarToUpdate?.maxParticipants ??
+        existingPlan.maxParticipants,
+    );
+    if (minSeatsRefused) return minSeatsRefused;
+    assertGroupEditPrice(
+      {
+        kind: "WEBINAR",
+        pricePaise: existingPlan.pricePaise,
+        durationInHours: existingPlan.durationInHours,
+        screenShare: existingPlan.screenShare,
+      },
+      { pricePaise, durationInHours, screenShare },
+      status === "SCHEDULED" && webinarToUpdate?.status === "DRAFT",
+    );
 
     // Calculate startTime and endTime if scheduledAt is provided
     let startTime = undefined;
@@ -942,6 +984,15 @@ export async function PATCH(request: NextRequest) {
                     updateData.waitlistMax = waitlistMax;
                   if (recordingEnabled !== undefined)
                     updateData.recordingEnabled = recordingEnabled;
+                  if (screenShare !== undefined) {
+                    await assertScreenShareNotLowered(
+                      tx,
+                      { kind: "webinar", id },
+                      { stored: existingPlan.screenShare, edited: screenShare },
+                    );
+                    updateData.screenShare = screenShare;
+                  }
+                  if (minSeats !== undefined) updateData.minSeats = minSeats;
                   if (shareRecordingsWithAllAttendees !== undefined)
                     updateData.shareRecordingsWithAllAttendees =
                       shareRecordingsWithAllAttendees;
@@ -1421,6 +1472,8 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ data: responseData }, { status: 200 });
   } catch (error) {
+    const refusal = planEditRefusal(error);
+    if (refusal) return refusal;
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
       console.error("Validation Error (PATCH Catch):", error.issues);

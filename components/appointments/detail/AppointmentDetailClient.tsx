@@ -101,6 +101,7 @@ import {
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { MinSeatsCallout, minSeatsDecisionOf } from "./MinSeatsCallout";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -944,6 +945,15 @@ export function AppointmentDetailClient({
       ? `Cancelled by the host · make-up ${format(new Date(makeUp.startsAt), "EEE d MMM, h:mm a")}`
       : "Cancelled by the host · make-up owed";
   };
+  const minSeatsDecision =
+    role === "expert"
+      ? minSeatsDecisionOf(
+          detail.appointment.webinar ?? detail.appointment.class,
+          detail.appointment.webinar?.webinarPlan?.minSeats ??
+            detail.appointment.class?.classPlan?.minSeats,
+          now,
+        )
+      : null;
   // The plan's weekly count, so the schedule can call out a short week.
   const sessionsPerWeek =
     detail.appointment.mentorship?.sessionsPerWeek ??
@@ -1576,6 +1586,13 @@ export function AppointmentDetailClient({
             </div>
           )}
 
+          {minSeatsDecision && (
+            <MinSeatsCallout
+              appointmentId={appointmentId}
+              decision={minSeatsDecision}
+              onDecided={refreshDetail}
+            />
+          )}
           {/* What this viewer must do, with its button; Join and Set times sit below. */}
           <NeedsYouCallout
             embedded

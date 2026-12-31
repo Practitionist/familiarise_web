@@ -6,6 +6,13 @@ import { readJsonBody } from "@/lib/api/parse";
 import { PROFILE_OWNER_SELECT } from "@/lib/booking/list-selects";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
+import {
+  assertGroupEditPrice,
+  minSeatsRefusal,
+} from "@/lib/api/plans/group-plan-edit";
+import { planEditRefusal } from "@/lib/api/plans/plan-edit-guard";
+import { assertScreenShareNotLowered } from "@/lib/api/plans/screen-share";
+import { assertPlanPriceWithinBounds } from "@/lib/payments/pricing/price-bounds";
 import { orgPlanEditRefusal } from "@/lib/enterprise/membership-guards";
 import { refuseForeignProfileReassignment } from "@/lib/api/plans/profile-reassignment";
 import { recordParticipants } from "@/lib/booking/participants";
@@ -277,6 +284,8 @@ export async function POST(request: NextRequest) {
       waitlistEnabled,
       waitlistMax,
       recordingEnabled,
+      screenShare,
+      minSeats,
       sessionsPerWeek,
       emailSupport,
       classContents,
@@ -309,6 +318,16 @@ export async function POST(request: NextRequest) {
       totalSessions,
     );
     if (lateJoinRefusal) return lateJoinRefusal;
+
+    const minSeatsRefused = minSeatsRefusal(minSeats, maxParticipants);
+    if (minSeatsRefused) return minSeatsRefused;
+    assertPlanPriceWithinBounds({
+      kind: "CLASS",
+      pricePaise,
+      sessionDurationInHours,
+      totalSessions,
+      screenShare,
+    });
 
     // Calculate end date only if startDate is provided and valid
     let start: Date | undefined = startDate ? new Date(startDate) : undefined;
@@ -395,6 +414,8 @@ export async function POST(request: NextRequest) {
                   waitlistEnabled,
                   waitlistMax,
                   recordingEnabled,
+                  screenShare,
+                  minSeats,
                   sessionsPerWeek,
                   sessionDurationInHours,
                   totalSessions,
@@ -529,6 +550,8 @@ export async function POST(request: NextRequest) {
       { status: 201 },
     );
   } catch (error) {
+    const refusal = planEditRefusal(error);
+    if (refusal) return refusal;
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
       console.error("Validation Error (POST Catch):", error.issues);
@@ -689,6 +712,8 @@ export async function PATCH(request: NextRequest) {
       startDate: startDateString,
       endDate: endDateString,
       recordingEnabled,
+      screenShare,
+      minSeats,
       sessionDurationInHours: patchSessionDuration,
       lateJoinUntilSession,
       lateJoinersGetPastRecordings,
@@ -775,6 +800,33 @@ export async function PATCH(request: NextRequest) {
         { status: 404 },
       );
     }
+
+    const minSeatsRefused = minSeatsRefusal(
+      minSeats === undefined ? existingPlan.minSeats : minSeats,
+      maxParticipants ??
+        classToUpdate?.maxParticipants ??
+        existingPlan.maxParticipants,
+    );
+    if (minSeatsRefused) return minSeatsRefused;
+    assertGroupEditPrice(
+      {
+        kind: "CLASS",
+        pricePaise: existingPlan.pricePaise,
+        sessionDurationInHours: existingPlan.sessionDurationInHours,
+        totalSessions: existingPlan.totalSessions,
+        screenShare: existingPlan.screenShare,
+      },
+      {
+        pricePaise,
+        sessionDurationInHours: patchSessionDuration,
+        totalSessions: planTotalSessions({
+          sessionsPerWeek: sessionsPerWeek ?? existingPlan.sessionsPerWeek,
+          durationInMonths: durationInMonths ?? existingPlan.durationInMonths,
+        }),
+        screenShare,
+      },
+      status === "SCHEDULED" && classToUpdate?.status === "DRAFT",
+    );
 
     // Check if trying to update instance fields without an instance (still necessary)
     if (
@@ -929,6 +981,15 @@ export async function PATCH(request: NextRequest) {
                     updateData.waitlistMax = waitlistMax;
                   if (recordingEnabled !== undefined)
                     updateData.recordingEnabled = recordingEnabled;
+                  if (screenShare !== undefined) {
+                    await assertScreenShareNotLowered(
+                      tx,
+                      { kind: "class", id },
+                      { stored: existingPlan.screenShare, edited: screenShare },
+                    );
+                    updateData.screenShare = screenShare;
+                  }
+                  if (minSeats !== undefined) updateData.minSeats = minSeats;
                   if (sessionsPerWeek !== undefined)
                     updateData.sessionsPerWeek = sessionsPerWeek;
                   if (emailSupport !== undefined)
@@ -1394,6 +1455,8 @@ export async function PATCH(request: NextRequest) {
 
     return NextResponse.json({ data: responseData }, { status: 200 });
   } catch (error) {
+    const refusal = planEditRefusal(error);
+    if (refusal) return refusal;
     // --- Zod Error Handling ---
     if (error instanceof z.ZodError) {
       console.error("Validation Error (PATCH Catch):", error.issues);

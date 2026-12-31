@@ -83,6 +83,7 @@ beforeEach(() => {
     id: "plan-1",
     pricePaise: 20_000,
     durationInHours: 1,
+    screenShare: "P720",
     expertProfile: { userId: "owner" },
   });
   plans.update.mockResolvedValue({ id: "plan-1", topics: [] });
@@ -93,6 +94,7 @@ it.each([
   ["re-sent unchanged", { pricePaise: 20_000, durationInHours: 1 }, 200],
   ["a new price", { pricePaise: 50_000, durationInHours: 1 }, 400],
   ["a new length", { pricePaise: 20_000, durationInHours: 2 }, 400],
+  ["a sharper screen", { pricePaise: 20_000, screenShare: "P1080" }, 400],
 ])("an edit with %s answers %i", async (_label, terms, status) => {
   const res = await put({ title: "Renamed", ...terms });
   expect(res.status).toBe(status);
@@ -105,8 +107,13 @@ it("answers 409 when the price or length changed after this edit read them", asy
   expect(res.status).toBe(409);
   expect(await res.json()).toMatchObject({ code: "PLAN_CHANGED" });
   expect(plans.updateMany).toHaveBeenCalledWith({
-    where: { id: "plan-1", pricePaise: 20_000, durationInHours: 1 },
-    data: { pricePaise: 120_000, durationInHours: 1 },
+    where: {
+      id: "plan-1",
+      pricePaise: 20_000,
+      durationInHours: 1,
+      screenShare: "P720",
+    },
+    data: { pricePaise: 120_000, durationInHours: 1, screenShare: "P720" },
   });
   expect(plans.update).not.toHaveBeenCalled();
 });

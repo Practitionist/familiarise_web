@@ -234,6 +234,9 @@ export class WebinarService {
       waitlistEnabled: plan?.waitlistEnabled,
       // A cleared size reaches here undefined, which JSON drops; null resets it.
       waitlistMax: plan?.waitlistMax ?? null,
+      screenShare: plan?.screenShare,
+      // A cleared minimum reaches here undefined, which JSON drops; null resets it.
+      minSeats: plan?.minSeats ?? null,
       ...recordingFields,
       language: plan?.language ?? undefined,
       level: plan?.level ?? undefined,

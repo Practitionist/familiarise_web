@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 
-import {
-  assertPlanPriceWithinBounds,
-  isShortPack,
-  PlanPriceBelowFloorError,
-} from "@/lib/payments/pricing/price-bounds";
+import { ScreenShareLoweredError } from "@/lib/api/plans/screen-share";
+import { PlanPriceBelowFloorError } from "@/lib/payments/pricing/price-bounds";
 
 /** A plan's price or length terms changed between an edit's read and its write. */
 export class StalePlanEditError extends Error {
@@ -43,27 +40,12 @@ export async function claimPlanTerms(
   if ((await claim).count === 0) throw new StalePlanEditError();
 }
 
-/** Holds a mentorship plan to the pack floor only when it is a short pack. */
-export function assertMentorshipPlanFloor(plan: {
-  pricePaise: number;
-  sessionDurationInHours: number;
-  totalSessions: number;
-  durationInWeeks: number | null;
-}): void {
-  if (!isShortPack(plan.durationInWeeks)) return;
-  assertPlanPriceWithinBounds({
-    kind: "PACK",
-    pricePaise: plan.pricePaise,
-    sessionDurationInHours: plan.sessionDurationInHours,
-    totalSessions: plan.totalSessions,
-  });
-}
-
-/** The typed answer for a below-floor or stale plan save; null for any other error. */
+/** The typed answer for a below-floor, stale or lowered-quality plan save; null for any other error. */
 export function planEditRefusal(error: unknown): NextResponse | null {
   if (
     error instanceof PlanPriceBelowFloorError ||
-    error instanceof StalePlanEditError
+    error instanceof StalePlanEditError ||
+    error instanceof ScreenShareLoweredError
   ) {
     return NextResponse.json(
       { error: error.message, code: error.code },

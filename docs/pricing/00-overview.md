@@ -59,7 +59,11 @@ A pay link and a digital product pass no code and no credits. Parity of the prev
 
 **Fees and attribution.** The sale's source picks the rate: `OWN_LINK` (the expert's signed `?via=` link) takes `ownLinkBps`; `MARKETPLACE` and `CONSUMER_REFERRAL` take `marketplaceBps`. The first source for an expert and buyer pair is permanent (`ExpertCustomerRelationship`). While no schedule is approved both rates are 20 %. Any administrator approves a schedule, its author included, by typing APPROVE; the audit row records a self-approval. The public `/pricing` and `/become-an-expert` pages read the same schedule, regenerated hourly. A founding-expert waiver is for a verified expert, once each, with session count, validity and the total number of holders from the referral config.
 
-**Price floors.** `lib/payments/pricing/price-bounds.ts` holds the lowest and a suggested price for a 1:1 session by length, and no maximum. A short pack (a weeks-based mentorship of at most four weeks, `PACK_MAX_WEEKS`) may sit at most 25 % (`MAX_PACK_DISCOUNT_BPS`) below the single-session floor per session; longer and month-based mentorships are unfloored until mentorships launch. The floor binds when a consultation or mentorship plan is created, or an edit changes its price or length (`assertPlanPriceWithinBounds`, `assertMentorshipPlanFloor`), and answers 400 `PLAN_PRICE_BELOW_FLOOR`; a plan saved before it keeps its price until next edited. Checkout charges the saved price, so there is no second guard. A ₹0 price is offered only where no floor binds. The other formats have suggestions only (`SUGGESTED_DEFAULT_PRICE_PAISE`), and trials keep `PlatformPricingConfig.minTrialPricePaise`.
+**Price floors.** The numbers live in `lib/payments/pricing/floors/`, one file for each kind of offering, and `assertPlanPriceWithinBounds` (`lib/payments/pricing/price-bounds.ts`) is the only place that compares a price with them. A 1:1 session has a minimum by length. A pack, mentorship or monthly plan of any length may sit at most `MAX_PACK_DISCOUNT_BPS` below it for each session. A webinar seat and a class lesson have a minimum up to 60 minutes, which then grows by the minute. A digital product is free or at least `DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE`, which a CHECK repeats. The host's screen-share choice raises every one of them except the digital product's. Only a webinar, a trial and a digital product may be free. The numbers themselves are on [chat and video rules](../stream/00-overview/03-rules-at-a-glance.md#5-minimum-prices-by-quality). The floor binds when a plan is created, when an edit changes its price, length or screen share, and when a draft webinar or class is published; the answer is 400 `PLAN_PRICE_BELOW_FLOOR`. Any other edit of an older plan saves. Organisation plans go through the same routes and the same floors. Checkout charges the saved price, so there is no second guard. Trials keep `PlatformPricingConfig.minTrialPricePaise`.
+
+### Why the minimums are constants and not a setting
+
+The server check, the sentence in the editor, the tests and the rules page must all use one number. A code change is reviewed and tested; a typing mistake in a setting would be live at once. `GROUP_FLOOR_SETS` keeps the three price levels the owner compared for webinars and classes, and `ACTIVE_GROUP_FLOORS` names the one in force, so changing the level is a one-word edit.
 
 **Display.** While unregistered the list price is the all-in price. Once registered, buyers see it with 18 % GST and "incl. GST" (`buyerDisplayPricePaise`, rounded as `determineTax` rounds), so a ₹1,000.00 price shows ₹1,180.00. The expert still types the ex-GST price. Server pages read the flag from `isPlatformGstRegistered()` and pass it to clients through `BuyerPriceProvider`; a client never reads `PLATFORM_GSTIN`. Public copy states only what the code does.
 
@@ -95,17 +99,17 @@ Vendor plans are bought when a measurable trigger fires, not on a date (Familiar
 
 ## Where in code
 
-| Concern                          | File and function                                                                           |
-| -------------------------------- | ------------------------------------------------------------------------------------------- |
-| Price derivation                 | `lib/payments/pricing/derive-checkout-amount.ts`, `platform-funded-cap.ts`                  |
-| Pricing read and commit          | `lib/payments/checkout/pricing.ts` (`calculateAmountAndValidate`), `commit/payment-legs.ts` |
-| Code preview                     | `app/api/payments/discounts/validate/route.ts`, `app/checkout/plans/math.ts`                |
-| Code admin                       | `app/api/admin/discount-codes/`, `lib/backoffice/discount-codes.ts`                         |
-| Fee schedule, waiver, fee        | `lib/payments/pricing/platform-fee.ts`, `app/api/admin/fee-schedules/`                      |
-| Attribution and welcome discount | `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`                               |
-| Price floors                     | `lib/payments/pricing/price-bounds.ts`, `lib/api/plans/plan-edit-guard.ts`                  |
-| Display price                    | `lib/payments/pricing/display-price.ts`, `components/pricing/BuyerPriceProvider.tsx`        |
-| Discount shown after payment     | `paymentDiscountBreakdown` (`lib/appointments/payment-display.ts`)                          |
+| Concern                          | File and function                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Price derivation                 | `lib/payments/pricing/derive-checkout-amount.ts`, `platform-funded-cap.ts`                                 |
+| Pricing read and commit          | `lib/payments/checkout/pricing.ts` (`calculateAmountAndValidate`), `commit/payment-legs.ts`                |
+| Code preview                     | `app/api/payments/discounts/validate/route.ts`, `app/checkout/plans/math.ts`                               |
+| Code admin                       | `app/api/admin/discount-codes/`, `lib/backoffice/discount-codes.ts`                                        |
+| Fee schedule, waiver, fee        | `lib/payments/pricing/platform-fee.ts`, `app/api/admin/fee-schedules/`                                     |
+| Attribution and welcome discount | `lib/referrals/attribution.ts`, `lib/referrals/promo-math.ts`                                              |
+| Price floors                     | `lib/payments/pricing/floors/`, `lib/payments/pricing/price-bounds.ts`, `lib/api/plans/group-plan-edit.ts` |
+| Display price                    | `lib/payments/pricing/display-price.ts`, `components/pricing/BuyerPriceProvider.tsx`                       |
+| Discount shown after payment     | `paymentDiscountBreakdown` (`lib/appointments/payment-display.ts`)                                         |
 
 ## Deprecated & Superseded Approaches
 

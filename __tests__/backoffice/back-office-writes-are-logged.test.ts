@@ -80,6 +80,7 @@ const UNLOGGED: Record<string, string> = {
   "POST /api/appointments/[appointmentId]/reschedule/respond": PARTY_ONLY,
   "POST /api/appointments/[appointmentId]/reschedule/withdraw": PARTY_ONLY,
   "POST /api/appointments/[appointmentId]/retime": PARTY_ONLY,
+  "POST /api/appointments/[appointmentId]/run-anyway": PARTY_ONLY,
   "DELETE /api/trials/[trialId]": PARTY_ONLY,
   "POST /api/participants/class/[classId]/allow-back": PARTY_ONLY,
   "POST /api/participants/webinar/[webinarId]/allow-back": PARTY_ONLY,

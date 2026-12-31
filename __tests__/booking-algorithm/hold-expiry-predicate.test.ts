@@ -367,7 +367,7 @@ describe("lock budgets and names (source pins)", () => {
     ]) {
       const src = read(rel);
       expect(src).toMatch(
-        /applyRateLimit\(eventMutationLimiter, session\.user\.id\)/,
+        /applyRateLimit\(eventMutationLimiter, (session\.user|viewer)\.id\)/,
       );
       expect(src).toMatch(/withAppointmentLock\(appointmentId, \(lock\) =>/);
     }

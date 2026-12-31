@@ -8,6 +8,7 @@ import { randomUUID } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import prisma from "../../lib/prisma";
 import { seedLearner, seedHost } from "./booking/harness";
+import { DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE } from "@/lib/payments/pricing/floors";
 
 async function seedProduct() {
   const host = await seedHost();
@@ -105,6 +106,24 @@ describe("digital_product_price_change_free_or_min_paid", () => {
     );
     await expect(record(-100)).rejects.toThrow(
       /digital_product_price_change_free_or_min_paid/,
+    );
+  }, 30_000);
+});
+
+describe("digital_product_price_free_or_min_paid", () => {
+  it("takes a free product or one at the lowest price, and nothing between", async () => {
+    const product = await seedProduct();
+    const price = (pricePaise: number) =>
+      prisma.digitalProduct.update({
+        where: { id: product.id },
+        data: { pricePaise: BigInt(pricePaise) },
+        select: { pricePaise: true },
+      });
+    const lowest = DIGITAL_PRODUCT_MIN_PAID_PRICE_PAISE;
+    await expect(price(lowest)).resolves.toHaveProperty("pricePaise", lowest);
+    await expect(price(0)).resolves.toHaveProperty("pricePaise", 0);
+    await expect(price(lowest - 1)).rejects.toThrow(
+      /digital_product_price_free_or_min_paid/,
     );
   }, 30_000);
 });
