@@ -21,8 +21,9 @@ export function canShareScreen(): boolean {
 
 const useNoScreenShareState = () => undefined;
 const useNoCapabilities = () => undefined;
+const useNoSettings = () => undefined;
 
-/** The screen-share toggle, rendered only where the browser can capture a screen. */
+/** The screen-share toggle, rendered only where the browser can capture a screen and the call allows it; whoever is already sharing can always stop. */
 export function ScreenShareControl({
   className,
 }: Readonly<{ className?: string }>) {
@@ -34,9 +35,11 @@ export function ScreenShareControl({
   const useOwnCapabilities = hooks.useOwnCapabilities ?? useNoCapabilities;
   const share = useScreenShareState();
   const capabilities = useOwnCapabilities() ?? [];
-  if (!canShareScreen()) return null;
-
+  const useCallSettings = hooks.useCallSettings ?? useNoSettings;
+  const allowed = useCallSettings()?.screensharing?.enabled !== false;
   const sharing = share ? !share.optimisticIsMute : false;
+  if (!canShareScreen() || (!allowed && !sharing)) return null;
+
   const toggle = async () => {
     if (!call || !share) return;
     try {

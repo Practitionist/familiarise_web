@@ -1,7 +1,10 @@
-import type { AppointmentsType } from "@prisma/client";
+import type { AppointmentsType, PlanScreenShare } from "@prisma/client";
 import { CO_PRESENTER_CALL_ROLE, HOST_CALL_ROLE } from "@/lib/stream/call-cid";
 import {
+  DEFAULT_SCREEN_SHARE,
+  SCREEN_SHARE_TARGETS,
   TARGET_RESOLUTIONS,
+  type CallResolution,
   type PlatformVideoConfig,
 } from "@/lib/stream/video-quality";
 
@@ -106,6 +109,32 @@ const PAIR_CALL_VIDEO = {
   access_request_enabled: true,
 } as const;
 
+/** A trial's camera. A trial room also has no screen sharing and no recording, whatever the plan says. */
+export const TRIAL_CALL_RESOLUTION: CallResolution = "480p";
+
+type ScreenSharePlan = { screenShare?: PlanScreenShare } | null;
+
+/** The screen-share choice of the plan behind a booking; an extra session is passed with its parent's plan. */
+export function planScreenShareOf(
+  booking:
+    | {
+        consultation?: { consultationPlan?: ScreenSharePlan } | null;
+        mentorship?: { mentorshipPlan?: ScreenSharePlan } | null;
+        webinar?: { webinarPlan?: ScreenSharePlan } | null;
+        class?: { classPlan?: ScreenSharePlan } | null;
+      }
+    | null
+    | undefined,
+): PlanScreenShare {
+  return (
+    booking?.consultation?.consultationPlan?.screenShare ??
+    booking?.mentorship?.mentorshipPlan?.screenShare ??
+    booking?.webinar?.webinarPlan?.screenShare ??
+    booking?.class?.classPlan?.screenShare ??
+    DEFAULT_SCREEN_SHARE
+  );
+}
+
 /**
  * Per-call settings_override: quality, limits and 1-to-Many backstage. A block sent here replaces
  * the call type's block, so each one carries every switch it needs.
@@ -115,9 +144,15 @@ export function buildCallSettingsOverride(
   maxDurationSeconds: number | null,
   participantLimits: CallParticipantLimits | undefined,
   videoConfig: PlatformVideoConfig,
+  screenShare: PlanScreenShare,
 ): Record<string, unknown> {
   const isOneToMany = isOneToManyAppointmentType(appointmentType);
-  const targetResolution = TARGET_RESOLUTIONS[videoConfig.callTargetResolution];
+  const isTrial = appointmentType === "TRIAL";
+  const targetResolution =
+    TARGET_RESOLUTIONS[
+      isTrial ? TRIAL_CALL_RESOLUTION : videoConfig.callTargetResolution
+    ];
+  const sharing = isTrial ? "NONE" : screenShare;
 
   return {
     ...(isOneToMany
@@ -146,12 +181,17 @@ export function buildCallSettingsOverride(
         }
       : { ...PAIR_CALL_VIDEO, target_resolution: targetResolution },
     screensharing: {
-      enabled: true,
-      access_request_enabled: true,
+      enabled: sharing !== "NONE",
+      access_request_enabled: sharing !== "NONE",
       target_resolution:
-        TARGET_RESOLUTIONS[videoConfig.screenshareTargetResolution],
+        SCREEN_SHARE_TARGETS[
+          sharing === "NONE" ? DEFAULT_SCREEN_SHARE : sharing
+        ],
     },
-    recording: { mode: "available", quality: videoConfig.recordingQuality },
+    recording: {
+      mode: isTrial ? "disabled" : "available",
+      quality: videoConfig.recordingQuality,
+    },
     ...(maxDurationSeconds !== null || participantLimits
       ? {
           limits: {

@@ -27,6 +27,7 @@ import {
 } from "@/lib/meetings/duration-cap";
 import {
   buildCallSettingsOverride,
+  planScreenShareOf,
   resolveCallParticipantLimits,
 } from "@/lib/meetings/room-ready";
 import { effectiveMaxParticipants } from "@/lib/events/capacity";
@@ -70,6 +71,7 @@ const soldPlanSelect = {
     select: {
       mentorshipPlan: {
         select: {
+          screenShare: true,
           title: true,
           organizationId: true,
           expertProfile: ownerProfileSelect,
@@ -82,6 +84,7 @@ const soldPlanSelect = {
       maxParticipants: true,
       classPlan: {
         select: {
+          screenShare: true,
           id: true,
           maxParticipants: true,
           title: true,
@@ -111,6 +114,7 @@ const appointmentAccessSelect = (userId: string) =>
       select: {
         consultationPlan: {
           select: {
+            screenShare: true,
             title: true,
             organizationId: true,
             expertProfile: ownerProfileSelect,
@@ -123,6 +127,7 @@ const appointmentAccessSelect = (userId: string) =>
         maxParticipants: true,
         webinarPlan: {
           select: {
+            screenShare: true,
             id: true,
             maxParticipants: true,
             title: true,
@@ -726,6 +731,7 @@ export async function buildRoomCallPlan(
       resolveEventCapacity(authorized.appointment),
     ),
     videoConfig,
+    planScreenShareOf(authorized.appointment),
   );
   const payload = {
     data: {
