@@ -27,6 +27,7 @@ import {
   type PlanCharge,
   readPayers,
 } from "@/lib/payments/billing/plan-payers-read";
+import { outagesRefundedByName } from "@/lib/booking/plan-refund";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { takeSharesOfClose } from "@/lib/payments/operations/goodwill-cost";
 import { payersShare } from "@/lib/payments/operations/plan-payers";
@@ -52,10 +53,15 @@ export async function settleGivenBackSessions(
   if (!booking || !plan || booking.payment.refundOwedKey) {
     return { sharesOwed: false };
   }
-  const { returnedBps, kept } = LIVE_MENTORSHIP_STATUSES.includes(plan.status)
-    ? givenBackWhileRunning(booking)
-    : await givenBackAtClose(tx, booking);
   const paymentId = booking.payment.id;
+  const { returnedBps, kept } = LIVE_MENTORSHIP_STATUSES.includes(plan.status)
+    ? givenBackWhileRunning(
+        booking,
+        0,
+        undefined,
+        await outagesRefundedByName(tx, paymentId, booking.appointmentIds),
+      )
+    : await givenBackAtClose(tx, booking);
   // A refund of the whole price has already given every session and charge back.
   if (returnedBps.length === 0 || (await standingUses(tx, paymentId)) === 0) {
     return { sharesOwed: false };

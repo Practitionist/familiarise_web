@@ -250,6 +250,58 @@ it("two sessions of four keep the seat; the next two, the last credit, end it as
   expect(await seatDecisions(s)).toEqual([false, true]);
 });
 
+it("a retry of a return's key with another session count is refused and restores nothing; the same count still replays", async () => {
+  const s = await seedCreditSeat();
+  const key = `ops:${randomUUID()}`;
+
+  const first = await returnSessions(s, 2, key);
+  const credit = await creditOf(s.paymentId);
+
+  for (const sessions of [1, 3]) {
+    await expect(returnSessions(s, sessions, key)).rejects.toMatchObject({
+      code: "IDEMPOTENCY_KEY_REUSED",
+      httpStatus: 422,
+    });
+  }
+  expect(await creditOf(s.paymentId)).toEqual(credit);
+  expect(await prisma.refund.count({ where: { paymentId: s.paymentId } })).toBe(
+    1,
+  );
+  expect(await accessOf(s)).toEqual(kept);
+
+  const replay = await returnSessions(s, 2, key);
+  expect(replay).toMatchObject({
+    refundId: first.refundId,
+    restoredPaise: CREDIT / 2,
+  });
+  expect(await creditOf(s.paymentId)).toEqual(credit);
+});
+
+it("two returns racing on one key with different session counts leave one return; the other is refused", async () => {
+  const s = await seedCreditSeat();
+  const key = `ops:${randomUUID()}`;
+
+  const [a, b] = await Promise.allSettled([
+    returnSessions(s, 1, key),
+    returnSessions(s, 2, key),
+  ]);
+
+  const won = [a, b].filter((r) => r.status === "fulfilled");
+  const lost = [a, b].filter((r) => r.status === "rejected");
+  expect(won).toHaveLength(1);
+  expect(lost).toHaveLength(1);
+  expect(lost[0]).toMatchObject({
+    reason: { code: "IDEMPOTENCY_KEY_REUSED" },
+  });
+  expect(await prisma.refund.count({ where: { paymentId: s.paymentId } })).toBe(
+    1,
+  );
+  const sessionsWon = a.status === "fulfilled" ? 1 : 2;
+  expect((await creditOf(s.paymentId)).restored).toBe(
+    (CREDIT / 4) * sessionsWon,
+  );
+});
+
 it("all four sessions in one return end the seat the same way", async () => {
   const s = await seedCreditSeat();
 
