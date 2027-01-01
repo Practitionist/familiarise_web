@@ -12,6 +12,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { reportSentryError } from "@/lib/observability/report";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const FROZEN = { payoutsFrozenAt: { not: null } } as const;
 /** More frozen payees than this is a list for its own screen. */
@@ -95,10 +96,9 @@ export async function GET() {
         returnedAt: null,
       })),
     ];
-    return NextResponse.json(
-      { payees },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json(withAmountCurrency({ payees }), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error) {
     reportSentryError(error, {
       subsystem: "admin",
