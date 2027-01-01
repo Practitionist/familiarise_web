@@ -10,7 +10,15 @@
  * names or participants the view never shows. Mine keeps both filters.
  */
 
-import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+  type Mock,
+} from "vitest";
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -48,6 +56,7 @@ const query = (qs: string) => {
 
 const FILTERED = "q=cv&person=u-other&source=expert&status=done";
 
+afterEach(() => vi.useRealTimers());
 beforeEach(() => {
   vi.clearAllMocks();
   db.appointment.count.mockResolvedValue(0);
@@ -125,6 +134,8 @@ describe.each(READERS)("$name library, Everyone", ({ read }) => {
   });
 
   it("ignores q, person and source", async () => {
+    // Both reads carry the time they ran at.
+    vi.useFakeTimers({ toFake: ["Date"] });
     await read(EVERYONE, FILTERED);
     const withFilters = JSON.stringify(countedWhere());
     db.appointment.count.mockClear();
