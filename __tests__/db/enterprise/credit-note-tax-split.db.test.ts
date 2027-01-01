@@ -6,7 +6,10 @@ import { expect, it } from "vitest";
 
 import "./harness-overage-door";
 import prisma from "../../../lib/prisma";
-import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
+import {
+  REGISTERED_TEST_GSTIN,
+  runAsRegisteredPlatform,
+} from "../../fixtures/gst-registered";
 import { seedOrg } from "./harness-receipt-disputes";
 import { credit, issue, voidIt } from "./harness-invoice-credit";
 import { addressedOrg } from "./harness-member-charge";
@@ -18,6 +21,11 @@ async function oddInvoice() {
   const { orgId } = await seedOrg("INVOICE");
   const seat = { orgId, userId: "", parentId: "" };
   await addressedOrg(seat);
+  // The platform's own state, so the tax splits into CGST and SGST.
+  await prisma.organizationTaxInfo.update({
+    where: { organizationId: orgId },
+    data: { gstStateCode: REGISTERED_TEST_GSTIN.slice(0, 2) },
+  });
   const invoiceId = await issue(seat, { before: 1_006 });
   const { totalPaise, cgstPaise, sgstPaise } =
     await prisma.organizationInvoice.findUniqueOrThrow({
