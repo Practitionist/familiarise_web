@@ -24,7 +24,10 @@ const SECTION_SCHEMAS: {
 export function useUser360Section<S extends User360Section>(
   userId: string,
   section: S,
-  enabled = true,
+  {
+    enabled = true,
+    headers,
+  }: { enabled?: boolean; headers?: HeadersInit } = {},
 ) {
   return useQuery({
     queryKey: user360SectionKey(userId, section),
@@ -32,6 +35,7 @@ export function useUser360Section<S extends User360Section>(
       readListBody(
         await fetch(
           `/api/admin/users/${encodeURIComponent(userId)}/sections/${section}`,
+          { headers },
         ),
         SECTION_SCHEMAS[section],
         "This section could not load.",

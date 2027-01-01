@@ -27,6 +27,7 @@ import {
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
 import {
   PAYMENT_TYPES,
@@ -36,6 +37,10 @@ import {
   type RefundedMarker,
 } from "@/lib/backoffice/money-list-schemas";
 import { PAYMENT_WORDS } from "@/lib/backoffice/money-words";
+import {
+  forCase,
+  paymentViewHeaders,
+} from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
@@ -121,8 +126,9 @@ function PaymentStates({ payment }: Readonly<{ payment: PaymentListItem }>) {
 /** Every payment, newest first; each row opens the payment's own page. */
 export function PaymentsList() {
   const { basePath } = useBackofficeCapability();
+  const view = usePaymentView();
   const paymentHref = (payment: PaymentListItem) =>
-    `${basePath}/payments/${payment.id}`;
+    forCase(`${basePath}/payments/${payment.id}`, view.caseId);
   const payments = useMoneyList({
     endpoint: PAYMENTS_ENDPOINT,
     queryKey: "operator-payments",
@@ -133,6 +139,7 @@ export function PaymentsList() {
     rowsOf: (page) => page.payments,
     totalOf: (page) => page.total,
     rowHref: paymentHref,
+    headers: paymentViewHeaders(view),
   });
   const { list, day } = payments;
   const filtered = payments.filterParams.size > 0;

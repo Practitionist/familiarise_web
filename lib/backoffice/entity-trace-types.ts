@@ -56,6 +56,8 @@ export interface EntityTrace {
   kind: Exclude<TraceKind, "user">;
   id: string;
   paymentIds: string[];
+  /** Whose payments the trace shows; more than one on a webinar or class. */
+  buyerIds: string[];
   appointmentId: string | null;
   userId: string | null;
   /** The buyer of the first payment, named as every console screen names a person. */

@@ -40,6 +40,7 @@ export interface MoneyListOptions<S extends z.ZodTypeAny, Row> {
   /** Where Enter on a row goes. */
   rowHref: (row: Row) => string | undefined;
   enabled?: boolean;
+  headers?: HeadersInit;
 }
 
 /**
@@ -67,7 +68,7 @@ export function useMoneyList<
   const toPaging = options.toPaging ?? pageAndLimit;
   const enabled = options.enabled ?? true;
 
-  const { endpoint, schema, failure } = options;
+  const { endpoint, schema, failure, headers } = options;
   const query = useQuery({
     queryKey: [options.queryKey, filterQuery, list.page],
     queryFn: async () => {
@@ -76,7 +77,7 @@ export function useMoneyList<
         params.set(key, value);
       }
       return readListBody(
-        await fetch(`${endpoint}?${params}`),
+        await fetch(`${endpoint}?${params}`, { headers }),
         schema,
         failure,
       );
