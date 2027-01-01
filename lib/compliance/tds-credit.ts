@@ -38,6 +38,7 @@ export type QuarterCredit = {
   deducteeId: string;
   windowMaxCumulativePaise: number;
   linkedCompletedBasePaise: number;
+  /** What its reversals took off the credit, less what a corrected ruling gave back. */
   reversalBaseReductionPaise: number;
   unlinkedPositiveBasePaise: number;
   firstUnlinkedCumPaise: number | null;
@@ -121,10 +122,11 @@ function accumulateReversalRecord(acc: QuarterCredit, r: QuarterRecord): void {
   }
   if (!r.tdsRateBps || r.tdsRateBps <= 0) return;
   const payout = linkedPayoutOf(r);
-  // The reversal of a payout that never completed takes nothing off: its credit was never counted.
+  // The reversal of a payout that never completed moves nothing: its credit was never counted. A positive one is
+  // pay given back after a corrected ruling, so it adds its credit again.
   if (!payout || payout.status === "COMPLETED") {
-    acc.reversalBaseReductionPaise += Math.round(
-      (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
+    acc.reversalBaseReductionPaise -= Math.round(
+      (Number(r.tdsAmountPaise) * 10_000) / r.tdsRateBps,
     );
   }
 }
@@ -209,7 +211,8 @@ export function runningTotalsBefore(
   const totals = new Map<string, number>();
   for (const record of yearRecords) {
     const deductee = deducteeOf(record);
-    if (!deductee || record.quarter >= quarter) continue;
+    // A reversal copies its original's running total, which can be an earlier year's, so only a credit sets it.
+    if (!deductee || record.quarter >= quarter || record.isReversal) continue;
     const key = tdsDeducteeKey(deductee.type, deductee.id);
     const total = Number(record.cumulativeAmountCreditedPaise);
     totals.set(key, Math.max(totals.get(key) ?? 0, total));
@@ -243,7 +246,8 @@ export function creditedByLine(
       ? line.linkedCompletedBasePaise +
         line.unlinkedPositiveBasePaise +
         firstUnlinkedPaise
-      : line.windowMaxCumulativePaise - before;
+      : // A quarter with reversals alone has no running total of its own.
+        Math.max(0, line.windowMaxCumulativePaise - before);
     return {
       line,
       creditedPaise: grossPaise - line.reversalBaseReductionPaise,

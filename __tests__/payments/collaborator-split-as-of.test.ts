@@ -194,6 +194,7 @@ function makeDb(
     },
     paymentLeg: memTable([]),
     orgMembership: memTable([]),
+    bookingUtilization: memTable([]),
     supportCase: memTable([]),
     // A seat with no stored sessions keeps one row per payee.
     appointmentParticipant: memTable([]),

@@ -109,7 +109,7 @@ For the credit above, `referral-reverse:` lowers the liability by 38,355, and th
 
 ## 7. Credit from a practice purchase
 
-From the [go-live moment](../40-payouts/11-practice-money-and-the-go-live-moment.md#referral-credit) a reward whose qualifying payment is practice money is not spendable, and `vest-referral-credits` ends it through the same reversal as a lost chargeback: key `referral-reverse:`, referral `VOID` with reason `PRACTICE_PURCHASE`, one transaction and one email for each referrer. The referrer's count and total of rewards go down with it. A waiting reward is voided, and the fee waivers of an expert referral end.
+From the [go-live moment](../40-payouts/11-practice-money-and-the-go-live-moment.md#referral-credit) a reward whose qualifying payment is practice money is not spendable, and `vest-referral-credits` ends it through the same reversal as a lost chargeback: key `referral-reverse:`, referral `VOID` with reason `PRACTICE_PURCHASE`, one transaction for each referrer, and one email if it took back credit they could spend. The referrer's count and total of rewards go down by what vested, and so do this year's and this week's limits. A waiting reward is voided, and the fee waivers of an expert referral end.
 
 **Example.** Charlotte's ₹500.00 came from a test purchase and ₹200.00 of it is in an order. She loses ₹300.00. If the order is cancelled later, the ₹200.00 returns to a dead credit.
 

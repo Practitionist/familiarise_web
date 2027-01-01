@@ -170,8 +170,15 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 - `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is deleted from production. While it is unset, `lib/payments/core/razorpay.ts` throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` at boot if a test key ever reaches production; set to `true` it only logs, which is for a pre-launch deploy that must not move money.
 - `RAZORPAY_WEBHOOK_SECRET` holds the live payment-webhook secret.
 - `PLATFORM_GSTIN` holds the platform's GSTIN as soon as GST registration is granted. Until then `heal-consumer-invoices`, `gst-outward-register-export`, `irp-uploader` and `settle-invoice-accruals` record a config skip on every run (reason `PLATFORM_GSTIN not configured`), and checkout mints no consumer tax invoice. These skips are expected: the digest lists them as a note and `/api/health/jobs` does not page on them. After setting it and redeploying, run `heal-consumer-invoices` from the All jobs tab of System health and confirm its row is `completed`, then confirm `/api/health/jobs` no longer lists any of the four under `configSkips`. From then on any config skip pages. A malformed or other-state value fails these runs instead of skipping them. It may be set before the live keys: until `PAYMENTS_LIVE_FROM` has passed, every sale is a [test without a tax document](../40-payouts/11-practice-money-and-the-go-live-moment.md#tax-documents).
-- **Unpaid practice invoices void themselves** in the first daily `dunning` run after `PAYMENTS_LIVE_FROM`. The next day, settle each `TEST_INVOICE_LEFT` system event by hand: that one holds money.
-- **Practice sales that took a real number go to the accountant.** Once `PAYMENTS_LIVE_FROM` has passed, run the query below on production with the moment in both places. It must return no row. If it returns one, delete and renumber nothing: give the list to the accountant, who decides how each number is explained in the return. The monthly register leaves them out and lists them as `practiceDocuments` in its result.
+- **Unpaid practice invoices void themselves** in the daily `dunning` runs after `PAYMENTS_LIVE_FROM`, a limited number each run. Check every day until the query below returns only invoices that have a `TEST_INVOICE_LEFT` system event, and settle those by hand: they hold money. If the count stops falling, the run's log names the invoice that failed.
+
+  ```sql
+  SELECT id, "invoiceNumber", status FROM "OrganizationInvoice"
+  WHERE status IN ('ISSUED', 'OVERDUE')
+    AND ("issuedAt" < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>' OR "invoiceNumber" LIKE 'TEST\_%');
+  ```
+
+- **Practice sales that took a real number go to the accountant.** Once `PAYMENTS_LIVE_FROM` has passed, run the query below on production with the moment in every place. It must return no row. If it returns one, delete and renumber nothing: give the list to the accountant, who decides how each number is explained in the return. The monthly register leaves them out and lists them as `practiceDocuments` in its result.
 
   ```sql
   SELECT 'person' AS buyer, i."invoiceNumber", i."issuedAt", i."totalPaise"
@@ -181,6 +188,15 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
   SELECT 'organisation', "invoiceNumber", "issuedAt", "totalPaise"
   FROM "OrganizationInvoice"
   WHERE "issuedAt" < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>' AND "invoiceNumber" NOT LIKE 'TEST\_%'
+  UNION ALL
+  SELECT 'person, credit note', n."creditNoteNumber", n."issuedAt", n."totalPaise"
+  FROM "ConsumerCreditNote" n JOIN "ConsumerInvoice" i ON i.id = n."consumerInvoiceId"
+  WHERE NOT n."isCommercial" AND i."suppliedAt" < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>'
+  UNION ALL
+  SELECT 'organisation, credit note', n."creditNoteNumber", n."issuedAt", n."totalPaise"
+  FROM "CreditNote" n LEFT JOIN "OrganizationInvoice" i ON i.id = n."invoiceId"
+  WHERE NOT n."isCommercial" AND n.status = 'ISSUED' AND n."creditNoteNumber" NOT LIKE 'TEST\_%'
+    AND (COALESCE(i."issuedAt", n."issuedAt") < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>' OR i."invoiceNumber" LIKE 'TEST\_%')
   ORDER BY 3;
   ```
 

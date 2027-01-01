@@ -18,6 +18,7 @@ import {
   createOrgInvoice,
   issueDraftOrgInvoice,
 } from "../../../lib/payments/billing/create-org-invoice";
+import { indianFiscalYear } from "../../../lib/payments/billing/invoice-numbering";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { readInvoiceExposurePaise } from "../../../lib/payments/checkout/org-funding";
 import { mintInvoiceRefundCreditNote } from "../../../lib/payments/operations/refund";
@@ -230,6 +231,56 @@ it("a draft from before the moment: one for a fee takes its real number at issue
       })
     ).invoiceNumber,
   ).toMatch(/-0001$/);
+});
+
+it("a fee draft numbered in another financial year takes this year's number once sales are real, and keeps its own on a test day", async () => {
+  const org = await seedOrg();
+  const lastYear = indianFiscalYear(new Date()) - 1;
+  const oldDraft = async () => {
+    const { id } = (await manualDraft(org)).invoice;
+    const invoiceNumber = `OLD-${lastYear}-${randomUUID().slice(0, 4)}`;
+    await prisma.organizationInvoice.update({
+      where: { id },
+      data: {
+        invoiceNumber,
+        fiscalYear: lastYear,
+        pdfStoragePath: "invoices/draft.pdf",
+        pdfGeneratedAt: new Date(),
+      },
+    });
+    return { id, invoiceNumber };
+  };
+  const stored = (id: string) =>
+    prisma.organizationInvoice.findUniqueOrThrow({
+      where: { id },
+      select: { invoiceNumber: true, fiscalYear: true, pdfStoragePath: true },
+    });
+  const practice = await oldDraft();
+  await issueDraft(org, practice.id);
+  expect(await stored(practice.id)).toEqual({
+    invoiceNumber: practice.invoiceNumber,
+    fiscalYear: lastYear,
+    pdfStoragePath: "invoices/draft.pdf",
+  });
+
+  const late = await oldDraft();
+  await goLiveNow();
+  const { invoiceNumber } = await issueDraft(org, late.id);
+  expect(invoiceNumber).toMatch(new RegExp(`-${lastYear + 1}-0001$`));
+  expect(await stored(late.id)).toEqual({
+    invoiceNumber,
+    fiscalYear: lastYear + 1,
+    pdfStoragePath: null,
+  });
+  const audit = await prisma.orgAuditLog.findFirstOrThrow({
+    where: {
+      organizationId: org.orgId,
+      details: { path: ["invoiceId"], equals: late.id },
+      action: "INVOICE_ISSUED",
+    },
+  });
+  expect(audit.description).toContain(late.invoiceNumber);
+  expect(audit.description).toContain(invoiceNumber);
 });
 
 it("a draft of real bookings keeps its real number and can be issued", async () => {

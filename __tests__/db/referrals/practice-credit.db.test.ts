@@ -286,6 +286,7 @@ it("the total and the year's and week's caps lose the whole reward, though part 
       refundId: `rfnd_${randomUUID()}`,
       amountPaise: 100_000,
       status: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
       metadata: { initiatedByUserId: null },
     },
     select: { id: true },
