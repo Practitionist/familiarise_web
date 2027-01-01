@@ -472,8 +472,14 @@ vi.mock("../../lib/observability/standing-finding", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { InvalidDateParamError } from "../../lib/cron/date-param";
-import { runReconcileGatewaySettlements } from "../../jobs/reconcile/reconcile-gateway-settlements";
+import {
+  InvalidDateParamError,
+  InvalidResumeParamError,
+} from "../../lib/cron/date-param";
+import {
+  runReconcileGatewaySettlements,
+  type ManualResume,
+} from "../../jobs/reconcile/reconcile-gateway-settlements";
 
 type RunResult = Awaited<ReturnType<typeof runReconcileGatewaySettlements>>;
 /** The continuation record a run leaves as its checkpoint. */
@@ -490,6 +496,7 @@ const continuation = (result: RunResult) =>
       foreign: string[];
     };
     failedDays: string[];
+    failedSkips: Array<{ key: string; skip: number }>;
     reread: Array<{ key: string; skip: number }>;
   };
 /** A checkpoint that says every day up to `read` was read in full. */
@@ -1814,8 +1821,8 @@ describe("bounded work resumes from the job's one continuation record", () => {
 describe("a bound that stops a run is never silent", () => {
   // 2026-10-20 08:00 IST.
   const now = new Date("2026-10-20T02:30:00Z");
-  const manual = (date: string) =>
-    runReconcileGatewaySettlements(Date.now(), now, { date });
+  const manual = (date: string, from?: ManualResume) =>
+    runReconcileGatewaySettlements(Date.now(), now, { date, from });
 
   it("a manual run of a day past the page bound answers incomplete with the date and the rows reached", async () => {
     mockPagesByDay.set(
@@ -1857,6 +1864,21 @@ describe("a bound that stops a run is never silent", () => {
         ),
       }),
     );
+    expect(result.resume).toEqual({ skip: 20_000 });
+
+    // The day's last page is short; the run given `resume` reads only it, then posts the settlement.
+    mockPagesByDay.get("2026-10-5")!.push([]);
+    mockReportCalls.length = 0;
+    const resumed = await manual("2026-10-05", result.resume);
+
+    expect(mockReportCalls).toEqual([{ day: "2026-10-5", skip: 20_000 }]);
+    expect(resumed).toMatchObject({
+      settlementsPosted: 1,
+      done: true,
+      stoppedShort: [],
+    });
+    expect(resumed.resume).toBeUndefined();
+    expect(mockJournals.get("settlement:setl_big")).toBe(20_000);
   });
 
   it("a manual run that spends its settlement reads answers incomplete with the last settlement examined", async () => {
@@ -1892,6 +1914,29 @@ describe("a bound that stops a run is never silent", () => {
         ids: ["settlement-reads:2026-10-05"],
       }),
     );
+    expect(result.resume).toEqual({ after: "setl_m49" });
+
+    // Going on after a settlement reads no report: the last ten settlements are examined.
+    mockReportCalls.length = 0;
+    const resumed = await manual("2026-10-05", result.resume);
+
+    expect(mockReportCalls).toEqual([]);
+    expect(resumed).toMatchObject({
+      settlementsHeld: 10,
+      done: true,
+      stoppedShort: [],
+    });
+  });
+
+  it("a resume is refused without a date, and a run with no resume starts the date over", async () => {
+    await expect(
+      runReconcileGatewaySettlements(Date.now(), now, {
+        from: { after: "" },
+      }),
+    ).rejects.toBeInstanceOf(InvalidResumeParamError);
+    mockPagesByDay.set("2026-10-5", [[]]);
+    await manual("2026-10-05");
+    expect(mockReportCalls).toEqual([{ day: "2026-10-5", skip: 0 }]);
   });
 });
 
@@ -1955,6 +2000,42 @@ describe("a date whose report cannot be read does not stop the run", () => {
     });
     expect(mockJournals.get("settlement:setl_2026-10-12")).toBe(1_000);
     expect(continuation(third).failedDays).toEqual([]);
+  });
+
+  it("a failed date longer than one run can read is retried from the page its last retry reached, and leaves the list at its end", async () => {
+    mockCheckpoint.value = readThrough("2026-10-09");
+    mockFailingDays.add("2026-10-12");
+    mockPagesByDay.set("2026-10-12", [
+      ...Array.from({ length: 20 }, (_, page) =>
+        Array.from({ length: 1000 }, (_, i) => ({
+          entity_id: `trf_f_${page}_${i}`,
+          type: "transfer",
+          amount: 1,
+        })),
+      ),
+      [line("trf_f_tail", "2026-10-12")],
+    ]);
+
+    const first = await run();
+    expect(continuation(first).failedDays).toEqual(["2026-10-12"]);
+
+    carryOn(first);
+    mockFailingDays.clear();
+    const second = await run();
+    expect(mockReportCalls[0]).toEqual({ day: "2026-10-12", skip: 0 });
+    expect(continuation(second)).toMatchObject({
+      failedDays: ["2026-10-12"],
+      failedSkips: [{ key: "2026-10-12", skip: 20_000 }],
+    });
+
+    carryOn(second);
+    const third = await run();
+    expect(mockReportCalls[0]).toEqual({ day: "2026-10-12", skip: 20_000 });
+    expect(mockLines.some((l) => l.entityId === "trf_f_tail")).toBe(true);
+    expect(continuation(third)).toMatchObject({
+      failedDays: [],
+      failedSkips: [],
+    });
   });
 
   it("a second failing date in one run stops the walk there, and the later passes still run", async () => {

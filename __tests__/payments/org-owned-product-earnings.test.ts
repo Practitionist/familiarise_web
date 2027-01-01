@@ -37,7 +37,6 @@ vi.mock("../../lib/collaborators/revenue-split", () => ({
 }));
 vi.mock("../../lib/api/organizations/rate-card", () => ({
   resolveEffectiveRateCard: vi.fn(),
-  isScopedRateCardResolutionEnabled: () => false,
 }));
 
 type Entry = { accountId: string; direction: string; amountPaise: bigint };
@@ -109,6 +108,7 @@ vi.mock("../../lib/prisma", () => {
     },
     organizationInvoice: { count: vi.fn(async () => 1) },
     orgMembership: { findFirst: vi.fn(async () => null) },
+    bookingUtilization: { findUnique: vi.fn(async () => null) },
     webinarPlan: { findUnique: vi.fn(async () => null) },
     classPlan: { findUnique: vi.fn(async () => null) },
   };
