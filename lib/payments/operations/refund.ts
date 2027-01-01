@@ -2365,6 +2365,41 @@ interface CreditRoom {
   taxPaise: number;
 }
 
+/**
+ * A note's tax split as its invoice split it: CGST floored, SGST the odd paisa,
+ * counted over every note on the invoice so no head is ever credited past the invoice's.
+ */
+async function creditNoteTaxHeads(
+  tx: Tx,
+  invoice: {
+    id: string;
+    igstPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+  },
+  cnTax: number,
+): Promise<{ cnIgst: number; cnCgst: number; cnSgst: number }> {
+  if (invoice.igstPaise > 0) return { cnIgst: cnTax, cnCgst: 0, cnSgst: 0 };
+  if (cnTax <= 0) return { cnIgst: 0, cnCgst: 0, cnSgst: 0 };
+  const credited = await tx.creditNote.aggregate({
+    where: { invoiceId: invoice.id },
+    _sum: { cgstPaise: true, sgstPaise: true },
+  });
+  const cgstRoom = Math.max(
+    0,
+    invoice.cgstPaise - sumPaise(credited._sum.cgstPaise),
+  );
+  const sgstRoom = Math.max(
+    0,
+    invoice.sgstPaise - sumPaise(credited._sum.sgstPaise),
+  );
+  const cnCgst = Math.min(
+    cgstRoom,
+    Math.max(Math.floor(cnTax / 2), cnTax - sgstRoom),
+  );
+  return { cnIgst: 0, cnCgst, cnSgst: cnTax - cnCgst };
+}
+
 /** What is left of `billed` after the notes `where` selects. Aggregations bypass the money extension, hence `sumPaise`. */
 async function roomAfterNotes(
   tx: Tx,
@@ -2665,10 +2700,11 @@ export async function mintRefundCreditNote(
   const cnTax = commercial ? 0 : taxPaise;
   const cnTotal = cnSubtotal + cnTax;
   const unreversedTaxPaise = taxPaise - cnTax;
-  const interState = invoice.igstPaise > 0;
-  const cnIgst = interState ? cnTax : 0;
-  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
-  const cnCgst = interState ? 0 : cnTax - cnSgst;
+  const { cnIgst, cnCgst, cnSgst } = await creditNoteTaxHeads(
+    tx,
+    invoice,
+    cnTax,
+  );
 
   const { creditNoteNumber, fiscalYear } = await generateOrgCreditNoteNumber(
     tx,
@@ -3012,10 +3048,11 @@ export async function mintInvoiceRefundCreditNote(
   const cnTax = commercial ? 0 : taxPaise;
   const cnTotal = cnSubtotal + cnTax;
   const unreversedTaxPaise = taxPaise - cnTax;
-  const interState = invoice.igstPaise > 0;
-  const cnIgst = interState ? cnTax : 0;
-  const cnSgst = interState ? 0 : Math.floor(cnTax / 2);
-  const cnCgst = interState ? 0 : cnTax - cnSgst;
+  const { cnIgst, cnCgst, cnSgst } = await creditNoteTaxHeads(
+    tx,
+    invoice,
+    cnTax,
+  );
 
   const { creditNoteNumber, fiscalYear } = await generateOrgCreditNoteNumber(
     tx,
