@@ -32,7 +32,7 @@ import {
   caseStatus,
   moderationReportStatus,
 } from "@/lib/labels/backoffice-labels";
-import { gatewayLabel } from "@/lib/labels/money-labels";
+import { paymentGatewayLabel } from "@/lib/labels/money-labels";
 import { reportReasonLabel } from "@/lib/labels/report-reasons";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -171,8 +171,7 @@ export function PaymentsPanel({ userId, person }: Readonly<PanelProps>) {
           title={formatCurrencyAmount(p.amountPaise, SETTLEMENT_CURRENCY)}
           detail={
             <>
-              <OperatorTime value={p.createdAt} /> ·{" "}
-              {gatewayLabel(p.paymentGateway)}
+              <OperatorTime value={p.createdAt} /> · {paymentGatewayLabel(p)}
             </>
           }
           meta={<StatusBadge {...paymentStatusBadge(p.paymentStatus)} />}
