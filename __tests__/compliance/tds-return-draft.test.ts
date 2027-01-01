@@ -550,6 +550,58 @@ describe("buildTdsReturnDraft", () => {
     );
   });
 
+  it.each([
+    ["with a payout of its own that quarter", 5_000_000, 6_000_000],
+    ["with nothing else that quarter", 0, 1_000_000],
+  ])(
+    "pay given back after a corrected ruling is a credit again in its own quarter, %s",
+    (_case, paidInQ4, creditedInQ4) => {
+      const payout = (id: string, amountPaise: number) => ({
+        id,
+        amountPaise,
+        tdsCreditPaise: 0,
+        status: "COMPLETED",
+      });
+      const record = (
+        quarter: number,
+        tdsAmountPaise: number,
+        isReversal: boolean,
+        cited: ReturnType<typeof payout>,
+        cumulative: number,
+      ) => ({
+        id: `${quarter}:${tdsAmountPaise}`,
+        quarter,
+        expertProfileId: "c1",
+        organizationId: null,
+        tdsSection: "194O",
+        tdsRateBps: 10,
+        cumulativeAmountCreditedPaise: cumulative,
+        tdsAmountPaise,
+        isReversal,
+        isReportedInForm26Q: false,
+        payout: cited,
+        orgPayout: null,
+      });
+      // Q3: ₹30,000 paid, ₹10,000 of it taken back. Q4: the ruling gives that ₹10,000 back, with its ₹10 of tax.
+      const first = payout("p1", 3_000_000);
+      const yearRecords = [
+        record(3, 3_000, false, first, 83_000_000),
+        record(3, -1_000, true, first, 83_000_000),
+        record(4, 1_000, true, first, 83_000_000),
+        ...(paidInQ4
+          ? [record(4, 5_000, false, payout("p2", paidInQ4), 88_000_000)]
+          : []),
+      ] as unknown as Parameters<typeof quarterCredits>[0];
+
+      expect(quarterCredits(yearRecords, 3)).toEqual(
+        new Map([["EXPERT:c1", 2_000_000]]),
+      );
+      expect(quarterCredits(yearRecords, 4)).toEqual(
+        new Map([["EXPERT:c1", creditedInQ4]]),
+      );
+    },
+  );
+
   it("leaves a filed credit out of a later export of the quarter, linked to a payout or not", () => {
     const record = (
       expertProfileId: string,

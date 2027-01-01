@@ -130,7 +130,7 @@ The reversed TDS is **not journaled** on either rail: `TDS_PAYABLE` moves only o
 
 When staff correct who lost a session, [its pay moves again](../../booking/30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was) and its tax with it (`moveWithheldTax`), always in the **current** quarter, on both rails. An earlier quarter is never touched, filed or not. If the tax was given back in the current quarter already, that quarter's unfiled `isReversal` row is updated; once that row is filed, the correction is refused and nothing changes. **The accountant has still to confirm this.**
 
-- Pay given back to its payee: the tax given back with it is recorded again, up to what had been given back. Example: ₹75 of tax was given back in Q3 with ₹1,125 of pay. In Q4 the ruling changes: ₹75 is recorded in Q4, and the ₹1,125 debt ends.
+- Pay given back to its payee: the tax given back with it is recorded again, up to what had been given back. Example: ₹75 of tax was given back in Q3 with ₹1,125 of pay. In Q4 the ruling changes: ₹75 is recorded in Q4, and the ₹1,125 debt ends. The return draft credits that pay again in Q4 too, as it took it off in Q3 (`lib/compliance/tds-credit.ts`).
 - Pay taken once more: the same tax is given back again.
 - The record is the payout's `isReversal` row of that quarter, so its amount can be above zero and the cap still counts it.
 - A refund that took a share not sent yet had given no tax back, so giving that pay back records none, and staff send it whole. Whether tax is due on it is an open question for the accountant.
