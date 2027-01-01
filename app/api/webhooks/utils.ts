@@ -435,9 +435,7 @@ export async function handleOrgPaymentSuccess(
               // Two equal top-ups can leave one balance; the order tells them apart.
               { dedupeKey: `walletTopUp:${walletEntryOrderId}` },
             ),
-            ...(owners.length > 0 &&
-            typeof prisma.user?.findMany === "function" &&
-            typeof prisma.emailOutbox?.create === "function"
+            ...(owners.length > 0
               ? [
                   sendOrgBillingEmail(
                     {
@@ -1957,22 +1955,17 @@ export async function handleDisputeCreated(
           { tx, entityRef: `dispute:${disputeId}` },
         );
         stagedNotification = notifications?.[0]?.staged ?? null;
-        if (
-          typeof tx.user?.findMany === "function" &&
-          typeof tx.emailOutbox?.create === "function"
-        ) {
-          stagedDisputeEmails = await stageDisputeNoticeEmail(tx, {
-            userId: payment.userId,
-            disputeId,
-            paymentId: payment.id,
-            kind: "OPENED",
-            amountPaise: amount,
-            currency: SETTLEMENT_CURRENCY,
-            reason,
-            respondBy: dueAt ? new Date(dueAt * 1000) : null,
-            dashboardUrl,
-          });
-        }
+        stagedDisputeEmails = await stageDisputeNoticeEmail(tx, {
+          userId: payment.userId,
+          disputeId,
+          paymentId: payment.id,
+          kind: "OPENED",
+          amountPaise: amount,
+          currency: SETTLEMENT_CURRENCY,
+          reason,
+          respondBy: dueAt ? new Date(dueAt * 1000) : null,
+          dashboardUrl,
+        });
       },
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -2958,10 +2951,24 @@ async function stageDisputeUpdatedNotification(
   notification: StagedTrigger | null;
   emails: StagedRecipientEmail[];
 }> {
-  const canStageEmail =
-    typeof tx.user?.findMany === "function" &&
-    typeof tx.emailOutbox?.create === "function";
   const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
+  // The payer's email on this dispute, as opened again or as resolved.
+  const disputeEmail = (
+    userId: string,
+    notice:
+      | { kind: "OPENED"; respondBy: Date | null }
+      | { kind: "RESOLVED"; outcome: string | undefined },
+  ) =>
+    stageDisputeNoticeEmail(tx, {
+      userId,
+      disputeId,
+      paymentId: dispute.paymentId,
+      amountPaise: dispute.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
+      reason: dispute.reason,
+      dashboardUrl,
+      ...notice,
+    });
 
   if (priorStatus === "UNDER_REVIEW" && mappedStatus === "NEEDS_RESPONSE") {
     const disputePayment = await tx.payment.findUnique({
@@ -2984,19 +2991,10 @@ async function stageDisputeUpdatedNotification(
         dedupeKey: `dispute:${disputeId}:reopened:${dispute.updatedAt.getTime()}`,
       },
     );
-    const emails = canStageEmail
-      ? await stageDisputeNoticeEmail(tx, {
-          userId: disputePayment.userId,
-          disputeId,
-          paymentId: dispute.paymentId,
-          kind: "OPENED",
-          amountPaise: dispute.amountPaise,
-          currency: SETTLEMENT_CURRENCY,
-          reason: dispute.reason,
-          respondBy: respondBy ? new Date(respondBy * 1000) : null,
-          dashboardUrl,
-        })
-      : [];
+    const emails = await disputeEmail(disputePayment.userId, {
+      kind: "OPENED",
+      respondBy: respondBy ? new Date(respondBy * 1000) : null,
+    });
     return { notification: notifications?.[0]?.staged ?? null, emails };
   }
 
@@ -3018,19 +3016,10 @@ async function stageDisputeUpdatedNotification(
       },
       { tx, entityRef: `dispute:${disputeId}` },
     );
-    const emails = canStageEmail
-      ? await stageDisputeNoticeEmail(tx, {
-          userId: disputePayment.userId,
-          disputeId,
-          paymentId: dispute.paymentId,
-          kind: "RESOLVED",
-          amountPaise: dispute.amountPaise,
-          currency: SETTLEMENT_CURRENCY,
-          reason: dispute.reason,
-          outcome,
-          dashboardUrl,
-        })
-      : [];
+    const emails = await disputeEmail(disputePayment.userId, {
+      kind: "RESOLVED",
+      outcome,
+    });
     return { notification: notifications?.[0]?.staged ?? null, emails };
   }
 

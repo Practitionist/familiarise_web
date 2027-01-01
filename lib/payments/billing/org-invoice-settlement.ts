@@ -29,6 +29,7 @@ import {
   outstandingPaiseByInvoice,
   readCreditUses,
 } from "@/lib/payments/billing/invoice-balance";
+import { isEndedTestInvoice } from "@/lib/payments/billing/test-documents";
 import type { Tx } from "@/lib/prisma";
 import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
@@ -632,7 +633,7 @@ export async function recordBankTransferReceipt(
   const { organizationId, invoiceId, utr, amountPaise } = args;
   const invoice = await tx.organizationInvoice.findFirst({
     where: { id: invoiceId, organizationId },
-    select: { id: true, status: true, invoiceNumber: true },
+    select: { id: true, status: true, invoiceNumber: true, issuedAt: true },
   });
   if (!invoice) {
     throw new OpsRefusal(
@@ -645,6 +646,12 @@ export async function recordBankTransferReceipt(
     throw new OpsRefusal(
       "INVOICE_ALREADY_PAID",
       "Nothing is left to pay on this invoice.",
+    );
+  }
+  if (isEndedTestInvoice(invoice)) {
+    throw new OpsRefusal(
+      "INVOICE_IS_A_TEST",
+      "This is a test invoice from before we took real payments. Send the transfer back.",
     );
   }
   const duplicate = await tx.organizationInvoiceReceipt.findUnique({

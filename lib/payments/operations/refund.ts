@@ -2629,6 +2629,7 @@ export async function mintRefundCreditNote(
     select: {
       id: true,
       status: true,
+      invoiceNumber: true,
       issuedAt: true,
       purchaseOrderId: true,
       subtotalPaise: true,
@@ -2684,6 +2685,7 @@ export async function mintRefundCreditNote(
     tx,
     org,
     params.now ?? new Date(),
+    invoice,
   );
 
   const cn = await tx.creditNote.create({
@@ -2951,6 +2953,7 @@ export async function mintInvoiceRefundCreditNote(
       id: true,
       organizationId: true,
       status: true,
+      invoiceNumber: true,
       issuedAt: true,
       billingCycleStart: true,
       purchaseOrderId: true,
@@ -3029,6 +3032,7 @@ export async function mintInvoiceRefundCreditNote(
     tx,
     org,
     new Date(),
+    invoice,
   );
 
   const cn = await tx.creditNote.create({

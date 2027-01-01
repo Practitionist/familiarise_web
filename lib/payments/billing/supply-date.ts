@@ -5,6 +5,7 @@
 import type { Prisma } from "@prisma/client";
 
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import { saleKind, saleKindAt, type SaleKind } from "@/lib/payments/go-live";
 import { storedCaptureTime } from "@/lib/payments/webhooks/capture-time";
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -44,6 +45,20 @@ export async function supplyDate(
       })
     : undefined;
   return signedAt ?? sale.capturedAt ?? sale.createdAt;
+}
+
+/**
+ * Whether the sale gets a tax document: only if neither our record nor the gateway's time puts it before the go-live
+ * moment. Only an order from before the moment, recorded after it, can read two ways, so only that one reads the inbox.
+ */
+export async function taxSaleKind(
+  db: Pick<PrismaLike, "webhookEvent">,
+  sale: Sale,
+): Promise<SaleKind> {
+  const recorded = saleKind(sale);
+  return recorded === "REAL" && saleKindAt(sale.createdAt) !== "REAL"
+    ? saleKindAt(await supplyDate(db, sale))
+    : recorded;
 }
 
 /** Whether a refund of this consumer sale is too late to take its GST back, by the date its tax invoice carries. */
