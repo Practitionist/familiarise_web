@@ -547,6 +547,18 @@ export function createRazorpayCheckoutHandlers(
         toast({ title, description, variant: "destructive" });
         return;
       }
+      // Only Razorpay's payment.failed carries a reason; a refusal from our own routes keeps its message.
+      if (!error.reason) {
+        toast({
+          title: "Your payment didn't go through",
+          description:
+            error.description ??
+            error.message ??
+            gatewayFailureMessage(error).description,
+          variant: "destructive",
+        });
+        return;
+      }
       reportUnmappedGatewayFailure(error, "checkout");
       toast({
         title: "Your payment didn't go through",
