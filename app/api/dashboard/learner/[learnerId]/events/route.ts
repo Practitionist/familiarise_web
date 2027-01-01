@@ -8,6 +8,7 @@ import {
   readLearnerEvents,
   LearnerProfileNotFoundError,
 } from "@/lib/data/learner-events-read";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * Personal "all my bookings" widget endpoint. Returns the union of 5
@@ -63,10 +64,12 @@ export async function GET(
     // SSR hydration matches.
     const data = await readLearnerEvents(learnerId, scope);
 
-    return NextResponse.json({
-      data,
-      success: true,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data,
+        success: true,
+      }),
+    );
   } catch (error) {
     if (error instanceof LearnerProfileNotFoundError) {
       return NextResponse.json(

@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth-server";
 import { ownSeatPaymentId } from "@/lib/data/viewer-seats";
 import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { ownOpenOrderHoldsForCheckout } from "@/lib/payments/checkout/own-open-order";
 import { checkoutSchema, type CheckoutInput } from "@/schemas/checkout";
 
@@ -44,6 +45,7 @@ export async function POST(req: NextRequest) {
         ? await ownSeatPaymentId(session.user.id, event)
         : held.paymentId,
       heldCreditsPaise: held.creditsPaise,
+      currency: SETTLEMENT_CURRENCY,
     });
   } catch (error) {
     reportSentryError(error, { subsystem: "checkout", op: "own-open-order" });

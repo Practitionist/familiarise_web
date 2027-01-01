@@ -13,7 +13,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma, { type Tx } from "@/lib/prisma";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -182,28 +185,30 @@ export async function GET(
           until: licenceUsedUntil(new Date(), contract.effectiveTo),
         })
       : null;
-  return NextResponse.json({
-    licenceBill,
-    ...(billing && {
-      invoices: billing[0].map((invoice) => ({
-        ...invoice,
-        settledByCreditNote: credited.get(invoice.id)?.byCreditNote ?? false,
-      })),
-      invoiceCount: billing[1],
+  return NextResponse.json(
+    withAmountCurrency({
+      licenceBill,
+      ...(billing && {
+        invoices: billing[0].map((invoice) => ({
+          ...invoice,
+          settledByCreditNote: credited.get(invoice.id)?.byCreditNote ?? false,
+        })),
+        invoiceCount: billing[1],
+      }),
+      blockers: {
+        livePlaces: await countLivePlaces(prisma, contractId, new Date()),
+        unpaidInvoices: await countUnpaidInvoices(prisma, contractId),
+      },
+      contract: {
+        ...contract,
+        billingAccount: withSettlementCurrency(contract.billingAccount),
+        purchaseOrder:
+          contract.purchaseOrder &&
+          withSettlementCurrency(contract.purchaseOrder),
+        locked,
+      },
     }),
-    blockers: {
-      livePlaces: await countLivePlaces(prisma, contractId, new Date()),
-      unpaidInvoices: await countUnpaidInvoices(prisma, contractId),
-    },
-    contract: {
-      ...contract,
-      billingAccount: withSettlementCurrency(contract.billingAccount),
-      purchaseOrder:
-        contract.purchaseOrder &&
-        withSettlementCurrency(contract.purchaseOrder),
-      locked,
-    },
-  });
+  );
 }
 
 // TODO(#1332 server-actions): kept as a Route Handler + useMutation to match the

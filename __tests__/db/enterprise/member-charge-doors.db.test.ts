@@ -281,6 +281,7 @@ it.each([
     expect(shown).toEqual({
       memberRefundPaise: amountPaise * share,
       memberCancelledPaise: 0,
+      currency: "INR",
     });
     await refundBookingPayment({
       paymentId: c.parentId,
