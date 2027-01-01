@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
@@ -45,7 +46,7 @@ export type CancelActor = {
   orgActor: OrgActor | null;
   /** May cancel at all (a privileged non-party still needs the back-office door). */
   authorized: boolean;
-  /** Named on the booking, holding a seat on it, or a member of its host or funding organisation in any status: refused as 403, not as an unknown id. */
+  /** Tied to the booking (`knowsBooking`): a refusal is a 403, and not the unknown id's 404. */
   knowsBooking: boolean;
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
@@ -68,29 +69,6 @@ function planOf(appointment: CancelActorAppointment): CancelActorPlan {
     appointment.class?.classPlan ??
     null
   );
-}
-
-/** A seat in any status on the booking. */
-async function holdsSeat(userId: string, appointmentId: string) {
-  const seat = await prisma.appointmentParticipant.findFirst({
-    where: { appointmentId, userId },
-    select: { id: true },
-  });
-  return seat !== null;
-}
-
-/** A membership in any status in one of these organisations. */
-async function isMemberOfAny(
-  userId: string,
-  organizationIds: (string | null)[],
-): Promise<boolean> {
-  const ids = organizationIds.filter((id): id is string => id !== null);
-  if (ids.length === 0) return false;
-  const membership = await prisma.orgMembership.findFirst({
-    where: { userId, organizationId: { in: ids } },
-    select: { id: true },
-  });
-  return membership !== null;
 }
 
 /** An active member of the organisation that owns the plan, holding `catalog.manage` there. */
@@ -165,14 +143,7 @@ export async function resolveCancelActor(
     orgActor,
     authorized,
     knowsBooking:
-      authorized ||
-      isBuyer ||
-      (!!user.expertProfileId && hostProfileId === user.expertProfileId) ||
-      (await holdsSeat(user.id, appointment.id)) ||
-      (await isMemberOfAny(user.id, [
-        plan?.organizationId ?? null,
-        appointment.organizationId,
-      ])),
+      authorized || (await knowsBooking(prisma, user.id, appointment.id)),
     isLearner,
     expertUserId,
     learnerUserId,

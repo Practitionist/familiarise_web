@@ -7,6 +7,7 @@ import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 
 import { requireApiAuth } from "@/lib/auth-helpers";
+import prisma from "@/lib/prisma";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import { withIdempotency } from "@/lib/api/idempotency";
 import { reportSentryError } from "@/lib/observability/report";
@@ -17,6 +18,7 @@ import {
 import { idSchema } from "@/schemas/common/id";
 import { BookingRuleError } from "./booking-rule-error";
 import { bookingRuleResponse } from "./booking-rule-response";
+import { knowsBooking } from "./knows-booking";
 import {
   PlanSessionForbiddenError,
   SessionReturnNotFoundError,
@@ -105,7 +107,12 @@ export function planSessionDoor<S extends z.ZodTypeAny>(door: {
           });
           return NextResponse.json(result);
         } catch (error) {
-          const refused = refusalResponse(error);
+          const refused = refusalResponse(
+            error instanceof PlanSessionForbiddenError &&
+              !(await knowsBooking(prisma, session.user.id, appointmentId))
+              ? new SessionReturnNotFoundError()
+              : error,
+          );
           if (refused) return refused;
           reportSentryError(error, {
             subsystem: "bookings",

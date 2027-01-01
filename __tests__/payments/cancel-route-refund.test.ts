@@ -114,6 +114,10 @@ const txStub = await vi.hoisted(async () => {
   };
 });
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -152,7 +156,6 @@ vi.mock("../../lib/prisma", () => ({
     // A group event's seat holders and its plan's accepted collaborators.
     appointmentParticipant: {
       findMany: vi.fn(async () => [{ userId: "attendee-1" }]),
-      findFirst: vi.fn(async () => null),
     },
     collaborator: {
       findMany: vi.fn(async () => [
@@ -165,9 +168,6 @@ vi.mock("../../lib/prisma", () => ({
     // #1166 — what `isOrgAdminOfAppointment` reads.
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
-      // A membership in any status is what tells a refused member from a stranger.
-      findFirst: async (...a: unknown[]) =>
-        (await mockMembershipFindUnique(...a)) ? { id: "mem-any" } : null,
     },
   },
 }));
