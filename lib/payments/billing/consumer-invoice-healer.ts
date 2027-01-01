@@ -1,7 +1,7 @@
 /**
  * Mints the consumer tax invoice for SUCCEEDED payments the capture path left
- * un-invoiced (a crash after commit), within a bounded lookback. While the
- * platform is unregistered it mints nothing.
+ * un-invoiced (a crash after commit), at any age. While the platform is
+ * unregistered it mints nothing.
  */
 
 import { randomInt } from "node:crypto";
@@ -25,9 +25,6 @@ import {
   mintConsumerInvoice,
 } from "@/lib/payments/billing/consumer-invoice";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
-
-/** Payments created before this lookback are not healed automatically. */
-export const CONSUMER_INVOICE_LOOKBACK_DAYS = 90;
 
 /** Leaves the capture path's own post-commit mint time to land first. */
 const CAPTURE_GRACE_MS = 15 * 60 * 1000;
@@ -64,11 +61,7 @@ export async function healConsumerInvoices(opts: {
     async ({ signal }) => {
       const now = opts.now ?? new Date();
       const pastDeadline = untilAborted(startDeadline(opts.startedAt), signal);
-      const ids = await readCohort(
-        now,
-        opts.limit,
-        opts.pivot ?? randomPivot(now),
-      );
+      const ids = await readCohort(now, opts.limit, opts.pivot);
       const failures = createRunFailureReporter("payments");
       const result: HealConsumerInvoicesResult = {
         scanned: ids.length,
@@ -98,16 +91,16 @@ export async function healConsumerInvoices(opts: {
   );
 }
 
-/** A v7 id at a random instant of the lookback window, so the pivot lands among the cohort's ids. */
-function randomPivot(now: Date): string {
-  const windowMs = CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000;
-  return firstIdAt(now.getTime() - randomInt(windowMs));
+/** A v7 id at a random instant between the oldest payment to heal and now, so the pivot lands among the cohort's ids. */
+function randomPivot(oldest: Date, now: Date): string {
+  const spanMs = Math.max(1, now.getTime() - oldest.getTime());
+  return firstIdAt(now.getTime() - randomInt(Math.min(spanMs, 2 ** 48 - 1)));
 }
 
 async function readCohort(
   now: Date,
   limit: number,
-  pivot: string,
+  pivotGiven: string | undefined,
 ): Promise<string[]> {
   const where = {
     ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
@@ -116,13 +109,18 @@ async function readCohort(
     consumerInvoice: null,
     // A refunded supply needs its invoice and credit note together; ops mint those.
     refunds: { none: { status: { in: CREDIT_NOTE_REFUND_STATUSES } } },
-    createdAt: {
-      gte: new Date(
-        now.getTime() - CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000,
-      ),
-    },
     updatedAt: { lt: new Date(now.getTime() - CAPTURE_GRACE_MS) },
   } satisfies Prisma.PaymentWhereInput;
+  let pivot = pivotGiven;
+  if (pivot === undefined) {
+    const oldest = await prisma.payment.findFirst({
+      where,
+      select: { createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (!oldest) return [];
+    pivot = randomPivot(oldest.createdAt, now);
+  }
   const read = (id: { gte: string } | { lt: string }, take: number) =>
     prisma.payment.findMany({
       where: { ...where, id },

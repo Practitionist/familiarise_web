@@ -21,6 +21,8 @@
 
 import type { MsmeStatus } from "@prisma/client";
 
+import { addIstDays } from "@/lib/compliance/ist-period";
+
 /** Section 43B(h): 15 days when no written agreement exists. */
 export const MSME_NO_WRITTEN_AGREEMENT_DAYS = 15;
 
@@ -29,12 +31,6 @@ export const MSME_WRITTEN_AGREEMENT_DAYS = 45;
 
 /** Default payment terms for non-43B counterparties (MEDIUM, NONE). */
 export const DEFAULT_MSME_DEADLINE_DAYS = 60;
-
-function addDays(d: Date, days: number): Date {
-  const out = new Date(d);
-  out.setDate(out.getDate() + days);
-  return out;
-}
 
 /**
  * Compute the deadline by which a payment to this provider must be
@@ -65,11 +61,11 @@ export function computeMsmePaymentDeadline(params: {
     const days = writtenAgreement
       ? MSME_WRITTEN_AGREEMENT_DAYS
       : MSME_NO_WRITTEN_AGREEMENT_DAYS;
-    return addDays(params.invoiceDate, days);
+    return addIstDays(params.invoiceDate, days);
   }
 
   // MEDIUM and NONE — use defaultTermsDays or fall back to 60.
-  return addDays(
+  return addIstDays(
     params.invoiceDate,
     params.defaultTermsDays ?? DEFAULT_MSME_DEADLINE_DAYS,
   );

@@ -205,7 +205,7 @@ See [invoices and dunning](../finance/50-b2b/04-invoices-purchase-orders-and-dun
 | `wallet-low-balance`              | Wallets under their floor, 24-hour cooldown per account                                                       | Notice only                                                                          |
 | `msme-payment-alerts`             | Organisation payouts within 5 days of the deadline                                                            | One email to finance                                                                 |
 | `irp-uploader`                    | Pending e-invoices issued in the last 30 days, oldest first                                                   | `FAILED` after 12 tries; past 30 days it stays `PENDING` and is never selected       |
-| `heal-consumer-invoices`          | Paid payments of the last 90 days with no invoice, 15 minutes after their last update                         | Payments with a credit-note refund are left to people                                |
+| `heal-consumer-invoices`          | Paid payments of any age with no invoice, 15 minutes after their last update                                  | Payments with a credit-note refund are left to people                                |
 | `gst-outward-register-export`     | The monthly window mints missing invoices first; a stamp keeps the first report                               | A rerun or `?period=` rebuilds a month                                               |
 | `tds-return-draft`                | The quarterly window; read-only apart from the uploads                                                        | The filing stamp is set when an admin records it                                     |
 
