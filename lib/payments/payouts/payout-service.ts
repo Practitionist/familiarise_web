@@ -193,9 +193,12 @@ import {
 } from "./payout-failure-class";
 import {
   failedForPracticeMoney,
+  goesToCurrentAccount,
   PRACTICE_PAYOUT_WORDS,
   payoutFailureFirstSentence,
   payoutFailureMessage,
+  payoutReturnedFirstSentence,
+  wentToEarlierAccount,
   type PayoutFailureNoticeKind,
 } from "@/lib/dashboard/payout-failure-words";
 import { lockExpertPayoutDefault } from "./payout-account-change";
@@ -3945,16 +3948,40 @@ async function failureNoticeMessage(
     amountPaise: number;
     expertProfileId: string;
     payoutAccountId: string | null;
+    sentFundAccountId: string | null;
   },
 ): Promise<string> {
   const kind = failureNoticeKind(input.failure, input.attempt);
+  const first = payoutFailureFirstSentence(
+    kind,
+    input.amountPaise,
+    input.failure.code,
+  );
+  if (await wasSentToEarlierAccount(tx, input)) {
+    return goesToCurrentAccount(first);
+  }
   if (
     (kind === "RETRYING" || kind === "RETRIES_EXHAUSTED") &&
     !(await promiseCanBeKept(tx, input))
   ) {
-    return payoutFailureFirstSentence(kind, input.amountPaise);
+    return first;
   }
   return payoutFailureMessage(kind, input.amountPaise, input.failure.code);
+}
+
+/** The expert changed their account after this payout was sent, so its money goes to the one they use now. */
+async function wasSentToEarlierAccount(
+  tx: Tx,
+  sent: { payoutAccountId: string | null; sentFundAccountId: string | null },
+): Promise<boolean> {
+  if (!sent.sentFundAccountId) return false;
+  const account = sent.payoutAccountId
+    ? await tx.payoutAccount.findUnique({
+        where: { id: sent.payoutAccountId },
+        select: { isDefault: true },
+      })
+    : null;
+  return wentToEarlierAccount(sent.sentFundAccountId, account);
 }
 
 /** Payouts are running for the expert, and the payout's account is still their verified default out of any hold. */
@@ -4422,6 +4449,7 @@ export async function handlePayoutWebhook(
               amountPaise: Number(matched.amountPaise),
               expertProfileId: matched.expertProfileId,
               payoutAccountId: matched.payoutAccountId,
+              sentFundAccountId: matched.sentFundAccountId,
             }),
           });
         }
@@ -4463,6 +4491,7 @@ export async function markExpertPayoutReversed(
           tdsFinancialYear: true,
           method: true,
           payoutAccountId: true,
+          sentFundAccountId: true,
           attempt: true,
         } as const;
         let payout = await tx.expertPayout.findFirst({
@@ -4589,6 +4618,7 @@ export async function markExpertPayoutReversed(
             attempt: payout.attempt,
             failure: returnedAfterCompletion,
           });
+          const earlierAccount = await wasSentToEarlierAccount(tx, payout);
           if (returnedAfterCompletion.cls === "BAD_ACCOUNT") {
             stagedNotice = await stageExpertPayoutNotice(tx, {
               expertProfileId: payout.expertProfileId,
@@ -4598,17 +4628,27 @@ export async function markExpertPayoutReversed(
               currency: SETTLEMENT_CURRENCY,
               method: payout.method,
               reason,
-              message: payoutFailureMessage(
-                "BAD_ACCOUNT",
-                Number(payout.amountPaise),
-                returnedAfterCompletion.code,
-              ),
+              message: earlierAccount
+                ? goesToCurrentAccount(
+                    payoutFailureFirstSentence(
+                      "BAD_ACCOUNT",
+                      Number(payout.amountPaise),
+                      returnedAfterCompletion.code,
+                    ),
+                  )
+                : payoutFailureMessage(
+                    "BAD_ACCOUNT",
+                    Number(payout.amountPaise),
+                    returnedAfterCompletion.code,
+                  ),
             });
             return { wasNoOp: false, payoutId: payout.id };
           }
 
           // The account this payout was sent to returned the money: nothing is sent there again until an admin lifts the freeze.
-          const accountPaused = payout.payoutAccountId !== null;
+          // Its pause is no news to an expert who uses another account now: they read where the money goes.
+          const accountPaused =
+            payout.payoutAccountId !== null && !earlierAccount;
           if (payout.payoutAccountId) {
             await tx.payoutAccount.updateMany({
               where: { id: payout.payoutAccountId, payoutsFrozenAt: null },
@@ -4638,6 +4678,13 @@ export async function markExpertPayoutReversed(
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.EXPERT
               : reason,
             accountPaused,
+            ...(earlierAccount
+              ? {
+                  message: goesToCurrentAccount(
+                    payoutReturnedFirstSentence(Number(payout.amountPaise)),
+                  ),
+                }
+              : {}),
           });
 
           console.log(
@@ -4685,6 +4732,7 @@ export async function markExpertPayoutReversed(
               amountPaise: Number(payout.amountPaise),
               expertProfileId: payout.expertProfileId,
               payoutAccountId: payout.payoutAccountId,
+              sentFundAccountId: payout.sentFundAccountId,
             }),
           });
           console.log(
@@ -4777,8 +4825,10 @@ export const PAYOUT_FAILURE_FACTS_SELECT = {
   failureCode: true,
   attempt: true,
   retriedBy: { select: { id: true } },
+  sentFundAccountId: true,
   payoutAccount: {
     select: {
+      accountNumberLast4: true,
       isVerified: true,
       isDefault: true,
       payoutsFrozenAt: true,

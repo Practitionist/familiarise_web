@@ -74,6 +74,8 @@ export async function readOrgPayout(
         processedAt: true,
         failedAt: true,
         failureReason: true,
+        gatewayUtr: true,
+        sentFundAccountId: true,
         orgApprovedBy: true,
         platformApprovalRequiredAt: true,
         platformHeldAt: true,
@@ -82,11 +84,22 @@ export async function readOrgPayout(
     }),
     prisma.organizationPayoutAccount.findUnique({
       where: { organizationId: orgId },
-      select: ACCOUNT,
+      select: { ...ACCOUNT, razorpayFundAccountId: true },
     }),
   ]);
   if (!row) return null;
-  const { _count, failureReason, orgApprovedBy, ...payout } = row;
+  const {
+    _count,
+    failureReason,
+    orgApprovedBy,
+    gatewayUtr,
+    sentFundAccountId,
+    ...payout
+  } = row;
+  // The one account row is edited in place, so the fund account it was sent to tells an earlier one.
+  const earlierAccount =
+    sentFundAccountId !== null &&
+    sentFundAccountId !== account?.razorpayFundAccountId;
 
   const waiting =
     payout.status === "PENDING" && payout.platformApprovalRequiredAt === null;
@@ -159,10 +172,13 @@ export async function readOrgPayout(
       : null,
     approvedBy: approver?.name ?? null,
     bank:
-      account && !accountChanged
+      account && !(sentFundAccountId ? earlierAccount : accountChanged)
         ? { name: account.bankName, last4: account.accountNumberLast4 }
         : null,
     accountChanged,
+    /** It was sent to a bank account the organisation has since replaced. */
+    earlierAccount,
+    utr: payout.status === "COMPLETED" ? gatewayUtr : null,
     failedBecause:
       payout.status === "FAILED" ? failedBecause(failureReason) : null,
     approval,

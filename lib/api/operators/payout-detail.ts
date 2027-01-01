@@ -82,6 +82,7 @@ export async function readPayoutDetail(
           bankRegisteredName: true,
           payoutsAllowedFromAt: true,
           payoutsFrozenAt: true,
+          isDefault: true,
         },
       },
       expertProfile: {
@@ -166,6 +167,7 @@ export async function readPayoutDetail(
       bankName: account.bankName,
       last4: account.accountNumberLast4,
       upiId: account.upiId,
+      isCurrent: account.isDefault,
       changedAt: changedAt === null ? null : new Date(changedAt).toISOString(),
       frozenAt: iso(account.payoutsFrozenAt),
     },

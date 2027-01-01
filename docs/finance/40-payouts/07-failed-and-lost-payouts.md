@@ -53,7 +53,7 @@ flowchart TB
 
 **A return after completion** is never retried, because the money came back. A bad-account reason unverifies the account; any other reason freezes it, and only an administrator lifts that ([what a confirmed answer does](03-expert-payouts.md#what-a-confirmed-answer-does)). For example, a ₹4,000.00 payout returned for `bank_account_closed` reopens the ₹4,000.00, and the next batch pays it once to the account the expert verifies next.
 
-**The organisation rail has no classes.** Every failure is treated alike: the earnings return to `READY` and a new batch with its own approval pays them, and a return after completion suspends the account.
+**The organisation rail has no classes.** Every failure is treated alike: the earnings return to `READY` and a new batch with its own approval pays them, and a return after completion suspends the account. Money from [an earlier account](12-a-payout-sent-to-an-earlier-account.md) goes to the current one.
 
 ### The one retry rule
 

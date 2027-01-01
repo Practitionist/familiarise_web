@@ -71,6 +71,9 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
   const neverArrived = ["CANCELLED", "FAILED", "REVERSED"].includes(
     payout.status,
   );
+  const bank = payout.earlierAccount
+    ? "The bank account you had before"
+    : payout.bank && `${payout.bank.name}, ending ${payout.bank.last4}`;
   return (
     <Panel title={`How we got to ${rupees(payout.amountPaise)}`}>
       <PanelRows>
@@ -106,8 +109,8 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
         <PanelRow
           title={neverArrived ? "Would have reached your bank" : "To your bank"}
           detail={
-            payout.bank && !neverArrived
-              ? `${payout.bank.name}, ending ${payout.bank.last4}`
+            bank && !neverArrived
+              ? `${bank}${payout.utr ? ` · bank reference ${payout.utr}` : ""}`
               : undefined
           }
           status={<Amount paise={payout.amountPaise} />}
@@ -193,8 +196,25 @@ function Standing({
         <strong className="font-semibold">
           {status === "REVERSED" ? "The bank sent this payout back." : because}
         </strong>{" "}
-        The money is safe. Its bookings are Ready again, and join the next
-        payout.
+        {payout.earlierAccount
+          ? "It had gone to the bank account you had before. The money is safe. Its bookings are Ready again, and join the next payout, to your current account."
+          : "The money is safe. Its bookings are Ready again, and join the next payout."}
+      </Note>
+    );
+  }
+  if (
+    payout.earlierAccount &&
+    (status === "PROCESSING" || status === "COMPLETED")
+  ) {
+    return (
+      <Note tone="plain">
+        <strong className="font-semibold">
+          You changed your bank account while this was on its way to the one
+          before.
+        </strong>{" "}
+        {status === "COMPLETED"
+          ? "It counts as paid. If you can’t see it there, give that bank the reference on this page."
+          : "If it lands there, it counts as paid. If the bank sends it back, it joins the next payout, to your current account."}
       </Note>
     );
   }

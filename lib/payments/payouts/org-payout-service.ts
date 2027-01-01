@@ -3188,26 +3188,39 @@ export async function markOrgPayoutReversed(
               id: true,
               organizationId: true,
               orgPayoutAccountId: true,
+              sentFundAccountId: true,
+              organization: {
+                select: {
+                  name: true,
+                  payoutAccount: { select: { razorpayFundAccountId: true } },
+                },
+              },
               gatewayPayoutId: true,
               netPayoutPaise: true,
               amountPaise: true,
               tdsAmountPaise: true,
-              organization: { select: { name: true } },
             },
           });
 
-          // The account this payout was sent to returned the money: it stops being payable until it is verified again.
-          const suspended = payout.orgPayoutAccountId
-            ? await tx.organizationPayoutAccount.updateMany({
-                where: {
-                  id: payout.orgPayoutAccountId,
-                  status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
-                },
-                data: { status: "SUSPENDED" },
-              })
-            : { count: 0 };
-          const noticeReason =
-            suspended.count > 0
+          // The account this payout was sent to returned the money: it stops being payable until it is verified again. The
+          // row is edited in place, so one that now names another account never held this money and stays payable.
+          const earlierAccount =
+            payout.sentFundAccountId !== null &&
+            payout.sentFundAccountId !==
+              payout.organization.payoutAccount?.razorpayFundAccountId;
+          const suspended =
+            payout.orgPayoutAccountId && !earlierAccount
+              ? await tx.organizationPayoutAccount.updateMany({
+                  where: {
+                    id: payout.orgPayoutAccountId,
+                    status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
+                  },
+                  data: { status: "SUSPENDED" },
+                })
+              : { count: 0 };
+          const noticeReason = earlierAccount
+            ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG_EARLIER
+            : suspended.count > 0
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG
               : reason.slice(0, 200);
 

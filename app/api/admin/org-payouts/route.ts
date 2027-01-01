@@ -69,7 +69,11 @@ export async function GET(req: NextRequest) {
               name: true,
               slug: true,
               payoutAccount: {
-                select: { payoutsAllowedFromAt: true, payoutsFrozenAt: true },
+                select: {
+                  payoutsAllowedFromAt: true,
+                  payoutsFrozenAt: true,
+                  razorpayFundAccountId: true,
+                },
               },
             },
           },
@@ -91,6 +95,8 @@ export async function GET(req: NextRequest) {
           needsReconciliationAt: true,
           sendStartedAt: true,
           gatewayStatus: true,
+          gatewayUtr: true,
+          sentFundAccountId: true,
         },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
         take: query.limit,
@@ -140,8 +146,13 @@ export async function GET(req: NextRequest) {
           ),
       ),
     );
-    const payouts = rows.map((r) => ({
+    const payouts = rows.map(({ sentFundAccountId, ...r }) => ({
       ...withSettlementCurrency(r),
+      // The one account row is edited in place, so the fund account it was sent to tells an earlier one.
+      earlierAccount:
+        sentFundAccountId !== null &&
+        sentFundAccountId !==
+          r.organization.payoutAccount?.razorpayFundAccountId,
       organization: { name: r.organization.name, slug: r.organization.slug },
       platformReview: review.get(r.id) ?? null,
       createdByUser: person(r.createdBy),

@@ -257,6 +257,10 @@ vi.mock("../../lib/payments/payouts/person-answer-gate", () => ({
   awaitsPersonsAnswer: async () => false,
   lockEarningsForSend: async () => undefined,
 }));
+/** The hold plan is proved on real rows (db/booking/payout-queue-head); here each claim's own gate decides. */
+vi.mock("../../lib/payments/payouts/held-payouts", () => ({
+  moneyHeldPayouts: async () => new Map(),
+}));
 vi.mock("../../lib/payments/payouts/payout-controls", async () =>
   (
     await vi.importActual<typeof import("../fixtures/payout-locks-open")>(

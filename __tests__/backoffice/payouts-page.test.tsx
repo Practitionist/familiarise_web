@@ -52,6 +52,8 @@ const VERSION = "a".repeat(64);
 const place = {
   status: "PENDING",
   gatewayStatus: null,
+  gatewayUtr: null,
+  earlierAccount: false,
   sendStartedAt: null,
   needsReconciliationAt: null,
 };
@@ -259,6 +261,7 @@ const detail = (over: object = {}) => ({
     bankName: "HDFC Bank",
     last4: "4417",
     upiId: null,
+    isCurrent: true,
     changedAt: null,
     frozenAt: null,
   },
@@ -398,6 +401,19 @@ describe("one payout", () => {
       });
     },
   );
+
+  it("says a payout in the account they had before is paid and never sent again", async () => {
+    await openPayout({
+      status: "COMPLETED",
+      processedAt: "2026-12-02T04:30:00.000Z",
+      gatewayUtr: "UTR-77",
+      account: { ...detail().account, isCurrent: false },
+    });
+    expect(
+      screen.getByText(/It counts as paid.*never pay it again/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/bank reference UTR-77/)).toBeInTheDocument();
+  });
 
   it("keeps the dialog and reads the payout again when it was decided meanwhile", async () => {
     await openPayout(
