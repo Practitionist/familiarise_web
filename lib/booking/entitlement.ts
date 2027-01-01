@@ -587,18 +587,6 @@ export function planWeekNumber(
   return Math.max(0, planCycleIndex(day0, instant, tz)) + 1;
 }
 
-/** The first instant of the day a plan starts on. */
-export function planFirstDay(
-  sub: Pick<PlanEndShape, "schedulingPeriodStartsAt" | "schedulingTimezone">,
-): Date {
-  const tz = sub.schedulingTimezone;
-  return zoneDayStart(
-    zoneDayOf(toDate(sub.schedulingPeriodStartsAt), tz),
-    0,
-    tz,
-  );
-}
-
 /** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */
 export function planWeekStartsAt(
   input: Pick<

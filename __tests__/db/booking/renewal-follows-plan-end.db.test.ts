@@ -50,6 +50,10 @@ import { allocate } from "../../../lib/booking/allocation";
 import { applyDisputeVerdictToBooking } from "../../../lib/booking/dispute-freeze";
 import { applyPlanNoShowTx } from "../../../lib/booking/plan-no-show";
 import { extendPlanForIncident } from "../../../lib/booking/platform-incidents";
+import {
+  mentorshipEntitlement,
+  soldTermsOf,
+} from "../../../lib/booking/entitlement";
 import { dropSessionToPlan } from "../../../lib/booking/session-drop";
 import { returnSessionToPlan } from "../../../lib/booking/session-return";
 import { resolvePayPage } from "../../../lib/payments/pay-page";
@@ -119,6 +123,7 @@ async function runningPlan() {
     buyer,
     old,
     ofOld,
+    otherOccurrenceId: appointment.occurrences[1].id,
     oldPaymentId: oldPayment.id,
     drop,
     /** The renewal page with the start it shows; each press sends the same body and key. */
@@ -391,19 +396,118 @@ describe("a paid renewal", () => {
     60_000,
   );
 
-  it("keeps its dates once a session has a time", async () => {
-    const run = await paidRenewal();
-    expect(
-      await allocate({
-        eventType: "mentorship",
-        eventId: run.renewalId,
-        mode: "auto",
-      }),
-    ).toMatchObject({ success: true });
-    await run.drop();
-    expect(await run.renewal()).toMatchObject({
+  describe("with its first sessions set", () => {
+    async function placedRenewal() {
+      const run = await paidRenewal();
+      expect(
+        await allocate({
+          eventType: "mentorship",
+          eventId: run.renewalId,
+          mode: "auto",
+        }),
+      ).toMatchObject({ success: true });
+      const sessions = () =>
+        prisma.appointmentOccurrence.findMany({
+          where: { appointment: { mentorshipId: run.renewalId } },
+          orderBy: { startsAt: "asc" },
+          select: { startsAt: true, completionStatus: true },
+        });
+      return { ...run, sessions, placed: await sessions() };
+    }
+    const endsOn = (day: number) => ({
       ...from(20),
+      planEndsAt: new Date(days[day]),
       status: "APPROVED",
+    });
+
+    it("keeps them, and ends a week later for each week the old plan got", async () => {
+      const run = await placedRenewal();
+      expect(run.placed.length).toBeGreaterThan(0);
+      await run.drop();
+      expect(await run.renewal()).toMatchObject(endsOn(55));
+      await dropSessionToPlan({
+        appointmentId: run.ofOld.appointmentId,
+        occurrenceId: run.otherOccurrenceId,
+        actorUserId: run.offer.host.userId,
+        expertProfileId: run.offer.host.expertProfileId,
+        acceptsStrike: false,
+      });
+      expect(await run.renewal()).toMatchObject(endsOn(62));
+      expect(await run.sessions()).toEqual(run.placed);
+
+      // The week added is a plan week like the others: sessions still owed can be set in it.
+      const row = await prisma.mentorship.findUniqueOrThrow({
+        where: { id: run.renewalId },
+        include: {
+          mentorshipPlan: true,
+          appointment: { include: { occurrences: true } },
+        },
+      });
+      const { cycle } = mentorshipEntitlement({
+        ...soldTermsOf(row),
+        occurrences: row.appointment?.occurrences ?? [],
+        schedulingPeriodStartsAt: row.schedulingPeriodStartsAt,
+        schedulingTimezone: row.schedulingTimezone,
+        planEndsAt: row.planEndsAt,
+        now: new Date(days[57]),
+      });
+      expect(cycle).toMatchObject({
+        nextBatch: 5,
+        windowEnd: new Date(days[62]),
+      });
+    }, 60_000);
+
+    it("adds both weeks when two things move the old plan's end at the same moment", async () => {
+      const run = await placedRenewal();
+      await Promise.all([
+        run.drop(),
+        prisma.$transaction((tx) =>
+          extendPlanForIncident(tx, run.old.id, new Date()),
+        ),
+      ]);
+      const old = await prisma.mentorship.findUniqueOrThrow({
+        where: { id: run.old.id },
+      });
+      expect(old.planEndsAt).toEqual(new Date(days[34]));
+      expect(await run.renewal()).toMatchObject(endsOn(62));
+    }, 60_000);
+
+    it("takes its own renewal along: that one starts when this one now ends", async () => {
+      const run = await placedRenewal();
+      const next = payButton(run.buyer, run.offer.planId, run.renewalId, 48);
+      expect((await next()).status).toBe(200);
+      await run.drop();
+      expect(
+        await prisma.mentorship.findFirst({
+          where: { renewedFromMentorshipId: run.renewalId },
+        }),
+      ).toMatchObject(from(55));
+      expect(await next()).toMatchObject(askedAgain(55));
+    }, 60_000);
+  });
+
+  it("moves also when its first day has passed with no session set", async () => {
+    const run = await paidRenewal();
+    const yesterday = new Date(Date.now() - DAY_MS);
+    await prisma.mentorship.update({
+      where: { id: run.old.id },
+      data: { planEndsAt: yesterday },
+    });
+    await prisma.mentorship.update({
+      where: { id: run.renewalId },
+      data: { schedulingPeriodStartsAt: yesterday },
+    });
+    await voidedByTheExpert(run);
+    const now = new Date();
+    await prisma.$transaction((tx) =>
+      applyPlanNoShowTx(tx, {
+        occurrenceId: run.ofOld.occurrenceId,
+        now,
+        prior: "open",
+      }),
+    );
+    expect(await run.renewal()).toMatchObject({
+      schedulingPeriodStartsAt: new Date(now.getTime() + 7 * DAY_MS),
     });
   }, 60_000);
 

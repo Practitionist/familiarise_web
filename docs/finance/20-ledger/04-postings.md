@@ -98,7 +98,7 @@ Their keys and rules are in [gateway clearing and settlement](05-gateway-clearin
 
 - With ₹40,000 of shortfall open, a ₹5,00,000 top-up credits `ORG_RECEIVABLE` 4,000,000 and `WALLET` 46,000,000.
 - An invoice that bills bookings posts nothing at issue, because each booking already debited `ORG_RECEIVABLE` and credited `GST_PAYABLE`. A void that rebills posts nothing either.
-- An invoice refund debits `ORG_RECEIVABLE` for an invoice of bookings, whose own refunds reverse fee and GST. For an issue-journalled invoice it debits `PLATFORM_FEE` and the credit note's `GST_PAYABLE`; past the GST cutoff the note carries no tax. The credit is `WALLET` for a wallet-funded organisation and `GATEWAY_CLEARING` otherwise.
+- An invoice refund debits `ORG_RECEIVABLE` for an invoice of bookings, whose own refunds reverse fee and GST. For an issue-journalled invoice it debits `PLATFORM_FEE` and the credit note's `GST_PAYABLE`; past the GST cutoff the note carries no tax. The credit is always `GATEWAY_CLEARING`, because Razorpay returned the money; a wallet gets nothing, even if the organisation pays from one now.
 - An adjustment moves the cache and the journal together, so it cannot repair a drift, and a key reused for another amount is refused.
 
 ## 6. Overage

@@ -22,6 +22,8 @@ A payment is dated by its capture, or by its creation when it has no capture tim
 
 If that person finds in Razorpay's live dashboard that the money is real, an engineer corrects `capturedAt`, and the next batch pays it.
 
+**An invoice paid by card** follows the same table. Its payment (`OrganizationInvoiceReceipt`) stores only the India day, so `hasPaidAnInvoice` asks for the exact time on the day of the moment alone: an invoice made after the moment, or a stored signed event, proves it. Without either it is practice money, and verifying the sponsor releases the held pay. A bank transfer is always real, because staff saw it arrive.
+
 ## The setting
 
 | Value                                                                                                                             | Payouts                                                                          | GST turnover         |
@@ -52,7 +54,7 @@ If that person finds in Razorpay's live dashboard that the money is real, an eng
 **What is left in a wallet** has one definition, `readWalletReserve` (`lib/payments/wallet-practice-money.ts`). It replays the wallet's journal in order and never goes below zero:
 
 - It starts with the whole balance at the moment, credit we granted included.
-- It grows with the refund of a practice booking or invoice, and with a top-up opened before the moment.
+- It grows with the refund of a practice booking, and with a top-up opened before the moment.
 - It shrinks with an administrator's debit, which takes practice money first. What the debit takes beyond it was real, and counts for nothing later.
 - After a top-up is refunded or lost in a dispute, it is at most what the wallet still holds.
 - A booking or a real top-up does not change it.

@@ -4,6 +4,7 @@
  * recipient's zone. A learner's notice never mentions a strike.
  */
 import type { NoticeCopy, NoticeSide } from "./outcome-notice-copy";
+import type { RenewalShift } from "./renewal-window";
 import { FREE_DROPS, type DropStrike } from "./session-drop-rules";
 
 const RECORD = "your reliability record, which only you and our team see";
@@ -22,28 +23,36 @@ const DROP_REASON: Record<DropStrike, string> = {
   PAST_FREE: `You had already dropped ${FREE_DROPS} sessions of this plan`,
 };
 
+/** What a plan's later end did to its renewal, for one side; null when nothing did. */
+export function renewalLine(
+  side: NoticeSide,
+  shift: RenewalShift | null,
+  when: (at: Date) => string,
+): string | null {
+  if (!shift) return null;
+  const renewal = side === "learner" ? "Your renewal" : "The learner's renewal";
+  return shift.kind === "moved"
+    ? `${renewal} of this plan moves with it and now starts on ${when(shift.startsAt)}.`
+    : `${renewal} of this plan keeps the sessions already set and now ends later, on ${when(shift.endsAt)}.`;
+}
+
 /** The expert dropped one session back to the plan ("I can't make this session"). */
 export function droppedNoticeCopy(
   input: PlanSessionNoticeInput & {
     expertName: string;
     strike: DropStrike | null;
-    /** The plan's later end, in the recipient's zone, when its renewal moved there; null when none did. */
-    renewalStartsWhen: string | null;
+    /** `renewalLine`'s sentence. */
+    renewalLine: string | null;
   },
 ): NoticeCopy {
-  const renewal = (whose: string) =>
-    input.renewalStartsWhen
-      ? [
-          `${whose} renewal of this plan moves with it and now starts on ${input.renewalStartsWhen}.`,
-        ]
-      : [];
+  const renewal = input.renewalLine ? [input.renewalLine] : [];
   if (input.side === "learner") {
     return {
       subject: "Your expert can't make a session",
       lines: [
         `${input.expertName} can't make your ${input.sessionWhen} session of ${input.planTitle}, so it went back to your plan.`,
         "Your plan runs 7 days longer, so the session can still be held.",
-        ...renewal("Your"),
+        ...renewal,
       ],
       actionLabel: ACTION,
     };
@@ -52,7 +61,7 @@ export function droppedNoticeCopy(
     subject: "Session dropped",
     lines: [
       `Your ${input.sessionWhen} session of ${input.planTitle} went back to the learner's plan, and the plan runs 7 days longer.`,
-      ...renewal("The learner's"),
+      ...renewal,
       ...(input.strike
         ? [`${DROP_REASON[input.strike]}, so it is added to ${RECORD}.`]
         : []),
@@ -68,7 +77,7 @@ export function droppedNoticeCopy(
  * refunded by the cancel or plan end that closed the plan; or left it to plan end, less what already went back.
  */
 export type MissedPlan =
-  | { state: "reopened"; newEndWhen: string; renewalMoved: boolean }
+  | { state: "reopened"; newEndWhen: string; renewalLine: string | null }
   | { state: "late-refund" }
   | { state: "late-review" }
   | { state: "rest-refund" }
@@ -117,8 +126,8 @@ function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
   switch (plan.state) {
     case "reopened":
       return side === "learner"
-        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.${plan.renewalMoved ? " Your renewal starts then." : ""}`
-        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.${plan.renewalMoved ? " Its renewal starts then." : ""}`;
+        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
+        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
     case "late-refund":
       return LATE_REFUND[side];
     case "late-review":
@@ -149,6 +158,9 @@ export function missedNoticeCopy(
     lines: [
       `It is confirmed that ${learner ? "the expert" : "you"} didn't join your ${input.sessionWhen} session of ${input.planTitle}.`,
       missedPlanLine(input.side, input.plan),
+      ...(input.plan.state === "reopened" && input.plan.renewalLine
+        ? [input.plan.renewalLine]
+        : []),
       ...(learner ? [] : [`The miss is added to ${RECORD}.`]),
     ],
     actionLabel: ACTION,

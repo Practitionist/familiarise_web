@@ -30,7 +30,7 @@ import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import { goHref } from "@/lib/dashboard/go";
 import { BookingRuleError } from "./booking-rule-error";
 import { mentorshipPlanEnd } from "./entitlement";
-import { moveRenewalToPlanEnd } from "./renewal-window";
+import { followPlanEnd, type RenewalShift } from "./renewal-window";
 import {
   RETURN_BLOCK_COPY,
   RETURN_CAP,
@@ -63,8 +63,8 @@ interface SessionReturnResult {
   occurrenceId: string;
   sessionsReturned: number;
   planEndsAt: string;
-  /** The plan's renewal now starts when it ends. */
-  renewalMoved: boolean;
+  /** What the later end did to the plan's renewal. */
+  renewal: RenewalShift | null;
 }
 
 /** One plan session and its plan, as a release back to the plan (the learner's return, the expert's drop) reads it. */
@@ -329,10 +329,10 @@ export async function returnSessionToPlan(args: {
           if (spent.count === 0) {
             throw refuse("RETURN_CAP_REACHED", RETURN_BLOCK_COPY.CAP_REACHED);
           }
-          const renewalMoved = await moveRenewalToPlanEnd(tx, {
+          const renewal = await followPlanEnd(tx, {
             mentorshipId: sub.id,
-            planEnd: endsAt,
-            now: released.at,
+            from: mentorshipPlanEnd(sub),
+            to: endsAt,
           });
 
           const expert = sub.mentorshipPlan.expertProfile?.user;
@@ -377,7 +377,7 @@ export async function returnSessionToPlan(args: {
               occurrenceId: occ.id,
               sessionsReturned: sub.sessionsReturned + 1,
               planEndsAt: endsAt.toISOString(),
-              renewalMoved,
+              renewal,
             },
             bell,
             emails,
