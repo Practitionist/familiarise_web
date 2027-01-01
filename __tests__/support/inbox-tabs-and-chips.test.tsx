@@ -64,6 +64,7 @@ const ZERO = {
   "sla-at-risk": 0,
   "evidence-overdue": 0,
   appeals: 0,
+  privacy: 0,
   "financial-pending": 0,
 };
 

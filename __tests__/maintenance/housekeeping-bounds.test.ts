@@ -34,6 +34,7 @@ vi.mock("../../lib/prisma", () => {
       sessionAccessLog: delegate(),
       idempotencyRecord: delegate(),
       invitation: delegate(),
+      account: { updateMany: vi.fn(async () => ({ count: 0 })) },
       orgAuditLog: delegate(),
       onboardingDraft: delegate(),
       opsActionLog: delegate(),

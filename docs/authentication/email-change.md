@@ -53,9 +53,12 @@ The notice links to `/auth/email-change/undo`. The person types the old address,
 - the old address is the account's email again, also after a second or third change;
 - later changes, their undo records and any request under way are deleted, while an earlier change can still be undone;
 - every session ends, and the password, connected sign-ins and passkeys are removed, because somebody else may know them;
+- a request to erase the account that was opened since the change is withdrawn, and the restored address is told; one opened before the change stays;
 - both addresses are told, and the person sets a new password with **Forgot password?**
 
 The undo is refused with `EMAIL_TAKEN` when another verified account has the old address by then. Support handles that case.
+
+An erasure that has already started cannot be stopped. The undo still gives the address back, and both its page and the notice say that the account will be erased.
 
 ### Why the notice carries no working link
 

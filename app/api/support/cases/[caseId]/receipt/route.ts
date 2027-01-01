@@ -5,6 +5,8 @@ import { canCorrespondOnCase } from "@/lib/support/case-access";
 import { sessionRole } from "@/lib/auth/session-role";
 import { parseRouteParams } from "@/lib/api/support-http";
 import { CaseIdParams } from "@/schemas/support";
+
+/** The complaint as recorded, as a text file its complainant can keep. */
 export async function GET(
   _req: NextRequest,
   context: { params: Promise<{ caseId: string }> },
@@ -45,17 +47,21 @@ export async function GET(
     }))
   )
     return NextResponse.json({ error: "Not found" }, { status: 404 });
-  return NextResponse.json(
-    {
-      reference: row.referenceNumber,
-      submittedAt: row.messages[0]?.createdAt ?? row.createdAt,
-      subject: row.title,
-      complaint: row.messages[0]?.body ?? row.description,
-    },
+  const submittedAt = row.messages[0]?.createdAt ?? row.createdAt;
+  return new NextResponse(
+    [
+      `Reference: ${row.referenceNumber}`,
+      `Received: ${submittedAt.toISOString()}`,
+      `Subject: ${row.title}`,
+      "",
+      row.messages[0]?.body ?? row.description,
+      "",
+    ].join("\n"),
     {
       headers: {
         "Cache-Control": "private, no-store",
-        "Content-Disposition": `attachment; filename="${row.referenceNumber.replace(/[^A-Za-z0-9-]/g, "_")}.json"`,
+        "Content-Type": "text/plain; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${row.referenceNumber.replace(/[^A-Za-z0-9-]/g, "_")}.txt"`,
       },
     },
   );

@@ -137,7 +137,17 @@ export default async function PricingPage() {
         </ul>
         <p className={`${LEAD} mt-6`}>
           All prices are in Indian rupees (INR). Razorpay processes your
-          payment, and your card details are not stored on our servers.
+          payment, and your card details are not stored on our servers. To reach
+          Razorpay about a payment, use{" "}
+          <a
+            href="https://razorpay.com/support/"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            its support page
+          </a>
+          .
         </p>
       </Section>
       <Trust flush />

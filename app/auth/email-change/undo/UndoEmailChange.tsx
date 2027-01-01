@@ -15,6 +15,8 @@ import { Label } from "@/components/ui/label";
 import {
   EMAIL_CHANGE_UNDO_PATH,
   EMAIL_CHANGE_UNDO_REQUEST_PATH,
+  ERASURE_UNDER_WAY,
+  emailChangeUndoneSchema,
 } from "@/lib/auth/email-change-contract";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
@@ -29,27 +31,29 @@ const KNOW = [
   ["What stays", "Your bookings, messages and payments."],
 ] as const;
 
-/** The refusal's sentence, or null when the door accepted; `retry` when it decided nothing. */
+type Failure = { error: string; retry: boolean };
+
+/** The refusal's sentence, or what the door answered; `retry` when it decided nothing. */
 async function send(
   path: string,
   body: object,
-): Promise<{ error: string; retry: boolean } | null> {
+): Promise<{ failure: Failure } | { failure: null; body: unknown }> {
   try {
     const res = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
-    if (res.ok) return null;
+    const answer: unknown = await res.json().catch(() => null);
+    if (res.ok) return { failure: null, body: answer };
     return {
-      error: errorMessageFromBody(
-        await res.json().catch(() => null),
-        UNREACHABLE.description,
-      ),
-      retry: res.status === 429 || res.status >= 500,
+      failure: {
+        error: errorMessageFromBody(answer, UNREACHABLE.description),
+        retry: res.status === 429 || res.status >= 500,
+      },
     };
   } catch {
-    return { error: UNREACHABLE.description, retry: true };
+    return { failure: { error: UNREACHABLE.description, retry: true } };
   }
 }
 
@@ -64,7 +68,7 @@ function AskForLink() {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const failure = await send(EMAIL_CHANGE_UNDO_REQUEST_PATH, { email });
+    const { failure } = await send(EMAIL_CHANGE_UNDO_REQUEST_PATH, { email });
     if (failure) setError(failure.error);
     else setSentTo(email.trim());
     setBusy(false);
@@ -131,9 +135,14 @@ function UseLink({
   const undo = async () => {
     setBusy(true);
     setError(null);
-    const failure = await send(EMAIL_CHANGE_UNDO_PATH, { token });
+    const sent = await send(EMAIL_CHANGE_UNDO_PATH, { token });
+    const { failure } = sent;
     setBusy(false);
     if (failure) setError(failure.error);
+    else {
+      const done = emailChangeUndoneSchema.safeParse(sent.body);
+      if (done.data?.erasureUnderWay) setError(ERASURE_UNDER_WAY);
+    }
     if (failure?.retry) return;
     window.history.replaceState(null, "", window.location.pathname);
     setState(failure ? "refused" : "done");
@@ -145,6 +154,7 @@ function UseLink({
         title="Your email is back"
         lead="Every device is signed out. Choose a new password to get into your account."
       >
+        {error ? <AuthNotice>{error}</AuthNotice> : null}
         <button
           type="button"
           className={cn(AUTH_PRIMARY, "sm:w-auto")}

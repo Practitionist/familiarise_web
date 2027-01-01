@@ -262,6 +262,9 @@ export const emailChangeUndoLimiter = makeLimiter(
   "rl:email-change-undo",
 );
 
+/** 10 per 15 minutes per IP and door — the signed-out doors behind privacy mail, /api/privacy/* */
+export const privacyLinkLimiter = makeLimiter(10, "15 m", "rl:privacy-link");
+
 /** 600 per minute per IP — /api/mobile/v1*, an abuse backstop at the edge: a mobile carrier shares addresses */
 export const mobileApiIpLimiter = makeLimiter(600, "1 m", "rl:mobile-ip");
 /** 100 per 15 minutes per IP and door — the /api/mobile/v1/auth doors that take a password, code or ID token */
