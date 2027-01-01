@@ -224,11 +224,13 @@ describe("inviting a collaborator", () => {
     );
   });
 
-  it("locks the plan row before any other statement of the transaction", async () => {
+  it("locks the invitee's account, then the plan row, before any other statement of the transaction", async () => {
     await invite();
-    const [sql, ...values] = mockLock.mock.calls[0];
-    expect(sql.join("?")).toContain('"WebinarPlan"');
-    expect(values).toEqual(["plan-1"]);
+    const [[account, ...invitee], [plan, ...planId]] = mockLock.mock.calls;
+    expect(account.join("?")).toContain('"User" u JOIN "ExpertProfile"');
+    expect(invitee).toEqual(["cp-guest"]);
+    expect(plan.join("?")).toContain('"WebinarPlan"');
+    expect(planId).toEqual(["plan-1"]);
     expect(mockLock.mock.invocationCallOrder[0]).toBe(
       Math.min(...statementOrder()),
     );

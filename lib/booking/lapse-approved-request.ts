@@ -12,6 +12,7 @@ import {
 } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
+import { knowsRequest, requestGone } from "@/lib/booking/knows-booking";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import {
   UNPAID_CONSULTATION,
@@ -293,21 +294,19 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
     where: { id },
     select: { ...WITHDRAW_SELECT, consultationPlan: WITHDRAW_PLAN_SELECT },
   });
-  if (!row)
-    throw new Refusal({
-      code: "NOT_FOUND",
-      httpStatus: 404,
-      userMessage: "This request no longer exists.",
-    });
+  if (!row) throw requestGone();
   const plan = row.consultationPlan;
   // On an organisation's plan the named expert owns the request only while its active expert.
   const owns = await isNamedExpertOfPlan(prisma, plan, actor.expertProfileId);
-  if (!owns && !actor.privileged)
+  if (!owns && !actor.privileged) {
+    if (!(await knowsRequest(prisma, actor.userId, "consultation", id)))
+      throw requestGone();
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
       userMessage: "Only the expert who approved this request can withdraw it.",
     });
+  }
   return { row, plan };
 }
 
