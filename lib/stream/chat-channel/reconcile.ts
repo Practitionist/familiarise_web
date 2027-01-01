@@ -38,6 +38,10 @@ import {
   streamHoldsDeletedChannel,
 } from "@/lib/stream/deletion-task";
 import { isSupportStreamUser } from "@/lib/stream/support-user";
+import {
+  hasRoomWithEndedSeat,
+  oweEndedSeatsInOpenRooms,
+} from "@/lib/stream/open-room-seats";
 import { sendSystemMessage } from "@/lib/stream/system-message";
 import { upsertUsersToStream } from "@/actions/stream/chat/user.action";
 import { newId } from "@/lib/ids/new-id";
@@ -88,6 +92,10 @@ export interface ChatReconcileResult {
   channelsPurged: number;
   /** Hard deletes Stream has accepted and not yet finished. */
   purgesPending: number;
+  /** Learners whose seat ended and who were still in an open webinar or class room; each is owed a removal. */
+  roomMembersOwed: number;
+  /** Open rooms whose members could not be read this run. */
+  roomsFailed: number;
   /** Direct chats with an erased side that the ledger does not yet hold read-only, after the run. */
   erasedAwaitingFreeze: number;
   /** Why the run stopped before its limit, when it did. */
@@ -110,6 +118,8 @@ function emptyResult(): ChatReconcileResult {
     channelsUnfrozen: 0,
     channelsPurged: 0,
     purgesPending: 0,
+    roomMembersOwed: 0,
+    roomsFailed: 0,
     erasedAwaitingFreeze: 0,
     errors: [],
   };
@@ -952,6 +962,21 @@ async function runReconcile(
   }
 }
 
+/** The job's look at the open webinar and class rooms, once the chats are done and Stream still answers. */
+async function checkOpenRooms(ctx: RunContext): Promise<void> {
+  if (ctx.result.stopped) return;
+  try {
+    const rooms = await oweEndedSeatsInOpenRooms(ctx);
+    ctx.result.roomMembersOwed = rooms.owed;
+    ctx.result.roomsFailed = rooms.failed;
+  } catch (error) {
+    if (isRateLimitError(error)) ctx.result.stopped = "rate_limited";
+    else if (error instanceof StreamUnavailableError) {
+      ctx.result.stopped = "stream_unavailable";
+    } else throw error;
+  }
+}
+
 /**
  * Direct chats with an erased side whose row is not yet settled `MEMBER_ERASED`:
  * the erasure's own freeze may have landed, but no reconcile has confirmed it.
@@ -1027,15 +1052,18 @@ async function reconcileUnlocked(opts: {
   }
   const rows = await dueRowsQuery(opts.limit ?? DEFAULT_CHAT_CHANNELS_PER_RUN);
   await runReconcile(rows, ctx);
+  await checkOpenRooms(ctx);
   await reportRun(ctx);
-  ctx.result.success = ctx.result.rowsFailed === 0;
+  ctx.result.success =
+    ctx.result.rowsFailed === 0 && ctx.result.roomsFailed === 0;
   return ctx.result;
 }
 
 /**
  * The one chat job: folds dirty marks into `ChatChannel` rows, then reconciles
  * the due rows (dirty first) against Stream — members, roles, read-only state,
- * creation and deletion — settling each only at the revision it read.
+ * creation and deletion — settling each only at the revision it read. Last, it owes
+ * the removal of learners whose seat ended from the open rooms they are still in.
  */
 export function reconcileChatChannels(
   opts: { limit?: number; startedAt?: number } = {},
@@ -1061,7 +1089,9 @@ export async function hasChatChannelWork(
     where: dueChatChannelWhere(now),
     select: { id: true },
   });
-  return due !== null;
+  if (due) return true;
+  if (outOfTime()) return true;
+  return hasRoomWithEndedSeat(db, now);
 }
 
 /**

@@ -2608,7 +2608,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       description:
         "Fold chat dirty marks, then align due Stream channels with the database",
       operatorDescription:
-        "Keeps every chat's members, read-only state and deletion in line with bookings, collaborators and organisations",
+        "Keeps every chat in line with bookings, teams and organisations, and takes learners whose seat ended out of open event rooms",
       category: "Messaging",
       manualRun: "inline",
     },
@@ -2642,12 +2642,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           channelsUnfrozen: r.channelsUnfrozen,
           channelsPurged: r.channelsPurged,
           purgesPending: r.purgesPending,
+          roomMembersOwed: r.roomMembersOwed,
+          roomsFailed: r.roomsFailed,
           stopped: r.stopped ?? null,
         }),
-        status: (r) => (r.rowsFailed > 0 ? 207 : 200),
+        status: (r) => (r.success ? 200 : 207),
         items: (r) => ({
           processed: r.rowsReconciled,
-          errors: r.rowsFailed,
+          errors: r.rowsFailed + r.roomsFailed,
         }),
         failureMessage: "Failed to reconcile chat channels",
       }),

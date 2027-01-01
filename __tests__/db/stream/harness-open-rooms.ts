@@ -54,7 +54,20 @@ export async function openRoomsClient(): Promise<object> {
       call: { ended_at: null, settings: {}, custom: {}, session: null },
     }),
     update: async () => ({}),
-    queryMembers: async () => ({ members: [] }),
+    queryMembers: async ({
+      filter_conditions,
+    }: {
+      filter_conditions: { user_id: string | { $in: string[] } };
+    }) => {
+      const asked = filter_conditions.user_id;
+      const ids = typeof asked === "string" ? [asked] : asked.$in;
+      const { members } = roomOf(id);
+      return {
+        members: ids
+          .filter((userId) => members.has(userId))
+          .map((user_id) => ({ user_id })),
+      };
+    },
     updateUserPermissions: async () => ({}),
     updateCallMembers: async (change: {
       update_members?: { user_id: string }[];
