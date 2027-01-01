@@ -62,6 +62,12 @@ const OPEN_CLAIMS = {
       where: { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } },
       select: { id: true },
     },
+    childPayments: {
+      where: {
+        disputes: { some: { status: { notIn: DISPUTE_INACTIVE_FOR_GATING } } },
+      },
+      select: { id: true },
+    },
   },
 } satisfies Prisma.PaymentDefaultArgs;
 
@@ -92,7 +98,10 @@ async function readEarning(db: EarningsHoldDb, id: string) {
   return {
     side,
     status: row.status,
-    openClaims: row.payment.refunds.length + row.payment.disputes.length,
+    openClaims:
+      row.payment.refunds.length +
+      row.payment.disputes.length +
+      row.payment.childPayments.length,
   };
 }
 

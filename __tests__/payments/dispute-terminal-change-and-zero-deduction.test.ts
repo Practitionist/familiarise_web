@@ -131,7 +131,7 @@ vi.mock("@/lib/payments/payouts/cancel-open-payouts", async () => ({
   ...(await vi.importActual<
     typeof import("@/lib/payments/payouts/cancel-open-payouts")
   >("@/lib/payments/payouts/cancel-open-payouts")),
-  cancelOpenPayoutsForPayment: vi.fn(async () => undefined),
+  cancelOpenPayoutsForPayments: vi.fn(async () => undefined),
 }));
 vi.mock("@/lib/payments/operations/reversal-engine", () => ({
   applyReversal: (...a: unknown[]) => mockApplyReversal(...a),
@@ -208,7 +208,7 @@ import {
 } from "@/app/api/webhooks/utils";
 import { reconcileDisputes } from "@/scripts/disputes/reconcile-disputes";
 import { notifyDisputeCreated, notifyDisputeResolved } from "@/lib/novu";
-import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { cancelOpenPayoutsForPayments } from "@/lib/payments/payouts/cancel-open-payouts";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 
 // ---------------------------------------------------------------------------
@@ -595,7 +595,7 @@ describe("a dispute first seen already decided", () => {
       expect(disputeStatus("disp_sub")).toBe(status.toUpperCase());
       expect(holds.holds).toHaveLength(0);
       expect(shares()).toEqual(Array(4).fill(["PENDING", 0]));
-      expect(cancelOpenPayoutsForPayment).not.toHaveBeenCalled();
+      expect(cancelOpenPayoutsForPayments).not.toHaveBeenCalled();
       expect(journals()).toEqual([]);
       expect(notifyDisputeCreated).not.toHaveBeenCalled();
       expect(notifyDisputeResolved).toHaveBeenCalledTimes(1);
@@ -616,7 +616,7 @@ describe("a dispute first seen already decided", () => {
 
       expect(world.disputes).toHaveLength(1);
       expect(disputeStatus("disp_sub")).toBe(stored);
-      expect(cancelOpenPayoutsForPayment).toHaveBeenCalledTimes(1);
+      expect(cancelOpenPayoutsForPayments).toHaveBeenCalledTimes(1);
       expect(shares()).toEqual(Array(4).fill(["REFUNDED", 120_000]));
       expect(holds.holds).toHaveLength(4);
       expect(holds.holds.every((h) => h.releasedAt !== null)).toBe(true);
@@ -662,7 +662,7 @@ describe("a dispute first seen already decided", () => {
       expect(world.disputes).toHaveLength(0);
       expect(holds.holds).toHaveLength(0);
       expect(shares()).toEqual(Array(4).fill(["PENDING", 0]));
-      expect(cancelOpenPayoutsForPayment).not.toHaveBeenCalled();
+      expect(cancelOpenPayoutsForPayments).not.toHaveBeenCalled();
       expect(journals()).toEqual([]);
       expect(notifyDisputeResolved).not.toHaveBeenCalled();
       expect(errorEvents().map((e) => e.message)).toEqual([

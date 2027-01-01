@@ -45,6 +45,8 @@ export const refundMetadataSchema = z
     /** Who asked for the refund; null is the expert, ops or a sweep. */
     initiatedByUserId: z.string().nullable(),
     source: z.string(),
+    /** How many sessions an ops credit return gave back. */
+    sessions: z.number().int().positive(),
     /** The reservation row id the gateway refund carries in its notes. */
     reservationId: z.string(),
     /** The `receipt` its gateway request carries, so a resend is the same request. */
