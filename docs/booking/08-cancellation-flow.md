@@ -54,7 +54,7 @@ flowchart TD
     J --> K{Appointment found?}
     K -->|No| L[404 Appointment not found]
     K -->|Yes| AUTH{"Participant, privileged,\nor org admin of the funder?"}
-    AUTH -->|No| KNOWS{"Named on it, holds a seat,\nor a member of its organisations?"}
+    AUTH -->|No| KNOWS{"Tied to it?"}
     KNOWS -->|No| L
     KNOWS -->|Yes| AUTH403[403 Not authorized]
     AUTH -->|Yes| DISP{"1:1 booking with an\nactive payment dispute?"}
@@ -245,16 +245,16 @@ A credit-funded booking reports `REFUNDED` with an `amountRefundedPaise` of zero
 
 ### Error Responses
 
-| Status | Cause                                                 | Response Body                                                      | When It Happens                                                                                                                                                                     |
-| ------ | ----------------------------------------------------- | ------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 401    | No session / expired session                          | `{ "error": "Unauthorized" }`                                      | `getSession()` returns null or no user                                                                                                                                              |
-| 400    | Zod validation fails on a valid JSON body             | `{ "error": "Validation failed", "details": [<ZodIssue[]>] }`      | Body is valid JSON but fails schema validation                                                                                                                                      |
-| 403    | Caller is not entitled to cancel                      | `{ "error": "You are not authorized to cancel this appointment" }` | Not a participant, not privileged, not an org admin of the funder, but named on the booking, holding a seat or a member of its organisations; anyone else gets the unknown id's 404 |
-| 404    | Appointment not found, or the caller has no tie to it | `{ "error": "Appointment not found", "code": "NOT_FOUND" }`        | ID does not match any appointment row, or the caller is a stranger to it (the preview answers the same)                                                                             |
-| 409    | Open payment dispute                                  | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                                                                                                                                      |
-| 409    | Booking is no longer cancellable                      | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired                                                                                                          |
-| 423    | Lock held, or out of the request budget               | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s                                                                                                            |
-| 500    | Transaction failure or unexpected error               | `{ "error": "Failed to cancel appointment" }`                      | Database error or other                                                                                                                                                             |
+| Status | Cause                                     | Response Body                                                      | When It Happens                                                            |
+| ------ | ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
+| 401    | No session / expired session              | `{ "error": "Unauthorized" }`                                      | `getSession()` returns null or no user                                     |
+| 400    | Zod validation fails on a valid JSON body | `{ "error": "Validation failed", "details": [<ZodIssue[]>] }`      | Body is valid JSON but fails schema validation                             |
+| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | A refused caller named on the booking, on a seat, or in its organisations  |
+| 404    | Appointment not found                     | `{ "error": "Appointment not found" }`                             | No such row, or a caller with no tie to it (preview too)                   |
+| 409    | Open payment dispute                      | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                             |
+| 409    | Booking is no longer cancellable          | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired |
+| 423    | Lock held, or out of the request budget   | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s   |
+| 500    | Transaction failure or unexpected error   | `{ "error": "Failed to cancel appointment" }`                      | Database error or other                                                    |
 
 The two 409s are told apart by their `code`, not their message, and both are terminal for that request rather than retryable. `DISPUTE_ACTIVE` is checked before the transaction opens, because refunding while a chargeback is contested would pay the customer twice. Nothing is written on either path, so a refused cancellation leaves the booking exactly as it was. The refusal covers a 1:1 booking only. A class or a webinar is one appointment carrying every seat's payment, so one seat's dispute does not stop the host or staff cancelling it (or the host re-timing a webinar): every other seat is refunded as usual and the disputed seat's owed refund is stamped and waits for its dispute ([Chargebacks](../finance/30-refunds-disputes/02-chargebacks.md), section 2).
 
