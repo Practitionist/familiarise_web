@@ -48,6 +48,7 @@ A held time under an instant expert shows as taken with "Notify me", never as a 
 | Window not the plan's length, or too close to the start | 400 `WINDOW_DURATION_MISMATCH`, 409 `REQUEST_TOO_SOON` |
 | Organisation cannot sponsor this member                 | 403, or 409 `SPONSOR_SEAT_ROLE` for a non-learner      |
 | The learner already has 3 requests waiting              | 429 `REQUEST_CAP_REACHED`                              |
+| The learner has a class or webinar seat then            | 409 `SEAT_CLASH_UNCONFIRMED`, until they say yes       |
 | The expert's open cap is full                           | 409 `EXPERT_AT_CAPACITY`                               |
 | Outside the published hours                             | 400 `OUTSIDE_AVAILABILITY`                             |
 | The time or the learner's own calendar is taken         | 409 `SLOT_TAKEN`                                       |

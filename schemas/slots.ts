@@ -13,6 +13,8 @@ export const RequestForApprovalSchema = z
     // against an ACTIVE membership of a canSponsor org in the route. min(1)
     // because "" would skip that check and then be written as the FK.
     organizationId: z.string().min(1).optional(),
+    /** The learner said yes to a request over a class or webinar seat they hold. */
+    acceptSeatClash: z.boolean().optional(),
   })
   .refine(
     (data) =>
