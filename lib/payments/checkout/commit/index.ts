@@ -23,6 +23,7 @@ import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mento
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
   assertWithinInvoiceCreditLimit,
+  readCreditLimitPaise,
   readInvoiceExposurePaise,
 } from "@/lib/payments/checkout/org-funding";
 import { recordCheckoutUtilization } from "@/lib/payments/checkout/commit/org-utilization";
@@ -61,7 +62,6 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     organizationId,
     billingAccountId,
     fundingSource,
-    creditEffectiveLimit,
     isOrgInvoicedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
@@ -109,12 +109,20 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           if (organizationId) await assertNoDisputePause(tx, organizationId);
         }
         // Read before this booking's own accrual joins the set, so of two at once Serializable aborts one, and its
-        // retry sees the other's.
-        const invoiceExposurePaise =
-          isOrgInvoicedPayment &&
-          creditEffectiveLimit !== null &&
-          organizationId
-            ? await readInvoiceExposurePaise(tx, organizationId)
+        // retry sees the other's. A change of the limit waits for this booking, or this booking reads it.
+        const creditLimitPaise =
+          isOrgInvoicedPayment && organizationId
+            ? await readCreditLimitPaise(tx, organizationId)
+            : null;
+        const invoiceCredit =
+          creditLimitPaise !== null && organizationId
+            ? {
+                limitPaise: creditLimitPaise,
+                exposurePaise: await readInvoiceExposurePaise(
+                  tx,
+                  organizationId,
+                ),
+              }
             : null;
 
         let createdAppointment;
@@ -353,11 +361,10 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             classEngagementIds,
           },
         );
-        if (invoiceExposurePaise !== null && creditEffectiveLimit !== null) {
+        if (invoiceCredit) {
           await assertOwnPartFits(tx, payment.id, {
             pricePaise: amount,
-            exposurePaise: invoiceExposurePaise,
-            limitPaise: creditEffectiveLimit,
+            ...invoiceCredit,
           });
         }
         const { actualCreditsApplied, creditsRemainingAfter } =
