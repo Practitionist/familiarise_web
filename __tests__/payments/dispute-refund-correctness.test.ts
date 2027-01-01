@@ -90,6 +90,13 @@ vi.mock("../../lib/email", () => ({
   MONEY_EMAIL_TYPES: { REFUND_PROCESSED: "REFUND_PROCESSED" },
   stageRefundProcessedEmail: vi.fn(async () => []),
 }));
+vi.mock("../../lib/email/senders/money", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-dispute-emails")>(
+      "../fixtures/no-dispute-emails",
+    )
+  ).noDisputeEmails(),
+);
 vi.mock("../../lib/email/send-to-recipients", () => ({
   attemptStaged: vi.fn(),
 }));

@@ -98,13 +98,13 @@ vi.mock("../../lib/novu/org-workflows", () => ({
 vi.mock("../../lib/novu/service", () => ({
   notifyRefundFailed: vi.fn(),
 }));
-// The dispute notice emails are another suite's; here they stage nothing.
-vi.mock("../../lib/email/senders/money", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/email/senders/money")>(
-    "../../lib/email/senders/money",
-  )),
-  stageDisputeNoticeEmail: vi.fn(async () => []),
-}));
+vi.mock("../../lib/email/senders/money", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-dispute-emails")>(
+      "../fixtures/no-dispute-emails",
+    )
+  ).noDisputeEmails(),
+);
 vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));

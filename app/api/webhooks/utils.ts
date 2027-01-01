@@ -2920,6 +2920,23 @@ async function stageDisputeUpdatedNotification(
   emails: StagedRecipientEmail[];
 }> {
   const dashboardUrl = `${getAppUrl()}${goHref("client", "payments")}`;
+  // The payer's email on this dispute, as opened again or as resolved.
+  const disputeEmail = (
+    userId: string,
+    notice:
+      | { kind: "OPENED"; respondBy: Date | null }
+      | { kind: "RESOLVED"; outcome: string | undefined },
+  ) =>
+    stageDisputeNoticeEmail(tx, {
+      userId,
+      disputeId,
+      paymentId: dispute.paymentId,
+      amountPaise: dispute.amountPaise,
+      currency: SETTLEMENT_CURRENCY,
+      reason: dispute.reason,
+      dashboardUrl,
+      ...notice,
+    });
 
   if (priorStatus === "UNDER_REVIEW" && mappedStatus === "NEEDS_RESPONSE") {
     const disputePayment = await tx.payment.findUnique({
@@ -2942,16 +2959,9 @@ async function stageDisputeUpdatedNotification(
         dedupeKey: `dispute:${disputeId}:reopened:${dispute.updatedAt.getTime()}`,
       },
     );
-    const emails = await stageDisputeNoticeEmail(tx, {
-      userId: disputePayment.userId,
-      disputeId,
-      paymentId: dispute.paymentId,
+    const emails = await disputeEmail(disputePayment.userId, {
       kind: "OPENED",
-      amountPaise: dispute.amountPaise,
-      currency: SETTLEMENT_CURRENCY,
-      reason: dispute.reason,
       respondBy: respondBy ? new Date(respondBy * 1000) : null,
-      dashboardUrl,
     });
     return { notification: notifications?.[0]?.staged ?? null, emails };
   }
@@ -2974,16 +2984,9 @@ async function stageDisputeUpdatedNotification(
       },
       { tx, entityRef: `dispute:${disputeId}` },
     );
-    const emails = await stageDisputeNoticeEmail(tx, {
-      userId: disputePayment.userId,
-      disputeId,
-      paymentId: dispute.paymentId,
+    const emails = await disputeEmail(disputePayment.userId, {
       kind: "RESOLVED",
-      amountPaise: dispute.amountPaise,
-      currency: SETTLEMENT_CURRENCY,
-      reason: dispute.reason,
       outcome,
-      dashboardUrl,
     });
     return { notification: notifications?.[0]?.staged ?? null, emails };
   }
