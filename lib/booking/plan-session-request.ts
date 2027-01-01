@@ -84,7 +84,7 @@ export async function postPlanSession(request: {
     error?: string;
     code?: string;
     planEndsAt?: string;
-    renewalMoved?: boolean;
+    renewal?: { kind: "moved" | "extended" } | null;
   };
   if (!res.ok) {
     throw new PlanSessionRequestError(

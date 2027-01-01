@@ -26,7 +26,11 @@ import {
   oweLateNoShowRefundTx,
   type LateNoShowRefund,
 } from "./plan-late-no-show-refund";
-import { missedNoticeCopy, type MissedPlan } from "./plan-session-notice-copy";
+import {
+  missedNoticeCopy,
+  renewalLine,
+  type MissedPlan,
+} from "./plan-session-notice-copy";
 import {
   flushPlanSessionNotices,
   reportPlanSessionFailure,
@@ -40,7 +44,7 @@ import {
   reopenedPlanEnd,
   type PlanNoShowEffect,
 } from "./plan-no-show-rules";
-import { moveRenewalToPlanEnd } from "./renewal-window";
+import { followPlanEnd, type RenewalShift } from "./renewal-window";
 
 /** A declared incident or maintenance window overlaps the session: the miss is not the expert's. */
 export class PlanNoShowDuringOutageError extends Error {
@@ -260,17 +264,17 @@ export async function applyPlanNoShowTx(
     effect === "reopens"
       ? reopenedPlanEnd(mentorshipPlanEnd(sub), args.now)
       : null;
-  let renewalMoved = false;
+  let renewal: RenewalShift | null = null;
   if (newEnd) {
     const { count } = await tx.mentorship.updateMany({
       where: { id: sub.id, status: "APPROVED", planEndsAt: sub.planEndsAt },
       data: { planEndsAt: newEnd },
     });
     if (count === 0) throw new PlanNoShowMovedError(sub.id);
-    renewalMoved = await moveRenewalToPlanEnd(tx, {
+    renewal = await followPlanEnd(tx, {
       mentorshipId: sub.id,
-      planEnd: newEnd,
-      now: args.now,
+      from: mentorshipPlanEnd(sub),
+      to: newEnd,
     });
   }
   const late =
@@ -320,7 +324,11 @@ export async function applyPlanNoShowTx(
         planTitle: plan.title,
         sessionWhen: when(occ.startsAt),
         plan: newEnd
-          ? { state: "reopened", newEndWhen: when(newEnd), renewalMoved }
+          ? {
+              state: "reopened",
+              newEndWhen: when(newEnd),
+              renewalLine: renewalLine(side, renewal, when),
+            }
           : closed,
       }),
   });

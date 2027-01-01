@@ -475,7 +475,7 @@ it("the digest offers the free rebook before the refund date, in the reader's zo
     planEndsAt: null,
     rebookedStartsAt: null,
     rebookable: true,
-    renewalFollows: false,
+    renewal: null,
     oneSession: false,
   };
   expect(incidentRemedyText(item, "Asia/Kolkata")).toMatch(

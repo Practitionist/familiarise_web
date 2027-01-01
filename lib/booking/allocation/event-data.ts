@@ -24,7 +24,6 @@ import { transitionParticipant } from "@/lib/booking/participants";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
-  planFirstDay,
   lastInstantBefore,
   soldSessionMinutes,
   soldSessionsPerWeek,
@@ -201,27 +200,22 @@ export async function followClassSessions(
   });
 }
 
-/**
- * A renewal's start moves later with the plan it renews. The approval has just locked the row, so a start that moved
- * while these times were being chosen is read here.
- */
-async function assertInsidePlanStart(
+/** Refuses an approval whose plan's start moved later, with the plan it renews, after these times were chosen. */
+async function assertPlanStartStands(
   tx: Tx,
   mentorshipId: string,
-  firstSlot: Date,
+  startsAt: Date | undefined,
 ): Promise<void> {
   const plan = await tx.mentorship.findUnique({
     where: { id: mentorshipId },
     select: { schedulingPeriodStartsAt: true, schedulingTimezone: true },
   });
-  if (!plan) return;
-  const firstDay = planFirstDay(plan);
-  if (firstSlot < firstDay) {
-    throw new AllocationConflictError(
-      `This plan now starts on ${formatDateLabel(firstDay, { zone: plan.schedulingTimezone })}. Reload and pick times from then.`,
-      "RESCHEDULE_STATE_CHANGED",
-    );
-  }
+  if (!plan || !startsAt || +plan.schedulingPeriodStartsAt === +startsAt)
+    return;
+  throw new AllocationConflictError(
+    `This plan now starts on ${formatDateLabel(plan.schedulingPeriodStartsAt, { zone: plan.schedulingTimezone })}. Reload and pick times from then.`,
+    "RESCHEDULE_STATE_CHANGED",
+  );
 }
 
 /**
@@ -270,16 +264,21 @@ export async function updateEventStatus(
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
-    case "mentorship": {
+    case "mentorship":
       await assertUnpaidApprovalVerified(tx, "mentorship", eventId);
-      const outcome = await confirmHeldSeats(
+      return confirmHeldSeats(
         tx,
         { mentorshipId: eventId },
         await approveByMoney(
           eventId,
           (args) => transitionMentorshipRequest(tx, args),
-          SETTLED_MENTORSHIP,
+          {
+            ...SETTLED_MENTORSHIP,
+            // The start these times were chosen for.
+            schedulingPeriodStartsAt: config.planStartsAt,
+          },
           async () => {
+            await assertPlanStartStands(tx, eventId, config.planStartsAt);
             const unpaid = await tx.mentorship.count({
               where: {
                 id: eventId,
@@ -297,9 +296,6 @@ export async function updateEventStatus(
           { reason, actorUserId },
         ),
       );
-      await assertInsidePlanStart(tx, eventId, firstSlot);
-      return outcome;
-    }
 
     case "webinar": {
       // Allocation gives an event its sessions; it never publishes one, so a
@@ -588,6 +584,7 @@ export async function fetchEventData(
         sessionDurationInHours: soldSessionMinutes(event) / 60,
         totalSessions: entitlement.total,
         cycleTargetSessions: entitlement.cycle.nextBatch,
+        planStartsAt: event.schedulingPeriodStartsAt,
         schedulingPeriodStartsAt: entitlement.cycle.windowStart,
         schedulingPeriodEndsAt: entitlement.cycle.windowEnd,
         schedulingTimezone: event.schedulingTimezone ?? undefined,
