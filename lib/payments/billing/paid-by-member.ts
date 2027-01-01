@@ -4,9 +4,15 @@
  * (`member-paid-refund.ts`) gives that share back. A payment above ₹0 is never one of these.
  */
 import { goodwillPaise } from "@/lib/booking/plan-advances";
-import type { OverageChargeStatus, Prisma, RefundStatus } from "@prisma/client";
+import type {
+  OverageChargeStatus,
+  Prisma,
+  RefundPurpose,
+  RefundStatus,
+} from "@prisma/client";
 
 import { refundedPartPaise } from "@/lib/payments/billing/overage-base-carve";
+import type { UnpaidCharge } from "@/lib/appointments/payment-display";
 import type { MemberReturn } from "@/lib/payments/billing/plan-payers-read";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
@@ -15,7 +21,11 @@ import {
   RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
 import type { PrismaLike } from "@/lib/prisma";
-import { pricedPaise } from "./member-paid-record";
+import {
+  isGoodwillOwedKey,
+  pricedPaise,
+  recordedOn,
+} from "./member-paid-record";
 
 /** One charge a member pays for a booking, as a share of it is taken. */
 export interface MemberCharge {
@@ -66,14 +76,25 @@ export function memberPartOf(
   return part;
 }
 
+/** A ₹0 refund row of such a booking as every reader of refunds takes it. */
+export type PricedRefund = {
+  id: string;
+  dedupeKey: string | null;
+  status: RefundStatus;
+  purpose: RefundPurpose | null;
+  metadata: Prisma.JsonValue;
+  createdAt: Date;
+  amountPaise: number;
+};
+
 export interface PaidByMember {
   /** The price with GST, all of it the member's to pay, and what of it no refund has given back. */
   pricePaise: number;
   leftPaise: number;
   /** What the member still pays, or paid and did not get back. */
   charges: MemberCharge[];
-  /** The refunds of the booking so far, by row id and by key, in paise of the price. */
-  returned: ReadonlyMap<string, number>;
+  /** Every refund of the booking, with its amount in paise of the price. */
+  refunds: PricedRefund[];
   returnedPaise: number;
 }
 
@@ -83,6 +104,27 @@ export const memberPartOfPrice = (by: PaidByMember, pricePaise: number) =>
     beforePaise: by.leftPaise,
     afterPaise: Math.max(0, by.leftPaise - pricePaise),
   });
+
+/** What giving back `pricePaise` more of its price takes off a charge the member has not paid, and what it leaves. */
+export function unpaidChargeAfter(
+  by: PaidByMember,
+  pricePaise: number,
+): UnpaidCharge {
+  const { cancelledPaise } = memberPartOfPrice(by, pricePaise);
+  const owedPaise = by.charges
+    .filter((charge) => !charge.paid)
+    .reduce((sum, charge) => sum + charge.marginalPaise, 0);
+  return { cancelledPaise, leftToPayPaise: owedPaise - cancelledPaise };
+}
+
+/** A part of a booking's price as the money it sends whoever paid: a member's own money where they paid all of it. */
+export const inPayersMoney = (
+  payment: { paidByMember?: PaidByMember | null },
+  pricePaise: number,
+): number =>
+  payment.paidByMember
+    ? memberPartOfPrice(payment.paidByMember, pricePaise).refundPaise
+    : pricePaise;
 
 /** What a refund of `refundPaise` on a booking's payment is shown as: nothing of it where that payment is ₹0 and the member's part is all of it. */
 export const shownRefundPaise = (
@@ -111,7 +153,11 @@ export type AtSessionPrice<P> = P & { paidByMember?: PaidByMember };
 /** What of a member's own payment can still go back, and the goodwill on it. */
 export const MEMBER_BALANCE_SELECT = {
   disputes: REFUNDABLE_BALANCE_SELECT.disputes,
-  refunds: { select: { amountPaise: true, status: true, purpose: true } },
+  refundOwedKey: true,
+  refundOwedPaise: true,
+  refunds: {
+    select: { amountPaise: true, status: true, purpose: true, dedupeKey: true },
+  },
 } satisfies Prisma.PaymentSelect;
 
 /** The columns {@link memberCharge} reads. */
@@ -124,24 +170,45 @@ export const MEMBER_CHARGE_SELECT = {
     select: {
       id: true,
       amountPaise: true,
-      refundOwedKey: true,
-      refundOwedPaise: true,
       ...MEMBER_BALANCE_SELECT,
     },
   },
 } satisfies Prisma.OverageEventSelect;
 type ChargeRow = Omit<MemberCharge, "paid"> & {
   chargeStatus: OverageChargeStatus;
-  payment:
-    | ({
-        id: string;
-        amountPaise: number;
-        refundOwedKey: string | null;
-        refundOwedPaise: number | null;
-        refunds: Parameters<typeof goodwillPaise>[0];
-      } & Parameters<typeof refundableBalancePaise>[1])
-    | null;
+  payment: ({ id: string } & MemberPaymentRow) | null;
 };
+type MemberPaymentRow = {
+  amountPaise: number;
+  refundOwedKey: string | null;
+  refundOwedPaise: number | null;
+  refunds: readonly ({ dedupeKey: string | null } & Parameters<
+    typeof goodwillPaise
+  >[0][number])[];
+} & Parameters<typeof refundableBalancePaise>[1];
+
+/** What a member's own payment can still give back and the goodwill on it, with the refund it owes and has not sent counted as gone. */
+export function memberBalance(
+  payment: MemberPaymentRow,
+): Pick<MemberMoney, "refundablePaise" | "goodwillPaise"> {
+  const balance = refundableBalancePaise(payment.amountPaise, payment);
+  const key = payment.refundOwedKey;
+  // Once it is sent its row counts, until the marker is cleared too.
+  const isUnsent =
+    key !== null &&
+    !payment.refunds.some(
+      (r) => r.dedupeKey === key && RETURNED_REFUND_STATUSES.has(r.status),
+    );
+  const unsent = isUnsent
+    ? Math.min(balance, Number(payment.refundOwedPaise ?? balance))
+    : 0;
+  return {
+    refundablePaise: balance - unsent,
+    goodwillPaise:
+      goodwillPaise(payment.refunds) +
+      (key && isGoodwillOwedKey(key) ? unsent : 0),
+  };
+}
 
 /** A charge row as a share of it is taken; a refund its payment still owes is not there to give back again. */
 export function memberCharge(row: ChargeRow): MemberCharge {
@@ -150,17 +217,9 @@ export function memberCharge(row: ChargeRow): MemberCharge {
   if (row.chargeStatus !== "CHARGED" || !payment) {
     return { ...amounts, paid: null };
   }
-  const balance = refundableBalancePaise(payment.amountPaise, payment);
-  const owed = payment.refundOwedKey
-    ? Number(payment.refundOwedPaise ?? balance)
-    : 0;
   return {
     ...amounts,
-    paid: {
-      paymentId: payment.id,
-      refundablePaise: Math.max(0, balance - owed),
-      goodwillPaise: goodwillPaise(payment.refunds),
-    },
+    paid: { paymentId: payment.id, ...memberBalance(payment) },
   };
 }
 
@@ -202,36 +261,33 @@ export async function readPaidByMember(
       dedupeKey: true,
       status: true,
       metadata: true,
+      purpose: true,
+      createdAt: true,
     },
+    orderBy: { createdAt: "asc" },
   });
   for (const id of ids) {
     const own = charges.filter((c) => c.bookingUtilization.paymentId === id);
     if (own.length === 0) continue;
     const pricePaise = own.reduce((sum, c) => sum + c.basePaise, 0);
-    const returned = new Map<string, number>();
-    let returnedPaise = 0;
-    for (const r of refunds) {
-      if (r.paymentId !== id || !isReturned(r)) continue;
-      const paise = pricedPaise(r.metadata);
-      returnedPaise += paise;
-      returned.set(r.id, paise);
-      if (r.dedupeKey) returned.set(r.dedupeKey, paise);
-    }
+    const priced = refunds.flatMap(({ paymentId, ...r }) =>
+      paymentId === id ? [{ ...r, amountPaise: pricedPaise(r.metadata) }] : [],
+    );
+    const returnedPaise = priced
+      .filter((r) => RETURNED_REFUND_STATUSES.has(r.status))
+      .reduce((sum, r) => sum + r.amountPaise, 0);
     found.set(id, {
       pricePaise,
       leftPaise: Math.max(0, pricePaise - returnedPaise),
       charges: own
         .filter((c) => c.chargeStatus !== "REVERSED")
         .map(memberCharge),
-      returned,
+      refunds: priced,
       returnedPaise,
     });
   }
   return found;
 }
-
-const isReturned = (r: { status: RefundStatus }) =>
-  RETURNED_REFUND_STATUSES.has(r.status);
 
 /**
  * `payments` as a door that ends their booking sizes them: one its member paid for reads as the price, with its
@@ -266,20 +322,75 @@ const pricedRow = (
   ...(refunds && { refunds: refundsAtPrice(refunds, by) }),
 });
 
-/** Refund rows with their amount in paise of the price. Rows read without their id, key or record carry the sum on the first. */
-export function refundsAtPrice<R extends object>(
-  refunds: readonly R[],
+/** Refund rows with their amount in paise of the price: each by its own record, and rows read without it as the booking's own, whole. */
+const refundsAtPrice = (
+  refunds: readonly object[],
   by: PaidByMember,
-): (R & { amountPaise: number })[] {
-  return refunds.map((row, i) => {
-    let paise = i === 0 ? by.returnedPaise : 0;
-    if ("metadata" in row) paise = pricedPaise(row.metadata);
-    else if ("id" in row) paise = by.returned.get(String(row.id)) ?? 0;
-    else if ("dedupeKey" in row) {
-      paise = by.returned.get(String(row.dedupeKey)) ?? 0;
-    }
-    return { ...row, amountPaise: paise };
+): object[] =>
+  refunds.every((row) => "metadata" in row)
+    ? refunds.map((row) => ({ ...row, amountPaise: pricedPaise(row.metadata) }))
+    : by.refunds;
+
+/** The smallest part of the price whose share is at least `paise` of the member's money, so a figure shown in their money finds its price again. */
+export function priceOfMemberPaise(by: PaidByMember, paise: number): number {
+  // A larger part never gives less back, so half of what is left to search goes at each step.
+  let low = 0;
+  let high = by.leftPaise;
+  while (low < high) {
+    const part = Math.floor((low + high) / 2);
+    if (memberPartOfPrice(by, part).refundPaise < paise) low = part + 1;
+    else high = part;
+  }
+  return paise >= memberPartOfPrice(by, by.leftPaise).refundPaise
+    ? by.leftPaise
+    : low;
+}
+
+/**
+ * A refund row as whoever asked for it is answered: on a booking its member paid whole, the money and the state of what
+ * goes back on their own payment, and what they no longer owe.
+ */
+export async function answeredRefund(
+  db: Pick<PrismaLike, "payment">,
+  row: {
+    paymentId: string;
+    amountPaise: number | bigint;
+    status: RefundStatus;
+    metadata: unknown;
+  },
+): Promise<{
+  amountPaise: number;
+  status: RefundStatus;
+  toMember?: UnpaidCharge;
+}> {
+  const { amountPaise, status, metadata } = row;
+  const record = recordedOn(metadata);
+  if (!record) return { amountPaise: Number(amountPaise), status };
+  const own = await db.payment.findMany({
+    where: { parentPaymentId: row.paymentId, deletedAt: null },
+    relationLoadStrategy: "join",
+    select: {
+      refundOwedKey: true,
+      refunds: { where: { status: "PENDING" }, select: { id: true } },
+      overageEvents: {
+        where: { chargeStatus: "PENDING" },
+        select: { marginalPaise: true },
+      },
+    },
   });
+  const isOnItsWay =
+    record.sentPaise > 0 &&
+    own.some((p) => p.refundOwedKey !== null || p.refunds.length > 0);
+  return {
+    amountPaise: record.sentPaise,
+    status: isOnItsWay ? "PENDING" : status,
+    toMember: {
+      cancelledPaise: record.cancelledPaise ?? 0,
+      leftToPayPaise: own
+        .flatMap((p) => p.overageEvents)
+        .reduce((sum, charge) => sum + charge.marginalPaise, 0),
+    },
+  };
 }
 
 /**

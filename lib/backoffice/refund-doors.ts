@@ -3,8 +3,8 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
-import { sentRefundPaise } from "@/lib/payments/billing/member-paid-record";
 import {
+  answeredRefund,
   asPersonRefunds,
   memberPartOfPrice,
   readPaidByMember,
@@ -263,6 +263,36 @@ async function assertNotPaidByMember(
   );
 }
 
+/** The live seat the payment funds; one that left still takes the retry of its session refund that failed at the bank, which the writer caps. */
+async function seatTakingSession(
+  appointmentId: string,
+  { id: paymentId, userId }: { id: string; userId: string },
+  sessionKey: string,
+) {
+  const seatOf = (live: boolean) =>
+    prisma.appointmentParticipant.findFirst({
+      where: {
+        appointmentId,
+        userId,
+        ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
+        OR: [{ paymentId }, { paymentId: null }],
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        holdStartedAt: true,
+        sessionsSold: true,
+      },
+    });
+  const live = await seatOf(true);
+  if (live) return live;
+  const failedPaise = await failedSessionRefundPaise(prisma, {
+    paymentId,
+    key: sessionKey,
+  });
+  return failedPaise === null ? null : seatOf(false);
+}
+
 /** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
 async function assertSessionOnPayment(
   paymentId: string,
@@ -291,36 +321,11 @@ async function assertSessionOnPayment(
       appointment: { select: { classId: true } },
     },
   });
-  const onBooking =
-    !!payment?.appointmentId &&
-    occurrence?.appointmentId === payment.appointmentId;
-  const seatOf = (live: boolean) =>
-    onBooking && payment?.appointmentId
-      ? prisma.appointmentParticipant.findFirst({
-          where: {
-            appointmentId: payment.appointmentId,
-            userId: payment.userId,
-            ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
-            OR: [{ paymentId }, { paymentId: null }],
-          },
-          select: {
-            id: true,
-            createdAt: true,
-            holdStartedAt: true,
-            sessionsSold: true,
-          },
-        })
+  const seat =
+    payment?.appointmentId &&
+    occurrence?.appointmentId === payment.appointmentId
+      ? await seatTakingSession(payment.appointmentId, payment, sessionKey)
       : null;
-  // A seat that left still takes the retry of its session refund that failed at the bank; the writer caps it.
-  let seat = await seatOf(true);
-  if (
-    !seat &&
-    onBooking &&
-    (await failedSessionRefundPaise(prisma, { paymentId, key: sessionKey })) !==
-      null
-  ) {
-    seat = await seatOf(false);
-  }
   if (payment) await assertNotPaidByMember(payment);
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
@@ -516,11 +521,14 @@ export async function refundUnderKeyOr(
   if (!row || !RETURNED_REFUND_STATUSES.has(row.status)) throw err;
   assertRefundReplayMatches(row, request);
   const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
+  const answer = await answeredRefund(prisma, row);
   return {
     refundId: row.id,
-    amountRefundedPaise: sentRefundPaise(row),
-    rail: fundingRailForIntent(row.payment.paymentIntent),
-    status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    amountRefundedPaise: answer.amountPaise,
+    rail: answer.toMember
+      ? "GATEWAY"
+      : fundingRailForIntent(row.payment.paymentIntent),
+    status: answer.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
     ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
   };
 }

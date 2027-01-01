@@ -303,6 +303,7 @@ describe("exactly once", () => {
     const c = await KINDS.consultation(true);
     const dedupeKey = `ops:${randomUUID()}`;
     const first = await byHand(c, HALF, { dedupeKey });
+    const settled = await stateOf(c);
     const again = await byHand(c, HALF, { dedupeKey });
     expect(again).toMatchObject({
       refundId: first.refundId,
@@ -311,8 +312,8 @@ describe("exactly once", () => {
     await expect(byHand(c, HALF + 1, { dedupeKey })).rejects.toMatchObject({
       code: "IDEMPOTENCY_KEY_REUSED",
     });
-    expect(await stateOf(c)).toEqual(await stateOf(c));
-    expect((await stateOf(c)).memberBack).toBe(HALF);
+    expect(await stateOf(c)).toEqual(settled);
+    expect(settled.memberBack).toBe(HALF);
   });
   it("two runs of one owed refund at the same time make one", async () => {
     const c = await KINDS.consultation(true);

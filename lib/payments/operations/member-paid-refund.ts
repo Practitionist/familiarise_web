@@ -14,13 +14,13 @@ import {
 } from "@/lib/payments/billing/member-charge-return";
 import {
   memberPartOfPrice,
+  priceOfMemberPaise,
   type PaidByMember,
   readPaidByMember,
 } from "@/lib/payments/billing/paid-by-member";
 import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
-import { prorate } from "@/lib/payments/utils/money";
 import { newId } from "@/lib/ids/new-id";
 import prisma, { type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
@@ -31,6 +31,7 @@ import {
   sessionKeyAlreadyReturned,
 } from "@/lib/booking/session-number-refunds";
 import type { HandSettledOwed } from "@/schemas/refund-metadata";
+import { assertWithinClearedCash } from "./cleared-member-cash";
 import { takeSharesPaidByMember } from "./goodwill-cost";
 import {
   findDedupedRefund,
@@ -71,6 +72,8 @@ export interface MemberPaidRefund {
   refundId: string;
   /** The money owed back to the member's card; 0 when they had not paid. */
   memberPaise: number;
+  /** Pending until their own payment's refund got there. */
+  status: "PENDING" | "SUCCEEDED";
   /** The owed refund it settled by hand. */
   settledOwed: HandSettledOwed | null;
   seat: SeatDecision | null;
@@ -91,7 +94,10 @@ export async function refundPaidByMember(
       }),
     );
   } catch (error) {
-    const winner = isDedupeKeyConflict(error) ? await priorRefund(input) : null;
+    // The same key may have given everything back while this one waited for the payment.
+    const isLostRace =
+      isDedupeKeyConflict(error) || error instanceof RefundValidationError;
+    const winner = isLostRace ? await priorRefund(input) : null;
     if (winner) return winner;
     throw error;
   }
@@ -107,6 +113,7 @@ async function priorRefund({
     prior && {
       refundId: prior.refundId,
       memberPaise: prior.amountRefundedPaise,
+      status: prior.status ?? "SUCCEEDED",
       settledOwed: null,
       seat: null,
     }
@@ -150,6 +157,13 @@ async function refundTx(
       "SESSION_ALREADY_REFUNDED",
     );
   }
+  if (!share.money) {
+    await assertWithinClearedCash(
+      tx,
+      input.owedMarker?.key,
+      memberPartOfPrice(by, share.part).refundPaise,
+    );
+  }
   const settledOwed = await claimOwedMarker(tx, paymentId, input, {
     kind: "amount",
     handPaise: share.part,
@@ -176,33 +190,47 @@ async function refundTx(
         },
       }),
       paymentGateway: payment.paymentGateway,
+    },
+    select: { id: true },
+  });
+  const settled =
+    input.purpose === "GOODWILL"
+      ? await oweGoodwill(tx, row.id, input, by)
+      : await settlePaidByMember(tx, { ...input, refundId: row.id, by, share });
+  // What was settled, so a repeat of the request answers the same.
+  await tx.refund.update({
+    where: { id: row.id },
+    data: {
       metadata: {
         initiatedByUserId: input.initiatedByUserId ?? null,
         source: "member-paid",
         seatIntent: seatIntentOf(input),
         memberPaid: {
           pricePaise: share.part,
-          sentPaise:
-            share.money?.paise ?? memberPartOfPrice(by, share.part).refundPaise,
+          sentPaise: settled.paise,
+          ...(settled.cancelledPaise > 0 && {
+            cancelledPaise: settled.cancelledPaise,
+          }),
           ...(share.money && { askedPaise: share.money.paise }),
         },
         ...(settledOwed ? { settledOwed } : {}),
         ...(paysTopUps ? { paysTopUps } : {}),
       } satisfies Prisma.InputJsonObject,
     },
-    select: { id: true },
   });
-  const memberPaise =
-    input.purpose === "GOODWILL"
-      ? await oweGoodwill(tx, row.id, input, by)
-      : await settlePaidByMember(tx, { ...input, refundId: row.id, by, share });
   await clearOwedMarkerSettledBy(tx, paymentId, input.dedupeKey ?? null);
   const seat = await settleRefundSeatTx(tx, row.id, {
     actorUserId: input.initiatedByUserId,
   });
   // Their own payment's refund names the money, not that the booking ended with it.
   if (seat?.bookingOver) await tellBookingOver(tx, row.id, payment.userId);
-  return { refundId: row.id, memberPaise, settledOwed, seat };
+  return {
+    refundId: row.id,
+    memberPaise: settled.paise,
+    status: settled.paise > 0 ? "PENDING" : "SUCCEEDED",
+    settledOwed,
+    seat,
+  };
 }
 
 const tellBookingOver = (tx: Tx, refundId: string, userId: string) =>
@@ -252,7 +280,7 @@ function shareOf(input: MemberPaidRefundInput, by: PaidByMember): PriceShare {
   }
   return {
     // Goodwill is on top of the booking: none of its price goes back.
-    part: isGoodwill ? 0 : prorate(by.leftPaise, amountPaise, of),
+    part: isGoodwill ? 0 : priceOfMemberPaise(by, amountPaise),
     money: { paise: amountPaise, of },
   };
 }
@@ -287,19 +315,25 @@ async function oweGoodwill(
   refundId: string,
   { amountPaise, reason }: MemberPaidRefundInput,
   by: PaidByMember,
-): Promise<number> {
+): Promise<Settled> {
   const paymentId = memberMoney(by)?.paymentId;
-  if (!paymentId || !amountPaise) return 0;
+  if (!paymentId || !amountPaise) return { paise: 0, cancelledPaise: 0 };
   await stampOwedOrHeld(tx, {
     paymentId,
     amountPaise,
     key: goodwillOwedKey(refundId),
     reason,
   });
-  return amountPaise;
+  return { paise: amountPaise, cancelledPaise: 0 };
 }
 
-/** Gives back `share` of the price on every side; answers the money owed to the member. */
+/** The money owed to the member, and what of a charge not paid yet is cancelled. */
+interface Settled {
+  paise: number;
+  cancelledPaise: number;
+}
+
+/** Gives back `share` of the price on every side. */
 async function settlePaidByMember(
   tx: Tx,
   args: MemberPaidRefundInput & {
@@ -307,12 +341,12 @@ async function settlePaidByMember(
     by: PaidByMember;
     share: PriceShare;
   },
-): Promise<number> {
+): Promise<Settled> {
   const { paymentId, refundId, by, share, reason } = args;
   const { pricePaise, leftPaise, returnedPaise } = by;
   const reversedPaise = returnedPaise + share.part;
   const isWhole = share.part === leftPaise;
-  const { paise } = await returnWholeCharges(
+  const { paise, cancelledPaise } = await returnWholeCharges(
     tx,
     paymentId,
     share.money
@@ -348,5 +382,5 @@ async function settlePaidByMember(
     initiatedByUserId: args.initiatedByUserId ?? null,
   });
   await settleInvoicesCreditedFor(tx, paymentId);
-  return paise;
+  return { paise, cancelledPaise };
 }

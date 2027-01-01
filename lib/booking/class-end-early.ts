@@ -4,6 +4,7 @@
  *
  * Money is the whole-class cancel's own sizing under the class-end key. Lock order: event checkout → appointment.
  */
+import { unpaidChargeLine } from "@/lib/appointments/payment-display";
 import { notifyAppointmentCompleted } from "@/lib/novu/service";
 import { stageAppointmentCompletedEmails } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
@@ -325,7 +326,7 @@ export function seatRefundWords(
   paymentIntent: string,
 ): string {
   if (plan?.kind === "owe" && plan.member?.cancelledPaise) {
-    return "You no longer need to pay your extra charge for the sessions that didn't run.";
+    return unpaidChargeLine(plan.member);
   }
   if (plan?.kind === "owe") {
     return refundNoticeText(

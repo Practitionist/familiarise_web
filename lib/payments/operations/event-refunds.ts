@@ -1,3 +1,5 @@
+import type { UnpaidCharge } from "@/lib/appointments/payment-display";
+import { clearedMemberCashEvent } from "./cleared-member-cash";
 import { quoteSeatShares } from "@/lib/payments/billing/member-charge-return";
 import { refundPricePaise } from "@/lib/payments/billing/member-paid-record";
 import {
@@ -6,6 +8,7 @@ import {
   memberPartOfPrice,
   oneAtSessionPrice,
   readPaidByMember,
+  unpaidChargeAfter,
 } from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { reportSentryError } from "@/lib/observability/report";
@@ -163,7 +166,7 @@ export type EventSeatPlan =
       marker: RefundOwedMarker;
       alreadyOwed?: true;
       /** The seat's member pays it whole: what goes back to them, where the marker is of the price. */
-      member?: MemberPart;
+      member?: MemberPart & UnpaidCharge;
     }
   | { kind: "settled"; free?: true }
   | { kind: "escalate"; delivered: number; partlyReturned: boolean }
@@ -400,10 +403,16 @@ async function planEventSeats(
       ...plan,
       ...(refundOwedKey === key && { alreadyOwed: true }),
       ...(paidByMember && {
-        member: memberPartOfPrice(
-          paidByMember,
-          amountPaise ?? paidByMember.leftPaise,
-        ),
+        member: {
+          ...memberPartOfPrice(
+            paidByMember,
+            amountPaise ?? paidByMember.leftPaise,
+          ),
+          ...unpaidChargeAfter(
+            paidByMember,
+            amountPaise ?? paidByMember.leftPaise,
+          ),
+        },
       }),
     });
   }
@@ -580,6 +589,7 @@ export async function stampWholeEventRefundsOwed(
     sizeUnplaced: (seats) => classEndSharesTx(tx, args.eventId, seats),
   });
   assertPlanned?.(plannedCashPaise(plans));
+  await recordClearedMemberCashTx(tx, plans);
   const markers = [...plans.values()].flatMap((plan) =>
     plan.kind === "owe" ? [plan.marker] : [],
   );
@@ -594,6 +604,21 @@ export async function stampWholeEventRefundsOwed(
     }
   }
   return plans;
+}
+
+/** An admin clears the cash of an event's refund, so each seat whose member pays it whole keeps what was planned for them. */
+async function recordClearedMemberCashTx(
+  tx: Tx,
+  plans: ReadonlyMap<string, EventSeatPlan>,
+): Promise<void> {
+  const cleared = [...plans.values()].flatMap((plan) =>
+    plan.kind === "owe" &&
+    plan.member &&
+    plan.marker.key.startsWith(ADMIN_EVENT_REFUND_KEY_PREFIX)
+      ? [clearedMemberCashEvent(plan.marker, plan.member.refundPaise)]
+      : [],
+  );
+  if (cleared.length > 0) await recordSystemEventsTx(tx, cleared);
 }
 
 /**
@@ -1408,13 +1433,14 @@ async function classEndSharesTx(
   })[] = [];
   for (const seat of seats) {
     const { payment, ledger } = seat;
-    const own = refunds.filter((r) => r.paymentId === payment.id);
+    const own = refunds.flatMap((r) =>
+      r.paymentId === payment.id
+        ? [{ ...r, amountPaise: refundPricePaise(r) }]
+        : [],
+    );
     const live = own.filter((r) => LIVE_REFUND_STATUSES.has(r.status));
     const balances = {
-      refunds: own.map((r) => ({
-        amountPaise: refundPricePaise(r),
-        status: r.status,
-      })),
+      refunds: own,
       disputes: payment.disputes,
     };
     const paid = live.reduce(

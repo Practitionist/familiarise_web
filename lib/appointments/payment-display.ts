@@ -9,6 +9,7 @@
  * too, where the member paid their own card and must see the amount.
  */
 
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 export type PaymentFunding = "ORG" | "SELF" | "CREDITS";
@@ -290,6 +291,26 @@ export const goesBackPaise = (
   quote.paidByMember
     ? (quote.memberRefundPaise ?? 0)
     : quote.estimatedRefundPaise;
+
+/** A member's charge for a booking they had not paid yet, once the booking is refunded. */
+export interface UnpaidCharge {
+  cancelledPaise: number;
+  leftToPayPaise: number;
+}
+
+/** What becomes of it, said to the member or of them: nothing is left to pay, or how much less; empty when nothing changed. */
+export function unpaidChargeLine(
+  { cancelledPaise, leftToPayPaise }: UnpaidCharge,
+  payerIs: "you" | "learner" = "you",
+): string {
+  if (cancelledPaise <= 0) return "";
+  const [subject, whose] =
+    payerIs === "you" ? ["You", "your"] : ["They", "their"];
+  const cancelled = formatCurrencyAmount(cancelledPaise, SETTLEMENT_CURRENCY);
+  return leftToPayPaise > 0
+    ? `${cancelled} of ${whose} extra charge is cancelled, and ${formatCurrencyAmount(leftToPayPaise, SETTLEMENT_CURRENCY)} is left to pay.`
+    : `${subject} no longer need to pay ${whose} extra charge of ${cancelled}.`;
+}
 
 const MEMBER_WORDS = {
   you: {

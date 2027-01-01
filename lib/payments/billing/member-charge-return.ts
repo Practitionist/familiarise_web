@@ -4,7 +4,6 @@
  */
 import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
-import { goodwillPaise } from "@/lib/booking/plan-advances";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { warnChargesStillBilled } from "@/lib/payments/billing/overage-accrual-void";
@@ -30,12 +29,12 @@ import {
   stampOwedOrHeld,
   stampRefundOwed,
 } from "@/lib/payments/operations/refund-owed";
-import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { prorate } from "@/lib/payments/utils/money";
 import {
   MEMBER_BALANCE_SELECT,
   MEMBER_CHARGE_SELECT,
+  memberBalance,
   memberCharge,
   type MemberPart,
   memberPartOf,
@@ -137,19 +136,20 @@ export async function returnMemberCharge(
   // One already refunded by hand has nothing left to return.
   if (!paymentId || charge.chargeStatus === "REVERSED") return 0;
   if (charge.chargeStatus === "CHARGED") {
-    const { amountPaise, ...balance } = await tx.payment.findUniqueOrThrow({
-      where: { id: paymentId },
-      select: { amountPaise: true, ...MEMBER_BALANCE_SELECT },
-    });
+    const { refundablePaise, goodwillPaise } = memberBalance(
+      await tx.payment.findUniqueOrThrow({
+        where: { id: paymentId },
+        select: { amountPaise: true, ...MEMBER_BALANCE_SELECT },
+      }),
+    );
     // A refund made by hand counts, unless it is goodwill, so what stays with us is what the sessions still charged cost.
-    const refundablePaise = refundableBalancePaise(amountPaise, balance);
     const paise =
       opts.paise ??
       Math.min(
         removed.marginalPaise,
         refundablePaise,
         refundablePaise +
-          goodwillPaise(balance.refunds) -
+          goodwillPaise -
           (charge.marginalPaise - removed.marginalPaise),
       );
     if (paise <= 0) return 0;
@@ -187,19 +187,19 @@ export async function returnMemberCharge(
 /**
  * Gives back part of what a member pays for a booking they pay whole: `part` of `of` paise of its price, or `paise` of
  * their own money. One paid goes back to their card; one not paid is cancelled, or lower, and they are told. Answers the
- * price that went back and the money owed to them.
+ * price that went back, the money owed to them and what they no longer owe.
  */
 export async function returnWholeCharges(
   tx: Tx,
   parentPaymentId: string,
   share: { part: number; of: number; paise?: number },
-): Promise<{ pricePaise: number; paise: number }> {
+): Promise<{ pricePaise: number; paise: number; cancelledPaise: number }> {
   const charges = await tx.overageEvent.findMany({
     where: ownCharges(parentPaymentId),
     orderBy: { id: "asc" },
     select: splitChargeSelect,
   });
-  const back = { pricePaise: 0, paise: 0 };
+  const back = { pricePaise: 0, paise: 0, cancelledPaise: 0 };
   const shareOf = (paise: number) =>
     refundedPartPaise(paise, {
       beforePaise: share.of,
@@ -215,6 +215,9 @@ export async function returnWholeCharges(
     }
     const removed = await splitCharge(tx, charge, partOf, true);
     back.pricePaise += removed.basePaise;
+    if (charge.chargeStatus !== "CHARGED") {
+      back.cancelledPaise += removed.marginalPaise;
+    }
     back.paise += await returnMemberCharge(
       tx,
       parentPaymentId,
