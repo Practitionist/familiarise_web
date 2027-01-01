@@ -24,6 +24,7 @@
  * IRP upload is handled by the separate `irp-uploader.ts` cron.
  */
 
+import { addIstDays } from "@/lib/compliance/ist-period";
 import prisma from "@/lib/prisma";
 import { istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
@@ -115,8 +116,7 @@ function openTermEnd(
 
 /** Unreminded subscriptions renewing within the window, on a contract still billed. */
 function renewalReminderWhere(now: Date): Prisma.BillingSubscriptionWhereInput {
-  const horizon = new Date(now);
-  horizon.setDate(horizon.getDate() + RENEWAL_REMINDER_WINDOW_DAYS);
+  const horizon = addIstDays(now, RENEWAL_REMINDER_WINDOW_DAYS);
   return {
     renewalReminderSentAt: null,
     nextInvoiceAt: { gt: now, lte: horizon },
