@@ -18,6 +18,7 @@
  * bounded email and is not idempotent, so it never repeats inside its window.
  */
 
+import { addIstDays } from "@/lib/compliance/ist-period";
 import { COMPLIANCE_ALERT_EMAIL, SUPPORT_EMAIL } from "@/lib/company";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
@@ -47,8 +48,7 @@ async function runMsmePaymentAlertsUnlocked(): Promise<{
   emailSent: boolean;
 }> {
   Sentry.logger.info("job:msme-payment-alerts started");
-  const windowEnd = new Date();
-  windowEnd.setDate(windowEnd.getDate() + ALERT_WINDOW_DAYS);
+  const windowEnd = addIstDays(new Date(), ALERT_WINDOW_DAYS);
 
   // Both payout paths carry a 43B(h) deadline: OrganizationPayout (HOST/ORG
   // recipient) and ExpertPayout (SELF recipient, #776). Sweep both and

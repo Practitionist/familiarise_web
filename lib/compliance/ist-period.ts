@@ -37,6 +37,14 @@ export function istDayStart(now: Date = new Date()): Date {
   );
 }
 
+/**
+ * The same IST wall-clock time `days` IST calendar days after `instant`. IST keeps no daylight saving,
+ * so an IST day is always 24 hours, whatever the host's own time zone does.
+ */
+export function addIstDays(instant: Date, days: number): Date {
+  return new Date(instant.getTime() + days * 24 * 60 * 60 * 1000);
+}
+
 /** The exclusive end of the IST calendar month that `monthStart` begins. */
 export function nextMonthStart(monthStart: Date): Date {
   // `monthStart` is an IST midnight, so its own UTC components name the day

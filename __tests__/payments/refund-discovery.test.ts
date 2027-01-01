@@ -437,7 +437,7 @@ describe("a refund the handler defers", () => {
     ]);
   });
 
-  it("reports a refund it never handed over because a hundred deferrals are remembered as not attempted, not as deferred", async () => {
+  it("still hands over a new refund when a hundred deferrals are remembered, and reports it as not held when it defers", async () => {
     noPaymentHeld();
     storedState({
       since: NOW_S - 900,
@@ -449,19 +449,17 @@ describe("a refund the handler defers", () => {
         triedAt: NOW_S - 900,
       })),
     });
+    mockFetchPayment.mockResolvedValue({ id: "pay_cap1", order_id: "order_x" });
     mockList.mockResolvedValue([listed("rfnd_extra")]);
+    mockHandleRefundCreated.mockResolvedValue(deferral());
 
     const run = await discoverGatewayRefunds(never, NOW);
 
-    expect(mockHandleRefundCreated).not.toHaveBeenCalled();
-    expect(run).toMatchObject({ notHeld: 1, unknownPayment: 0 });
-    expect(mockStanding.mock.calls.map(([finding]) => finding)).toEqual([
-      expect.objectContaining({
-        key: "reconcile-pending-refunds:discovery-not-attempted",
-        ids: ["rfnd_extra"],
-        message: expect.stringContaining("were not handed over"),
-      }),
+    // A full memory keeps a turn for an id outside it, so a new refund is never shut out.
+    expect(mockHandleRefundCreated.mock.calls.map((c) => c[0])).toEqual([
+      "rfnd_extra",
     ]);
+    expect(run).toMatchObject({ notHeld: 1 });
   });
 
   it("reports a refund that expires without ever being handed over as never handed over, not as deferred", async () => {
