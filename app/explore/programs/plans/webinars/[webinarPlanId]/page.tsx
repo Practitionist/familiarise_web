@@ -7,7 +7,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { getWebinarPlanDetail } from "@/lib/data/plan-details";
 import { planTeamForViewer } from "@/lib/api/plans/public-team";
 import {
-  viewerSeatAppointmentIds,
+  viewerSeats,
   viewerWaitlistAppointmentIds,
 } from "@/lib/data/viewer-seats";
 import {
@@ -70,13 +70,10 @@ export default async function WebinarDetailsPage({
   const nextSession = chosen?.nextSession;
   const appointmentId = run?.appointment?.id;
   const viewerUserId = session?.user?.id ?? null;
-  const [[seated, waiting], collaborators] = await Promise.all([
-    appointmentId
-      ? Promise.all([
-          viewerSeatAppointmentIds(viewerUserId, [appointmentId]),
-          viewerWaitlistAppointmentIds(viewerUserId, [appointmentId]),
-        ])
-      : [[], []],
+  const runAppointmentIds = appointmentId ? [appointmentId] : [];
+  const [seats, waiting, collaborators] = await Promise.all([
+    viewerSeats(viewerUserId, runAppointmentIds),
+    viewerWaitlistAppointmentIds(viewerUserId, runAppointmentIds),
     planTeamForViewer(
       webinarData.collaborators,
       { planType: "webinar", planId: webinarPlanId },
@@ -92,7 +89,8 @@ export default async function WebinarDetailsPage({
         webinarId={run?.id}
         seatsTaken={run?.appointment?._count.participants ?? 0}
         instanceMaxParticipants={run?.maxParticipants ?? null}
-        isRegistered={seated.length > 0}
+        isRegistered={seats.registered.length > 0}
+        unfinishedSeat={seats.unfinished[0] ?? null}
         isWaiting={waiting.length > 0}
         viewerUserId={viewerUserId}
         reviews={

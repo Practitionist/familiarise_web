@@ -19,10 +19,14 @@ const mockReport = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReport(...args),
 }));
+const mockOwnSeat = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/data/viewer-seats", () => ({
+  ownSeatPaymentId: (...args: unknown[]) => mockOwnSeat(...args),
+}));
 const mockHolds = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {
     return {
-      paymentId: "pay_own",
+      paymentId: "pay_own" as string | null,
       creditsPaise: 20_000,
       discountCodeIds: [],
     };
@@ -66,6 +70,27 @@ it("names the item's own open order and the credit it holds", async () => {
     heldCreditsPaise: 20_000,
   });
 });
+
+it.each([
+  ["WEBINAR", { webinarId: ID }, {}],
+  ["CLASS", { classId: ID }, { classSessionsShown: [1] }],
+] as const)(
+  "names the buyer's own %s seat taken for an organisation the page did not name, holding no credit here",
+  async (appointmentType, event, over) => {
+    mockHolds.mockResolvedValueOnce({
+      paymentId: null,
+      creditsPaise: 0,
+      discountCodeIds: [],
+    });
+    mockOwnSeat.mockResolvedValueOnce("pay_org_seat");
+
+    expect(await (await ask({ appointmentType, ...over })).json()).toEqual({
+      paymentId: "pay_org_seat",
+      heldCreditsPaise: 0,
+    });
+    expect(mockOwnSeat).toHaveBeenCalledWith("buyer", event);
+  },
+);
 
 it.each([
   ["an empty plan", { planId: "" }],

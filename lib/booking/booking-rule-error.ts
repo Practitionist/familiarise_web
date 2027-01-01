@@ -6,6 +6,7 @@ import type {
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 
 /**
  * #1775 / #1780 — the booking-money refusals this train adds. Each is a state
@@ -40,6 +41,10 @@ export type BookingRuleCode =
   | "PLAN_ARCHIVED"
   | "SCHEDULE_CONFLICT"
   | "SEAT_CLASH_UNCONFIRMED"
+  | "ROOM_UNCONFIRMED"
+  | "PLAN_START_MOVED"
+  | "EXPERT_NO_FREE_TIME"
+  | "PLAN_TERMS_CHANGED"
   | "WINDOW_DURATION_MISMATCH"
   | "SEAT_REBUY_UNSUPPORTED"
   | "NOT_ACCEPTING_BOOKINGS"
@@ -107,6 +112,30 @@ export class BookingRuleError extends Error {
   ) {
     super(message);
     this.name = "BookingRuleError";
+  }
+}
+
+/** A plan sale refused until the buyer accepts how many sessions have no open time; it carries the count. */
+export class RoomUnconfirmedError extends BookingRuleError {
+  constructor(
+    readonly room: PlanRoom,
+    message: string,
+  ) {
+    super("ROOM_UNCONFIRMED", message);
+  }
+}
+
+/** A plan sale refused because its first week has no free time; it carries the start the plan gets instead. */
+export class PlanStartMovedError extends BookingRuleError {
+  constructor(
+    readonly nextStartsAt: string,
+    /** The expert's zone, whose calendar day the start is. */
+    readonly zone: string,
+    message: string,
+    /** The start is later because the plan it renews ends later, not because the expert is full. */
+    readonly afterRenewedPlan = false,
+  ) {
+    super("PLAN_START_MOVED", message);
   }
 }
 

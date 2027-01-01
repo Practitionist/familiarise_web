@@ -12,7 +12,7 @@
  * 5. Webhook confirms payment and finalizes appointment
  */
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { APPROVAL_PAYMENT_EXPIRATION_MS } from "@/lib/payments/constants";
 import { deriveCheckoutAmount } from "@/lib/payments/pricing/derive-checkout-amount";
 import {
@@ -47,6 +47,7 @@ import {
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import { expertNotVerifiedError } from "@/lib/booking/booking-rule-error";
+import { withHeldTimesReclaimed } from "@/lib/booking/approve-recheck";
 import { assertExpertStandsInTx } from "@/lib/booking/expert-standing";
 import {
   isPublicExpertProfile,
@@ -342,7 +343,10 @@ export async function createApprovalPaymentIntent(
     // BUG-D: Validate user has learner profile (required for webhook to succeed)
     const user = await prisma.user.findUnique({
       where: { id: params.userId },
-      include: { learnerProfile: true },
+      include: {
+        learnerProfile: true,
+        expertProfile: { select: { id: true } },
+      },
     });
 
     if (!user) {
@@ -383,6 +387,8 @@ export async function createApprovalPaymentIntent(
     // #1319 review — set when the row found above is dead and must be re-minted
     // INTO rather than duplicated (see the branch below).
     let remintIntoPaymentId: string | null = null;
+    // A 1:1 whose pay window closed stopped holding its time, so a new order must win it back.
+    let lapsedAppointmentId: string | null = null;
 
     if (existingPayment) {
       if (existingPayment.paymentStatus === PaymentStatus.SUCCEEDED) {
@@ -402,6 +408,10 @@ export async function createApprovalPaymentIntent(
           throw new ApprovalWindowLapsedError();
         }
         remintIntoPaymentId = existingPayment.id;
+        // A paid trial re-mints only before its own deadline, while it still holds its time.
+        if (params.appointmentType === "CONSULTATION") {
+          lapsedAppointmentId = params.appointmentId ?? null;
+        }
       } else if (
         existingPayment.amountPaise !== amount ||
         existingPayment.originalAmountPaise !== originalAmount ||
@@ -450,29 +460,50 @@ export async function createApprovalPaymentIntent(
       gstRegime,
     };
 
+    const remintInto = (
+      existing: ExistingApprovalPayment,
+      reclaim?: (tx: Tx) => Promise<void>,
+    ) =>
+      claimRowForRemint(
+        existing,
+        {
+          ...pricing,
+          userId: params.userId,
+          preMintIntent,
+          holdExpiresAt,
+          description,
+          consumerStateCode,
+          expertProfileId: plan.expertProfileId,
+          paymentGateway: params.paymentGateway,
+          appointmentType: params.appointmentType,
+        },
+        reclaim,
+      );
+    const claimRow = (): Promise<MintClaim> => {
+      if (!remintIntoPaymentId || !existingPayment) {
+        return createPreMintRow(params, {
+          ...pricing,
+          preMintIntent,
+          holdExpiresAt,
+          description,
+          consumerStateCode,
+          expertProfileId: plan.expertProfileId,
+        });
+      }
+      if (!lapsedAppointmentId) return remintInto(existingPayment);
+      return withHeldTimesReclaimed(
+        lapsedAppointmentId,
+        {
+          userId: params.userId,
+          expertProfileId: user.expertProfile?.id ?? null,
+        },
+        (reclaim) => remintInto(existingPayment, reclaim),
+      );
+    };
+
     // The row is durable before the gateway is called, so a crash between the two leaves a
     // PENDING pre-mint row the lapsed pay-link sweep retires instead of an order with no row.
-    const claim =
-      remintIntoPaymentId && existingPayment
-        ? await claimRowForRemint(existingPayment, {
-            ...pricing,
-            userId: params.userId,
-            preMintIntent,
-            holdExpiresAt,
-            description,
-            consumerStateCode,
-            expertProfileId: plan.expertProfileId,
-            paymentGateway: params.paymentGateway,
-            appointmentType: params.appointmentType,
-          })
-        : await createPreMintRow(params, {
-            ...pricing,
-            preMintIntent,
-            holdExpiresAt,
-            description,
-            consumerStateCode,
-            expertProfileId: plan.expertProfileId,
-          });
+    const claim = await claimRow();
     if ("settled" in claim) return claim.settled;
     const paymentId = claim.paymentId;
     // First key, so the 15-key notes cap never drops it: a capture finds this row even if the fill below fails.
@@ -667,10 +698,13 @@ async function claimRowForRemint(
     paymentGateway: PaymentGateway;
     appointmentType: CreateApprovalPaymentParams["appointmentType"];
   },
+  /** Runs first in the claim: throws when the request's time is no longer free. */
+  reclaim?: (tx: Tx) => Promise<void>,
 ): Promise<MintClaim> {
   // Loaded here, before the transaction: the referral service pulls in the notification client.
   const { reverseCreditsForPayment } = await import("@/lib/referrals/service");
   const claimed = await prisma.$transaction(async (tx) => {
+    await reclaim?.(tx);
     await assertExpertStandsInTx(
       tx,
       fields.expertProfileId,

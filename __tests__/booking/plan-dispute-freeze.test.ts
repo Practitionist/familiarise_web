@@ -166,7 +166,8 @@ function planTx(
         };
       }),
     },
-    mentorship: { updateMany },
+    // The plan has no renewal.
+    mentorship: { updateMany, findFirst: vi.fn(async () => null) },
     bookingStatusHistory: {
       findFirst: vi.fn(async () => world.mark ?? null),
       create: writeMark,
