@@ -11,13 +11,13 @@ import {
 import {
   proposedLabel,
   type ProposedTime,
+  proposedAtoms,
 } from "@/lib/scheduling/proposed-times";
 import {
   draftEventLabel,
   type CellPosition,
   type CellView,
 } from "@/lib/scheduling/week-grid-model";
-import { ATOM_MS } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { timeRange } from "@/lib/time/time-range";
 
@@ -186,7 +186,7 @@ export function buildProposedPieces(
 ): ProposedPiece[] {
   return times.flatMap((time, index) => {
     const pieces: ProposedPiece[] = [];
-    for (let at = time.startMs; at < time.endMs; at += ATOM_MS) {
+    for (const at of proposedAtoms(time)) {
       const position = positions.get(at);
       if (!position) continue;
       const last = pieces.at(-1);

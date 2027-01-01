@@ -168,13 +168,16 @@ export function ClassPatternScheduler({
   // One date at a time, by the instant the pattern gives it. A sold class has its own doors for that.
   const [changes, setChanges] = useState<DateChanges>(NO_CHANGES);
   const changesDates = mode === "schedule";
-  const change = (patternMs: number, next: DateChange | null) =>
+  const change = (patternMs: number, next: DateChange | null) => {
+    // A changed date belongs to the rows on screen: a later suggestion may not replace them.
+    setOwnRows(rows);
     setChanges((all) => {
       const copy = new Map(all);
       if (next) copy.set(patternMs, next);
       else copy.delete(patternMs);
       return copy;
     });
+  };
   const [moving, setMoving] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmOutside, setConfirmOutside] = useState(false);
@@ -194,6 +197,7 @@ export function ClassPatternScheduler({
         count: datesToProject(totalSessions, changes),
         sessionMinutes,
         notBeforeMs,
+        changedMs: changes,
       },
     );
     const dates = changedSeries(projected.starts, totalSessions, changes);
@@ -310,7 +314,9 @@ export function ClassPatternScheduler({
       outsideCoHost: false,
     };
     const endMs = start.getTime() + sessionMinutes * 60_000;
-    if (unread || endMs > previewEnd.getTime()) return unchecked;
+    if (unread || start < previewStart || endMs > previewEnd.getTime()) {
+      return unchecked;
+    }
     const [option] = singleSessionOptions({
       atoms,
       dayStartMs: start.getTime(),

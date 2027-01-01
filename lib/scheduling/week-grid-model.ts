@@ -37,6 +37,8 @@ export interface ServerCell {
   beyondHorizon?: boolean;
   /** A booked session of the host's own that no published window covers; sent only to a viewer who sees booking details. */
   outsidePublishedHours?: boolean;
+  /** False for a cell that stands for a booking or a closed time the host never published. */
+  published?: boolean;
   /** Wholly held for a host booking that is not confirmed yet; sent only to a viewer who sees booking details. */
   onHold?: boolean;
 }

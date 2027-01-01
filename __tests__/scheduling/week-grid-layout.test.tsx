@@ -443,7 +443,7 @@ describe("UnifiedCalendar hover ghost", () => {
 
   it("a cell that picks an earlier start says the whole range before the click, and again after it", () => {
     // 11:30 is the last free half-hour before lunch, so a click takes 11:00.
-    renderGrid();
+    const { rerender } = renderGrid();
     const cell = cellButton(at(12, 11, 30));
     expect(cell).toHaveAccessibleName(
       /^Open · Wed.*11:30.*\. Picks 11:00 am – 12:00 pm$/,
@@ -455,9 +455,30 @@ describe("UnifiedCalendar hover ghost", () => {
       startTime: Date;
     }[];
     expect(group[0].startTime.getTime()).toBe(at(12, 11));
+    allocation.selectedSlots = group;
+    rerender(gridElement());
     expect(
       within(screen.getByTestId("session-tray")).getByRole("status"),
     ).toHaveTextContent(/^Picked Wed.*11:00 am – 12:00 pm\. /);
+  });
+
+  it("stops reading out a pick once it is taken back another way", () => {
+    const pick = (...starts: number[]) => {
+      allocation.selectedSlots = starts.map((startMs) => ({
+        startTime: new Date(startMs),
+        endTime: new Date(startMs + ATOM),
+      }));
+    };
+    const line = () =>
+      within(screen.getByTestId("session-tray")).getByRole("status");
+    const { rerender } = renderGrid();
+    fireEvent.click(cellButton(at(12, 11)));
+    pick(at(12, 11), at(12, 11, 30));
+    rerender(gridElement());
+    expect(line()).toHaveTextContent(/^Picked Wed/);
+    pick();
+    rerender(gridElement());
+    expect(line()).not.toHaveTextContent("Picked Wed");
   });
 
   it.each([

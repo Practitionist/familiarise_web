@@ -11,6 +11,7 @@ import { X } from "lucide-react";
 
 import { useAvailabilityAnswer } from "@/lib/scheduling/use-availability-window";
 import type { GridLead } from "@/lib/scheduling/allocationService";
+import { isPublishedCell } from "@/lib/scheduling/booking-windows";
 import { quotaFooterText } from "@/lib/scheduling/grid-quota";
 import { useNowTick } from "@/hooks/use-now-tick";
 import {
@@ -191,6 +192,7 @@ export function MobileDayListPicker({
     const published = new Set(
       Object.values(cells)
         .flat()
+        .filter(isPublishedCell)
         .map((cell) => Date.parse(cell.startsAt)),
     );
     return proposedOutsideHoursNote(proposals, {

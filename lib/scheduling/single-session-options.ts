@@ -275,6 +275,7 @@ export function buyerTimeOptions(input: {
         state,
         selectable: true,
         window: free.get(startMs),
+        ...(cover.proposed ? { proposed: cover.proposed } : {}),
       });
     } else if (state !== null) {
       options.push({

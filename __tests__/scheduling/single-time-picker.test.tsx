@@ -12,6 +12,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 let mockMonth: Record<string, unknown[]> = {};
 let mockReadAt = 0;
 let mockMonthLead: unknown = vi.hoisted(() => undefined);
+const mockMonthProposals = vi.hoisted((): unknown[] => []);
 vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   ...(await vi.importActual<
     typeof import("@/lib/scheduling/use-availability-window")
@@ -19,11 +20,14 @@ vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   useAvailabilityMonth: ({
     timezone,
     lead,
+    proposals,
   }: {
     timezone: string | null;
     lead?: unknown;
+    proposals?: unknown;
   }) => {
     mockMonthLead = lead;
+    mockMonthProposals.push(proposals);
     return monthAnswer(timezone);
   },
 }));
@@ -353,4 +357,25 @@ it("tells a host which free time is already proposed to a learner, and still tak
   expect(onPick).toHaveBeenCalledWith(
     expect.objectContaining({ startsAt: "2026-11-04T09:00:00.000Z" }),
   );
+});
+
+it("tells an expert moving a trial, who picks inside their open hours, which times they have proposed", () => {
+  mockMonth = {
+    "2026-11-04": atoms(9, 12).map((cell, i) =>
+      i < 2 ? { ...cell, proposed: "Proposed to Charlotte Reed" } : cell,
+    ),
+  };
+  mockMonthProposals.length = 0;
+  render(
+    <Harness
+      audience="buyer"
+      purpose="reschedule"
+      proposals
+      onPick={vi.fn()}
+    />,
+  );
+  expect(mockMonthProposals).toContain(true);
+  expect(
+    time(/^9:00 am to 10:00 am, free\. Proposed to Charlotte Reed$/),
+  ).toBeEnabled();
 });

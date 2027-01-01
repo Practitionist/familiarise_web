@@ -53,6 +53,11 @@ export interface GridAtomInput {
   type?: "WEEKLY" | "CUSTOM";
 }
 
+/** Time the host has published: a booking or a co-host's closed time outside the hours comes as a cell of its own. */
+export const isPublishedCell = (
+  cell: Pick<GridAtomInput, "availabilityWindowId" | "hostClosed">,
+): boolean => cell.availabilityWindowId !== "" && cell.hostClosed !== true;
+
 function normalizeAtom(
   atom: GridAtomInput,
   index: number,

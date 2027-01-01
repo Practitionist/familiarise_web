@@ -128,8 +128,8 @@ export interface AvailabilityGridWindow {
 export interface AvailabilityGridMarkerOptions {
   webinarId?: string | null;
   classId?: string | null;
-  /** The grid shows the times this expert has proposed for a move. */
-  proposals?: boolean;
+  /** Set when the grid shows the times this expert has proposed for a move: the clock that answer reads them by. */
+  proposalsAt?: Date;
 }
 
 /** How long an unanswered request holds its time, in seconds. */
@@ -147,7 +147,8 @@ export async function readAvailabilityGridMarker(
   const learnerKey = learnerUserId ?? NO_ROW_ID;
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
-  const proposerKey = options?.proposals ? expertId : NO_ROW_ID;
+  const proposalsAt = options?.proposalsAt ?? new Date(0);
+  const proposerKey = options?.proposalsAt ? expertId : NO_ROW_ID;
   const consultationHold = requestHoldSeconds("CONSULTATION");
   const mentorshipHold = requestHoldSeconds("MENTORSHIP");
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
@@ -269,7 +270,7 @@ export async function readAvailabilityGridMarker(
         JOIN "RescheduleProposedTime" t ON t."rescheduleRequestId" = rr.id
        WHERE rr.status = 'PENDING_REVIEW'
          AND rr."initiatorRole" = 'EXPERT'
-         AND rr."expiresAt" > now()
+         AND rr."expiresAt" > ${proposalsAt}
          AND t."startsAt" < ${window.endsAt}
          AND t."endsAt" > ${window.startsAt}
          AND EXISTS (

@@ -703,7 +703,7 @@ export async function GET(
       expertId,
       learnerUserId,
       { startsAt: startDate, endsAt: endDate },
-      { ...plannedEvent, proposals: showsProposals },
+      { ...plannedEvent, ...(showsProposals ? { proposalsAt: now } : {}) },
     );
     // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.

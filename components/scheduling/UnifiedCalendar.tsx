@@ -483,12 +483,15 @@ function computeClassFooter(params: {
   if (typeof totalSessions === "number" && totalSessions > 0) {
     const remaining = totalSessions - totalScheduled;
     if (pastCompletedSessions > 0 && scheduled === 0) {
-      return `${sessionsPhrase(pastCompletedSessions)} done${soon ? `, ${soon}` : ""} · pick ${remaining} more (${durationText} each)`;
+      const given = [`${sessionsPhrase(pastCompletedSessions)} done`, soon];
+      return `${given.filter(Boolean).join(", ")} · pick ${remaining} more (${durationText} each)`;
+    }
+    if (remaining > 0 && pastCompletedSessions > 0) {
+      const parts = [`${pastCompletedSessions} done`, soon, `${scheduled} new`];
+      return `${totalScheduled} of ${totalSessions} (${parts.filter(Boolean).join(" + ")}) · ${remaining} to go`;
     }
     if (remaining > 0) {
-      return pastCompletedSessions > 0
-        ? `${totalScheduled} of ${totalSessions} (${pastCompletedSessions} done${soon ? ` + ${soon}` : ""} + ${scheduled} new) · ${remaining} to go`
-        : `${scheduled} picked · ${remaining} to go (${durationText} each)`;
+      return `${scheduled} picked · ${remaining} to go (${durationText} each)`;
     }
     return `All ${sessionsPhrase(totalSessions)} picked`;
   }
@@ -1379,8 +1382,7 @@ export function UnifiedCalendar({
       endMs: visibleWeek.end.getTime(),
     },
     isPublished: (startMs) =>
-      serverCells.has(startMs) &&
-      serverCells.get(startMs)?.outsidePublishedHours !== true,
+      serverCells.has(startMs) && serverCells.get(startMs)?.published !== false,
     zone: gridZone,
   });
 
@@ -1583,7 +1585,7 @@ export function UnifiedCalendar({
     (starts: readonly number[]) =>
       timeRange(
         new Date(starts[0]),
-        new Date(starts[starts.length - 1] + ATOM_MS),
+        new Date((starts.at(-1) ?? starts[0]) + ATOM_MS),
         gridZone,
         { clock: "grid" },
       ),
@@ -2223,8 +2225,10 @@ export function UnifiedCalendar({
     return null;
   })();
 
+  // Taken back by any door, the pick is no longer read out.
   const lastPickText =
-    lastPick === null
+    lastPick === null ||
+    !selectedSlots.some((slot) => slot.startTime.getTime() === lastPick)
       ? ""
       : `Picked ${formatDayLabel(new Date(lastPick), { zone: gridZone })}, ${sessionRange([lastPick, lastPick + (slotsPerSession - 1) * ATOM_MS])}. `;
 
@@ -2658,7 +2662,7 @@ export function UnifiedCalendar({
                           "h-3.5 w-3.5 shrink-0 rounded-sm",
                           PROPOSED_OUTLINE_CLASS,
                         )}
-                      />
+                      />{" "}
                       Dotted outline: a time already proposed to a learner. It
                       isn&apos;t held
                     </p>

@@ -51,8 +51,8 @@ export function proposedLabel({
   return to ? `Proposed to ${to}` : `Proposed for ${title}`;
 }
 
-/** The half-hours of a proposed time, by start. */
-function atomsOf({ startMs, endMs }: ProposedTime): number[] {
+/** The half-hours a proposed time touches, by start; it may begin off the half-hour. */
+export function proposedAtoms({ startMs, endMs }: ProposedTime): number[] {
   const atoms: number[] = [];
   for (
     let at = Math.floor(startMs / ATOM_MS) * ATOM_MS;
@@ -70,7 +70,7 @@ export function proposedByAtom(
 ): ReadonlyMap<number, string> {
   const labels = new Map<number, string>();
   for (const time of times) {
-    for (const at of atomsOf(time)) {
+    for (const at of proposedAtoms(time)) {
       if (!labels.has(at)) labels.set(at, proposedLabel(time));
     }
   }
@@ -97,7 +97,10 @@ export function proposedOutsideHoursNote(
     (time) =>
       time.startMs < window.endMs &&
       time.endMs > window.startMs &&
-      !atomsOf(time).every(isPublished),
+      // A half-hour the window only touches was not loaded whole, so nothing is said of it.
+      !proposedAtoms(time)
+        .filter((at) => at >= window.startMs && at + ATOM_MS <= window.endMs)
+        .every(isPublished),
   );
   if (outside.length === 0) return null;
   const named = outside.map((time) => {
@@ -105,7 +108,9 @@ export function proposedOutsideHoursNote(
     const range = timeRange(start, new Date(time.endMs), zone, {
       clock: "grid",
     });
-    return `${formatDayLabel(start, { zone })} · ${range} ${time.to ? `to ${time.to}` : `for ${time.title}`}`;
+    const whom = time.to ? `to ${time.to}` : `for ${time.title}`;
+    return `${formatDayLabel(start, { zone })} · ${range} ${whom}`;
   });
-  return `Proposed outside your open hours: ${named.join("; ")}. ${outside.length === 1 ? "It isn't" : "They aren't"} held.`;
+  const notHeld = outside.length === 1 ? "It isn't held." : "They aren't held.";
+  return `Proposed outside your open hours: ${named.join("; ")}. ${notHeld}`;
 }

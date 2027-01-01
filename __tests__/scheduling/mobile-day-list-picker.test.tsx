@@ -690,6 +690,32 @@ describe("times the expert has proposed", () => {
     );
   });
 
+  it("are named above when a booking outside the open hours covers them", async () => {
+    // The route paints such a booking as a cell of its own, with no published window behind it.
+    const booked = {
+      bookingStatus: "fully-booked",
+      isAllocated: true,
+      availabilityWindowId: "",
+    };
+    fetchMock.mockResolvedValue({
+      ...grid(),
+      json: async () => ({
+        data: {
+          ...(await grid().json()).data,
+          "2026-11-03": [
+            atom("2026-11-03T06:00:00Z", booked),
+            atom("2026-11-03T06:30:00Z", booked),
+          ],
+        },
+        proposals: [proposed("2026-11-03T06:00:00Z", "2026-11-03T07:00:00Z")],
+      }),
+    });
+    await mount({ showProposals: true });
+    expect(screen.getByTestId("proposed-outside-hours")).toHaveTextContent(
+      "Tue, 3 Nov · 6:00 am – 7:00 am to Charlotte Reed",
+    );
+  });
+
   it("are not asked for on a learner's list", async () => {
     await mount();
     expect(String(fetchMock.mock.calls[0][0])).not.toContain("proposals");

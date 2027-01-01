@@ -25,6 +25,8 @@ vi.mock("../../../lib/auth-server", async () =>
   ).authServerMock(),
 );
 
+import { readProposedTimes } from "../../../lib/booking/proposed-times";
+import { readAvailabilityGridMarker } from "../../../lib/scheduling/availabilityGridMarker";
 import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 
 const PROPOSED = futureAt(5, 10);
@@ -189,6 +191,31 @@ describe("a time the expert proposed", () => {
     expect(
       (await grid(host.expertProfileId, "&proposals=1", shown.etag)).status,
     ).toBe(200);
+  });
+
+  it("counts in the change marker the times the answer names, by the answer's own clock", async () => {
+    const { host, moveId } = await seedProposal([PROPOSED], "EXPERT");
+    const { expiresAt } = await prisma.rescheduleRequest.findUniqueOrThrow({
+      where: { id: moveId },
+      select: { expiresAt: true },
+    });
+    const window = { startsAt: futureAt(4, 0), endsAt: futureAt(8, 0) };
+    for (const [now, count] of [
+      [new Date(expiresAt.getTime() - 1), 1],
+      [expiresAt, 0],
+    ] as const) {
+      const marker = await readAvailabilityGridMarker(
+        prisma,
+        host.expertProfileId,
+        null,
+        window,
+        { proposalsAt: now },
+      );
+      expect(marker?.proposedTimeCount).toBe(count);
+      expect(
+        await readProposedTimes(prisma, host.expertProfileId, window, now),
+      ).toHaveLength(count);
+    }
   });
 
   it("costs one statement, however many times are proposed", async () => {

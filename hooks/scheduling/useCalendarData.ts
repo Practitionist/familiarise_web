@@ -24,6 +24,7 @@ import {
   FRESHNESS_TICK_MS,
   type AvailabilityFreshnessState,
 } from "@/lib/labels/availability-freshness";
+import { isPublishedCell } from "@/lib/scheduling/booking-windows";
 import type { GridQuota } from "@/lib/scheduling/grid-quota";
 import type { ProposedTime } from "@/lib/scheduling/proposed-times";
 import type {
@@ -203,6 +204,8 @@ export interface RawSlotData {
   outsideCoHostHoursOf?: string[];
   beyondHorizon?: boolean;
   outsidePublishedHours?: boolean;
+  availabilityWindowId?: string;
+  hostClosed?: boolean;
   onHold?: boolean;
 }
 
@@ -375,6 +378,7 @@ export function useCalendarData(
         outsideCoHostHoursOf: slot.outsideCoHostHoursOf,
         beyondHorizon: slot.beyondHorizon === true,
         outsidePublishedHours: slot.outsidePublishedHours === true,
+        published: isPublishedCell(slot),
         onHold: slot.onHold === true,
       });
     }
