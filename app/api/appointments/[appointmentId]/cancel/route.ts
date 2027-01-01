@@ -1942,7 +1942,7 @@ export async function POST(
     }
     if (error instanceof CancelRefundQuoteError) {
       return NextResponse.json(
-        {
+        withAmountCurrency({
           error: error.message,
           code: error.code,
           refundPaise: error.quote.refundPaise,
@@ -1954,7 +1954,7 @@ export async function POST(
           outageRefundPaise: error.quote.outage.paise,
           memberRefundPaise: error.quote.member.refundPaise,
           memberCancelledPaise: error.quote.member.cancelledPaise,
-        },
+        }),
         { status: error.httpStatus },
       );
     }
