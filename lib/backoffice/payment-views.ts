@@ -1,6 +1,7 @@
 /**
- * The log of who of our staff opened a customer's payment history, whose, when and for which support case. It is kept
- * for one year (DPDP Rules 2025, Rule 6) and never holds an amount, a card or a payment number.
+ * The log of who of our staff opened one person's money records, whose, when and for which support case: what a customer
+ * paid, and what an expert earned. It is kept for one year (DPDP Rules 2025, Rule 6) and never holds an amount, a card or
+ * a payment number.
  */
 import { scheduleAfter } from "@/lib/api/after-safe";
 import {
@@ -13,20 +14,25 @@ import { reportSentryError } from "@/lib/observability/report";
 import prisma from "@/lib/prisma";
 import { searchId } from "@/schemas/common/id";
 
-/** The screens that show one customer's payments. */
+/** The screens that show one person's payments, then those that show one expert's earnings or payouts. */
 export const PAYMENT_VIEW_SCREENS = [
   "person",
   "search",
   "payment",
   "trace",
   "case",
+  "dispute",
+  "expert",
+  "earnings",
+  "payouts",
+  "payout",
 ] as const;
 export type PaymentViewScreen = (typeof PAYMENT_VIEW_SCREENS)[number];
 
 export interface PaymentView extends PaymentViewRequest {
   actorUserId: string;
   screen: PaymentViewScreen;
-  /** Whose payments were shown; nobody when none were. */
+  /** Whose records were shown; nobody when none were. */
   customerUserIds: readonly string[];
 }
 

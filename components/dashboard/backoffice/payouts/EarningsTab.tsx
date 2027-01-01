@@ -27,6 +27,7 @@ import { FilterBar } from "@/components/dashboard/FilterBar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useListParams, type ListParams } from "@/hooks/useListParams";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import {
   earningListPageSchema,
   readListBody,
@@ -37,6 +38,10 @@ import {
   HOLD_REASON_WORDS,
   LIFTABLE_HOLDS,
 } from "@/lib/backoffice/payout-words";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
@@ -98,11 +103,17 @@ function earningRequest(list: EarningParams): URLSearchParams {
   return params;
 }
 
-async function fetchEarnings(filterQuery: string, page: number) {
+async function fetchEarnings(
+  filterQuery: string,
+  page: number,
+  view: PaymentViewRequest,
+) {
   const params = new URLSearchParams(filterQuery);
   params.set("limit", String(PAGE_SIZE));
   params.set("offset", String((page - 1) * PAGE_SIZE));
-  const res = await fetch(`/api/admin/earnings?${params}`);
+  const res = await fetch(`/api/admin/earnings?${params}`, {
+    headers: paymentViewHeaders(view),
+  });
   return readListBody(res, earningListPageSchema, "Failed to load earnings");
 }
 
@@ -218,6 +229,7 @@ function EarningDialog({
 export function EarningsTab() {
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const { basePath } = useBackofficeCapability();
+  const view = usePaymentView();
   const [acting, setActing] = useState<Acting | null>(null);
 
   const status = statusOf(list.filters.status);
@@ -227,7 +239,7 @@ export function EarningsTab() {
   const filterQuery = earningRequest(list).toString();
   const { data, isPending, isError, isPlaceholderData, refetch } = useQuery({
     queryKey: [...QUERY_KEY, filterQuery, list.page],
-    queryFn: () => fetchEarnings(filterQuery, list.page),
+    queryFn: () => fetchEarnings(filterQuery, list.page, view),
     placeholderData: keepPreviousData,
     staleTime: 15_000,
   });

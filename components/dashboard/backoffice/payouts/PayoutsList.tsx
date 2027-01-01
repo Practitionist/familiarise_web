@@ -27,6 +27,7 @@ import { FilterBar } from "@/components/dashboard/FilterBar";
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
 import {
   payoutListPageSchema,
@@ -38,6 +39,10 @@ import {
   PAYOUT_STATUS_GROUPS,
   type PayoutStatusGroup,
 } from "@/lib/backoffice/payout-status-groups";
+import {
+  forCase,
+  paymentViewHeaders,
+} from "@/lib/backoffice/payment-view-request";
 import { holdGatesLine, payoutPlace } from "@/lib/backoffice/payout-words";
 import { OperatorTime } from "@/lib/time/operator-time";
 
@@ -252,8 +257,9 @@ function StuckPayouts() {
 export function PayoutsList() {
   const { basePath, can } = useBackofficeCapability();
   const canManage = can("payouts.manage");
+  const view = usePaymentView();
   const payoutHref = (payout: PayoutListItem) =>
-    `${basePath}/payouts/${payout.id}`;
+    forCase(`${basePath}/payouts/${payout.id}`, view.caseId);
   const payouts = useMoneyList({
     endpoint: PAYOUTS_ENDPOINT,
     queryKey: PAYOUTS_QUERY_KEY,
@@ -265,6 +271,7 @@ export function PayoutsList() {
     rowsOf: (page) => page.payouts,
     totalOf: (page) => page.pagination.total,
     rowHref: payoutHref,
+    headers: paymentViewHeaders(view),
   });
   const { list, day } = payouts;
   const status = statusOf(list.filters.status ?? null);

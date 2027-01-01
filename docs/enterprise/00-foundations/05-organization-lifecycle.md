@@ -63,8 +63,9 @@ A `REJECTED` value would force every status switch to handle it, and would lose 
 | Open the dashboard and read         | yes                                 | yes      | yes                           | 403           |
 | Invite, resend, accept              | yes, capped                         | yes      | 409, and accept answers 403   | 403           |
 | Writes                              | 409 `ORG_NOT_VERIFIED`              | yes      | 409 `ORG_NOT_VERIFIED`        | 403           |
-| Edit the organisation record        | descriptive, contact and tax fields | yes      | 409                           | 403           |
-| Pay an issued invoice               | yes                                 | yes      | 409 `ORG_SUSPENDED`           | 403           |
+| Edit the organisation record        | descriptive, contact and tax fields | yes      | the registered address only   | 403           |
+| Add a purchase order                | 409 `ORG_NOT_VERIFIED`              | yes      | if every invoice needs one    | 403           |
+| Pay an issued invoice               | yes                                 | yes      | yes                           | 403           |
 | Sponsor a booking                   | yes, with the limits below          | yes      | refused `ORG_NOT_OPERATIONAL` | refused       |
 | Host attribution and product sales  | no                                  | yes      | no                            | no            |
 | Cycle roll and subscription billing | no                                  | yes      | no                            | no            |
@@ -72,6 +73,16 @@ A `REJECTED` value would force every status switch to handle it, and would lose 
 | Dunning of unpaid invoices          | yes                                 | yes      | yes                           | no            |
 
 The cap on invitations is [below](#joining). A pending sponsor can book before it is verified. Invoice funding then also needs a verified domain and has a ceiling of ₹50,000.00 (5,000,000 paise) of exposure, and a wallet sponsor cannot top up until it is verified. A suspended organisation keeps its reads so that an owner can find and fix the cause.
+
+### What a suspended organisation can still do
+
+It must be able to settle what it owes, so its owner can:
+
+- pay an open invoice by card;
+- save the registered address, with the GST state that belongs to it, because no invoice can be issued without one;
+- add a purchase order, when the organisation requires one on every invoice. Changing or closing an order stays shut.
+
+Everything else stays shut. **Paying never lifts a suspension our staff made**; only the platform's `REACTIVATE` does. The stop on new bookings for an unpaid invoice (`dunningSuspendedAt`) is another thing: it sits on the invoice, not on the organisation, and ends when that invoice is paid.
 
 **Suspending an organisation changes no membership, contract, programme or seat**, and ends no existing booking. The cycle job skips its seats, so they do not roll until it is reactivated.
 

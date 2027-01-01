@@ -52,8 +52,16 @@ it("a refetch is the same open, a second visit is a new one, and the case goes w
 });
 
 const VIEWS = {
-  total: 1,
+  total: 2,
   views: [
+    {
+      id: "v-2",
+      viewedAt: "2027-01-03T10:45:00.000Z",
+      screen: "earnings",
+      staff: { id: "s-1", name: "Asha", email: "asha@x.test" },
+      customer: { id: "e-1", name: "Dev", email: "d@x.test" },
+      supportCase: null,
+    },
     {
       id: "v-1",
       viewedAt: "2027-01-03T10:40:00.000Z",
@@ -71,6 +79,10 @@ it("the list says who opened whose payments and for which case, and sends both f
     path: "/money/audit?view=opened&q=r%40x.test&actorUserId=s-1",
   });
   await row("Asha opened the payments of Riya");
+  await row("Asha opened the earnings of Dev");
+  expect(
+    screen.getByRole("link", { name: "Who opened money records" }),
+  ).toBeVisible();
   expect(screen.getByRole("link", { name: "Case 1042" })).toHaveAttribute(
     "href",
     expect.stringContaining(`/support/c_${CASE}`),

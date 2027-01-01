@@ -20,6 +20,7 @@ import { Panel, PanelLink } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import {
   readDisputeEvidence,
   type DisputeEvidenceView,
@@ -32,6 +33,11 @@ import {
 } from "@/lib/backoffice/dispute-states";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
 import { bookingHref } from "@/lib/backoffice/booking-href";
+import {
+  forCase,
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import { razorpayDisputeUrl } from "@/lib/backoffice/razorpay-links";
 import { recordCrumbs } from "@/lib/dashboard/backoffice-record-crumbs";
 import { disputeReasonText } from "@/lib/labels/money-labels";
@@ -50,8 +56,11 @@ import { RazorpayEvidenceForm } from "./RazorpayEvidenceForm";
 async function fetchDisputeDetails(
   apiEndpoint: string,
   disputeId: string,
+  view: PaymentViewRequest,
 ): Promise<DisputeDetails> {
-  const response = await fetch(`${apiEndpoint}/${disputeId}`);
+  const response = await fetch(`${apiEndpoint}/${disputeId}`, {
+    headers: paymentViewHeaders(view),
+  });
   if (!response.ok) {
     throw new Error("Failed to fetch dispute details");
   }
@@ -314,13 +323,14 @@ export function DisputeDetailPage({
   // Read once per mount, so the deadline is counted from one instant.
   const [now] = useState(() => Date.now());
 
+  const view = usePaymentView();
   const {
     data: dispute,
     error,
     refetch,
   } = useQuery({
     queryKey: [queryKeyPrefix, disputeId],
-    queryFn: () => fetchDisputeDetails(apiEndpoint, disputeId),
+    queryFn: () => fetchDisputeDetails(apiEndpoint, disputeId, view),
     staleTime: 30 * 1000,
   });
 
@@ -453,7 +463,12 @@ export function DisputeDetailPage({
             title="The payment"
             action={
               dispute.paymentId && (
-                <PanelLink href={`${basePath}/payments/${dispute.paymentId}`}>
+                <PanelLink
+                  href={forCase(
+                    `${basePath}/payments/${dispute.paymentId}`,
+                    view.caseId,
+                  )}
+                >
                   Open
                 </PanelLink>
               )
@@ -471,7 +486,10 @@ export function DisputeDetailPage({
             {dispute.paymentId && (
               <div className="border-t border-border px-4 sm:px-5">
                 <PanelLink
-                  href={traceHref(basePath, "payment", dispute.paymentId)}
+                  href={forCase(
+                    traceHref(basePath, "payment", dispute.paymentId),
+                    view.caseId,
+                  )}
                 >
                   Follow the money
                 </PanelLink>

@@ -22,7 +22,12 @@ import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import {
   payoutDetailSchema,
   type PayoutDetail,
@@ -49,8 +54,14 @@ import { SkipDailyLimitDialog } from "./SkipDailyLimitDialog";
 type Earning = PayoutDetail["earnings"][number];
 type Asking = PayoutDecision | "settle" | "skip-limit" | "pause" | "resume";
 
-async function fetchPayout(payoutId: string): Promise<PayoutDetail> {
-  const res = await fetch(`/api/admin/payouts/${encodeURIComponent(payoutId)}`);
+async function fetchPayout(
+  payoutId: string,
+  view: PaymentViewRequest,
+): Promise<PayoutDetail> {
+  const res = await fetch(
+    `/api/admin/payouts/${encodeURIComponent(payoutId)}`,
+    { headers: paymentViewHeaders(view) },
+  );
   return readListBody(
     res,
     payoutDetailSchema,
@@ -425,9 +436,10 @@ export function PayoutPage({
   const { basePath, can } = useBackofficeCapability();
   const canManage = can("payouts.manage");
   const [asking, setAsking] = useState<Asking | null>(null);
+  const view = usePaymentView();
   const query = useQuery({
     queryKey: payoutQueryKey(payoutId),
-    queryFn: () => fetchPayout(payoutId),
+    queryFn: () => fetchPayout(payoutId, view),
     staleTime: 15_000,
   });
   const payout = query.data;
