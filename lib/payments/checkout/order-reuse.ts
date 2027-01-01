@@ -307,7 +307,7 @@ export function openOrderTargetOf(
  * `paymentId` is the newest this checkout would resume, for the buyer to go back to.
  */
 export async function ownOpenOrderHolds(
-  db: Pick<Tx, "payment" | "referralCreditUsage">,
+  db: Pick<Tx, "payment" | "referralCreditUsage" | "$queryRaw">,
   target: OpenOrderTarget,
 ): Promise<{
   paymentId: string | null;

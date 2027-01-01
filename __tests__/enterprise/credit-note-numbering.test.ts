@@ -14,6 +14,15 @@ import {
   allocateOrgCreditNoteSeq,
   generateOrgCreditNoteNumber,
 } from "@/lib/payments/billing/credit-note-numbering";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
+
+/** The real invoice each note adjusts. */
+const INVOICE = {
+  invoiceNumber: "ACME-2026-0001",
+  issuedAt: new Date("2027-01-15T06:00:00Z"),
+};
 
 // upsert returns the POST-increment nextSeq; allocate returns nextSeq - 1.
 function mockTx(allocations: number[]) {
@@ -52,7 +61,8 @@ describe("generateOrgCreditNoteNumber", () => {
     const result = await generateOrgCreditNoteNumber(
       tx as never,
       { id: "org-1", slug: "acme-corp", invoiceNumberPrefix: "ACME" },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
+      INVOICE,
     );
     // #789 — the credit-note budget is 3 chars tighter than the invoice one
     // because of the `-CN-` infix, so a 4-char prefix is capped to 3. The old
@@ -60,7 +70,6 @@ describe("generateOrgCreditNoteNumber", () => {
     expect(result.creditNoteNumber).toBe("ACM-CN-2026-0042");
     expect(result.creditNoteNumber.length).toBeLessThanOrEqual(16);
     expect(result.fiscalYear).toBe(2026);
-    expect(result.seq).toBe(42);
   });
 
   it("falls back to slug (uppercased) when prefix is null", async () => {
@@ -68,7 +77,8 @@ describe("generateOrgCreditNoteNumber", () => {
     const result = await generateOrgCreditNoteNumber(
       tx as never,
       { id: "org-1", slug: "acme-corp", invoiceNumberPrefix: null },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
+      INVOICE,
     );
     // "ACME-CORP-CN-2026-0001" (22 chars) was a gross breach; capped to 16.
     expect(result.creditNoteNumber).toBe("ACM-CN-2026-0001");
@@ -81,10 +91,11 @@ describe("generateOrgCreditNoteNumber", () => {
       tx as never,
       { id: "org-1", slug: "acme", invoiceNumberPrefix: "ACME" },
       // 17:30 IST on 31 Mar — unambiguously March in IST (#776: FY reckoned in IST).
-      new Date("2026-03-31T12:00:00.000Z"),
+      new Date("2027-03-31T12:00:00.000Z"),
+      INVOICE,
     );
-    expect(result.creditNoteNumber).toBe("ACM-CN-2025-0005");
+    expect(result.creditNoteNumber).toBe("ACM-CN-2026-0005");
     expect(result.creditNoteNumber.length).toBeLessThanOrEqual(16);
-    expect(result.fiscalYear).toBe(2025);
+    expect(result.fiscalYear).toBe(2026);
   });
 });

@@ -39,6 +39,7 @@ import {
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
 import { REGISTERED_OFFICE } from "@/lib/company";
+import { saleKind, saleKindAt } from "@/lib/payments/go-live";
 import {
   configuredGstin,
   getPlatformSupplier,
@@ -274,6 +275,7 @@ export async function mintConsumerInvoice(
   if (payment.deletedAt !== null || payment.paymentStatus !== "SUCCEEDED") {
     return { consumerInvoiceId: null };
   }
+  if (saleKind(payment) !== "REAL") return { consumerInvoiceId: null };
   // A refund here would get no credit note, so a refunded supply is left to ops.
   if (payment.refunds.length > 0) return { consumerInvoiceId: null };
   // Unregistered or unstamped (pre-stamp sales were all unregistered): a receipt only.
@@ -337,6 +339,10 @@ export async function mintConsumerInvoice(
     profileStateCode,
   );
 
+  // The record can be our own clock; the gateway's time has the last word before a number is taken.
+  const suppliedAt = await supplyDate(tx, payment);
+  if (saleKindAt(suppliedAt) !== "REAL") return { consumerInvoiceId: null };
+
   const issuedAt = new Date();
   const { invoiceNumber, fiscalYear } = await generateConsumerInvoiceNumber(
     tx,
@@ -381,7 +387,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      suppliedAt: await supplyDate(tx, payment),
+      suppliedAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
@@ -562,6 +568,10 @@ export async function mintConsumerCreditNote(
     },
   });
   if (!invoice || invoice.totalPaise <= 0) {
+    return { consumerCreditNoteId: null };
+  }
+  // A test that took a real number is settled by the accountant, never by a note of the real series.
+  if (saleKindAt(invoice.suppliedAt) === "TEST") {
     return { consumerCreditNoteId: null };
   }
 
