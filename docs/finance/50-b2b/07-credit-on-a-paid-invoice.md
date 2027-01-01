@@ -13,7 +13,7 @@ What happens to the money when a booking is refunded, or an extra session leaves
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `completeInvoiceIssue` (`lib/payments/billing/invoice-credit.ts`), the last step of every issue: the rollup, the licence invoice, a manual invoice and a held draft.
 
-A credit note on an invoice that is already paid leaves the organisation in credit. Its next invoice uses that credit by itself, in the transaction that issues it, the oldest credit first. A draft takes none until it is issued. The total and its GST never change; only what is left to pay falls.
+A credit note on an invoice that is already paid leaves the organisation in credit. Its next invoice uses that credit by itself, in the transaction that issues it, the oldest credit note first, whichever invoice it is on. What an invoice has used counts as its oldest credit. A draft takes none until it is issued. The total and its GST never change; only what is left to pay falls.
 
 | Credit     | The next invoice | Left to pay                   | Credit left for the one after |
 | ---------- | ---------------- | ----------------------------- | ----------------------------- |
@@ -52,12 +52,13 @@ When credit notes leave ₹0.00 to pay on an `ISSUED` or `OVERDUE` invoice, it b
 
 An invoice that its credit notes settle brings no money, so it is no proof that the sponsor pays. It releases only the pay of its own bookings. Amazon and Razorpay pay a seller out after the buyer's funds arrive too.
 
-| What settled the invoice                              | Did money come?                                                                         | What is released                       |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
-| A card payment or bank transfer                       | Yes                                                                                     | Its bookings, and those not billed yet |
-| A part payment and credit notes                       | Yes                                                                                     | The same                               |
-| Credit of an earlier invoice                          | Yes, once: notes stop at an invoice's total, so an invoice nobody paid leaves no credit | The same                               |
-| Credit notes alone, or the bank took the payment back | No                                                                                      | Its own bookings                       |
+| What settled the invoice                                                                                       | Did money come?                                                                         | What is released                       |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
+| A card payment or bank transfer                                                                                | Yes                                                                                     | Its bookings, and those not billed yet |
+| A part payment and credit notes                                                                                | Yes                                                                                     | The same                               |
+| Credit of an earlier invoice                                                                                   | Yes, once: notes stop at an invoice's total, so an invoice nobody paid leaves no credit | The same                               |
+| Practice money, or credit it left ([test payments](../40-payouts/11-practice-money-and-the-go-live-moment.md)) | No                                                                                      | Nothing                                |
+| Credit notes alone, or the bank took the payment back                                                          | No                                                                                      | Its own bookings                       |
 
 **Example.** A new sponsor's only ₹1,180.00 invoice is credited in full, and ₹8,000.00 of pay for later bookings is held. It stays held until the sponsor pays its next invoice or we verify it, and the expert reads "Waiting for Acme's first paid invoice".
 

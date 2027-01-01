@@ -206,7 +206,10 @@ export interface UnusedCredit {
   creditPaise: number;
 }
 
-/** What each of the organisation's invoices has left as credit, the oldest credit note first. */
+/**
+ * The organisation's unused credit, one part per credit note, the oldest note first. An invoice uses its own oldest
+ * credit first, so what it has left is from its newest notes.
+ */
 export async function readUnusedCredits(
   db: PrismaLike,
   organizationId: string,
@@ -215,21 +218,26 @@ export async function readUnusedCredits(
     where: { organizationId, status: "ISSUED", invoiceId: { not: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
+      totalPaise: true,
       invoice: { select: { id: true, invoiceNumber: true, totalPaise: true } },
     },
   });
-  const credited = [
-    ...new Map(
-      notes.flatMap(({ invoice }) => (invoice ? [[invoice.id, invoice]] : [])),
-    ).values(),
-  ];
-  const balances = await readInvoiceBalances(db, credited);
-  return credited.flatMap(({ id, invoiceNumber }) => {
-    const creditPaise = -(balances.get(id) ?? 0);
-    return creditPaise > 0
-      ? [{ invoiceId: id, invoiceNumber, creditPaise }]
-      : [];
-  });
+  const credited = notes.flatMap(({ totalPaise, invoice }) =>
+    invoice ? [{ notePaise: totalPaise, invoice }] : [],
+  );
+  const left = await readInvoiceBalances(
+    db,
+    credited.map(({ invoice }) => invoice),
+  );
+  return credited
+    .reverse()
+    .flatMap(({ notePaise, invoice: { id, invoiceNumber } }) => {
+      const creditPaise = Math.min(notePaise, -(left.get(id) ?? 0));
+      if (creditPaise <= 0) return [];
+      left.set(id, (left.get(id) ?? 0) + creditPaise);
+      return [{ invoiceId: id, invoiceNumber, creditPaise }];
+    })
+    .reverse();
 }
 
 /** What the organisation has to take off its next invoice. */
