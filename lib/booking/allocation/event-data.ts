@@ -213,6 +213,8 @@ export async function updateEventStatus(
   reason?: string,
   /** Who placed them; null for a sweep. */
   actorUserId?: string | null,
+  /** The clock a search picked `firstSlot` by; a hand-picked time is judged now. */
+  now: Date = new Date(),
 ): Promise<ApprovalOutcome | undefined> {
   switch (eventType) {
     // #836 — allocation racing a cancel/expiry must not resurrect the
@@ -238,7 +240,7 @@ export async function updateEventStatus(
           undefined,
           approvableFrom,
           // The client pays before the session: refuse a too-close first one.
-          () => assertUnpaidApprovalFits(firstSlot),
+          () => assertUnpaidApprovalFits(firstSlot, now),
           { reason, actorUserId },
         ),
       );

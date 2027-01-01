@@ -25,10 +25,17 @@ import {
   nextTdsReturnCsvPath,
   tdsDeducteeKey,
   tdsReturnCoverageStoragePath,
-  type TdsDeducteeType,
   type TdsReturnCoverage,
   type TdsReturnSourceRow,
 } from "@/lib/compliance/tds-return";
+import {
+  accumulateByDeductee,
+  creditedByLine,
+  deducteeOf,
+  type QuarterCredit,
+  readYearRecords,
+  runningTotalsBefore,
+} from "@/lib/compliance/tds-credit";
 import { equivalentTdsSections } from "@/lib/compliance/tds";
 import { readTdsReturnCoverage } from "@/lib/backoffice/tds-quarter";
 import { decryptPAN } from "@/lib/payments/tax/pan-crypto";
@@ -79,264 +86,12 @@ function resolveReturnPeriod(requested: {
   };
 }
 
-/**
- * One quarter's withholding row, in the shape the accumulator reads. The paise
- * columns are BigInt in the schema and are read through `Number()`, so the
- * union keeps this compiling against either client typing.
- */
-export type QuarterRecord = {
-  expertProfileId: string | null;
-  organizationId: string | null;
-  payoutId?: string | null;
-  orgPayoutId?: string | null;
-  tdsSection: string | null;
-  tdsRateBps?: number | null;
-  cumulativeAmountCreditedPaise: bigint | number;
-  tdsAmountPaise: bigint | number;
-  isReversal: boolean;
-  isReportedInForm26Q: boolean;
-  payout?: {
-    id: string;
-    amountPaise: number;
-    status: string;
-  } | null;
-  orgPayout?: {
-    id: string;
-    netPayoutPaise: number;
-    status: string;
-  } | null;
-};
-
-export type Acc = {
-  deducteeType: TdsDeducteeType;
-  deducteeId: string;
-  windowMaxCumulativePaise: number;
-  linkedCompletedBasePaise: number;
-  reversalBaseReductionPaise: number;
-  linkedReversalBaseReductionPaise: number;
-  unlinkedPositiveBasePaise: number;
-  firstUnlinkedCumPaise: number | null;
-  prevCumulativePaise: number;
-  hasLinkedPayouts: boolean;
-  hasFiledRecords: boolean;
-  hasDueRecords: boolean;
-  seenPayoutIds: Set<string>;
-  tdsNetPaise: number;
-  reversalPaise: number;
-  section: string | null;
-};
-
 type Identity = {
   name: string | null;
   panEncrypted: Buffer | Uint8Array | null;
   panLast4: string | null;
   gstin: string | null;
 };
-
-/**
- * #1354 — the XOR CHECK guarantees exactly one rail is set; a row that somehow
- * has neither is unattributable and is skipped rather than filed against an
- * empty PAN.
- */
-function deducteeOf(
-  record: QuarterRecord,
-): { type: TdsDeducteeType; id: string } | null {
-  if (record.expertProfileId) {
-    return { type: "EXPERT", id: record.expertProfileId };
-  }
-  if (record.organizationId) {
-    return { type: "ORGANIZATION", id: record.organizationId };
-  }
-  return null;
-}
-
-function createEmptyDeducteeAcc(
-  deductee: { type: TdsDeducteeType; id: string },
-  section: string | null,
-): Acc {
-  return {
-    deducteeType: deductee.type,
-    deducteeId: deductee.id,
-    windowMaxCumulativePaise: 0,
-    linkedCompletedBasePaise: 0,
-    reversalBaseReductionPaise: 0,
-    linkedReversalBaseReductionPaise: 0,
-    unlinkedPositiveBasePaise: 0,
-    firstUnlinkedCumPaise: null,
-    prevCumulativePaise: 0,
-    hasLinkedPayouts: false,
-    hasFiledRecords: false,
-    hasDueRecords: false,
-    seenPayoutIds: new Set<string>(),
-    tdsNetPaise: 0,
-    reversalPaise: 0,
-    section,
-  };
-}
-
-function accumulateReversalRecord(acc: Acc, r: QuarterRecord): void {
-  acc.reversalPaise += Number(r.tdsAmountPaise);
-  if (!r.tdsRateBps || r.tdsRateBps <= 0) {
-    return;
-  }
-  const baseReduction = Math.round(
-    (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
-  );
-  const hasCompletedLinkedPayout =
-    r.payout?.status === "COMPLETED" || r.orgPayout?.status === "COMPLETED";
-  if (hasCompletedLinkedPayout) {
-    acc.linkedReversalBaseReductionPaise += baseReduction;
-    acc.reversalBaseReductionPaise += baseReduction;
-    return;
-  }
-  if (!r.payout && !r.orgPayout) {
-    acc.reversalBaseReductionPaise += baseReduction;
-  }
-}
-
-function accumulatePositiveRecord(
-  acc: Acc,
-  r: QuarterRecord,
-  cum: number,
-): void {
-  acc.tdsNetPaise += Number(r.tdsAmountPaise);
-  if (r.payout) {
-    acc.hasLinkedPayouts = true;
-    if (
-      r.payout.status === "COMPLETED" &&
-      !acc.seenPayoutIds.has(`c:${r.payout.id}`)
-    ) {
-      acc.seenPayoutIds.add(`c:${r.payout.id}`);
-      acc.linkedCompletedBasePaise += r.payout.amountPaise;
-    }
-    return;
-  }
-  if (r.orgPayout) {
-    acc.hasLinkedPayouts = true;
-    if (
-      r.orgPayout.status === "COMPLETED" &&
-      !acc.seenPayoutIds.has(`o:${r.orgPayout.id}`)
-    ) {
-      acc.seenPayoutIds.add(`o:${r.orgPayout.id}`);
-      acc.linkedCompletedBasePaise += r.orgPayout.netPayoutPaise;
-    }
-    return;
-  }
-  if (acc.prevCumulativePaise > 0) {
-    acc.unlinkedPositiveBasePaise += Math.max(0, cum - acc.prevCumulativePaise);
-  } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsAmountPaise) > 0) {
-    acc.unlinkedPositiveBasePaise += Math.round(
-      (Math.max(0, Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
-    );
-  } else if (acc.firstUnlinkedCumPaise === null) {
-    acc.firstUnlinkedCumPaise = cum;
-  }
-}
-
-/**
- * #1481 — Derive each deductee's quarterly `amountCreditedPaise` directly from
- * the sum of linked `COMPLETED` payouts (`ExpertPayout.amountPaise` and
- * `OrganizationPayout.netPayoutPaise`) on non-reversal `TDSRecord`s in the
- * quarter, net of any reversal base reductions.
- *
- * Previously, `windowMaxCumulativePaise - baseline` used the high-water mark of
- * `cumulativeAmountCreditedPaise`, which dropped subsequent payouts whenever a TDS
- * reversal lowered the running cumulative below a prior watermark. We retain
- * `windowMaxCumulativePaise` only as a fallback for unlinked legacy rows.
- */
-export function accumulateByDeductee(
-  records: QuarterRecord[],
-): Map<string, Acc> {
-  const byDeductee = new Map<string, Acc>();
-  // The running cumulative belongs to the deductee, whichever section a record carries.
-  const prevCumulativeByDeductee = new Map<string, number>();
-  for (const r of records) {
-    const deductee = deducteeOf(r);
-    if (!deductee) continue;
-
-    const deducteeKey = tdsDeducteeKey(deductee.type, deductee.id);
-    // One line per deductee and section: a record keeps the section it was withheld under.
-    const key = `${deducteeKey}:${r.tdsSection ?? ""}`;
-    let acc = byDeductee.get(key);
-    if (!acc) {
-      acc = createEmptyDeducteeAcc(deductee, r.tdsSection);
-      byDeductee.set(key, acc);
-    }
-    acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
-    const cum = Number(r.cumulativeAmountCreditedPaise);
-    // A reversal repeats its original's running total, which can be an earlier year's.
-    if (!r.isReversal) {
-      acc.windowMaxCumulativePaise = Math.max(
-        acc.windowMaxCumulativePaise,
-        cum,
-      );
-    }
-    if (r.isReportedInForm26Q) {
-      acc.hasFiledRecords = true;
-    } else {
-      acc.hasDueRecords = true;
-      if (r.isReversal) {
-        accumulateReversalRecord(acc, r);
-      } else {
-        accumulatePositiveRecord(acc, r, cum);
-      }
-    }
-    // A reversal carries its original's cumulative, so only a credit moves the cursor.
-    if (!r.isReversal) prevCumulativeByDeductee.set(deducteeKey, cum);
-  }
-  return byDeductee;
-}
-
-/**
- * Each deductee's highest cumulative from EARLIER quarters of the same FY —
- * retained as a fallback for unlinked legacy rows that do not carry a payout
- * or orgPayout relation.
- */
-async function loadQuarterBaselines(
-  financialYear: string,
-  quarter: number,
-  expertIds: string[],
-  organizationIds: string[],
-): Promise<Map<string, number>> {
-  const baselineByDeductee = new Map<string, number>();
-  if (expertIds.length > 0) {
-    const rows = await prisma.tDSRecord.groupBy({
-      by: ["expertProfileId"],
-      where: {
-        financialYear,
-        quarter: { lt: quarter },
-        expertProfileId: { in: expertIds },
-      },
-      _max: { cumulativeAmountCreditedPaise: true },
-    });
-    for (const b of rows) {
-      if (!b.expertProfileId) continue;
-      baselineByDeductee.set(
-        tdsDeducteeKey("EXPERT", b.expertProfileId),
-        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
-      );
-    }
-  }
-  if (organizationIds.length > 0) {
-    const rows = await prisma.tDSRecord.groupBy({
-      by: ["organizationId"],
-      where: {
-        financialYear,
-        quarter: { lt: quarter },
-        organizationId: { in: organizationIds },
-      },
-      _max: { cumulativeAmountCreditedPaise: true },
-    });
-    for (const b of rows) {
-      if (!b.organizationId) continue;
-      baselineByDeductee.set(
-        tdsDeducteeKey("ORGANIZATION", b.organizationId),
-        Number(b._max.cumulativeAmountCreditedPaise ?? 0),
-      );
-    }
-  }
-  return baselineByDeductee;
-}
 
 /** Deductee identity, resolved from each rail's own tax satellite. */
 async function loadDeducteeIdentities(
@@ -426,22 +181,19 @@ export async function loadPaymentCodesBySection(
 
 /** Accumulators → the builder's source rows, one deductee at a time. */
 export function buildSourceRows(
-  byDeductee: Map<string, Acc>,
+  byDeductee: Map<string, QuarterCredit>,
   baselineByDeductee: Map<string, number>,
   identityByKey: Map<string, Identity>,
   paymentCodeBySection: Map<string, string | null>,
 ): TdsReturnSourceRow[] {
   const rows: TdsReturnSourceRow[] = [];
-  const sectionsOf = new Map<string, number>();
-  for (const acc of byDeductee.values()) {
-    const key = tdsDeducteeKey(acc.deducteeType, acc.deducteeId);
-    sectionsOf.set(key, (sectionsOf.get(key) ?? 0) + 1);
-  }
-  for (const acc of byDeductee.values()) {
+  for (const { line: acc, creditedPaise } of creditedByLine(
+    byDeductee,
+    baselineByDeductee,
+  )) {
     // Every record of this line is on a filed return already.
     if (!acc.hasDueRecords) continue;
     const key = tdsDeducteeKey(acc.deducteeType, acc.deducteeId);
-    const baseline = baselineByDeductee.get(key) ?? 0;
     const identity = identityByKey.get(key);
     const shared = {
       deducteeType: acc.deducteeType,
@@ -454,34 +206,17 @@ export function buildSourceRows(
         ? (paymentCodeBySection.get(acc.section) ?? null)
         : null,
     };
-    const firstUnlinkedBasePaise =
-      acc.firstUnlinkedCumPaise !== null
-        ? Math.max(0, acc.firstUnlinkedCumPaise - baseline)
-        : 0;
-    // The high-water mark covers every section and every filed record, so a split or part-filed line sums its own records.
-    const fromRecords =
-      acc.hasLinkedPayouts ||
-      acc.hasFiledRecords ||
-      (sectionsOf.get(key) ?? 0) > 1;
-    const rawCreditedPaise = fromRecords
-      ? acc.linkedCompletedBasePaise +
-        acc.unlinkedPositiveBasePaise +
-        firstUnlinkedBasePaise -
-        acc.reversalBaseReductionPaise
-      : acc.windowMaxCumulativePaise -
-        baseline -
-        acc.reversalBaseReductionPaise;
-    if (rawCreditedPaise < 0) {
+    if (creditedPaise < 0) {
       Sentry.logger.warn("tds-return-draft:negative-credited-base-clamped", {
         deducteeKey: key,
         deducteeType: acc.deducteeType,
         deducteeId: acc.deducteeId,
-        rawCreditedPaise,
+        rawCreditedPaise: creditedPaise,
       });
     }
     rows.push({
       ...shared,
-      amountCreditedPaise: Math.max(0, rawCreditedPaise),
+      amountCreditedPaise: Math.max(0, creditedPaise),
       tdsDeductedPaise: acc.tdsNetPaise,
       isReversal: false,
     });
@@ -552,33 +287,8 @@ export async function runTdsReturnDraftExport(
       const { financialYear, quarter } = resolveReturnPeriod(requested);
       const exportedAt = new Date().toISOString();
 
-      const records = await prisma.tDSRecord.findMany({
-        where: { financialYear, quarter },
-        orderBy: [
-          { createdAt: "asc" },
-          { cumulativeAmountCreditedPaise: "asc" },
-          { id: "asc" },
-        ],
-        select: {
-          id: true,
-          expertProfileId: true,
-          organizationId: true,
-          payoutId: true,
-          orgPayoutId: true,
-          tdsSection: true,
-          tdsRateBps: true,
-          cumulativeAmountCreditedPaise: true,
-          tdsAmountPaise: true,
-          isReversal: true,
-          isReportedInForm26Q: true,
-          payout: {
-            select: { id: true, amountPaise: true, status: true },
-          },
-          orgPayout: {
-            select: { id: true, netPayoutPaise: true, status: true },
-          },
-        },
-      });
+      const yearRecords = await readYearRecords(financialYear, quarter);
+      const records = yearRecords.filter((r) => r.quarter === quarter);
 
       const alreadyReported = records.filter(
         (r) => r.isReportedInForm26Q,
@@ -592,12 +302,7 @@ export async function runTdsReturnDraftExport(
         .filter((a) => a.deducteeType === "ORGANIZATION")
         .map((a) => a.deducteeId);
 
-      const baselineByDeductee = await loadQuarterBaselines(
-        financialYear,
-        quarter,
-        expertIds,
-        organizationIds,
-      );
+      const baselineByDeductee = runningTotalsBefore(yearRecords, quarter);
       const identityByKey = await loadDeducteeIdentities(
         expertIds,
         organizationIds,

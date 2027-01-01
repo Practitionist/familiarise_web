@@ -371,7 +371,6 @@ describe("the row count an export records", () => {
           certificateNumber: null,
           isReportedInForm26Q: false,
           _sum: { tdsAmountPaise: BigInt(1_000) },
-          _max: { cumulativeAmountCreditedPaise: BigInt(100_000) },
           _count: 1,
         }),
       ),
