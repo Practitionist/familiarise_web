@@ -30,7 +30,12 @@ vi.mock("../../../lib/auth-helpers", async () => ({
 }));
 
 import { GET as eventSeats } from "../../../app/api/participants/event-seats/route";
+import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import { ownSeatPaymentId, viewerSeats } from "../../../lib/data/viewer-seats";
+import {
+  assertSeatRemintable,
+  findPriorSeatPayment,
+} from "../../../lib/payments/checkout/seats";
 import { resolvePayPage } from "../../../lib/payments/pay-page";
 
 const MIN = 60_000;
@@ -58,6 +63,7 @@ it.each([
     });
 
     expect(await viewerSeats(buyer.userId, [webinar.appointmentId])).toEqual({
+      refused: [],
       registered: reads === "registered" ? [webinar.appointmentId] : [],
       unfinished:
         reads === "unfinished"
@@ -78,6 +84,88 @@ it.each([
   },
   30_000,
 );
+
+describe("a seat its learner no longer holds", () => {
+  const PAID = { status: "SUCCEEDED", expiresAt: null } as const;
+  /** What the event page reads, beside what checkout answers the same learner. */
+  async function read(
+    webinar: Awaited<ReturnType<typeof seedWebinar>>,
+    userId: string,
+  ) {
+    const { refused, registered } = await viewerSeats(userId, [
+      webinar.appointmentId,
+    ]);
+    const prior = (await findPriorSeatPayment(
+      prisma,
+      userId,
+      webinar.appointmentId,
+    ))!;
+    let checkout: string | null = null;
+    try {
+      assertSeatRemintable(prior, "WEBINAR");
+    } catch (error) {
+      checkout = (error as Error).message;
+    }
+    expect(registered).toEqual([]);
+    expect(refused.map((seat) => seat.reason)).toEqual(
+      checkout === null ? [] : [checkout],
+    );
+    return checkout;
+  }
+  const leave = (
+    webinar: Awaited<ReturnType<typeof seedWebinar>>,
+    userId: string,
+    removed: boolean,
+  ) =>
+    leaveEventSeat({
+      kind: "webinar",
+      eventId: webinar.webinarId,
+      userId,
+      actorUserId: removed ? webinar.host.userId : userId,
+      isSelfLeave: !removed,
+    });
+
+  it("removed: the page gives checkout's own sentence", async () => {
+    const webinar = await seedWebinar();
+    const { buyer } = await seedHeldSeat(webinar, PAID);
+    await leave(webinar, buyer.userId, true);
+    expect(await read(webinar, buyer.userId)).toMatch(
+      /^The organiser removed you from this event/,
+    );
+  }, 30_000);
+
+  it("refunded: the same", async () => {
+    const webinar = await seedWebinar();
+    const { buyer, payment } = await seedHeldSeat(webinar, PAID);
+    await prisma.appointmentParticipant.updateMany({
+      where: { paymentId: payment.id },
+      data: { status: "REFUNDED" },
+    });
+    await prisma.refund.create({
+      data: {
+        paymentId: payment.id,
+        amountPaise: payment.amountPaise,
+        status: "SUCCEEDED",
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    expect(await read(webinar, buyer.userId)).toMatch(
+      /^Your earlier seat here was refunded/,
+    );
+  }, 30_000);
+
+  it("a free seat they gave up can be taken again, so nothing is said", async () => {
+    const webinar = await seedWebinar({ price: 0 });
+    const { buyer } = await seedHeldSeat(webinar, { ...PAID, pricePaise: 0 });
+    await prisma.payment.updateMany({
+      where: { userId: buyer.userId },
+      data: { paymentIntent: `free_${randomUUID()}` },
+    });
+    await leave(webinar, buyer.userId, false);
+    expect(await read(webinar, buyer.userId)).toBeNull();
+  }, 30_000);
+});
 
 it("the event page and the pay page agree, to the end of the hold, on whether a seat can still be paid", async () => {
   for (const minutes of [4, 2]) {

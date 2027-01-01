@@ -52,6 +52,8 @@ interface WebinarDetailsProps {
   readonly isRegistered: boolean;
   /** The viewer's seat whose payment is still open; read by the server. */
   readonly unfinishedSeat?: UnfinishedSeat | null;
+  /** Why checkout would not sell the viewer a seat again; read by the server. */
+  readonly seatRefusal?: string | null;
   /** The viewer is on this webinar's notify-me list; read by the server. */
   readonly isWaiting: boolean;
   /** Who the server rendered for, so the client can refresh on a mismatch. */
@@ -74,6 +76,7 @@ export function WebinarDetails({
   instanceMaxParticipants,
   isRegistered,
   unfinishedSeat,
+  seatRefusal,
   isWaiting,
   viewerUserId,
   reviews,
@@ -270,6 +273,7 @@ export function WebinarDetails({
             sessionStatus={sessionStatus}
             isRegistered={isRegistered}
             unfinishedSeat={unfinishedSeat}
+            seatRefusal={seatRefusal}
             isWaiting={isWaiting}
             viewerUserId={viewerUserId}
             waitlistEnabled={plan.waitlistEnabled}

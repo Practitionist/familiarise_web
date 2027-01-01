@@ -15,6 +15,7 @@ import { eventCapacityFromCount } from "@/lib/events/capacity";
 import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
 import type { BatchCard } from "@/lib/booking/batch-cards";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 import { PRIMARY, TEXT_LINK } from "@/components/explore/details/styles";
@@ -30,7 +31,11 @@ import {
   UnfinishedSeatNotice,
   unfinishedSeatBar,
 } from "../../../components/UnfinishedSeatNotice";
-import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
+import {
+  REFUSED_SEAT_BAR,
+  RefusedSeatNotice,
+} from "@/app/explore/programs/plans/components/RefusedSeatNotice";
+import type { RefusedSeat, UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 /** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
 function saleLine({ enrolment, seatsLeft }: BatchCard): string {
@@ -50,6 +55,8 @@ type ClientClassRegistrationProps = {
   enrolledAppointmentIds: readonly string[];
   /** The viewer's seats whose payment is still open; read by the server. */
   unfinishedSeats?: readonly UnfinishedSeat[];
+  /** The batches checkout would not sell the viewer again; read by the server. */
+  refusedSeats?: readonly RefusedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   waitingAppointmentIds: readonly string[];
   /** Who the server rendered for. */
@@ -128,6 +135,7 @@ export function ClientClassRegistration({
   maxParticipants,
   enrolledAppointmentIds,
   unfinishedSeats,
+  refusedSeats,
   waitingAppointmentIds,
   viewerUserId,
   waitlistEnabled,
@@ -171,6 +179,9 @@ export function ClientClassRegistration({
   const batchAppointmentId = batchClass?.appointment?.id;
   const unfinishedSeat = isLoggedIn
     ? unfinishedSeats?.find((seat) => seat.appointmentId === batchAppointmentId)
+    : undefined;
+  const refusal = isLoggedIn
+    ? refusedSeats?.find((seat) => seat.appointmentId === batchAppointmentId)
     : undefined;
   const isWaiting =
     !!batchAppointmentId && waitingAppointmentIds.includes(batchAppointmentId);
@@ -318,6 +329,21 @@ export function ClientClassRegistration({
     );
   }
 
+  if (
+    refusal &&
+    !isAlreadyEnrolled &&
+    (batch?.canEnrol || isFull || awaitsDates)
+  ) {
+    return shell(
+      <>
+        <p className="font-bold">{dateLine}</p>
+        <RefusedSeatNotice reason={refusal.reason} />
+        {choice}
+      </>,
+      REFUSED_SEAT_BAR,
+    );
+  }
+
   if (awaitsDates && !isAlreadyEnrolled) {
     return shell(
       <>
@@ -438,6 +464,17 @@ export function ClientClassRegistration({
       {price}
       {onSale}
       {choice}
+      {batch?.canEnrol && (
+        <div className="mt-3 empty:hidden">
+          <BuyerBusyHint
+            appointmentType="CLASS"
+            planId={classId}
+            eventId={batch.classId}
+            zone={zone}
+            many
+          />
+        </div>
+      )}
       <Link
         href={checkoutUrl}
         prefetch

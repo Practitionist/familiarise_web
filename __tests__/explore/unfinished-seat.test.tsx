@@ -21,6 +21,10 @@ vi.mock("@/components/booking/NotifyMeButton", () => ({
   NotifyMeButton: () => <button type="button">Notify me</button>,
 }));
 
+vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
+  BuyerBusyHint: () => null,
+}));
+
 import { BatchSchedule } from "@/app/explore/programs/plans/classes/[classPlanId]/components/BatchSchedule";
 import { ClientClassRegistration } from "@/app/explore/programs/plans/classes/[classPlanId]/components/ClientClassRegistration";
 import { ClientWebinarRegistration } from "@/app/explore/programs/plans/webinars/[webinarPlanId]/components/ClientWebinarRegistration";
@@ -44,6 +48,7 @@ const held = (): UnfinishedSeat => ({
 function showWebinar(viewer: {
   registered?: true;
   unfinished?: UnfinishedSeat;
+  refusal?: string;
 }) {
   render(
     <ClientWebinarRegistration
@@ -54,6 +59,7 @@ function showWebinar(viewer: {
       sessionStatus="Upcoming"
       isRegistered={!!viewer.registered}
       unfinishedSeat={viewer.unfinished ?? null}
+      seatRefusal={viewer.refusal ?? null}
       isWaiting={false}
       viewerUserId="u-1"
       waitlistEnabled
@@ -118,7 +124,20 @@ it("a registered viewer reads registered", () => {
   expect(screen.getByText(/Already registered/)).toBeVisible();
 });
 
-it("the class page shows the same in the panel and beside the batch, never a waitlist", () => {
+const REMOVED =
+  "The organiser removed you from this event. Contact support if you think this was a mistake.";
+
+it("a removed learner reads why before the click, with a way to support and nothing to buy", () => {
+  showWebinar({ refusal: REMOVED });
+
+  expect(screen.getByText(REMOVED)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Contact support" })).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Register/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Notify me" })).toBeNull();
+});
+
+/** The class page's panel and its list, for a class of one batch whose one seat is `taken` or free. */
+function showClass(viewer: { unfinished?: UnfinishedSeat; refusal?: string }) {
   const plan = {
     id: "cp-1",
     pricePaise: 50_000,
@@ -136,7 +155,7 @@ it("the class page shows the same in the panel and beside the batch, never a wai
         schedulingPeriodStartsAt: null,
         appointment: {
           id: "appt-1",
-          _count: { participants: 1 },
+          _count: { participants: viewer.unfinished ? 1 : 0 },
           occurrences: [
             {
               id: "s-1",
@@ -161,7 +180,10 @@ it("the class page shows the same in the panel and beside the batch, never a wai
     plan: plan as never,
     zone: "UTC",
     enrolledAppointmentIds: [],
-    unfinishedSeats: [held()],
+    unfinishedSeats: viewer.unfinished ? [viewer.unfinished] : [],
+    refusedSeats: viewer.refusal
+      ? [{ appointmentId: "appt-1", reason: viewer.refusal }]
+      : [],
     waitingAppointmentIds: [],
     viewerUserId: "u-1",
   };
@@ -171,6 +193,10 @@ it("the class page shows the same in the panel and beside the batch, never a wai
       <BatchSchedule {...shared} cards={cards} />
     </>,
   );
+}
+
+it("the class page shows an unfinished seat in the panel and beside the batch, never a waitlist", () => {
+  showClass({ unfinished: held() });
 
   const links = screen.getAllByRole("link", { name: "Finish your payment" });
   expect(links.map((link) => link.getAttribute("href"))).toEqual([
@@ -178,5 +204,13 @@ it("the class page shows the same in the panel and beside the batch, never a wai
     "/checkout/pay/pay-1",
   ]);
   expect(screen.queryByText(/enrolled/)).toBeNull();
+  expect(screen.queryByRole("button", { name: "Notify me" })).toBeNull();
+});
+
+it("the class page says why in both places, and offers the batch to nobody it would refuse", () => {
+  showClass({ refusal: REMOVED });
+
+  expect(screen.getAllByText(REMOVED)).toHaveLength(2);
+  expect(screen.queryByRole("link", { name: /Register|Enrol/ })).toBeNull();
   expect(screen.queryByRole("button", { name: "Notify me" })).toBeNull();
 });

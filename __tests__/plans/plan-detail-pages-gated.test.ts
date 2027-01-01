@@ -53,6 +53,7 @@ const mockViewerSeats = vi.hoisted(() =>
   vi.fn(async () => ({
     registered: [] as string[],
     unfinished: [] as { appointmentId: string }[],
+    refused: [] as { appointmentId: string; reason: string }[],
   })),
 );
 const mockViewerWaitlistAppointmentIds = vi.hoisted(() =>
@@ -216,6 +217,7 @@ describe("event detail pages hand down only the viewer's own seat", () => {
     mockViewerSeats.mockResolvedValue({
       registered: ["appt-1"],
       unfinished: [],
+      refused: [],
     });
     mockViewerWaitlistAppointmentIds.mockResolvedValue(["appt-1"]);
     const Page = (
@@ -244,6 +246,7 @@ describe("event detail pages hand down only the viewer's own seat", () => {
     mockViewerSeats.mockResolvedValue({
       registered: ["appt-9"],
       unfinished: [{ appointmentId: "appt-8" }],
+      refused: [{ appointmentId: "appt-9", reason: "No" }],
     });
     const Page = (
       await import("../../app/explore/programs/plans/classes/[classPlanId]/page")
@@ -258,6 +261,9 @@ describe("event detail pages hand down only the viewer's own seat", () => {
       "appt-9",
     ]);
     expect(propOf(element, "enrolledAppointmentIds")).toEqual(["appt-9"]);
+    expect(propOf(element, "refusedSeats")).toEqual([
+      { appointmentId: "appt-9", reason: "No" },
+    ]);
     expect(propOf(element, "unfinishedSeats")).toEqual([
       { appointmentId: "appt-8" },
     ]);

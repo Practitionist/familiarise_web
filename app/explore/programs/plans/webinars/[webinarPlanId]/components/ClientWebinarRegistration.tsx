@@ -16,6 +16,7 @@ import { eventCapacityFromCount } from "@/lib/events/capacity";
 import type { TSessionStatus } from "../types";
 import { FreeCancellationLine } from "@/components/events/FreeCancellationLine";
 import { GroupSessionDisclosure } from "@/components/booking/GroupSessionDisclosure";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
 import {
@@ -30,6 +31,10 @@ import {
   UnfinishedSeatNotice,
   unfinishedSeatBar,
 } from "../../../components/UnfinishedSeatNotice";
+import {
+  REFUSED_SEAT_BAR,
+  RefusedSeatNotice,
+} from "@/app/explore/programs/plans/components/RefusedSeatNotice";
 import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 const PANEL_ID = "register";
@@ -45,6 +50,8 @@ type ClientWebinarRegistrationProps = {
   isRegistered: boolean;
   /** The viewer's seat whose payment is still open; read by the server. */
   unfinishedSeat?: UnfinishedSeat | null;
+  /** Why checkout would not sell the viewer a seat again; read by the server. */
+  seatRefusal?: string | null;
   /** The viewer is on the notify-me list; read by the server. */
   isWaiting: boolean;
   /** Who the server rendered for. */
@@ -70,6 +77,7 @@ export function ClientWebinarRegistration({
   sessionStatus,
   isRegistered,
   unfinishedSeat,
+  seatRefusal,
   isWaiting,
   viewerUserId,
   waitlistEnabled,
@@ -356,6 +364,10 @@ export function ClientWebinarRegistration({
     );
   }
 
+  if (upcoming && seatRefusal) {
+    return shell(<RefusedSeatNotice reason={seatRefusal} />, REFUSED_SEAT_BAR);
+  }
+
   // Sold out: registration is closed, and the notify-me list (when the host
   // takes one) tells every waiter at once when a seat frees.
   if (isFull) {
@@ -383,6 +395,16 @@ export function ClientWebinarRegistration({
 
   return shell(
     <>
+      {checkoutUrl && webinarId && !buttonDisabled && (
+        <div className="mt-3 empty:hidden">
+          <BuyerBusyHint
+            appointmentType="WEBINAR"
+            planId={webinarPlanId}
+            eventId={webinarId}
+            zone={sessionZone}
+          />
+        </div>
+      )}
       {checkoutUrl && !buttonDisabled ? (
         <Link
           href={checkoutUrl}
