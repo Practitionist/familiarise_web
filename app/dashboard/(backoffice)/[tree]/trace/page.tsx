@@ -14,7 +14,11 @@ import {
   TRACE_KINDS,
   TRACE_SURFACE,
 } from "@/lib/backoffice/entity-trace-types";
+import { VIEW_CASE_PARAM } from "@/lib/backoffice/payment-view-request";
+import { logPaymentView } from "@/lib/backoffice/payment-views";
 import { lookupRecords } from "@/lib/backoffice/lookup";
+import { newId } from "@/lib/ids/new-id";
+import { searchId } from "@/schemas/common/id";
 
 const TraceQuery = z.object({
   kind: z.enum(TRACE_KINDS),
@@ -98,9 +102,21 @@ export default async function BackofficeTracePage({
     );
   }
   const { kind, id } = target;
+  // Each render is one open: nothing on this page reads again by itself.
+  const logOpen = (customerUserIds: readonly string[]) =>
+    logPaymentView({
+      viewId: newId(),
+      caseId: searchId(first(VIEW_CASE_PARAM) ?? ""),
+      actorUserId: session.user.id,
+      screen: "trace",
+      customerUserIds,
+    });
 
   if (kind === "user") {
     const candidates = await readTraceCandidates(id);
+    if (candidates && candidates.payments.length > 0) {
+      logOpen([candidates.userId]);
+    }
     return candidates ? (
       <EntityTraceView mode="user" candidates={candidates} query={text} />
     ) : (
@@ -117,6 +133,7 @@ export default async function BackofficeTracePage({
       seesSystemEvents: can(cap, "systemJobs.manage"),
     },
   });
+  if (trace) logOpen(trace.buyerIds);
   return trace ? (
     <EntityTraceView mode="trace" trace={trace} query={text} />
   ) : (

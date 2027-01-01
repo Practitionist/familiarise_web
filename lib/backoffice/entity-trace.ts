@@ -1362,6 +1362,7 @@ export async function readEntityTrace(args: {
     kind: args.kind,
     id: root.id,
     paymentIds: P,
+    buyerIds: [...new Set(payments.map((p) => p.userId))],
     appointmentId: A,
     userId,
     customer: payments[0]?.user ?? null,
