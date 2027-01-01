@@ -242,7 +242,7 @@ it("the mock-pay checkout reads an edge 504 as still confirming", async () => {
   expectStillConfirming(shown[0]);
 });
 
-it("a real gateway decline still says Payment Failed", async () => {
+it("a real gateway decline still says the payment didn't go through", async () => {
   const error = await pressPay([orderMinted], {
     code: "BAD_REQUEST_ERROR",
     description: "Your payment was declined by the bank.",
@@ -250,7 +250,8 @@ it("a real gateway decline still says Payment Failed", async () => {
   });
   createRazorpayCheckoutHandlers(toast).onPaymentError(error);
   expect(shown[0]).toMatchObject({
-    title: "Payment Failed",
+    title: "Your payment didn't go through",
+    description: expect.stringContaining("didn't complete this payment"),
     variant: "destructive",
   });
 });

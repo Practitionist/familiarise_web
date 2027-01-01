@@ -55,9 +55,14 @@ it.each([
   expect(String(toasts[0].description)).not.toMatch(/contact your bank/);
 });
 
-it("an untyped gateway error never doubles its full stop", () => {
-  onPaymentError({ description: "Card issuer unavailable." });
+it("an untyped gateway error is worded by its reason, never by its raw text", () => {
+  onPaymentError({
+    description: "Card issuer unavailable.",
+    reason: "issuer_technical_error",
+  });
   expect(toasts[0].description).toBe(
-    "Card issuer unavailable. Please try again or contact your bank for assistance.",
+    "Your bank or payment app had a problem with this payment. Try again in a few minutes, or choose another payment method.",
   );
+  onPaymentError({ description: "Card issuer unavailable." });
+  expect(toasts[1].description).not.toContain("Card issuer unavailable");
 });

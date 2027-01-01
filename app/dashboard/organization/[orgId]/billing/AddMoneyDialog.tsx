@@ -30,6 +30,10 @@ import {
   buildCheckoutOptions,
   type RazorpayCheckoutResponse,
 } from "@/lib/payments/client/checkout-options";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { normalizeRazorpayContact } from "@/lib/payments/razorpay-prefill";
 import type { TopUpStatus } from "@/schemas/wallet";
 import {
@@ -162,11 +166,11 @@ function useAddMoney({
             }),
           );
           // The window stays open to try again, so only closing it ends the attempt.
-          rzp.on("payment.failed", () => {
+          rzp.on("payment.failed", ({ error }) => {
+            reportUnmappedGatewayFailure(error, "wallet-top-up");
             toast({
               title: "The payment didn’t go through",
-              description:
-                "Nothing was taken. Try again in the same window, or use another card.",
+              description: gatewayFailureMessage(error).description,
               variant: "destructive",
             });
           });

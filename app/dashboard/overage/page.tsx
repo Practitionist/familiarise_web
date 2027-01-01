@@ -16,6 +16,10 @@ import { z } from "zod";
 
 import { loadScript } from "@/app/checkout/plans/utils";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { goHref } from "@/lib/dashboard/go";
 import { useSession } from "@/lib/auth-client";
 import {
@@ -369,11 +373,11 @@ export default function OveragePage() {
             theme: { color: "#2563EB" },
           }),
         );
-        rzp.on("payment.failed", () => {
+        rzp.on("payment.failed", ({ error }) => {
+          reportUnmappedGatewayFailure(error, "overage");
           toast({
             title: "Payment didn’t go through",
-            description:
-              "Your bank declined it or it took too long. You can try again.",
+            description: gatewayFailureMessage(error).description,
             variant: "destructive",
           });
           resolve();
