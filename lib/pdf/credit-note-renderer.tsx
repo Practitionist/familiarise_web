@@ -23,7 +23,8 @@ import {
   StyleSheet,
   renderToBuffer,
 } from "@react-pdf/renderer";
-// #1365 — the consumer documents share their page furniture, their Devanagari
+import { hasTestNumber } from "@/lib/payments/billing/test-documents";
+// The consumer documents share their page furniture, their Devanagari
 // registration and their formatting with the consumer tax invoice.
 import {
   BODY_FONT,
@@ -153,15 +154,20 @@ export function OrgCreditNoteDocument({
   // own rounded amounts (18 paise over 101) is never printed.
   const fullRate = GST_STANDARD_RATE_PERCENT;
   const halfRate = GST_STANDARD_RATE_PERCENT / 2;
+  const isTest = hasTestNumber(data.creditNoteNumber);
 
   return (
     <Document>
       <Page size="A4" style={styles.page}>
         <View style={styles.headerRow}>
           <View>
-            <Text style={styles.title}>Tax Credit Note</Text>
+            <Text style={styles.title}>
+              {isTest ? "Test Credit Note" : "Tax Credit Note"}
+            </Text>
             <Text style={styles.subtitle}>
-              Issued under Section 34 of the CGST Act, 2017
+              {isTest
+                ? "For a test invoice, not a tax document"
+                : "Issued under Section 34 of the CGST Act, 2017"}
               {data.reason ? ` — ${data.reason}` : ""}
             </Text>
           </View>

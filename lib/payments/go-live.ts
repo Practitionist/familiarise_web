@@ -1,11 +1,12 @@
 /**
- * The go-live moment: when the live Razorpay keys went in. A payment captured before it is practice money, and
- * practice money never pays an expert or a host organisation. See docs/finance/40-payouts/01-how-payouts-work.md.
+ * The go-live moment: when the live Razorpay keys went in. A payment captured before it is practice money: it pays
+ * nobody, gets no tax document and earns no credit. See docs/finance/40-payouts/11-practice-money-and-the-go-live-moment.md.
  */
 import { Prisma } from "@prisma/client";
 import { z } from "zod";
 
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { collectionsAreLive } from "@/lib/payments/core/razorpay-key-mode";
 
 /** The platform still took payments on test keys on this day, so an earlier moment is a typing mistake. */
 const EARLIEST = new Date("2026-12-31T00:00:00+05:30");
@@ -83,4 +84,37 @@ export function realPaymentSql(alias: "p" | "pay"): Prisma.Sql {
   if (!at) return Prisma.sql`TRUE`;
   const p = Prisma.raw(alias);
   return Prisma.sql`COALESCE(${p}."capturedAt", ${p}."createdAt") >= ${at}::timestamptz`;
+}
+
+/**
+ * What a tax document would be for. Until the moment is set every sale is a test, but not once live collection keys
+ * are in: then, and under a wrong value, none can be judged, so no document is made or numbered.
+ */
+export type SaleKind = "REAL" | "TEST" | "UNDECIDED";
+
+export function saleKindAt(at: Date): SaleKind {
+  const goLive = readGoLive();
+  if (goLive.state === "set") return at >= goLive.at ? "REAL" : "TEST";
+  return goLive.state === "invalid" || collectionsAreLive()
+    ? "UNDECIDED"
+    : "TEST";
+}
+
+/** {@link saleKindAt} of a payment, dated by its capture. */
+export const saleKind = (payment: {
+  capturedAt: Date | null;
+  createdAt: Date;
+}): SaleKind => saleKindAt(payment.capturedAt ?? payment.createdAt);
+
+/** The payments whose {@link saleKind} is REAL. */
+export function taxablePaymentWhere(): Prisma.PaymentWhereInput {
+  return readGoLive().state === "set" ? realPaymentWhere() : { id: { in: [] } };
+}
+
+/** For the jobs that make tax documents: they fail while no sale can be judged, so a missing invoice is never silent. */
+export function assertSalesCanBeJudged(): void {
+  if (saleKindAt(new Date()) !== "UNDECIDED") return;
+  throw new Error(
+    "PAYMENTS_LIVE_FROM is missing or wrong while it is needed: a test sale can't be told from a real one",
+  );
 }

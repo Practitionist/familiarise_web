@@ -17,6 +17,9 @@ vi.mock("../../lib/payments/billing/credit-note-numbering", () => ({
 import { txDouble } from "../fixtures/tx-double";
 import { gstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 it("ends the window on 30 November IST after the supply's financial year", () => {
   // FY 2024-25 supply (May 2024) → 30 Nov 2025, 23:59:59.999 IST.
@@ -46,6 +49,7 @@ it("mints a zero-tax commercial credit note for a supply past the cutoff", async
         sgstPaise: 9_000,
         igstPaise: 0,
         totalPaise: 118_000,
+        payment: { capturedAt: new Date(), createdAt: new Date() },
       }),
     },
     $executeRaw: vi.fn().mockResolvedValue(1),

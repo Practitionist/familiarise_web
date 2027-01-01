@@ -35,6 +35,7 @@ import {
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
 import { REGISTERED_OFFICE } from "@/lib/company";
+import { saleKind } from "@/lib/payments/go-live";
 import {
   configuredGstin,
   getPlatformSupplier,
@@ -242,6 +243,7 @@ export async function mintConsumerInvoice(
       consumerStateCode: true,
       billableToOrgInvoiceId: true,
       createdAt: true,
+      capturedAt: true,
       userId: true,
       legs: { select: { source: true } },
       creditUsages: { select: { originalAmountPaise: true } },
@@ -270,6 +272,7 @@ export async function mintConsumerInvoice(
   if (payment.deletedAt !== null || payment.paymentStatus !== "SUCCEEDED") {
     return { consumerInvoiceId: null };
   }
+  if (saleKind(payment) !== "REAL") return { consumerInvoiceId: null };
   // A refund here would get no credit note, so a refunded supply is left to ops.
   if (payment.refunds.length > 0) return { consumerInvoiceId: null };
   // Unregistered or unstamped (pre-stamp sales were all unregistered): a receipt only.
@@ -555,9 +558,14 @@ export async function mintConsumerCreditNote(
       sgstPaise: true,
       igstPaise: true,
       totalPaise: true,
+      payment: { select: { capturedAt: true, createdAt: true } },
     },
   });
   if (!invoice || invoice.totalPaise <= 0) {
+    return { consumerCreditNoteId: null };
+  }
+  // A test that took a real number is settled by the accountant, never by a note of the real series.
+  if (saleKind(invoice.payment) === "TEST") {
     return { consumerCreditNoteId: null };
   }
 

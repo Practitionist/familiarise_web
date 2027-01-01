@@ -17,6 +17,7 @@ import { PLATFORM_INVOICE_PREFIX } from "@/lib/company";
  */
 
 import { indianFiscalYear, fitPrefixToRule46 } from "./invoice-numbering";
+import { isTestOrgInvoice, testDocumentNumber } from "./test-documents";
 
 /**
  * Atomically reserve the next credit-note sequence for (orgId, fiscalYear).
@@ -48,8 +49,13 @@ export async function generateOrgCreditNoteNumber(
   tx: Tx,
   org: OrgCreditNoteNumberInput,
   issuedAt: Date,
-): Promise<{ creditNoteNumber: string; fiscalYear: number; seq: number }> {
+  /** A note on a test invoice takes no number of the series either. */
+  invoice: { invoiceNumber: string; issuedAt: Date | null },
+): Promise<{ creditNoteNumber: string; fiscalYear: number }> {
   const fiscalYear = indianFiscalYear(issuedAt);
+  if (isTestOrgInvoice(invoice)) {
+    return { creditNoteNumber: testDocumentNumber(), fiscalYear };
+  }
   const seq = await allocateOrgCreditNoteSeq(tx, org.id, fiscalYear);
   const padded = seq.toString().padStart(4, "0");
   // `<PREFIX>-CN-<FY>-<SEQ>`: the `-CN-` infix plus a separator, the fiscal
@@ -68,7 +74,6 @@ export async function generateOrgCreditNoteNumber(
       ? `${prefix}-CN-${fiscalYear}-${padded}`
       : `CN-${fiscalYear}-${padded}`,
     fiscalYear,
-    seq,
   };
 }
 

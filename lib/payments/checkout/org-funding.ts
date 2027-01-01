@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
@@ -127,6 +128,8 @@ export async function readUnbilledAccrualPaise(
         organizationId,
         paymentStatus: "SUCCEEDED",
         billableToOrgInvoiceId: null,
+        // A practice booking is never billed once the moment is set (`rollupOrgInvoiceAccruals`).
+        ...realPaymentWhere(),
       },
     },
     _sum: { amountPaise: true },

@@ -72,6 +72,19 @@ const invoice = (heads: {
 const linesOf = (data: OrgInvoicePdfData) =>
   linesOfRender(() => renderOrgInvoicePdf(data));
 
+it("an invoice with a test number is headed as no tax invoice", async () => {
+  const data = invoice({
+    placeOfSupply: "29",
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+  });
+  expect(await linesOf(data)).toContain("TAX INVOICE");
+  const lines = await linesOf({ ...data, invoiceNumber: "TEST_0A1B2C3D4E5" });
+  expect(lines).toContain("TEST INVOICE, NOT A TAX INVOICE");
+  expect(lines).not.toContain("TAX INVOICE");
+});
+
 it("an inter-state invoice names the place of supply, the IGST rate and no reverse charge", async () => {
   const lines = await linesOf(
     invoice({

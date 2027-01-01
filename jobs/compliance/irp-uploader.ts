@@ -38,6 +38,8 @@ import {
 } from "@/lib/cron/config-skip";
 import * as Sentry from "@sentry/nextjs";
 import { REGISTERED_OFFICE } from "@/lib/company";
+import { readGoLive } from "@/lib/payments/go-live";
+import { REAL_NUMBER_WHERE } from "@/lib/payments/billing/test-documents";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
 
 /** The seller block: the legal entity in lib/company.ts with the gated GSTIN. */
@@ -115,9 +117,16 @@ function buildPayloadFor(
 export function irpCandidateWhere(
   thirtyDaysAgo: Date,
 ): Prisma.OrganizationInvoiceWhereInput {
+  const goLive = readGoLive();
+  // A test invoice, by its number or by its date, is never reported to the tax portal.
+  if (goLive.state !== "set") return { id: { in: [] } };
   return {
+    ...REAL_NUMBER_WHERE,
     irpStatus: "PENDING",
-    issuedAt: { gte: thirtyDaysAgo, not: null },
+    issuedAt: {
+      gte: goLive.at > thirtyDaysAgo ? goLive.at : thirtyDaysAgo,
+      not: null,
+    },
     buyerGstin: { not: null },
   };
 }

@@ -16,6 +16,9 @@ import {
   type Posting,
 } from "@/lib/payments/ledger/post";
 import { mintRefundCreditNote } from "@/lib/payments/operations/refund";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 const paise = fc.integer({ min: 0, max: 1_000_000_000 });
 
@@ -144,7 +147,8 @@ describe("#812 invariant — refund credit note fully reverses proportional GST"
         findUnique: vi.fn().mockResolvedValue({
           id: "inv",
           status: "ISSUED",
-          issuedAt: new Date("2026-05-01T00:00:00Z"),
+          invoiceNumber: "ACM-2026-0001",
+          issuedAt: new Date("2027-02-01T00:00:00Z"),
           subtotalPaise: subtotal,
           cgstPaise: cgst,
           sgstPaise: tax - cgst,

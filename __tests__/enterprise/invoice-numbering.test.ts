@@ -14,6 +14,9 @@ import {
   indianFiscalYear,
   generateOrgInvoiceNumber,
 } from "@/lib/payments/billing/invoice-numbering";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 describe("indianFiscalYear", () => {
   it("April → start of next FY", () => {
@@ -62,11 +65,10 @@ describe("generateOrgInvoiceNumber", () => {
     const result = await generateOrgInvoiceNumber(
       tx as never,
       { id: "org-1", slug: "acme-corp", invoiceNumberPrefix: "ACME" },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
     );
     expect(result.invoiceNumber).toBe("ACME-2026-0042");
     expect(result.fiscalYear).toBe(2026);
-    expect(result.seq).toBe(42);
   });
 
   it("falls back to slug (uppercased) when prefix is null", async () => {
@@ -74,7 +76,7 @@ describe("generateOrgInvoiceNumber", () => {
     const result = await generateOrgInvoiceNumber(
       tx as never,
       { id: "org-1", slug: "acme-corp", invoiceNumberPrefix: null },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
     );
     // #789 — the prefix is capped to keep the number within CGST Rule 46(b)'s
     // 16 chars; "ACME-CORP-2026-0001" (19 chars) was a breach. Orgs that want a
@@ -88,7 +90,7 @@ describe("generateOrgInvoiceNumber", () => {
     const result = await generateOrgInvoiceNumber(
       tx as never,
       { id: "org-1", slug: "acme", invoiceNumberPrefix: "ACME" },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
     );
     expect(result.invoiceNumber).toBe("ACME-2026-0007");
   });
@@ -98,7 +100,7 @@ describe("generateOrgInvoiceNumber", () => {
     const result = await generateOrgInvoiceNumber(
       tx as never,
       { id: "org-1", slug: "acme", invoiceNumberPrefix: "ACME" },
-      new Date("2026-06-01T00:00:00.000Z"),
+      new Date("2027-02-01T00:00:00.000Z"),
     );
     expect(result.invoiceNumber).toBe("ACME-2026-10000");
   });

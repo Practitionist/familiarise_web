@@ -1,7 +1,7 @@
 ---
 title: Practice money and the go-live moment
 type: reference
-audience: the owner, and engineers who change payouts, the wallet or the GST count
+audience: the owner, the accountant, and engineers who change payouts, the wallet, tax documents or referral credit
 status: live
 last-reviewed: 2027-01-01
 ---
@@ -22,7 +22,7 @@ A payment is dated by its capture, or by its creation when it has no capture tim
 
 If that person finds in Razorpay's live dashboard that the money is real, an engineer corrects `capturedAt`, and the next batch pays it.
 
-**An invoice paid by card** follows the same table. Its payment (`OrganizationInvoiceReceipt`) stores only the India day, so `hasPaidAnInvoice` asks for the exact time on the day of the moment alone: an invoice made after the moment, or a stored signed event, proves it. Without either it is practice money, and verifying the sponsor releases the held pay. A bank transfer is always real, because staff saw it arrive.
+**An invoice paid by card** follows the same table. Its payment (`OrganizationInvoiceReceipt`) stores only the India day, so `hasPaidAnInvoice` asks for the exact time on the day of the moment alone: an invoice made after the moment, or a stored signed event, proves it. Without either it is practice money, and verifying the sponsor releases the held pay. The inbox keeps an event for one year, so a payment that only its event proved counts as practice money again after that. A bank transfer is always real, because staff saw it arrive.
 
 ## The setting
 
@@ -61,6 +61,28 @@ If that person finds in Razorpay's live dashboard that the money is real, an eng
 
 Where the journal cannot tell which money left, it holds too much, never too little. To free the wallet, staff debit the practice money with a wallet correction. Refunding the rest of a wallet to its cards leaves the practice money and the granted credit in it, each once.
 
+## Tax documents
+
+A test sale is no supply, so it gets no tax invoice. `saleKind` (`lib/payments/go-live.ts`) decides, and it is stricter than the payout rule: **while no moment is set, every sale is a test**, and under a wrong value no document is made until the value is right. Setting the GST number early is therefore safe. Once live Razorpay keys are in, a missing moment counts as a wrong one, and the invoice repair and the GST register fail, so a real sale without an invoice is never silent.
+
+| Document                                      | For a test sale                                                                                                                                                                 |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A person's invoice, at capture or by a repair | None. The payment page says "Test payment, not a tax invoice."                                                                                                                  |
+| A person's credit note                        | None                                                                                                                                                                            |
+| An invoice or credit note of an organisation  | Works as always, so the flow can be tried, but its number is `TEST_` and eleven characters, from no series. Its PDF is headed "Test invoice, not a tax invoice"                 |
+| A booking not billed when the moment comes    | Never billed, and no part of what the organisation owes or of its credit limit                                                                                                  |
+| A draft invoice from before the moment        | For test bookings it can't be issued; for a fee it takes its real number when it is issued                                                                                      |
+| GST register and e-invoice portal             | Left out, and not counted as "without invoice"                                                                                                                                  |
+| GST turnover                                  | Left out once the moment is set. Until then every payment counts, because this figure only warns us to register: a warning too early costs nothing, one too late breaks the law |
+
+**A test sale that already has a real number** keeps it: a number is never deleted or given again. The register leaves it out and returns it in `practiceDocuments`, for [the accountant](../70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard).
+
+**Example.** The GST number is set on 5 January and the moment is 10 January. Priya's practice booking of ₹1,180.00 on 6 January gets no number. Her real one on 12 January gets `FAM-2026-00001`.
+
+## Referral credit
+
+Credit earned through a practice purchase can't be spent from the moment on: `spendableCreditsWhere` leaves it out wherever credit is shown or used (`practiceCreditIds`, `lib/referrals/practice-credit.ts`). Within the hour `vest-referral-credits` closes the referral, [takes the unspent rest back](../20-ledger/07-referral-credits.md#7-credit-from-a-practice-purchase) and emails the person once. Nobody vests a reward from a practice purchase afterwards.
+
 ## What the pages say
 
 - **Expert.** The row stays in the earnings list, marked "Practice", with "A practice booking from before our payments went live. It isn't paid out." Its money is in no total, no chart and no payout date, and no "earnings available" bell counts it. A payout that failed for it says so.
@@ -71,14 +93,14 @@ Where the journal cannot tell which money left, it holds too much, never too lit
 
 These stay with the [go-live checklist](../70-operations/07-go-live-checklist.md), because nothing on a later booking shows where the money came from, or because the rule would be a new one.
 
-| Practice value                                     | What it would do after the moment                                                                        | What to do before                                  |
-| -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| A licence or an invoice contract made for practice | A later booking on it earns real money for the expert, whether or not the practice invoice was ever paid | End the contract and its programs                  |
-| Credit that a practice invoice left                | Pays part of a later real invoice                                                                        | Void the practice invoices                         |
-| Referral credit earned or granted in practice      | Pays part of a later real booking, and the platform pays the expert for it                               | Reverse the credit                                 |
-| A wallet shortfall owed from practice              | The next real top-up repays it first                                                                     | Settle it                                          |
-| An earning or payout row itself                    | Nothing is paid, but it stays in the lists and the ledger                                                | The empty production database that Gate 1 asks for |
-| A new expert's first practice earning              | Starts the 30 days after which the longer hold of a new expert ends                                      | Nothing; the empty production database has none    |
+| Practice value                                       | What it would do after the moment                                                                        | What to do before                                  |
+| ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| A licence or an invoice contract made for practice   | A later booking on it earns real money for the expert, whether or not the practice invoice was ever paid | End the contract and its programs                  |
+| Credit that a practice invoice left                  | Pays part of a later real invoice                                                                        | Void the practice invoices                         |
+| Referral credit an administrator granted in practice | Pays part of a later real booking, and the platform pays the expert for it                               | Reverse the credit                                 |
+| A wallet shortfall owed from practice                | The next real top-up repays it first                                                                     | Settle it                                          |
+| An earning or payout row itself                      | Nothing is paid, but it stays in the lists and the ledger                                                | The empty production database that Gate 1 asks for |
+| A new expert's first practice earning                | Starts the 30 days after which the longer hold of a new expert ends                                      | Nothing; the empty production database has none    |
 
 ### Why one moment for every payment
 

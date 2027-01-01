@@ -29,6 +29,7 @@ import {
   toRow,
   type LearnerPaymentRow,
 } from "@/lib/data/learner-payments";
+import { saleKind } from "@/lib/payments/go-live";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PaymentTimelineStep {
@@ -65,6 +66,8 @@ export interface LearnerPaymentDetail {
   taxDocumentsAvailable: boolean;
   /** Priced while the platform was not GST-registered: no GST, never a tax invoice. */
   gstUnregistered: boolean;
+  /** Paid before the platform took real money: a receipt marked as a test, never a tax invoice. */
+  testPayment: boolean;
   receiptHref: string | null;
   invoicePdfHref: string | null;
   creditNotes: { id: string; number: string; issuedAt: Date; href: string }[];
@@ -162,6 +165,7 @@ export async function readLearnerPaymentDetail(args: {
     })),
     taxDocumentsAvailable: getPlatformSupplier() !== null,
     gstUnregistered: payment.gstRegime === "UNREGISTERED",
+    testPayment: saleKind(payment) === "TEST",
     refundTimeline: presentation.timeline
       .filter((step) => step.kind)
       .map((step) => ({

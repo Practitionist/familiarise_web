@@ -21,6 +21,7 @@ import {
   type EarningStatus,
   type OrgRole,
 } from "@prisma/client";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   orgDetailsInclude,
@@ -815,6 +816,7 @@ async function assertNoLiveOrgObligations(
         organizationId: orgId,
         paymentStatus: "SUCCEEDED",
         billableToOrgInvoiceId: null,
+        ...realPaymentWhere(),
         legs: {
           some: {
             source: {

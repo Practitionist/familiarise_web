@@ -20,12 +20,15 @@ vi.mock("../../lib/pdf/supplier", async () => ({
 
 import { mintConsumerInvoice } from "../../lib/payments/billing/consumer-invoice";
 import { istMonthStart, nextMonthStart } from "../../lib/compliance/ist-period";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 afterEach(() => vi.useRealTimers());
 
 it("an October payment healed on 2 November is issued on 2 November with October as its supply date", async () => {
-  vi.useFakeTimers().setSystemTime(new Date("2026-11-02T04:45:00Z"));
-  const paidAt = new Date("2026-10-20T06:00:00Z");
+  vi.useFakeTimers().setSystemTime(new Date("2027-11-02T04:45:00Z"));
+  const paidAt = new Date("2027-10-20T06:00:00Z");
   const create = vi.fn(async function () {
     return { id: "inv_1" };
   });
@@ -72,8 +75,8 @@ it("an October payment healed on 2 November is issued on 2 November with October
   const [[{ data }]] = create.mock.calls as unknown as [
     [{ data: { issuedAt: Date; suppliedAt: Date } }],
   ];
-  const october = istMonthStart("2026-10");
+  const october = istMonthStart("2027-10");
   expect(data.suppliedAt).toEqual(paidAt);
-  expect(data.issuedAt).toEqual(new Date("2026-11-02T04:45:00Z"));
+  expect(data.issuedAt).toEqual(new Date("2027-11-02T04:45:00Z"));
   expect(data.issuedAt >= nextMonthStart(october)).toBe(true);
 });

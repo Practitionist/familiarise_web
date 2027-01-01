@@ -47,6 +47,7 @@ import {
   orgInvoiceGst,
   snapshotInvoiceParties,
 } from "@/lib/payments/billing/invoice-parties";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { prorate } from "@/lib/payments/utils/money";
 
 export interface RollupResult {
@@ -184,6 +185,8 @@ export async function rollupOrgInvoiceAccruals(params: {
                 source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
               },
             },
+            // Once the moment is set, a practice booking not billed yet is never billed.
+            ...realPaymentWhere(),
           },
           select: {
             id: true,

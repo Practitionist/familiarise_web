@@ -40,6 +40,9 @@ import { runTdsReturnDraftExport } from "../../../jobs/compliance/tds-26q-draft-
 import { mintConsumerInvoice } from "../../../lib/payments/billing/consumer-invoice";
 import { recordTdsReversal } from "../../../lib/payments/tax/tds-service";
 import prisma from "../../../lib/prisma";
+import { runOnRealMoney } from "../../fixtures/gst-registered";
+
+runOnRealMoney();
 
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
 beforeAll(() => {
@@ -52,8 +55,8 @@ afterAll(() => {
 beforeEach(() => mockUpload.stored.clear());
 
 /** A month no other suite writes to. */
-const GST_PERIOD = "2019-05";
-const inPeriod = new Date("2019-05-10T06:00:00Z");
+const GST_PERIOD = "2031-05";
+const inPeriod = new Date("2031-05-10T06:00:00Z");
 
 /** A registered ₹1,180 sale paid in the period, ₹180 of it GST. */
 async function seedSale() {

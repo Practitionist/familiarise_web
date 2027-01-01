@@ -56,6 +56,7 @@
 
 import { NextResponse, type NextRequest } from "next/server";
 import type { Prisma } from "@prisma/client";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -165,6 +166,7 @@ export async function GET(
           where: {
             organizationId: orgId,
             billableToOrgInvoiceId: null,
+            ...realPaymentWhere(),
             paymentStatus: "SUCCEEDED",
             legs: {
               some: {

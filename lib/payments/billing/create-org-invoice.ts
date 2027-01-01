@@ -20,7 +20,14 @@ import {
   supplierStateCode,
   SupplierStateMismatchError,
 } from "@/lib/payments/billing/consumer-invoice";
-import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
+import {
+  generateOrgInvoiceNumber,
+  indianFiscalYear,
+} from "@/lib/payments/billing/invoice-numbering";
+import {
+  hasTestNumber,
+  isTestDocumentAt,
+} from "@/lib/payments/billing/test-documents";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { assertDraftEqualsBookings } from "@/lib/payments/billing/invoice-bookings-release";
@@ -549,6 +556,32 @@ function issueDayTaxHeads(
 }
 
 /**
+ * The number a draft is issued under. One drafted before the go-live moment holds a test number: if it bills test
+ * bookings it can't be issued any more, and any other takes its real number now.
+ */
+async function numberAtIssue(
+  tx: Tx,
+  orgId: string,
+  draft: { invoiceNumber: string; lineItems: unknown[] },
+  issuedAt: Date,
+): Promise<string> {
+  if (!hasTestNumber(draft.invoiceNumber) || isTestDocumentAt(issuedAt)) {
+    return draft.invoiceNumber;
+  }
+  if (draft.lineItems.length > 0) {
+    throw new OpsRefusal(
+      "INVOICE_BILLS_TEST_BOOKINGS",
+      "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
+    );
+  }
+  const org = await tx.organization.findUniqueOrThrow({
+    where: { id: orgId },
+    select: { id: true, slug: true, invoiceNumberPrefix: true },
+  });
+  return (await generateOrgInvoiceNumber(tx, org, issuedAt)).invoiceNumber;
+}
+
+/**
  * Issue a DRAFT org invoice, drawing a PO when one is given; an org that
  * requires a PO must name one unless the draft already drew it. The due date
  * keeps the draft's payment terms, counted from now.
@@ -625,6 +658,7 @@ export async function issueDraftOrgInvoice(
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties, orgBuyerCountry(invoice.organization));
   const issuedAt = new Date();
+  const invoiceNumber = await numberAtIssue(tx, orgId, invoice, issuedAt);
   const taxHeads = issueDayTaxHeads(
     invoice,
     parties,
@@ -657,20 +691,30 @@ export async function issueDraftOrgInvoice(
   await transitionOrgInvoice(tx, {
     where: { id: invoiceId, organizationId: orgId },
     to: "ISSUED",
-    data: { issuedAt, dueDate, purchaseOrderId, ...parties, ...taxHeads },
+    data: {
+      issuedAt,
+      dueDate,
+      purchaseOrderId,
+      ...parties,
+      ...taxHeads,
+      ...(invoiceNumber !== invoice.invoiceNumber && {
+        invoiceNumber,
+        fiscalYear: indianFiscalYear(issuedAt),
+      }),
+    },
     audit: {
       organizationId: orgId,
       actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_ISSUED,
-      description: `Issued draft invoice ${invoice.invoiceNumber}`,
+      description: `Issued draft invoice ${invoiceNumber}`,
       details: { invoiceId, purchaseOrderId },
     },
   });
   await postInvoiceIssuedJournal(tx, invoiceId);
   const credit = await completeInvoiceIssue(tx, orgId, {
     invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
+    invoiceNumber,
     totalPaise: invoice.totalPaise,
     dueDate,
     purchaseOrderId,
@@ -678,7 +722,7 @@ export async function issueDraftOrgInvoice(
   });
   return {
     invoiceId,
-    invoiceNumber: invoice.invoiceNumber,
+    invoiceNumber,
     totalPaise: invoice.totalPaise,
     dueDate,
     orgName: invoice.organization.name,

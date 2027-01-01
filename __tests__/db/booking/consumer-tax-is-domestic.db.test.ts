@@ -29,6 +29,9 @@ vi.mock("../../../lib/compliance/dpdp", async () =>
 
 import { POST as checkout } from "../../../app/api/checkout/route";
 import { mintConsumerInvoice } from "../../../lib/payments/billing/consumer-invoice";
+import { runOnRealMoney } from "../../fixtures/gst-registered";
+
+runOnRealMoney();
 
 const TAX_ENV = {
   PLATFORM_GSTIN: "06AAFCF1234Q1ZN",

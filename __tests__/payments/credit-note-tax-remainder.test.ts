@@ -33,6 +33,9 @@ import {
   type ConsumerCreditNoteAmounts,
 } from "@/lib/payments/billing/consumer-invoice";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 type Invoice = {
   invoiceTotalPaise: number;
@@ -461,7 +464,11 @@ function invoiceTx(invoice: {
       create,
     },
     consumerInvoice: {
-      findUnique: vi.fn().mockResolvedValue({ id: "ci_1", ...invoice }),
+      findUnique: vi.fn().mockResolvedValue({
+        id: "ci_1",
+        ...invoice,
+        payment: { capturedAt: null, createdAt: new Date() },
+      }),
     },
     systemEvent: {
       // The finding written earlier in this test, as the table would return it.
