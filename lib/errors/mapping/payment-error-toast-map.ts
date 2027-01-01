@@ -150,6 +150,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     description:
       "Your organisation has no programme for you that covers this kind of session, usually because it has ended. Ask your organisation admin to add you to one, or book it yourself. You weren't charged.",
   },
+  [ErrorTypes.PROGRAM_COVER_NOT_STARTED]: {
+    title: "Your cover hasn’t started yet",
+    description: null,
+  },
   [ErrorTypes.BILLING_SUSPENDED_DUNNING]: {
     title: "Organisation billing suspended",
     description:

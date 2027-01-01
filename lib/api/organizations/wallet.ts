@@ -20,7 +20,7 @@
  *      Cr ORG_RECEIVABLE / Cr WALLET) — all in one transaction.
  *
  * Booking debit flow (at checkout):
- *   1. `walletDebit` atomically decrements the cached balance.
+ *   1. `walletDebit` atomically decrements the cached balance by the organisation's own part.
  *   2. Throws `WalletInsufficientFundsError` if balance would go negative.
  *   3. The Dr WALLET line posts in the same checkout transaction, inside the
  *      `booking:<paymentId>` journal; `assertWalletDebitJournaled` refuses the
@@ -205,7 +205,7 @@ export class WalletDebitUnjournaledError extends Error {
 /**
  * The checkout's wallet debit commits only with its Dr WALLET journal line, so
  * an earnings early return rolls the cache move back instead of drifting it.
- * A booking its member pays whole gave the debit back already, so its leg is ₹0 and no line is due.
+ * The wallet gives nothing for a booking its member pays whole, so its leg is ₹0 and no line is due.
  */
 export async function assertWalletDebitJournaled(
   tx: Tx,

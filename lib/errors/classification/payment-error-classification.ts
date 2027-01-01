@@ -52,6 +52,8 @@ export const ErrorTypes = {
   // lock. They are entitlement states, not overage states, so they get their own
   // types rather than borrowing one of the three above.
   PROGRAM_ASSIGNMENT_INACTIVE: "PROGRAM_ASSIGNMENT_INACTIVE_ERROR",
+  // The member's cover starts later; the sentence names the day.
+  PROGRAM_COVER_NOT_STARTED: "PROGRAM_COVER_NOT_STARTED_ERROR",
   BILLING_SUSPENDED_DUNNING: "BILLING_SUSPENDED_DUNNING_ERROR",
   // #1477 — an overdrawn org wallet. Distinct from WALLET_FROZEN above: the
   // balance is trustworthy and simply too small, so the fix is a top-up rather
@@ -397,6 +399,12 @@ const BUSINESS_ERROR_ENTRIES = [
   {
     code: "PROGRAM_ASSIGNMENT_INACTIVE",
     errorType: ErrorTypes.PROGRAM_ASSIGNMENT_INACTIVE,
+    httpStatus: 409,
+  },
+  // No userMessage: the thrown sentence names the day.
+  {
+    code: "PROGRAM_COVER_NOT_STARTED",
+    errorType: ErrorTypes.PROGRAM_COVER_NOT_STARTED,
     httpStatus: 409,
   },
   {

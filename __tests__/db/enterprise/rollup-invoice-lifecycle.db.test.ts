@@ -534,8 +534,10 @@ describe("an issued invoice voided to bill again after a member paid an overage 
       }),
     );
 
-    await voidToRebill(orgId, invoiceId);
-
+    // Its notes settled it, so there is nothing to void and nothing to bill again.
+    await expect(voidToRebill(orgId, invoiceId)).rejects.toMatchObject({
+      code: "INVOICE_PAID_USE_REFUND",
+    });
     expect(
       (await rollupOrgInvoiceAccruals({ organizationId: orgId })).invoiceId,
     ).toBeNull();

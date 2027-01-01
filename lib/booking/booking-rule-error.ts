@@ -136,6 +136,19 @@ export class PlanStartMovedError extends BookingRuleError {
   }
 }
 
+/** A sponsor's programme has no room for a mentorship session its expert set. Names the place, for the sponsor's notice. */
+export class SponsorLimitError extends BookingRuleError {
+  constructor(
+    message: string,
+    readonly programAssignmentId: string,
+    /** False when only the price of one session is over the programme's cap. */
+    readonly limitUsedUp: boolean,
+  ) {
+    super("PROGRAM_CAP_EXHAUSTED", message, 402);
+    this.name = "SponsorLimitError";
+  }
+}
+
 /** A direct 1:1 checkout refused because the expert reviews requests first. */
 export const REQUEST_APPROVAL_REQUIRED_MESSAGE =
   "This expert reviews requests before you pay. Send a request for this time instead. You have not been charged.";

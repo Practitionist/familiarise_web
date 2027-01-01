@@ -63,6 +63,8 @@ interface ConductRemovalInput {
   note?: string | null;
   /** The remover's authority, re-read on `tx` under the lock: a co-host revoked meanwhile is refused. */
   authorizeTx: (tx: Tx) => Promise<boolean>;
+  /** Writes the remover's own record of the removal in its transaction, once a seat was released. */
+  recordTx?: (tx: Tx) => Promise<void>;
 }
 
 interface ConductRemovalResult {
@@ -129,6 +131,7 @@ export async function removeAttendeeForConduct(
             },
           });
           if (released === 0) return null;
+          await input.recordTx?.(tx);
           await syncExtraSeats(tx, input.appointmentId, now);
           const seatRevocation = await persistSeatRevocationInTx(
             tx,

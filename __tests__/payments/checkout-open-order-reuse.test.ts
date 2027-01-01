@@ -293,7 +293,6 @@ vi.mock("../../lib/feature-flags", () => ({
 }));
 vi.mock("../../lib/novu/org-workflows", () => ({
   __esModule: true,
-  notifyOrgProgramExhausted: vi.fn(),
   notifyOrgProgramCapNear: vi.fn(),
 }));
 // #1499 — checkout now resolves a policy VERSION id rather than freezing Json.

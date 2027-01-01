@@ -39,20 +39,30 @@ const facts = (state: string, people = 0) => ({
 const CATALOG = {
   consultations: [plan("k1", "Mock interview", { status: "PUBLISHED" })],
   mentorships: [],
-  webinars: [plan("w1", "Feedback that lands", { facts: facts("over") })],
+  webinars: [
+    plan("w1", "Feedback that lands", {
+      facts: facts("over"),
+      webinars: [{ id: "e1", status: "COMPLETED", startsAt: null }],
+    }),
+  ],
   classes: [
     plan("c1", "System design", {
       facts: facts("on-sale", 14),
       classes: [
-        { id: "g1", status: "SCHEDULED", sold: true },
-        { id: "g2", status: "SCHEDULED", sold: false },
-        { id: "g3", status: "CANCELLED", sold: false },
+        {
+          id: "g1",
+          status: "SCHEDULED",
+          startsAt: "2026-11-05T04:30:00.000Z",
+          sold: true,
+        },
+        { id: "g2", status: "SCHEDULED", startsAt: null, sold: false },
+        { id: "g3", status: "CANCELLED", startsAt: null, sold: false },
       ],
     }),
     plan("c2", "Old class", {
       archivedAt: "2026-10-01T00:00:00.000Z",
       facts: facts("on-sale"),
-      classes: [{ id: "g4", status: "SCHEDULED", sold: false }],
+      classes: [{ id: "g4", status: "SCHEDULED", startsAt: null, sold: false }],
     }),
   ],
 };
@@ -184,6 +194,29 @@ it("sets times only for a class nobody has bought that is still on", async () =>
     "href",
     "/dashboard/organization/o1/catalog/class/g2/timings",
   );
+});
+
+it("opens who joined each webinar and class group, by its start, and nothing for a one-to-one", async () => {
+  const joined = async (title: string) =>
+    (await menuOf(title))
+      .filter((i) => i.textContent?.startsWith("Who joined"))
+      .map((i) => [i.textContent, i.getAttribute("href")]);
+  const people = "/dashboard/organization/o1/appointments/participants";
+  const first = show();
+  expect(await joined("Feedback that lands")).toEqual([
+    ["Who joined", `${people}/webinars/e1`],
+  ]);
+  first.unmount();
+  const second = show();
+  expect(await joined("System design")).toEqual([
+    ["Who joined, group 1, from 5 November", `${people}/classes/g1`],
+    ["Who joined, group 2, no time yet", `${people}/classes/g2`],
+    // Who was removed from a cancelled one stays readable.
+    ["Who joined, group 3, cancelled", `${people}/classes/g3`],
+  ]);
+  second.unmount();
+  show();
+  expect(await joined("Mock interview")).toEqual([]);
 });
 
 it("says who keeps their place, then takes a class off sale", async () => {
