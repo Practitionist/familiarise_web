@@ -214,6 +214,9 @@ const mockDb = await vi.hoisted(async () => {
                   refundOwedKey:
                     mockRows.get(r.paymentId)?.refundOwedKey ?? null,
                   refundOwedAt: mockRows.get(r.paymentId)?.refundOwedAt ?? null,
+                  refundOwedAttempts:
+                    mockRows.get(r.paymentId)?.refundOwedAttempts ?? 0,
+                  refunds: [],
                 },
               }))
           : [],

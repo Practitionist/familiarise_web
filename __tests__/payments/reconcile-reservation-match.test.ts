@@ -901,6 +901,7 @@ describe("reconcilePendingRefunds — failed-refund notice", () => {
     refundTable.findMany
       .mockResolvedValueOnce([]) // placeholder pass
       .mockResolvedValueOnce([]) // real-id pass
+      .mockResolvedValueOnce([]) // slow refunds
       .mockResolvedValueOnce([
         {
           id: "row_failed",
@@ -916,8 +917,8 @@ describe("reconcilePendingRefunds — failed-refund notice", () => {
 
     await reconcilePendingRefunds();
 
-    expect(refundTable.findMany).toHaveBeenCalledTimes(3);
-    expect(refundTable.findMany.mock.calls[2][0]).toMatchObject({
+    expect(refundTable.findMany).toHaveBeenCalledTimes(4);
+    expect(refundTable.findMany.mock.calls[3][0]).toMatchObject({
       where: { status: "FAILED", failedNotifiedAt: null },
     });
     expect(refundTable.updateMany).toHaveBeenCalledWith(
@@ -1218,6 +1219,7 @@ test("notice staging failure preserves completed polling counters and returns an
         payment: { paymentGateway: "RAZORPAY" },
       },
     ])
+    .mockResolvedValueOnce([]) // slow refunds
     .mockResolvedValueOnce([
       {
         id: "failed-notice",
