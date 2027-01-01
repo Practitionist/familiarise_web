@@ -277,6 +277,44 @@ it("a sent request is confirmed inside the dialog and the times are read again",
   expect(continueToReview()).toBeDisabled();
 });
 
+it("a request over the learner's own webinar asks first, and only their yes sends it again with it", async () => {
+  const refusal = {
+    error: "You have a seat in a class or webinar during this time.",
+    code: "SEAT_CLASH_UNCONFIRMED",
+    seat: {
+      event: "webinar",
+      startsAt: new Date(DAY + 10.5 * HOUR).toISOString(),
+    },
+  };
+  fetchMock
+    .mockResolvedValueOnce({
+      ok: false,
+      status: 409,
+      headers: { get: () => "application/json" },
+      json: async () => refusal,
+      text: async () => JSON.stringify(refusal),
+    })
+    .mockResolvedValueOnce({
+      ok: true,
+      status: 201,
+      headers: { get: () => "application/json" },
+      json: async () => ({ id: "c-1" }),
+    });
+  render(<Dialog mode="REQUEST" />);
+  bookNow(1);
+  fireEvent.click(time(/^11:00 am to 11:30 am, free/));
+  fireEvent.click(continueToReview());
+  fireEvent.click(screen.getByRole("button", { name: "Request this time" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "You already have a webinar at 10:30 am. Ask anyway?",
+  );
+  expect(mockToast).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Ask anyway" }));
+  expect(await screen.findByText("Request sent")).toBeVisible();
+  const sent = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body));
+  expect(sent.map((body) => body.acceptSeatClash)).toEqual([undefined, true]);
+});
+
 it("checkout's choose-another-time link opens that plan's dialog with nothing picked", () => {
   mockSearch = new URL(
     chooseAnotherTimeHref("cp-1", "plan-b"),

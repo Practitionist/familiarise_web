@@ -301,7 +301,6 @@ const orgPays = (fundingSource: "WALLET" | "INVOICE" | "LICENSE") =>
         referralCreditsDropped: false,
         billingAccountId: "ba-1",
         fundingSource,
-        creditEffectiveLimit: null,
       };
     });
 

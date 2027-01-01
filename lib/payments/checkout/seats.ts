@@ -273,6 +273,27 @@ export function seatRefusalReason(refusal: SeatRebuyRefusal): string | null {
   }
 }
 
+/** The events this person may not buy a seat on again, each with the sentence checkout would give them. */
+export async function readSeatRefusals(
+  db: PriorSeatTx,
+  userId: string,
+  appointmentIds: readonly string[],
+): Promise<{ appointmentId: string; reason: string }[]> {
+  const rows = await db.payment.findMany({
+    where: { userId, appointmentId: { in: [...appointmentIds] } },
+    select: { ...PRIOR_SEAT_PAYMENT_SELECT, appointmentId: true },
+  });
+  const refusals: { appointmentId: string; reason: string }[] = [];
+  for (const { appointmentId, ...row } of rows) {
+    if (!appointmentId) continue;
+    const [prior] = await withLastSeatReason(db, appointmentId, [row]);
+    const refusal = seatRebuyRefusal(prior);
+    const reason = refusal && seatRefusalReason(refusal);
+    if (reason) refusals.push({ appointmentId, reason });
+  }
+  return refusals;
+}
+
 /** An EXPIRED or FAILED seat payment is re-minted and a left free seat rejoins; every other prior row refuses. */
 export function assertSeatRemintable(
   prior: PriorSeatPayment,

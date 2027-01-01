@@ -133,6 +133,48 @@ export function planRoomWarning(
   return sentences.join(" ");
 }
 
+/** What the sale notice says when a sold plan's first sessions do not all fit: the count, and the refund at 48 hours. */
+export interface PlanShortfall {
+  fits: number;
+  needed: number;
+  /** When a plan with no session set is refunded. */
+  refundAt: Date;
+  /** Nothing was paid, so nothing comes back. */
+  free: boolean;
+}
+
+/** The expert's line for a sold plan; null when every counted session has open time. */
+export function planShortfallOf(
+  room: PlanRoom,
+  sale: Pick<PlanShortfall, "refundAt" | "free">,
+): PlanShortfall | null {
+  return unplacedSessions(room) === 0
+    ? null
+    : { fits: room.fits, needed: room.needed, ...sale };
+}
+
+/** `until` is the refund time, already written in the expert's zone. */
+export function planShortfallLine(
+  { fits, needed, free }: Omit<PlanShortfall, "refundAt">,
+  until: string,
+): string {
+  const count =
+    needed === 1
+      ? "The first session doesn't fit your open hours."
+      : `${fits} of the first ${needed} sessions ${fits === 1 ? "fits" : "fit"} your open hours.`;
+  const unset = `If no session is set by ${until}, the`;
+  return [
+    count,
+    `Open time for ${needed - fits} more.`,
+    ...(free
+      ? [`${unset} plan is cancelled.`]
+      : [
+          `${unset} payment is refunded in full.`,
+          "If some are set, the rest is refunded when the plan ends.",
+        ]),
+  ].join(" ");
+}
+
 /**
  * Checkout's pay button is off when the server's read turns this viewer away:
  * the expert is fully booked or has no free time, or they already have the plan.

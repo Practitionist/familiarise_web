@@ -30,6 +30,11 @@ vi.mock("../../lib/booking/plan-demand", async () => ({
 }));
 vi.mock("../../lib/booking/plan-start", () => ({ judgePlanStart: vi.fn() }));
 
+const tellExpert = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/no-free-time-notice", () => ({
+  tellExpertNoFreeTime: tellExpert,
+}));
+
 import { NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { getSession } from "@/lib/auth-server";
@@ -165,6 +170,29 @@ it("tells the buyer when the plan is not sold for want of any free time, never f
   );
   vi.mocked(Date.now).mockRestore();
 });
+
+it.each([
+  ["no start in reach has free time", "AT_ALL", {}, 1],
+  ["only an earlier start has", "FROM_START", {}, 0],
+  ["the client limit turns the buyer away first", "AT_ALL", { full: true }, 0],
+  ["the buyer already has the plan", "AT_ALL", { held: true }, 0],
+] as const)(
+  "tells the expert only what turned the buyer away: %s",
+  async (_when, noFreeTime, viewer, times) => {
+    judge.mockResolvedValue({ ...roomFor(0), noFreeTime });
+    if ("full" in viewer) mockPlanBuyBlockedFor.mockResolvedValueOnce(true);
+    if ("held" in viewer) {
+      db.mentorship.findMany.mockResolvedValue([
+        ownPlan("held", { payments: [{ id: "pay-1" }] }),
+      ]);
+    }
+    expect((await read()).status).toBe(200);
+    expect(tellExpert).toHaveBeenCalledTimes(times);
+    if (times > 0) {
+      expect(tellExpert).toHaveBeenCalledWith(PLAN_ID, { id: "buyer" });
+    }
+  },
+);
 
 it("judges a start already past from now, as checkout does", async () => {
   const before = Date.now();
