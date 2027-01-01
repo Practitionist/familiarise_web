@@ -6,6 +6,7 @@ import {
   memberLossOf,
   type MemberLoss,
 } from "@/lib/payments/billing/member-loss";
+import { CREDIT_BACK_PREFIX } from "@/lib/payments/billing/member-paid-record";
 import { hasBookingJournal } from "@/lib/payments/billing/overage-base-carve";
 import { readPaidByMember } from "@/lib/payments/billing/paid-by-member";
 import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
@@ -25,6 +26,7 @@ import {
   wholePriceOf,
 } from "./goodwill-cost";
 import { expertClawbackKey } from "./reversal-engine";
+import { netOwedOfDisputeReturn } from "./refund-owed";
 import { reverseShares } from "./share-reversal";
 
 /** Pay already sent to the bank that the loss turned into debts, for the operators' page. */
@@ -43,6 +45,9 @@ export async function takePayOfMemberLoss(
   dispute: {
     id: string;
     disputeId: string;
+    paymentId: string;
+    /** What the bank took. */
+    lostPaise: number;
     /** The booking the disputed payment is beside. */
     bookingPaymentId: string | null;
   },
@@ -65,6 +70,8 @@ export async function takePayOfMemberLoss(
     taxPaise: byValue.taxBesideMembers(booking.taxAmountPaise ?? 0),
   };
   const before = await memberLossOf(tx, booking, sale, dispute.id);
+  // What we still owe them comes off by the bank's return, as on a booking its learner paid.
+  await netShareOwedBack(tx, dispute);
   const after = await memberLossOf(tx, booking, sale);
   if (!after) return null;
   const key = `dispute:${dispute.id}`;
@@ -81,6 +88,20 @@ export async function takePayOfMemberLoss(
     wholePrice: by && { pricePaise: by.pricePaise, reversedPaise, after },
   });
   return paidShareDebt(booking, taken, key);
+}
+
+/** Goodwill still owed on their payment is on top of the sale, so the bank's return takes nothing off it. */
+async function netShareOwedBack(
+  tx: Tx,
+  { paymentId, lostPaise }: { paymentId: string; lostPaise: number },
+): Promise<void> {
+  const { refundOwedKey } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { refundOwedKey: true },
+  });
+  if (refundOwedKey?.startsWith(CREDIT_BACK_PREFIX)) {
+    await netOwedOfDisputeReturn(tx, paymentId, lostPaise);
+  }
 }
 
 type Booking = Parameters<typeof shareDebits>[0] &
