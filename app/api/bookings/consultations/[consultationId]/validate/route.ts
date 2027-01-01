@@ -20,7 +20,6 @@ import {
 } from "@/schemas/slotAllocation/validationSchemas";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { ZodError } from "zod";
-import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
 import { requireApiAuth, authorizeEventAccess } from "@/lib/auth-helpers";
 import {
   categorizeValidationErrors,
@@ -29,6 +28,11 @@ import {
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { SETTLED_CONSULTATION } from "@/lib/booking/approve-request";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
+import {
+  readPickedTimes,
+  settleWithAllocator,
+} from "@/lib/booking/validate-final-answer";
+import { requestDeadline } from "@/lib/api/request-budget";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 
 const consultationInclude = {
@@ -68,6 +72,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ consultationId: string }> },
 ) {
+  const deadline = requestDeadline();
   try {
     const authResult = await requireApiAuth();
     if (authResult.error) return authResult.error;
@@ -126,8 +131,12 @@ export async function POST(
         );
       }
 
-      // Convert slots to Date objects
-      const slotDates = body.slots.map((slot) => new Date(slot));
+      const picked = await readPickedTimes(
+        "consultation",
+        consultationId,
+        body.slots,
+      );
+      const slotDates = picked.starts.map((slot) => new Date(slot));
 
       // LAYER 2: Business Logic Validation (conflicts, availability, consecutive slots, etc.)
       const validationService = new ScheduleValidationService(prisma);
@@ -195,27 +204,17 @@ export async function POST(
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
-      // If validation passed, all slots are valid
-      if (validationResult.isValid) {
-        return NextResponse.json({
-          data: {
-            conflicts: [],
-            outsideAvailability: [],
-            validSlots: body.slots,
-          },
-        });
-      }
-
-      const result: SlotConflictResult = categorizeValidationErrors({
+      const perTime = categorizeValidationErrors({
         errors: validationResult.errors,
-        slots: body.slots,
+        slots: picked.starts,
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
           message.includes("mentorship") ? "Mentorship" : "Consultation",
       });
 
-      return NextResponse.json({ data: result });
+      const answer = await settleWithAllocator(picked, perTime, deadline);
+      return "response" in answer ? answer.response : NextResponse.json(answer);
     } catch (validationError) {
       // The issue paths are developer detail: logged, never the user copy.
       if (validationError instanceof ZodError) {
