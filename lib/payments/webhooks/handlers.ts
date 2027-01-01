@@ -3037,7 +3037,9 @@ async function releaseFailedPaymentHold(
     ? null
     : await stageNoticesForAppointmentHolds(tx, appointment.id);
   await cleanupFailedPaymentAppointment(tx, appointment.id);
-  await endUnpaidMentorship(tx, appointment.id);
+  if (appointment.appointmentType === "MENTORSHIP") {
+    await endUnpaidMentorship(tx, appointment.id);
+  }
   return { seatOpened, holds };
 }
 
