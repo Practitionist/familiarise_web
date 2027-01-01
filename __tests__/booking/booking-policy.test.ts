@@ -62,6 +62,8 @@ const tx = vi.hoisted(() => ({
   rescheduleRequest: { findFirst: vi.fn(async () => null) },
   dispute: { findFirst: vi.fn(async () => null) },
   mentorship: {
+    // The plan has no renewal.
+    findFirst: vi.fn(async () => null),
     updateMany: vi.fn(async function () {
       return { count: state.spentCount };
     }),

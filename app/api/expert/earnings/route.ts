@@ -13,6 +13,10 @@ import { buildExpertEarningsPayload } from "@/lib/data/expert-earnings-analytics
 import { resolveOrgScope, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { readPayoutRequirements } from "@/lib/data/expert-payout-setup";
+import {
+  withAmountCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/expert/earnings
@@ -116,11 +120,12 @@ export async function GET(req: NextRequest) {
     // is on its way to your bank". The client needs the flag to tell the truth,
     // and it is server-only, so it rides the payload.
     return NextResponse.json(
-      {
+      withAmountCurrency({
         ...payload,
+        eligibility: withSettlementCurrency(payload.eligibility),
         payoutRequirements,
         livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
-      },
+      }),
       // Money truth is never cached (#1675); PR #1755 swaps this for the
       // shared constant.
       { headers: { "Cache-Control": "no-store" } },

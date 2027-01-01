@@ -167,6 +167,7 @@ function makeWorld(rail: "CARD" | "WALLET") {
       }),
     },
     payment: {
+      findMany: vi.fn(async () => []),
       findUniqueOrThrow: vi.fn(async function () {
         return {
           ...payment,

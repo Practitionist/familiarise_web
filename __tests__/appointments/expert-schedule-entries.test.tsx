@@ -195,19 +195,28 @@ describe("where Timings leads", () => {
     ).toEqual({ href, pushed: href });
   });
 
-  it("a paid mentorship with nothing placed goes to the allocate page", () => {
-    const href = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=mentorship`;
-    expect(
-      timings(
-        vm(
-          "MENTORSHIP",
-          [],
-          { bucket: "needsAction", needsActionReason: "AWAITING_SCHEDULING" },
-          { mentorshipId: REQUEST },
+  // A plan just paid for is stored PENDING until its first session is placed.
+  it.each(["APPROVED", "PENDING"])(
+    "a paid %s mentorship with nothing placed goes to the allocate page",
+    (status) => {
+      const href = `/dashboard/expert/ca-expert/requests/${REQUEST}/allocate?type=mentorship`;
+      expect(
+        timings(
+          vm(
+            "MENTORSHIP",
+            [],
+            {
+              status,
+              paid: true,
+              bucket: "needsAction",
+              needsActionReason: "AWAITING_SCHEDULING",
+            },
+            { mentorshipId: REQUEST },
+          ),
         ),
-      ),
-    ).toEqual({ href, pushed: href });
-  });
+      ).toEqual({ href, pushed: href });
+    },
+  );
 
   it("an unsold class keeps the timings page", () => {
     const href = `/dashboard/expert/ca-expert/appointments/${APPT}/timings`;

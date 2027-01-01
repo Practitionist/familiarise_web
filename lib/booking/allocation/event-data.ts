@@ -50,6 +50,7 @@ import {
   type ApprovalOutcome,
 } from "@/lib/booking/approve-request";
 import {
+  AllocationConflictError,
   AllocationValidationError,
   AllocationNotFoundError,
 } from "@/utils/scheduling-engine/errors";
@@ -199,6 +200,24 @@ export async function followClassSessions(
   });
 }
 
+/** Refuses an approval whose plan's start moved later, with the plan it renews, after these times were chosen. */
+async function assertPlanStartStands(
+  tx: Tx,
+  mentorshipId: string,
+  startsAt: Date | undefined,
+): Promise<void> {
+  const plan = await tx.mentorship.findUnique({
+    where: { id: mentorshipId },
+    select: { schedulingPeriodStartsAt: true, schedulingTimezone: true },
+  });
+  if (!plan || !startsAt || +plan.schedulingPeriodStartsAt === +startsAt)
+    return;
+  throw new AllocationConflictError(
+    `This plan now starts on ${formatDateLabel(plan.schedulingPeriodStartsAt, { zone: plan.schedulingTimezone })}. Reload and pick times from then.`,
+    "RESCHEDULE_STATE_CHANGED",
+  );
+}
+
 /**
  * Update event status after allocation
  */
@@ -213,6 +232,8 @@ export async function updateEventStatus(
   reason?: string,
   /** Who placed them; null for a sweep. */
   actorUserId?: string | null,
+  /** The clock a search picked `firstSlot` by; a hand-picked time is judged now. */
+  now: Date = new Date(),
 ): Promise<ApprovalOutcome | undefined> {
   switch (eventType) {
     // #836 — allocation racing a cancel/expiry must not resurrect the
@@ -238,7 +259,7 @@ export async function updateEventStatus(
           undefined,
           approvableFrom,
           // The client pays before the session: refuse a too-close first one.
-          () => assertUnpaidApprovalFits(firstSlot),
+          () => assertUnpaidApprovalFits(firstSlot, now),
           { reason, actorUserId },
         ),
       );
@@ -253,8 +274,13 @@ export async function updateEventStatus(
         await approveByMoney(
           eventId,
           (args) => transitionMentorshipRequest(tx, args),
-          SETTLED_MENTORSHIP,
+          {
+            ...SETTLED_MENTORSHIP,
+            // The start these times were chosen for.
+            schedulingPeriodStartsAt: config.planStartsAt,
+          },
           async () => {
+            await assertPlanStartStands(tx, eventId, config.planStartsAt);
             const unpaid = await tx.mentorship.count({
               where: {
                 id: eventId,
@@ -560,6 +586,7 @@ export async function fetchEventData(
         sessionDurationInHours: soldSessionMinutes(event) / 60,
         totalSessions: entitlement.total,
         cycleTargetSessions: entitlement.cycle.nextBatch,
+        planStartsAt: event.schedulingPeriodStartsAt,
         schedulingPeriodStartsAt: entitlement.cycle.windowStart,
         schedulingPeriodEndsAt: entitlement.cycle.windowEnd,
         schedulingTimezone: event.schedulingTimezone ?? undefined,

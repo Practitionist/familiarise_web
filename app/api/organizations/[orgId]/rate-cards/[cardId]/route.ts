@@ -19,6 +19,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z
   .object({
@@ -70,7 +71,7 @@ export async function GET(
   if (!card) {
     return NextResponse.json({ error: "RateCard not found" }, { status: 404 });
   }
-  return NextResponse.json({ rateCard: card });
+  return NextResponse.json(withAmountCurrency({ rateCard: card }));
 }
 
 export async function PATCH(
@@ -183,7 +184,7 @@ export async function PATCH(
       return next;
     });
 
-    return NextResponse.json({ rateCard: updated });
+    return NextResponse.json(withAmountCurrency({ rateCard: updated }));
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

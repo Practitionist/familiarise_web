@@ -25,12 +25,21 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     account: { findMany: async () => [] },
     $queryRaw: async () => [],
+    verification: { findFirst: async () => null },
+    user: { findUnique: async () => null },
+    appointmentParticipant: { findFirst: async () => null },
+    payment: { findFirst: async () => null },
+    consumerInvoice: { findFirst: async () => null },
+    expertEarnings: { findFirst: async () => null },
+    expertPayout: { findFirst: async () => null },
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       deleteMany: (...a: unknown[]) => sessionDeleteMany(...a),
     },
     opsActionLog: {
       create: (...a: unknown[]) => opsActionLogCreate(...a),
+      findMany: async () => [],
+      findFirst: async () => null,
     },
   },
 }));
@@ -102,6 +111,14 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
     await expect(res.json()).resolves.toEqual({
       sessions: [],
       companySignIn: null,
+      addressMoves: [],
+      addressCheck: {
+        onCompanyAddress: false,
+        needsOwnFacts: false,
+        ownFacts: [],
+        moveObjectedAt: null,
+      },
+      addressMoveRequest: null,
     });
   });
 

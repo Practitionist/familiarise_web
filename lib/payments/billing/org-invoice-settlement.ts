@@ -24,6 +24,7 @@ import { billingNoticeUrl } from "@/lib/payments/billing/credit-notices";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
 import {
+  hasPaidAnInvoice,
   invoiceOutstandingPaise,
   outstandingPaiseByInvoice,
   readCreditUses,
@@ -40,6 +41,7 @@ import {
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   captureInstant,
+  captureStamp,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
@@ -70,7 +72,7 @@ export interface SettledOrgInvoice {
 /**
  * ISSUED/OVERDUE → PAID with its downstream: the invoice.paid webhook, the
  * owners' bell and email (staged on `tx`), CHARGE_ORG overages → CHARGED and
- * the PENDING_TRUST release, which without money stops at this invoice's own bookings. Leaving OVERDUE lifts the dunning gate. Null when
+ * the PENDING_TRUST release. Leaving OVERDUE lifts the dunning gate. Null when
  * another writer already moved the invoice.
  */
 export async function settleOrgInvoicePaid(
@@ -196,15 +198,23 @@ export async function settleOrgInvoicePaid(
     },
     data: { chargeStatus: "CHARGED" },
   });
-  // Money that came, here or on the invoice that lent the credit, releases the pay not billed yet too. Credit never
-  // comes from notes alone: an invoice's notes stop at its total.
-  const moneyCame = receivedPaise > 0 || creditTaken.length > 0;
+  // Real money on any paid invoice releases the pay of everything not billed or already paid for. An invoice that
+  // credit notes alone settled releases its own pay; one that practice money covered releases none.
+  const realMoney = await hasPaidAnInvoice(tx, organizationId);
+  const byNotesAlone = receivedPaise <= 0 && creditTaken.length === 0;
   const trustReleaseWhere = {
     payment: {
       organizationId,
       OR: [
-        { billableToOrgInvoiceId: invoiceId },
-        ...(moneyCame ? [{ billableToOrgInvoiceId: null }] : []),
+        ...(realMoney || byNotesAlone
+          ? [{ billableToOrgInvoiceId: invoiceId }]
+          : []),
+        ...(realMoney
+          ? [
+              { billableToOrgInvoiceId: null },
+              { billableToOrgInvoice: { status: "PAID" as const } },
+            ]
+          : []),
       ],
     },
     status: "PENDING_TRUST" as const,
@@ -537,6 +547,14 @@ export async function applyOrgInvoiceCapture(
     gatewayPaymentId,
     payableSince: invoice.createdAt,
   });
+  // Also tells staff of a payment that may be from before the go-live moment and is not proven.
+  const stampedAt = await captureStamp(tx, {
+    evidence: args.captureTime,
+    orderId: gatewayOrderId,
+    gatewayPaymentId,
+    payable: invoice,
+    now: paidAt,
+  });
   await tx.organizationInvoiceReceipt.create({
     data: {
       organizationId: invoice.organizationId,
@@ -545,8 +563,8 @@ export async function applyOrgInvoiceCapture(
       method: "GATEWAY",
       reference: gatewayPaymentId,
       // The India day the gateway took the money, as UTC midnight for the DATE column;
-      // the settlement day only when the gateway gave no time at all.
-      receivedOn: istCalendarDay(capturedAt ?? paidAt),
+      // without one, the settlement day, never after the go-live moment when it may be from before it.
+      receivedOn: istCalendarDay(capturedAt ?? stampedAt),
     },
   });
   // An invoice paid again after a lost dispute has its first payment's journal already.

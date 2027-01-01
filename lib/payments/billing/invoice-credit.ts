@@ -56,9 +56,9 @@ async function holdUnusedCredits(
   if (seen.length === 0) return [];
   // Whoever spends credit at the same moment waits here in one order, and reads what the first left.
   const held = new Set<string>();
-  const inOrder = seen
-    .map((credit) => credit.invoiceId)
-    .sort((a, b) => a.localeCompare(b));
+  const inOrder = [...new Set(seen.map((credit) => credit.invoiceId))].sort(
+    (a, b) => a.localeCompare(b),
+  );
   for (const id of inOrder) {
     const { count } = await tx.organizationInvoice.updateMany({
       where: { id, organizationId },
@@ -69,17 +69,21 @@ async function holdUnusedCredits(
   return (await usable()).filter((credit) => held.has(credit.invoiceId));
 }
 
-/** What `paise` takes of each credit, the oldest first. */
+/** What `paise` takes of each invoice's credit, the oldest first, in one use per invoice. */
 function spendCredit(credits: UnusedCredit[], paise: number): CreditUse[] {
-  const uses: CreditUse[] = [];
+  const uses = new Map<string, CreditUse>();
   let left = paise;
   for (const { invoiceId, invoiceNumber, creditPaise } of credits) {
     const amountPaise = Math.min(creditPaise, left);
     if (amountPaise === 0) break;
     left -= amountPaise;
-    uses.push({ invoiceId, invoiceNumber, amountPaise });
+    uses.set(invoiceId, {
+      invoiceId,
+      invoiceNumber,
+      amountPaise: amountPaise + (uses.get(invoiceId)?.amountPaise ?? 0),
+    });
   }
-  return uses;
+  return [...uses.values()];
 }
 
 const totalOf = (uses: { amountPaise: number }[]) =>

@@ -143,7 +143,7 @@ describe("each booking shows once", () => {
     renderHome([consultation("a1", "Aman Verma", 25, 70), mentorship]);
     expect(times("PM mentorship")).toBe(1);
     expect(times("Tomorrow, Wed 13 Jan")).toBe(1);
-    expect(times("of 8 sessions")).toBe(1);
+    expect(times("of 8 sessions done")).toBe(1);
   });
 
   it("shows two sessions at the same time once each, and both can be joined", () => {

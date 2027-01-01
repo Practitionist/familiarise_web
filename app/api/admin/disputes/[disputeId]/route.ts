@@ -14,7 +14,10 @@ import {
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readDisputeFigures } from "@/lib/payments/wallet-dispute";
 import { isId } from "@/schemas/common/id";
 
@@ -236,24 +239,26 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     const figures = dispute.organization
       ? (await readDisputeFigures(prisma, dispute.organization.id))(dispute)
       : { walletHeldPaise: 0, walletOwedPaise: 0 };
-    return NextResponse.json({
-      ...withSettlementCurrency(facts),
-      ...figures,
-      receipt: disputeReceiptOf(dispute),
-      fees: fees.map(({ expertProfile, organization, ...fee }) => ({
-        ...fee,
-        paidBy: organization?.name ?? expertProfile?.user.name ?? null,
-        paidByOrganisation: organization !== null,
-      })),
-      payment: dispute.payment
-        ? {
-            ...withSettlementCurrency(dispute.payment),
-            appointment: sanitizedAppointment,
-            booking: bookingRefOf(appt),
-          }
-        : null,
-      evidencePack: canManageDisputes ? evidencePack : null,
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        ...withSettlementCurrency(facts),
+        ...figures,
+        receipt: disputeReceiptOf(dispute),
+        fees: fees.map(({ expertProfile, organization, ...fee }) => ({
+          ...fee,
+          paidBy: organization?.name ?? expertProfile?.user.name ?? null,
+          paidByOrganisation: organization !== null,
+        })),
+        payment: dispute.payment
+          ? {
+              ...withSettlementCurrency(dispute.payment),
+              appointment: sanitizedAppointment,
+              booking: bookingRefOf(appt),
+            }
+          : null,
+        evidencePack: canManageDisputes ? evidencePack : null,
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

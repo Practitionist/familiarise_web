@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import type { KeptSessions } from "@/lib/api/organizations/usage-periods";
 import { isDelivered } from "@/lib/booking/class-series";
 import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
@@ -101,6 +102,8 @@ export interface Kept {
   uses: number;
   /** One cancelled late costs the share of its price that was not refunded. */
   paidFor: number;
+  /** Which sessions of a mentorship those are, so that each of the others goes back to the period that counted it. */
+  sessions?: KeptSessions;
 }
 
 const notRefunded = (sharesBps: readonly number[]): number =>
@@ -157,16 +160,38 @@ export async function givenBackAtClose(
           unheld,
           readAs,
         )
-      : [];
+      : new Map<string, number>();
+  const notHeld = new Set(unheld);
   const held = booking.appointmentIds.length - unheld.length;
+  const lateBps = [...late.values()];
   return {
-    returnedBps: returnedShares(unheld.length - late.length, late),
-    kept: { uses: held + late.length, paidFor: held + notRefunded(late) },
+    returnedBps: returnedShares(unheld.length - late.size, lateBps),
+    kept: {
+      uses: held + late.size,
+      paidFor: held + notRefunded(lateBps),
+      sessions: new Map(
+        booking.appointmentIds.flatMap((id) => {
+          const returnedBps = late.get(id) ?? (notHeld.has(id) ? null : 0);
+          return returnedBps === null
+            ? []
+            : [[id, notRefunded([returnedBps])] as const];
+        }),
+      ),
+    },
     soldReturned: plan
-      ? sessionsTotalOf(plan) - heldOfAll - notRefunded(late)
+      ? sessionsTotalOf(plan) - heldOfAll - notRefunded(lateBps)
       : null,
   };
 }
+
+/** `ids` in their order, those a refund paid by name after the others. */
+export const namedLast = (
+  ids: readonly string[],
+  refundedByName: ReadonlySet<string>,
+): string[] => [
+  ...ids.filter((id) => !refundedByName.has(id)),
+  ...ids.filter((id) => refundedByName.has(id)),
+];
 
 /**
  * A running mentorship gave back only the counted sessions a refund took off it for good: gone from the plan, with no
@@ -177,6 +202,8 @@ export function givenBackWhileRunning(
   takesOff = 0,
   /** One that is about to be void. */
   lostId?: string,
+  /** Those a refund paid by name: they are given back before any other. */
+  refundedByName: ReadonlySet<string> = new Set(),
 ): GivenBack {
   const plan = appointment?.mentorship;
   const standing = new Set(
@@ -184,15 +211,26 @@ export function givenBackWhileRunning(
       .filter((s) => s.id !== lostId && holdsPlanWeek(s))
       .map((s) => s.id),
   );
-  const gone = appointmentIds.filter((id) => !standing.has(id)).length;
+  const goneIds = appointmentIds.filter((id) => !standing.has(id));
+  const gone = goneIds.length;
   const room = plan
     ? sessionsTotalOf(plan) - plan.sessionsRefunded - takesOff - standing.size
     : gone;
   const left = Math.min(gone, Math.max(0, gone - Math.max(0, room)));
   const uses = appointmentIds.length - left;
+  // A session set later takes the place of the first one gone and not refunded by name, so the last ones are those given back.
+  const back = new Set(namedLast(goneIds, refundedByName).slice(gone - left));
   return {
     returnedBps: returnedShares(left, []),
-    kept: { uses, paidFor: uses },
+    kept: {
+      uses,
+      paidFor: uses,
+      sessions: new Map(
+        appointmentIds.flatMap((id) =>
+          back.has(id) ? [] : [[id, 1] as const],
+        ),
+      ),
+    },
     soldReturned: null,
   };
 }
