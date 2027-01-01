@@ -44,6 +44,7 @@ import type { StagedTrigger } from "@/lib/novu";
 import { notifyOrgSeatAssigned } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { getAppUrl } from "@/lib/url";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const CreateBodySchema = z
   .object({
@@ -573,7 +574,10 @@ export async function POST(
     await flushSeatAssignedNotifications(stagedBells, stagedEmails);
 
     return NextResponse.json(
-      { assignment: outcome.assignment, assignments: outcome.assignments },
+      withAmountCurrency({
+        assignment: outcome.assignment,
+        assignments: outcome.assignments,
+      }),
       { status: 201 },
     );
   } catch (err) {

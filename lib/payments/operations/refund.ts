@@ -121,6 +121,7 @@ import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
@@ -160,6 +161,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   RETURNED_DISPUTE_WHERE,
 } from "@/lib/payments/refundable-balance";
 import {
@@ -285,17 +287,19 @@ const seatFields = (seat: SeatDecision | undefined) =>
       }
     : {};
 
-/** What a keyed refund request asks for: its payment, and the amount and purpose when it names them. */
+/** What a keyed refund request asks for: its payment, and the amount, purpose and sessions when it names them. */
 export type RefundReplayRequest = {
   paymentId: string;
   amountPaise?: number;
   purpose?: RefundPurpose;
+  /** The sessions an ops credit return gives back. */
+  sessions?: number;
 };
 
 /**
  * #1780 — the refund already recorded under `dedupeKey`, as a no-op result.
  * A FAILED or CANCELLED row moved no money, so its key is released for the retry.
- * A key spent on another payment or amount throws {@link RefundKeyReusedError}.
+ * A key spent on another payment, amount or session count throws {@link RefundKeyReusedError}.
  */
 export async function findDedupedRefund(
   dedupeKey: string | undefined,
@@ -364,12 +368,14 @@ export class RefundValidationError extends Error {
   }
 }
 
-/** A refund key already spent on another payment or amount: never replayed, answered 422. */
+/** A refund key already spent on another payment, amount or session count: never replayed, answered 422. */
 export class RefundKeyReusedError extends RefundValidationError {
   readonly httpStatus = 422;
   constructor(request: RefundReplayRequest) {
     super(
-      "This refund key was already used for a different payment or amount. Open the refund again to send a new one.",
+      request.sessions === undefined
+        ? "This refund key was already used for a different payment or amount. Open the refund again to send a new one."
+        : "This refund key was already used for a different payment or number of sessions. Open the return again to send a new one.",
       "IDEMPOTENCY_KEY_REUSED",
       { paymentId: request.paymentId },
     );
@@ -388,7 +394,15 @@ export class RefundReplayExpiredError extends RefundValidationError {
   }
 }
 
-/** A stored refund replays only for its own payment and, when the request names them, its own amount and purpose. */
+const STORED_SESSIONS = refundMetadataSchema.pick({ sessions: true });
+
+/** The sessions a stored credit return gave back; undefined on any other refund. */
+function storedSessions(metadata: unknown): number | undefined {
+  const parsed = STORED_SESSIONS.safeParse(metadata);
+  return parsed.success ? parsed.data.sessions : undefined;
+}
+
+/** A stored refund replays only for its own payment and, when the request names them, its own amount, purpose and sessions. */
 export function assertRefundReplayMatches(
   stored: {
     paymentId: string;
@@ -398,7 +412,12 @@ export function assertRefundReplayMatches(
   },
   request: RefundReplayRequest,
 ): void {
+  // A credit return that names its sessions replays only the return of that many.
+  const sessionsMatch =
+    request.sessions === undefined ||
+    storedSessions(stored.metadata) === request.sessions;
   if (
+    sessionsMatch &&
     stored.paymentId === request.paymentId &&
     (request.amountPaise === undefined ||
       askedRefundPaise(stored) === request.amountPaise) &&
@@ -1936,8 +1955,12 @@ async function reverseSettledRefund(
         overageBehavior: true,
         paymentId: true,
         invoiceLineItemId: true,
+        payment: {
+          select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+        },
       },
       orderBy: { createdAt: "asc" },
+      relationLoadStrategy: "join",
     });
     for (const charged of chargedEvents) {
       // The wallet rail collected a CHARGE_ORG marginal inside this payment's
@@ -1963,6 +1986,18 @@ async function reverseSettledRefund(
         charged.overageBehavior === "CHARGE_MEMBER" &&
         charged.paymentId
       ) {
+        // The bank already took all of it back, so no refund is left to flip it.
+        const own = charged.payment;
+        if (own && owedBalancePaise(own.amountPaise, own) <= 0) {
+          await transitionOverage(
+            tx,
+            { id: charged.id },
+            "REVERSED",
+            { reversedAt: new Date() },
+            { fromIn: ["CHARGED"] },
+          );
+          continue;
+        }
         await oweCreditBack(
           tx,
           overageCreditBackOwed(

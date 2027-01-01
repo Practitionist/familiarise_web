@@ -22,6 +22,7 @@ import {
 } from "@/lib/enterprise/reachable-paths";
 import { splitUse } from "@/lib/enterprise/program-usage";
 import { PROGRAM_TYPE_LABEL } from "@/lib/labels/org-labels";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
@@ -254,7 +255,8 @@ export async function GET(
 
   // #777 §H — per-program usage across current-cycle assignments, so the list
   // can show a utilization column without a per-row round-trip. Aggregated.
-  if (!canReadAll) return NextResponse.json({ data: programs });
+  if (!canReadAll)
+    return NextResponse.json(withAmountCurrency({ data: programs }));
 
   // ACTIVE + in-window only: a future (not-yet-started) or cancelled/rolled
   // row would inflate the capacity the utilization column derives from it.
@@ -296,7 +298,7 @@ export async function GET(
     };
   });
 
-  return NextResponse.json({ data });
+  return NextResponse.json(withAmountCurrency({ data }));
 }
 
 export async function POST(
@@ -530,5 +532,5 @@ export async function POST(
     return created;
   });
 
-  return NextResponse.json({ program }, { status: 201 });
+  return NextResponse.json(withAmountCurrency({ program }), { status: 201 });
 }

@@ -18,6 +18,7 @@ import {
   voidSupportRecommendationDoor,
 } from "@/lib/support/case-doors";
 import { sessionRole } from "@/lib/auth/session-role";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const Params = z.object({ caseId: z.string().min(1).max(64) });
 interface Context {
@@ -48,7 +49,7 @@ export async function GET(_req: NextRequest, context: Context) {
     role: sessionRole(auth.session.user.role),
   });
   return data
-    ? NextResponse.json({ data })
+    ? NextResponse.json(withAmountCurrency({ data }))
     : NextResponse.json({ error: "Not found" }, { status: 404 });
 }
 
@@ -95,7 +96,7 @@ export async function POST(req: NextRequest, context: Context) {
       },
       parsed.data,
     );
-    return NextResponse.json({ data });
+    return NextResponse.json(withAmountCurrency({ data }));
   } catch (error) {
     if (error instanceof CaseActionError)
       return NextResponse.json(

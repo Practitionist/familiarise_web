@@ -10,6 +10,7 @@ import {
 } from "@/lib/backoffice/user-360-schemas";
 import { reportSentryError } from "@/lib/observability/report";
 import { searchId } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const sectionSchema = z.enum(USER_360_SECTIONS);
 
@@ -44,7 +45,7 @@ export async function GET(
   try {
     const body = await readUser360Section(userId, section.data);
     if (!body) return notFound();
-    return NextResponse.json(body, {
+    return NextResponse.json(withAmountCurrency(body), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

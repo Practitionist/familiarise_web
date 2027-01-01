@@ -28,7 +28,10 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withAmountCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 import { isPracticePayment, realPaymentWhere } from "@/lib/payments/go-live";
 
 const EarningStatusSchema = z.enum([
@@ -151,29 +154,34 @@ export async function GET(
   const rows = hasMore ? earnings.slice(0, q.limit) : earnings;
   const nextCursor = hasMore ? (rows[rows.length - 1]?.id ?? null) : null;
 
-  return NextResponse.json({
-    data: rows.map(({ expertProfile, payment, ...e }) => {
-      const { appointment, digitalProductPurchase, capturedAt, ...paid } =
-        payment;
-      return {
-        ...withSettlementCurrency(e),
-        payment: withSettlementCurrency(paid),
-        title: appointment
-          ? bookingTitleOf(appointment)
-          : (digitalProductPurchase?.product.title ?? null),
-        expertName: expertProfile?.user.name ?? null,
-        /** Paid before the go-live moment: listed, never paid out. */
-        practice: isPracticePayment({ capturedAt, createdAt: paid.createdAt }),
-      };
+  return NextResponse.json(
+    withAmountCurrency({
+      data: rows.map(({ expertProfile, payment, ...e }) => {
+        const { appointment, digitalProductPurchase, capturedAt, ...paid } =
+          payment;
+        return {
+          ...withSettlementCurrency(e),
+          payment: withSettlementCurrency(paid),
+          title: appointment
+            ? bookingTitleOf(appointment)
+            : (digitalProductPurchase?.product.title ?? null),
+          expertName: expertProfile?.user.name ?? null,
+          /** Paid before the go-live moment: listed, never paid out. */
+          practice: isPracticePayment({
+            capturedAt,
+            createdAt: paid.createdAt,
+          }),
+        };
+      }),
+      pagination: { hasMore, nextCursor, limit: q.limit, page: q.page, total },
+      aggregates: aggregates.map((g) => ({
+        status: g.status,
+        count: g._count._all,
+        orgSharePaise: sumPaise(g._sum.orgSharePaise),
+        platformFeePaise: sumPaise(g._sum.platformFeePaise),
+        expertSharePaise: sumPaise(g._sum.expertSharePaise),
+        refundedAmountPaise: sumPaise(g._sum.refundedAmountPaise),
+      })),
     }),
-    pagination: { hasMore, nextCursor, limit: q.limit, page: q.page, total },
-    aggregates: aggregates.map((g) => ({
-      status: g.status,
-      count: g._count._all,
-      orgSharePaise: sumPaise(g._sum.orgSharePaise),
-      platformFeePaise: sumPaise(g._sum.platformFeePaise),
-      expertSharePaise: sumPaise(g._sum.expertSharePaise),
-      refundedAmountPaise: sumPaise(g._sum.refundedAmountPaise),
-    })),
-  });
+  );
 }

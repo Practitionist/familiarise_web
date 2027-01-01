@@ -16,8 +16,8 @@ import type { UnpaidCharge } from "@/lib/appointments/payment-display";
 import type { MemberReturn } from "@/lib/payments/billing/plan-payers-read";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import {
+  owedBalancePaise,
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
   RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
 import type { PrismaLike } from "@/lib/prisma";
@@ -185,13 +185,16 @@ type MemberPaymentRow = {
   refunds: readonly ({ dedupeKey: string | null } & Parameters<
     typeof goodwillPaise
   >[0][number])[];
-} & Parameters<typeof refundableBalancePaise>[1];
+} & Parameters<typeof owedBalancePaise>[1];
 
-/** What a member's own payment can still give back and the goodwill on it, with the refund it owes and has not sent counted as gone. */
+/**
+ * What a member's own payment can still give back and the goodwill on it, with the refund it owes and has not sent
+ * counted as gone. A dispute whose figure is not known takes nothing off: what is owed waits for it.
+ */
 export function memberBalance(
   payment: MemberPaymentRow,
 ): Pick<MemberMoney, "refundablePaise" | "goodwillPaise"> {
-  const balance = refundableBalancePaise(payment.amountPaise, payment);
+  const balance = owedBalancePaise(payment.amountPaise, payment);
   const key = payment.refundOwedKey;
   // Once it is sent its row counts, until the marker is cleared too.
   const isUnsent =

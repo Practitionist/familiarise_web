@@ -18,6 +18,7 @@ import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   SETTLEMENT_CURRENCY,
   withSettlementCurrency,
+  withAmountCurrency,
 } from "@/lib/payments/settlement-currency";
 import { REFERRAL_CREDIT_MAX_PAISE } from "@/lib/referrals/credit-limit";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
@@ -170,13 +171,15 @@ export async function GET(req: NextRequest) {
     prisma.referralCredit.count({ where }),
   ]);
 
-  return NextResponse.json({
-    data: credits.map(withSettlementCurrency),
-    total,
-    page,
-    limit,
-    totalPages: Math.ceil(total / limit),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: credits.map(withSettlementCurrency),
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    }),
+  );
 }
 
 const IssueCreditShape = {

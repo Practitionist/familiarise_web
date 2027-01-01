@@ -82,7 +82,12 @@ describe("after a webinar has ended", () => {
       status: 200,
       body: {
         removed: true,
-        refund: { amountRefundedPaise: 0, refundPct: 0, rail: null },
+        refund: {
+          amountRefundedPaise: 0,
+          refundPct: 0,
+          rail: null,
+          currency: "INR",
+        },
       },
     });
     expect(await refundedPaise(payment.id)).toBe(0);
@@ -113,7 +118,12 @@ describe("after a webinar has ended", () => {
       status: 200,
       body: {
         removed: true,
-        refund: { amountRefundedPaise: 0, refundPct: 0, rail: null },
+        refund: {
+          amountRefundedPaise: 0,
+          refundPct: 0,
+          rail: null,
+          currency: "INR",
+        },
       },
     });
     expect(await leftForAPerson(seat.paymentId)).toEqual({
@@ -135,7 +145,12 @@ it("a class seat that spent ₹8,000 of credit with all eight sessions delivered
     status: 200,
     body: {
       removed: true,
-      refund: { amountRefundedPaise: 0, refundPct: 0, rail: null },
+      refund: {
+        amountRefundedPaise: 0,
+        refundPct: 0,
+        rail: null,
+        currency: "INR",
+      },
     },
   });
   expect(await leftForAPerson(seat.paymentId)).toEqual({
@@ -164,6 +179,7 @@ describe("a `free_` seat that spent no credit (a 100 % discount), ₹8,000 list 
         refundPct: 100,
         rail: null,
         freeBooking: true,
+        currency: "INR",
       },
     },
   };

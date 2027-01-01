@@ -1,5 +1,9 @@
 import { MEMBER_PAID_SINCE_CLEARED } from "./cleared-member-cash";
-import { isGoodwillOwedKey } from "@/lib/payments/billing/member-paid-record";
+import {
+  CREDIT_BACK_PREFIX,
+  isGoodwillOwedKey,
+} from "@/lib/payments/billing/member-paid-record";
+import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   PaymentStatus,
@@ -410,6 +414,19 @@ async function endEmptyDrive(
             data: CLEARED_MARKER,
           });
           if (cleared.count !== 1) return changed;
+          // The bank took back all of a charge we were to return, so no refund is left to close it.
+          if (marker.key.startsWith(CREDIT_BACK_PREFIX) && owedPaise === null) {
+            await transitionOverage(
+              tx,
+              {
+                paymentId: marker.paymentId,
+                overageBehavior: "CHARGE_MEMBER",
+              },
+              "REVERSED",
+              { reversedAt: new Date() },
+              { fromIn: ["CHARGED"] },
+            );
+          }
           // No refund ran, so no cascade dates the tranches a cancelled plan keeps.
           if (row.appointment?.mentorship?.status === "CANCELLED") {
             await stampTranchesOnCancel(tx, {
