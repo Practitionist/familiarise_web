@@ -144,6 +144,7 @@ export interface RazorpayPayout {
 export type RazorpayPayoutStatus =
   | "queued"
   | "pending"
+  | "scheduled"
   | "processing"
   | "processed"
   | "reversed"
@@ -939,36 +940,6 @@ export class RazorpayPayoutsService {
    */
   parseWebhookEvent(payload: string): PayoutWebhookEvent {
     return JSON.parse(payload);
-  }
-
-  /**
-   * Map RazorpayX payout status to our internal status.
-   *
-   * The four terminal RazorpayX states are `processed`, `rejected`,
-   * `cancelled`, `reversed` and `failed`; `queued`, `pending` and `processing`
-   * are intermediate.
-   * https://razorpay.com/docs/x/payouts/status-details/
-   */
-  mapPayoutStatus(
-    status: RazorpayPayoutStatus,
-  ): "PENDING" | "PROCESSING" | "COMPLETED" | "FAILED" | "CANCELLED" {
-    switch (status) {
-      case "queued":
-      case "pending":
-        return "PENDING";
-      case "processing":
-        return "PROCESSING";
-      case "processed":
-        return "COMPLETED";
-      case "reversed":
-      case "rejected":
-      case "failed":
-        return "FAILED";
-      case "cancelled":
-        return "CANCELLED";
-      default:
-        return "PENDING";
-    }
   }
 
   // ============================================

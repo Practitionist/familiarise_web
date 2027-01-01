@@ -53,6 +53,9 @@ it("tells a learner cancelling a paid booking, beside the quote it does not cont
   expect(screen.getByText(LINE)).toBeInTheDocument();
 });
 
+const SEAT_LADDER =
+  "Leave any time: each remaining session is refunded in full with 48 hours' notice, half from 2 to 48 hours, and not within 2 hours.";
+
 it("tells a learner leaving a paid seat, and not a seat that cannot be left or was free", async () => {
   const seat = {
     seated: true,
@@ -65,10 +68,13 @@ it("tells a learner leaving a paid seat, and not a seat that cannot be left or w
     paid: true,
     creditRestoresInFull: false,
     supportDecides: false,
+    leaveRule: SEAT_LADDER,
   };
   const paid = open(seat, { mode: "leave", appointmentType: "Class" });
   await screen.findByText(/Leaving now refunds/);
   expect(screen.getByText(LINE)).toBeInTheDocument();
+  // The seat's own ladder, not today's platform sentence.
+  expect(screen.getByText(SEAT_LADDER)).toBeInTheDocument();
   paid.unmount();
 
   const free = open(

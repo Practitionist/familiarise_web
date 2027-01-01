@@ -73,6 +73,7 @@ import {
 } from "@/lib/booking/transitions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { recordActForOrg, resolveOrgActor } from "@/lib/booking/org-actor";
+import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isNamedExpertOfPlan,
   trialPlanOf,
@@ -383,6 +384,13 @@ async function requestReschedule(
     const fundingOrgActor = orgScope
       ? await resolveOrgActor(session.user.id, orgScope, "reschedule")
       : null;
+    if (fundingOrgActor && !isHostOrgOperator) {
+      await refusePayerBeforeVerdict(
+        prisma,
+        { appointmentId, userId: session.user.id },
+        new Date(),
+      );
+    }
     const actorSuspendedInFundingOrg = await isSuspendedInFundingOrg(
       session.user.id,
       orgScope?.organizationId,

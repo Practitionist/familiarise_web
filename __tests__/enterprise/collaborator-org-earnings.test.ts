@@ -45,7 +45,6 @@ vi.mock("../../lib/api/organizations/rate-card", () => ({
   resolveEffectiveRateCard: vi.fn(),
   // #1335 — settlement destructures this from the same module; a partial mock
   // leaves it undefined and every split throws before it resolves a card.
-  isScopedRateCardResolutionEnabled: () => false,
 }));
 
 // #812 — this suite verifies the per-collaborator EARNINGS-split logic, not the

@@ -647,7 +647,8 @@ export interface DisputeNoticeEmailArgs {
   amountPaise: Paise;
   currency: string;
   reason?: string | null;
-  outcome?: "WON" | "LOST" | string | null;
+  /** How it ended, as the buyer reads it (`disputeOutcomeWords`). */
+  outcome?: string | null;
   respondBy?: Date | null;
   dashboardUrl?: string;
 }
@@ -661,7 +662,7 @@ function buildDisputeNoticeEmail(args: DisputeNoticeEmailArgs): {
   const subject =
     args.kind === "OPENED"
       ? `Payment dispute opened (${amountText})`
-      : `Payment dispute resolved (${amountText})`;
+      : `Your bank's decision on the dispute of ${amountText}`;
   const resolvedDashboardUrl = absolute(
     args.dashboardUrl ?? goHref("expert", "earnings"),
   );

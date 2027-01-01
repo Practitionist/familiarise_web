@@ -122,3 +122,29 @@ describe("isValidUdyamNumber", () => {
     expect(isValidUdyamNumber("UDYAM-MH-12-12345")).toBe(false);
   });
 });
+
+describe("computeMsmePaymentDeadline — on the India calendar, whatever the host's zone", () => {
+  // 28 Feb 00:15 IST; 15 days on is 15 Mar 00:15 IST. A Los Angeles host crosses its
+  // daylight-saving start (8 Mar) in between, which must not move an IST deadline.
+  const invoiceDate = new Date("2026-02-27T18:45:00.000Z");
+  const due = new Date("2026-03-14T18:45:00.000Z");
+
+  it.each(["UTC", "America/Los_Angeles", "Asia/Kolkata"])(
+    "on a %s host",
+    (zone) => {
+      const was = process.env.TZ;
+      process.env.TZ = zone;
+      try {
+        expect(
+          computeMsmePaymentDeadline({
+            invoiceDate,
+            counterpartyMsmeStatus: "MICRO",
+          }),
+        ).toEqual(due);
+      } finally {
+        if (was === undefined) delete process.env.TZ;
+        else process.env.TZ = was;
+      }
+    },
+  );
+});
