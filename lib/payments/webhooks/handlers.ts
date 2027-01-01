@@ -670,6 +670,15 @@ export async function handlePaymentSuccess(
             if (notInr) return null;
           }
           if (!payment) {
+            // An order-level event names no payment; once the order's capture is parked it has nothing left to do.
+            if (
+              !gatewayPaymentId &&
+              (await tx.parkedCapture.count({
+                where: { gatewayOrderId: paymentIntentId },
+              })) > 0
+            ) {
+              return { outcome: "parked_unapplied" };
+            }
             // Thrown unreported: the door pages it, once per event and failure kind.
             throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,

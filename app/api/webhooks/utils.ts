@@ -10,6 +10,11 @@ import {
   refundNote,
   refundNoticeOverride,
 } from "@/lib/payments/operations/refund-cause";
+import { topUpCreditSchema } from "@/schemas/top-up-notes";
+import {
+  parkUnappliedCapture,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { releaseTopUpHoldsAfterDisputeTx } from "@/lib/backoffice/top-up-hold";
@@ -92,6 +97,7 @@ import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
   confirmTopUp,
+  noteTopUpCapture,
   walletDebit,
   WalletInsufficientFundsError,
 } from "@/lib/api/organizations/wallet";
@@ -238,16 +244,13 @@ export async function handleOrgPaymentSuccess(
   gatewayOrderId?: string,
   /** What the door knows of when the gateway took the money; it dates an invoice receipt. */
   captureTime?: CaptureTimeEvidence,
-): Promise<void> {
+): Promise<ParkedCaptureOutcome | void> {
   // credit_purchase settles the WalletTopUp via `confirmTopUp` from
   // lib/api/organizations/wallet.ts (idempotent on clientIdempotencyKey).
   // invoice_payment transitions OrganizationInvoice.status ISSUED → PAID.
   if (notes.type === "credit_purchase") {
-    const { walletEntryOrderId, organizationId, amountPaise } = notes;
-    if (!walletEntryOrderId) {
-      console.error("[Webhook] credit_purchase missing walletEntryOrderId");
-      return;
-    }
+    const topUp = topUpCreditSchema.safeParse(notes);
+    const { walletEntryOrderId, organizationId } = notes;
     if (!razorpayPaymentId) {
       // order.paid carries the order-level event without a payment id
       // on this entity; we still need a payment id to record on the
@@ -258,22 +261,32 @@ export async function handleOrgPaymentSuccess(
       );
       return;
     }
-    const paise = Number(amountPaise);
-    if (!Number.isFinite(paise) || paise <= 0) {
+    if (!topUp.success) {
       console.error(
-        `[Webhook] credit_purchase ${walletEntryOrderId} has invalid amountPaise notes value: ${amountPaise}`,
+        `[Webhook] credit_purchase capture ${razorpayPaymentId} carries notes no top-up can be read from; parked`,
       );
-      return;
+      if (gatewayAmountPaise === undefined) return;
+      // No top-up can take this money, so a person finds its payer.
+      return prisma.$transaction((tx) =>
+        parkUnappliedCapture(tx, {
+          gatewayPaymentId: razorpayPaymentId,
+          orderId: gatewayOrderId ?? "",
+          amount: gatewayAmountPaise,
+          currency: SETTLEMENT_CURRENCY,
+          order: null,
+        }),
+      );
     }
-    // Defence-in-depth: `notes.amountPaise` is mutable metadata we
-    // attach to the Razorpay order. Verify it matches what was actually
-    // captured before crediting the wallet. A mismatch means either a
-    // gateway anomaly or a tampered order — we log + return 200 so
-    // Razorpay stops retrying, but we do NOT credit the wallet.
+    const paise = Number(topUp.data.amountPaise);
+    // The wallet is credited only with the amount it was ordered for; another amount waits on its row for a person.
     if (gatewayAmountPaise !== undefined && paise !== gatewayAmountPaise) {
       console.error(
-        `[Webhook] credit_purchase ${walletEntryOrderId} notes.amountPaise=${paise} ≠ gatewayAmount=${gatewayAmountPaise}. Skipping wallet credit.`,
+        `[Webhook] credit_purchase ${walletEntryOrderId} notes.amountPaise=${paise} ≠ gatewayAmount=${gatewayAmountPaise}. Wallet not credited.`,
       );
+      await noteTopUpCapture(prisma, {
+        clientIdempotencyKey: topUp.data.walletEntryOrderId,
+        gatewayPaymentId: razorpayPaymentId,
+      });
       if (organizationId) {
         await prisma.orgAuditLog
           .create({
@@ -626,6 +639,8 @@ interface UnmatchedRefundEvent {
   gatewayPaymentId: string | null;
   capturedGatewayPaymentId: string | null;
   amountPaise: number;
+  /** What of it the payment still had left, and so was booked. */
+  bookedPaise?: number;
   severity: "WARN" | "ERROR";
   reason: string;
 }
@@ -721,7 +736,7 @@ async function recordUnmatchedRefundEvent(
     strict: true,
     category: "PAYMENT",
     severity,
-    message: `Gateway refund ${event.gatewayRefundId} on order ${event.orderId} was not booked: ${reason}`,
+    message: `Gateway refund ${event.gatewayRefundId} on order ${event.orderId} was not booked${event.bookedPaise ? " in full" : ""}: ${reason}`,
     context: { ...context, reason },
     correlationId: unmatchedRefundCorrelationId(event.gatewayRefundId),
   });
@@ -1436,8 +1451,25 @@ export async function handleRefundCreated(
             ),
           });
         }
+        // More than is left with no loss behind it: the payer has the rest twice, and a person is told once.
+        if (takenTwicePaise > 0 && !loss) {
+          if (mappedNewStatus !== "SUCCEEDED") return;
+          unmatched = await unrecordedUnmatchedRefund(tx, {
+            gatewayRefundId: refundId,
+            orderId: payment.paymentIntent,
+            paymentId: payment.id,
+            paymentStatus: payment.paymentStatus,
+            gatewayPaymentId: providerPaymentId ?? null,
+            capturedGatewayPaymentId: payment.gatewayPaymentId,
+            amountPaise: amount,
+            bookedPaise: appliedPaise,
+            severity: "WARN",
+            reason: `it is ${formatCurrencyAmount(takenTwicePaise, SETTLEMENT_CURRENCY)} more than was left on the payment after its earlier refunds, so the payer may have that twice. Check the payment in Razorpay and our bank account`,
+          });
+          if (appliedPaise === 0) return;
+        }
         // Only the part the sale can still bear is booked; the row keeps what the gateway paid.
-        const bookedPaise = loss ? appliedPaise : amount;
+        const bookedPaise = appliedPaise;
 
         // A refund with no reservation of ours in its notes was made by our team in the Razorpay
         // dashboard, so its cause is recorded as ours, never as the buyer's.

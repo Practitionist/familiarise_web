@@ -162,6 +162,8 @@ async function captureRailFor(
     if (claimed === "wallet_top_up" || claimed === "org_invoice") {
       return { rail: claimed, notes };
     }
+    // No extra charge is behind this order, so its money is parked with every other capture no row names.
+    if (claimed === "overage") return { rail: "booking" };
     return { rail: claimed ?? "booking" };
   }
   // A replaced overage order's tombstone is a parentless Payment row: the
@@ -238,6 +240,9 @@ export async function routeCapturedPayment(params: {
   return disposition;
 }
 
+const dispositionOf = (outcome: unknown): CaptureDisposition =>
+  isParkedOutcome(outcome) ? outcome : "applied";
+
 /** Runs the capture's rail; a capture not in INR is parked off the ledger on every rail. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
@@ -287,14 +292,15 @@ async function dispatchCapturedPayment(params: {
   switch (rail.rail) {
     case "wallet_top_up":
     case "org_invoice":
-      await handleOrgPaymentSuccess(
-        rail.notes,
-        gatewayPaymentId,
-        capturedPaise,
-        orderId,
-        captureTime,
+      return dispositionOf(
+        await handleOrgPaymentSuccess(
+          rail.notes,
+          gatewayPaymentId,
+          capturedPaise,
+          orderId,
+          captureTime,
+        ),
       );
-      return "applied";
     case "overage":
       await handleOverageMemberSuccess(
         orderId,
@@ -305,15 +311,16 @@ async function dispatchCapturedPayment(params: {
       );
       return "applied";
     case "digital_product_purchase":
-      await handleDigitalProductPurchaseSuccess(
-        orderId,
-        gatewayPaymentId,
-        notes,
-        capturedPaise,
-        method,
-        captureTime,
+      return dispositionOf(
+        await handleDigitalProductPurchaseSuccess(
+          orderId,
+          gatewayPaymentId,
+          notes,
+          capturedPaise,
+          method,
+          captureTime,
+        ),
       );
-      return "applied";
     default: {
       // A capture refunded at the gateway before any door confirmed it ends refunded, never confirmed.
       if (
@@ -343,7 +350,7 @@ async function dispatchCapturedPayment(params: {
           ...(method ? { method } : {}),
         },
       );
-      return isParkedOutcome(outcome) ? outcome : "applied";
+      return dispositionOf(outcome);
     }
   }
 }

@@ -52,6 +52,11 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import {
+  parkUnappliedCapture,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
@@ -389,7 +394,9 @@ async function settleCapture(
   capturedPaise: number | undefined,
   method: string | undefined,
   captureTime: CaptureTimeEvidence | undefined,
-): Promise<CaptureOutcome | null> {
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
   const purchase: SettlingPurchase | null =
     await tx.digitalProductPurchase.findUnique({
       where: { gatewayOrderId: orderId },
@@ -400,7 +407,7 @@ async function settleCapture(
       level: "error",
       tags: { subsystem: "payments" },
     });
-    return refundOrphanCapture(tx, {
+    const back = await refundOrphanCapture(tx, {
       orderId,
       gatewayPaymentId,
       captureTime,
@@ -408,6 +415,18 @@ async function settleCapture(
       capturedPaise,
       method,
     });
+    if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
+    // Nobody to send it back to, so a person finds the payer.
+    return {
+      kind: "parked",
+      outcome: await parkUnappliedCapture(tx, {
+        gatewayPaymentId,
+        orderId,
+        amount: capturedPaise,
+        currency: BOOKING_CAPTURE_CURRENCY,
+        order: null,
+      }),
+    };
   }
 
   // Settle only on gateway truth; without a captured amount stay PENDING.
@@ -592,7 +611,7 @@ export async function handleDigitalProductPurchaseSuccess(
   method?: string,
   /** What the door knows of when the gateway took the money. */
   captureTime?: CaptureTimeEvidence,
-): Promise<void> {
+): Promise<ParkedCaptureOutcome | void> {
   // The receipt renders alongside the settled check; once settled it is null after one read.
   const [existing, receipt] = await Promise.all([
     prisma.payment.findUnique({
@@ -640,6 +659,7 @@ export async function handleDigitalProductPurchaseSuccess(
     return { outcome: settled, staged: emails };
   });
   if (!outcome) return;
+  if (outcome.kind === "parked") return outcome.outcome;
   // Post-commit and best effort, as the booking confirmation mints it.
   if (outcome.kind === "settled") {
     // Independent and both best effort, so neither waits on the other.

@@ -31,6 +31,8 @@ vi.mock("../../lib/payments/core/razorpay", async () => ({
   createRazorpayOrder: (...a: unknown[]) => mockCreateOrder(...a),
 }));
 
+import { handleOrgPaymentSuccess } from "../../app/api/webhooks/utils";
+import { sanitizeRazorpayNotes } from "../../lib/payments/core/razorpay";
 import { POST as initiate } from "../../app/api/organizations/[orgId]/billing-account/wallet/top-ups/route";
 
 runAsRegisteredPlatform();
@@ -109,6 +111,28 @@ it("a second ₹1,500 initiation with the same key answers the same order and mi
   expect(await prisma.walletTopUp.count({ where: { billingAccountId } })).toBe(
     1,
   );
+}, 30_000);
+
+it("the notes the route sends to the gateway credit the wallet when they come back with the capture", async () => {
+  const { orgId, billingAccountId } = await seedWalletOrg();
+  await post(orgId, {
+    amountPaise: 150_000,
+    clientIdempotencyKey: randomUUID(),
+  });
+  const { metadata, amount } = mockCreateOrder.mock.calls[0][0];
+
+  await handleOrgPaymentSuccess(
+    sanitizeRazorpayNotes(metadata),
+    `pay_${randomUUID().slice(0, 12)}`,
+    amount,
+  );
+
+  expect(
+    await prisma.billingAccount.findUniqueOrThrow({
+      where: { id: billingAccountId },
+      select: { walletBalancePaise: true },
+    }),
+  ).toMatchObject({ walletBalancePaise: 150_000 });
 }, 30_000);
 
 it("refuses the key once its top-up is no longer pending", async () => {
