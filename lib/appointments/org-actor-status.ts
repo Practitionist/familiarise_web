@@ -39,6 +39,7 @@ export function orgActorStatus(
     | "parkedSessions"
     | "planEnded"
     | "missed"
+    | "attendance"
   > & { status: string | null },
 ): BookingStatus | null {
   return meta.status ? bookingStatus(meta, "ORG_ADMIN") : null;
