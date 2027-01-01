@@ -4,7 +4,6 @@
 
 // The row a re-mint leaves on the replaced order records how that order was to be paid.
 import { expect, it, vi } from "vitest";
-vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 
 import type { PaymentMethod } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
