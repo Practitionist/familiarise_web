@@ -156,7 +156,7 @@ describe("a seat its learner no longer holds", () => {
   }, 30_000);
 
   it("a free seat they gave up can be taken again, so nothing is said", async () => {
-    const webinar = await seedWebinar({ price: 0 });
+    const webinar = await seedWebinar({ capacity: 5, price: 0 });
     const { buyer } = await seedHeldSeat(webinar, { ...PAID, pricePaise: 0 });
     await prisma.payment.updateMany({
       where: { userId: buyer.userId },

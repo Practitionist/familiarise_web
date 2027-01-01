@@ -1873,7 +1873,6 @@ export async function handleDisputeCreated(
             created.status,
             disputeId,
             recordedDeductionPaise(created.status, amount, deducted),
-            dueAt,
           );
           stagedNotification = outcomeNotice.notification;
           stagedDisputeEmails = outcomeNotice.emails;

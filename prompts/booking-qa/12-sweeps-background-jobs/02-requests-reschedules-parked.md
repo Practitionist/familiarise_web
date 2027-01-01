@@ -4,7 +4,7 @@
 **Personas:** B1 (IST), B2 (London), B3 (Los Angeles), H1, H2, ST.
 **Docs under test:** `scripts/appointments/expire-stale-requests.ts`, `lib/booking/parked-consultation-sweep.ts`, `scripts/appointments/expire-reschedule-proposals.ts`, `lib/booking/week-nudge.ts`, `docs/booking/07-rescheduling-flow.md`.
 
-Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h after `requestedAt` (never with an open reschedule or an unplaced released slot); a `PENDING` mentorship 30 days; `APPROVED_PENDING_PAYMENT` 7 days (backstop behind the pay link's own expiry); a paid plan with no session times: expert nudges at 12, 24 and 36 h after capture, full refund at 48 h (`UNALLOCATED_48H`); an `APPROVED` plan that never started 30 days; a mentorship session released for a reschedule and never re-placed 30 days (`STALE_RESCHEDULE_RETURNED`); a parked consultation 7 days after the park or 48 h after the released session's original start, whichever is first.
+Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h after `requestedAt` (never with an open reschedule or an unplaced released slot); a `PENDING` mentorship 30 days; `APPROVED_PENDING_PAYMENT` 7 days (backstop behind the pay link's own expiry); a paid plan with no session times: one expert reminder 24 h after capture, full refund at 48 h (`UNALLOCATED_48H`); an `APPROVED` plan that never started 30 days; a mentorship session released for a reschedule and never re-placed 30 days (`STALE_RESCHEDULE_RETURNED`); a parked consultation 7 days after the park or 48 h after the released session's original start, whichever is first.
 
 ## SW-09 — A request expires at 48 hours, not 47 `[sweep]`
 
@@ -34,19 +34,19 @@ Cut-offs from code (`expire-stale-requests`): a `PENDING` consultation 48 h afte
 
 **Probe further:** if `abandoned-payments` already expired the B3 link (SW-05), this arm should find nothing: record which job got there first.
 
-## SW-11 — A paid plan nobody schedules: three nudges, then a full refund `[sweep]` `[local]`
+## SW-11 — A paid plan nobody schedules: one reminder, then a full refund `[sweep]` `[local]`
 
-**Why it matters:** SU-81 asserts the refund; the nudges must arrive once each and stop when the expert acts.
+**Why it matters:** SU-81 asserts the refund; the one reminder must arrive a day before it and only while no session is set.
 
 **How to run now:** not provable on a preview. Local run by the owner: `expire-stale-requests`. Mocked suites cover the logic: `__tests__/booking-algorithm/unscheduled-mentorship-nudges.test.ts` and `__tests__/booking-algorithm/expiry-refunds.test.ts`.
 
-**Setup:** two fresh paid plans (B1 and B2, H1's weeks plan, Mock Pay). Owner-approved: move B1's `Payment.capturedAt` (and the mentorship's age the cohort reads) to 13 h ago; B2's to 49 h ago.
+**Setup:** two fresh paid plans (B1 and B2, H1's weeks plan, Mock Pay). Owner-approved: move B1's `Payment.capturedAt` (and the mentorship's age the cohort reads) to 23 h ago; B2's to 49 h ago.
 
 **Steps:** NEEDS-OWNER-RUN `expire-stale-requests`. Then shift B1 to 25 h, run; 37 h, run. Then H1 places week 1 for B1 and shift to 49 h, run.
 
-**Expect:** B1: one hour-12 nudge, one hour-24, one hour-36 (a run that missed a stage sends only the latest reached, never two at once); after H1 places sessions, no refund at 49 h. B2: `EXPIRED` with history reason `UNALLOCATED_48H`, a full-refund owed marker, the refund driven (record key), one bell to B2 ("Mentorship was not scheduled within 48 hours of payment and is being refunded in full.") and one to H1.
+**Expect:** B1: nothing at 23 h, one bell and one email at 25 h, nothing more at 37 h; after H1 places sessions, no refund at 49 h. B2: `EXPIRED` with history reason `UNALLOCATED_48H`, a full-refund owed marker, the refund driven (record key), one bell to B2 ("Mentorship was not scheduled within 48 hours of payment and is being refunded in full.") and one to H1.
 
-**Aftermath:** H1's home "Needs you" showed B1's plan with urgency before each nudge? B2's Payments shows the full refund.
+**Aftermath:** H1's home "Needs you" showed B1's plan with urgency before the reminder? B2's Payments shows the full refund.
 
 ## SW-12 — The 30-day "approved but unallocated" refund at its edge `[sweep]`
 
