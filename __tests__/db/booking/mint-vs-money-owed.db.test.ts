@@ -5,7 +5,7 @@
  * organisation's batch) against every kind of door. Booking A's ₹1,200 and booking B's ₹2,400.
  */
 // First: the payout doubles must be registered before any module below loads.
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
 import { mockRefundAnswers } from "./harness-guard-mocks";
 import { randomUUID } from "node:crypto";
@@ -90,7 +90,10 @@ beforeEach(() => {
   pause.dispute = null;
   pause.mint = null;
   mockRefundAnswers.length = 0;
+  // Before every payment seeded here, so none of them is practice money.
+  vi.stubEnv("PAYMENTS_LIVE_FROM", "2026-12-31T00:00:00+05:30");
 });
+afterEach(() => vi.unstubAllEnvs());
 
 const A = 120_000;
 const B = 240_000;

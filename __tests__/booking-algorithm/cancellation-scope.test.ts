@@ -170,6 +170,7 @@ describe("resolveBookingRefundContext", () => {
       listPricePaise: expect.any(Number),
       refundablePaise: 100_000,
       goodwillPaise: 0,
+      paidByMember: null,
     });
   });
 
@@ -505,6 +506,7 @@ describe("resolveBookingRefundContext", () => {
       listPricePaise: expect.any(Number),
       refundablePaise: 250_000,
       goodwillPaise: 0,
+      paidByMember: null,
     });
     expect(ctx.sessionsCompleted).toBe(0);
     expect(ctx.hoursUntilNextSession).toBeGreaterThan(4);

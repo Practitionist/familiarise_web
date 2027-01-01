@@ -185,6 +185,11 @@ const CHIP: Record<
     className:
       "bg-slate-200 text-slate-800 dark:bg-slate-800 dark:text-slate-200",
   },
+  refused: {
+    label: "Can't be booked",
+    icon: XCircle,
+    className: "bg-red-100 text-red-900 dark:bg-red-900/40 dark:text-red-200",
+  },
 };
 
 function VerdictChip({ verdict }: Readonly<{ verdict: SlotVerdict }>) {
@@ -316,6 +321,7 @@ export function RequestedSlotsDialog({
         tooSoon: validationResponse.data?.tooSoon || [],
         outsidePeriod: outsidePeriodSlots,
         validSlots: validationResponse.data?.validSlots || [],
+        refusal: validationResponse.data?.refusal ?? null,
       });
     } catch (err) {
       Sentry.captureException(
@@ -359,12 +365,17 @@ export function RequestedSlotsDialog({
     (v) => v.kind === "outsideAvailability",
   ).length;
   const tooSoon = verdicts.filter((v) => v.kind === "tooSoon").length;
-  // Conflicts, too-soon and out-of-period slots cannot be overridden; out-of-hours can.
-  const blocked = conflicts > 0 || outsidePeriod > 0 || tooSoon > 0;
+  // Out of hours alone can be overridden; anything else, or the save's own refusal, cannot.
+  const saveRefusal = validationResult?.refusal ?? null;
+  const blocked =
+    saveRefusal !== null || conflicts > 0 || outsidePeriod > 0 || tooSoon > 0;
   const firstBlockedSlot = requestedSlots.find((slot, index) => {
     const kind = verdicts[index].kind;
     return (
-      kind === "conflict" || kind === "outsidePeriod" || kind === "tooSoon"
+      kind === "conflict" ||
+      kind === "outsidePeriod" ||
+      kind === "tooSoon" ||
+      kind === "refused"
     );
   });
 
@@ -489,6 +500,13 @@ export function RequestedSlotsDialog({
           {summarizeVerdicts(verdicts)}
         </p>
         {renderSlotList()}
+        {saveRefusal &&
+          !rescheduleNeedsAllocator &&
+          saveRefusal.message !== refusal?.message && (
+            <p className="text-sm text-red-700 dark:text-red-200">
+              {saveRefusal.message}
+            </p>
+          )}
         {!blocked && outsideHours > 0 && (
           <p className="text-sm text-amber-800 dark:text-amber-200">
             {outsideHours === 1

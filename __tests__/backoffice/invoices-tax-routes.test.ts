@@ -27,6 +27,7 @@ vi.mock("../../lib/auth-helpers", () => ({
 // What an invoice still owes is the settlement helper's figure; the route only passes it on.
 const mockOutstanding = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({
     taken: [
       {

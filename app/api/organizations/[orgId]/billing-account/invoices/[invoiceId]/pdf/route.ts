@@ -38,7 +38,10 @@ import {
   createInvoicePdfSignedUrl,
 } from "@/lib/pdf/storage";
 import { billingEmail } from "@/lib/email/config";
-import { readCreditUses } from "@/lib/payments/billing/invoice-balance";
+import {
+  readCreditedSettlements,
+  readCreditUses,
+} from "@/lib/payments/billing/invoice-balance";
 import { untaxedLinesPaise } from "@/lib/compliance/gst";
 import { printedInvoiceParties } from "@/lib/payments/billing/invoice-parties";
 
@@ -74,6 +77,7 @@ export async function GET(
   }
 
   const invoice = await prisma.organizationInvoice.findFirst({
+    relationLoadStrategy: "join",
     where: {
       id: invoiceId,
       organizationId: orgId,
@@ -83,6 +87,11 @@ export async function GET(
     include: {
       organization: { select: { billingEmail: true } },
       lineItems: { orderBy: { position: "asc" } },
+      creditNotes: {
+        where: { status: "ISSUED" },
+        orderBy: { createdAt: "asc" },
+        select: { creditNoteNumber: true, totalPaise: true },
+      },
     },
   });
   if (!invoice) {
@@ -126,6 +135,9 @@ export async function GET(
       hsnCode: row.hsnCode,
     }));
     const creditOf = await readCreditUses(prisma, [invoiceId]);
+    const settled = (await readCreditedSettlements(prisma, [invoiceId])).get(
+      invoiceId,
+    );
     const data: OrgInvoicePdfData = {
       invoiceNumber: invoice.invoiceNumber,
       status: invoice.status,
@@ -135,6 +147,11 @@ export async function GET(
       sgstPaise: invoice.sgstPaise,
       totalPaise: invoice.totalPaise,
       creditTaken: creditOf(invoiceId).taken,
+      credited: settled && {
+        byCreditNote: settled.byCreditNote,
+        receivedPaise: settled.receivedPaise,
+        notes: invoice.creditNotes,
+      },
       untaxedPaise: untaxedLinesPaise(invoice.lineItems),
       lutNumber: invoice.lutNumber,
       hsnCode: invoice.hsnCode,

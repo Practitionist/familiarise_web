@@ -120,6 +120,7 @@ import { invoiceRefundDebits } from "@/lib/payments/billing/org-invoice-journal"
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
+  settleCreditedInvoices,
   type SettledOrgInvoice,
   takeInvoiceRefundTx,
 } from "@/lib/payments/billing/org-invoice-settlement";
@@ -2713,6 +2714,7 @@ export async function settleLostDispute(
       amountPaise: salePaise,
       reason: `chargeback lost (dispute ${disputeId})`,
     });
+    await settleCreditedInvoices(tx, disputedPayment?.organizationId ?? null);
   }
 
   // A lost chargeback on a standalone sale revokes the entitlement it granted.

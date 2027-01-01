@@ -213,6 +213,8 @@ function makeTxStub() {
   return {
     // No Refunds-list item is raised yet; the writer itself is mocked above.
     systemEvent: { findFirst: async () => null },
+    // No unpaid invoice of the organisation has a credit note.
+    organizationInvoice: { findMany: async () => [] },
     payment: {
       findFirst: async () => null,
       findUnique: async ({ where }: { where: { id?: string } }) =>

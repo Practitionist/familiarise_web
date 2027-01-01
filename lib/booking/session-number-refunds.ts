@@ -1,3 +1,4 @@
+import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import type { PrismaLike } from "@/lib/prisma";
@@ -247,15 +248,17 @@ export async function readSessionShare(
   },
 ): Promise<{ outstandingPaise: number; partPaid: boolean }> {
   const carriers = await readCarriers(db, args.appointmentId);
-  const payment = await db.payment.findUnique({
+  const row = await db.payment.findUnique({
     where: { id: args.paymentId },
     select: {
       id: true,
       userId: true,
       amountPaise: true,
+      paymentIntent: true,
       ...SESSION_RETURNS_SELECT,
     },
   });
+  const payment = await oneAtSessionPrice(db, row);
   if (!payment) return { outstandingPaise: 0, partPaid: false };
   const sessionsSold = await sessionsSoldFor(db, args.appointmentId, payment);
   const carried = carriers.filter((c) => c.ordinal === args.ordinal);
@@ -520,15 +523,17 @@ export async function sessionKeyAlreadyReturned(
     return true;
   }
   const carriers = await readCarriers(db, occurrence.appointmentId);
-  const payment = await db.payment.findUnique({
+  const row = await db.payment.findUnique({
     where: { id: args.paymentId },
     select: {
       id: true,
       userId: true,
       amountPaise: true,
+      paymentIntent: true,
       ...SESSION_RETURNS_SELECT,
     },
   });
+  const payment = await oneAtSessionPrice(db, row);
   if (!payment) return false;
   const { appointmentId, ordinal } = occurrence;
   const carried = new Set(

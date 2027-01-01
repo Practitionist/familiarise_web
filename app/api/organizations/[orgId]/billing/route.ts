@@ -20,6 +20,7 @@
  *     pendingCharges: { amount: number, paymentCount: number } | null,
  *     walletLeftPaise: number,
  *     walletHeldPaise: number,
+ *     walletPracticePaise: number,
  *     disputePause: { walletPaise: number, invoiceNumbers: string[], awaitingAmount: boolean } | null,
  *     memberPaid: boolean,
  *     paymentTermsDays: number,
@@ -44,6 +45,7 @@
  *
  * `walletHeldPaise` is wallet money an open bank dispute holds, and `disputePause` why a lost one stops new bookings
  * on the org's money: what is owed again, or that the bank has not said how much it took.
+ * `walletPracticePaise` is wallet money from before the go-live moment, which no booking may spend.
  *
  * #1427/#1430 — `walletFrozen` and `dunningSuspended` were previously only
  * ever read inside checkout's own block predicates, so an org hit a wall at
@@ -76,9 +78,10 @@ import {
   outstandingPaiseByInvoice,
 } from "@/lib/payments/billing/invoice-balance";
 import {
-  heldForOpenDisputesPaise,
+  disputeHeldPaise,
   readDisputePause,
 } from "@/lib/payments/wallet-dispute";
+import { practiceWalletPaise } from "@/lib/payments/wallet-practice-money";
 import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
@@ -258,15 +261,20 @@ export async function GET(
   ]);
 
   const disputePause = await readDisputePause(prisma, orgId);
-  const walletHeldPaise = await heldForOpenDisputesPaise(
+  const walletHeldPaise = await disputeHeldPaise(
     prisma,
     orgId,
+    billingAccount?.walletBalancePaise ?? 0,
+  );
+  const walletPracticePaise = Math.min(
+    await practiceWalletPaise(prisma, orgId),
     billingAccount?.walletBalancePaise ?? 0,
   );
 
   return NextResponse.json({
     disputePause,
     walletHeldPaise,
+    walletPracticePaise,
     walletFrozen,
     dunningSuspended: suspendingInvoice !== null,
     dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,

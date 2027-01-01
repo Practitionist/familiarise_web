@@ -98,7 +98,10 @@ export async function POST(
   }
   if (invoice.status === "PAID") {
     return NextResponse.json(
-      { error: "Invoice already paid", paidAt: invoice.paidAt },
+      {
+        error: "Nothing is left to pay on this invoice",
+        paidAt: invoice.paidAt,
+      },
       { status: 409 },
     );
   }

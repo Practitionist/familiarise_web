@@ -13,6 +13,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { sendSsoProviderSubmittedEmail } from "@/lib/email";
@@ -78,6 +79,8 @@ export async function POST(
     requireActive: true,
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
 
   const raw = await req.json().catch(() => null);
   const parsed = createProviderSchema.safeParse(raw);
