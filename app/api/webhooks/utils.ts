@@ -3607,6 +3607,7 @@ export async function handleRazorpayPayoutWebhook(
   > = {
     queued: "PENDING",
     pending: "PENDING",
+    scheduled: "PENDING",
     processing: "PROCESSING",
     processed: "COMPLETED",
     reversed: "FAILED",
@@ -3641,7 +3642,7 @@ export async function handleRazorpayPayoutWebhook(
 
   // R-5 — an unknown status keeps the payout as it is instead of downgrading it to PENDING.
   if (!status) {
-    // A status the local machine does not map (such as scheduled) is stored on a row already bound to this id.
+    // A status the local machine does not map is stored on a row already bound to this id.
     await recordWebhookStatus(
       { rail: "expert", providerPayoutId: payoutData.id },
       payoutData.status,
