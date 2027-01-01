@@ -34,8 +34,8 @@ const TIMEOUT_REASON = "Payment not completed within 14 days";
 interface TimeoutStats {
   scanned: number;
   timedOut: number;
-  /** Rows whose claim threw; each rolled back and stays PENDING for the next run. */
-  errored: number;
+  /** Rows whose claim threw; each rolled back and stays PENDING for the next run. The run reads as partial. */
+  failed: number;
 }
 
 export async function runTimeoutMemberOverages(opts: {
@@ -54,7 +54,7 @@ async function timeoutMemberOverages(opts: {
   windowStart?: Date;
   signal: AbortSignal;
 }): Promise<TimeoutStats> {
-  const stats: TimeoutStats = { scanned: 0, timedOut: 0, errored: 0 };
+  const stats: TimeoutStats = { scanned: 0, timedOut: 0, failed: 0 };
   const receivables: string[] = [];
   const errors: Array<{ overageEventId: string; error: string }> = [];
   const now = new Date();
@@ -122,7 +122,7 @@ async function timeoutMemberOverages(opts: {
         { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
       );
     } catch (err) {
-      stats.errored += 1;
+      stats.failed += 1;
       errors.push({
         overageEventId: ev.id,
         error: err instanceof Error ? err.message : String(err),

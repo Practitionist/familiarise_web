@@ -40,6 +40,7 @@ import prisma from "../../lib/prisma";
 import { recordSystemErrorSafe } from "../../lib/enterprise/system-events";
 import { FINANCIAL_JOB_NAMES } from "../../lib/cron/financial-jobs";
 import { runTimeoutMemberOverages } from "../../jobs/billing/timeout-member-overages";
+import { jobOutcome } from "../../lib/cron/job-outcome";
 
 type Entry = { key: string; accountId: string; dir: string; paise: number };
 
@@ -201,7 +202,9 @@ describe("timed-out member overage on a short wallet", () => {
 
     const stats = await runTimeoutMemberOverages({ limit: 10 });
 
-    expect(stats).toEqual({ scanned: 3, timedOut: 2, errored: 1 });
+    expect(stats).toEqual({ scanned: 3, timedOut: 2, failed: 1 });
+    // A row that threw reads the run as partial, never as a plain success.
+    expect(jobOutcome(stats)).toBe("partial_failure");
     expect(balances).toEqual({ ba1: 0, ba2: 60_000 });
     // Only the wallet-covered part joins the leg, so the legs still sum to the amount.
     expect(w.amount).toEqual({ p1: 75_000, p2: 100_000 });

@@ -3024,7 +3024,11 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             await import("@/scripts/cleanup/sweep-abandoned-overage-charges");
           return sweepAbandonedOverageCharges({ limit: parseLimitParam(req) });
         },
-        summarize: (r) => ({ scanned: r.scanned, failed: r.failed }),
+        summarize: (r) => ({
+          scanned: r.scanned,
+          writtenOff: r.writtenOff,
+          failed: r.failed,
+        }),
         failureMessage: "Failed to sweep abandoned overage charges",
       }),
   },
