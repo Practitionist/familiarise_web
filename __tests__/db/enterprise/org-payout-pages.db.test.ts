@@ -434,6 +434,7 @@ it("pages earnings to the end, each named with its expert and never its buyer", 
     expertName: "Meera Iyer",
     orgSharePaise: 50_000,
   });
+  expect(pages[0].aggregates[0]).toMatchObject({ currency: "INR" });
   const buyers = await prisma.payment.findMany({
     where: { hostOrganizationId: org.orgId },
     select: { userId: true },

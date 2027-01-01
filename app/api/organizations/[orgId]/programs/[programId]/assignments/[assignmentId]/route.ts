@@ -33,6 +33,7 @@ import { notifyOrgSeatRevoked } from "@/lib/novu/org-workflows";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { getAppUrl } from "@/lib/url";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z
   .object({
@@ -98,7 +99,7 @@ export async function GET(
       { status: 404 },
     );
   }
-  if (canReadAll) return NextResponse.json({ assignment });
+  if (canReadAll) return NextResponse.json(withAmountCurrency({ assignment }));
   const { consumedPaise: _spend, utilizations, ...own } = assignment;
   return NextResponse.json({
     assignment: {
@@ -545,7 +546,9 @@ export async function PATCH(
       "org.program.seat-revoked",
     );
 
-    return NextResponse.json({ assignment: outcome.assignment });
+    return NextResponse.json(
+      withAmountCurrency({ assignment: outcome.assignment }),
+    );
   } catch (err) {
     return handleAssignmentError(err);
   }

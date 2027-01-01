@@ -5,6 +5,7 @@ import { refusalJson } from "@/lib/errors/refusal-json";
 import { resolveCheckoutTaxContext } from "@/lib/payments/tax/checkout-context";
 import { getUserCredits } from "@/lib/referrals/service";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const session = await getSession();
@@ -38,7 +39,9 @@ export async function GET() {
         }),
     ]);
 
-    return NextResponse.json({ ...taxContext, referralCreditsPaise: credits });
+    return NextResponse.json(
+      withAmountCurrency({ ...taxContext, referralCreditsPaise: credits }),
+    );
   } catch (error) {
     // A typed refusal (GST_CONFIG_INVALID on a malformed PLATFORM_GSTIN) is an answer, not a bug.
     const refused = refusalJson(error);
