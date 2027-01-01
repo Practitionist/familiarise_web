@@ -58,6 +58,10 @@ import {
   recordGatewayPayoutStatus,
   type GatewayStatusTarget,
 } from "@/lib/payments/payouts/gateway-payout-status";
+import {
+  bookPayoutFee,
+  type PayoutFee,
+} from "@/lib/payments/ledger/payout-fee";
 import { reportUnknownPayoutStatus } from "@/lib/payments/payouts/payout-service";
 import {
   applyCappedEarningReversal,
@@ -3442,15 +3446,24 @@ export async function applyB2cChargebackReversal(
 // Payout Webhook Handlers
 // ============================================================================
 
-/** RazorpayX's status in a payout webhook; a failed write never fails the delivery. */
+/**
+ * RazorpayX's status in a payout webhook, and the payout's fee once it is
+ * processed or reversed; a failed write never fails the delivery, and the next
+ * status read books a fee this one missed.
+ */
 async function recordWebhookStatus(
   target: GatewayStatusTarget,
-  status: string,
+  payout: { id: string; status: string; fee?: PayoutFee | null },
 ): Promise<void> {
   const { default: prismaClient } = await import("@/lib/prisma");
+  const { status } = payout;
   await recordGatewayPayoutStatus(prismaClient, target, status).catch(
     (err: unknown) =>
       console.warn(`RazorpayX payout status ${status} not recorded`, err),
+  );
+  await bookPayoutFee(prismaClient, payout.id, status, payout.fee).catch(
+    (err: unknown) =>
+      console.warn(`RazorpayX fee on payout ${payout.id} not booked`, err),
   );
 }
 
@@ -3480,6 +3493,8 @@ export async function handleRazorpayPayoutWebhook(
     reference_id?: string;
     /** RazorpayX's reason code and source; the expert rail classifies its failures by it. */
     failure?: GatewayFailure;
+    /** RazorpayX's fee and GST on the payout, booked once it is processed. */
+    fee?: PayoutFee | null;
   },
 ): Promise<void> {
   // First: is this an OrganizationPayout? Look up by gatewayPayoutId.
@@ -3526,10 +3541,7 @@ export async function handleRazorpayPayoutWebhook(
   }
 
   if (orgPayout) {
-    await recordWebhookStatus(
-      { rail: "org", id: orgPayout.id },
-      payoutData.status,
-    );
+    await recordWebhookStatus({ rail: "org", id: orgPayout.id }, payoutData);
     const {
       markOrgPayoutCompleted,
       markOrgPayoutFailed,
@@ -3638,10 +3650,7 @@ export async function handleRazorpayPayoutWebhook(
     );
     if (!wasNoOp) {
       if (payoutId) {
-        await recordWebhookStatus(
-          { rail: "expert", id: payoutId },
-          payoutData.status,
-        );
+        await recordWebhookStatus({ rail: "expert", id: payoutId }, payoutData);
       }
       console.log(
         `✅ RazorpayX expert payout ${payoutData.id} reversed after completion`,
@@ -3655,7 +3664,7 @@ export async function handleRazorpayPayoutWebhook(
     // A status the local machine does not map is stored on a row already bound to this id.
     await recordWebhookStatus(
       { rail: "expert", providerPayoutId: payoutData.id },
-      payoutData.status,
+      payoutData,
     );
     await reportUnknownPayoutStatus({
       provider: PaymentGateway.RAZORPAY,
@@ -3681,7 +3690,7 @@ export async function handleRazorpayPayoutWebhook(
   if (boundPayoutId) {
     await recordWebhookStatus(
       { rail: "expert", id: boundPayoutId },
-      payoutData.status,
+      payoutData,
     );
   }
 

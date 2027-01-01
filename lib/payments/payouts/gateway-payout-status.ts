@@ -7,6 +7,7 @@ import { z } from "zod";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import type { PayoutLookup } from "@/lib/payments/payouts/payout-gateway-lookup";
+import { bookPayoutFee } from "@/lib/payments/ledger/payout-fee";
 
 /** RazorpayX's payout statuses as it spells them. */
 export const razorpayXPayoutStatusSchema = z.enum([
@@ -113,7 +114,11 @@ export async function recordGatewayPayoutStatus(
   );
 }
 
-/** Records what a RazorpayX status read answered, before any classification; a failed write goes to `onError` and never stops the caller. */
+/**
+ * Records what a RazorpayX status read answered, before any classification, and
+ * books the payout's fee when the answer is processed or reversed; a failed write
+ * goes to `onError` and never stops the caller.
+ */
 export async function recordStatusRead(
   target: GatewayStatusTarget,
   lookup: PayoutLookup | null,
@@ -121,4 +126,12 @@ export async function recordStatusRead(
 ): Promise<void> {
   if (lookup?.kind !== "status") return;
   await recordGatewayPayoutStatus(prisma, target, lookup.status).catch(onError);
+  if (lookup.gatewayPayoutId) {
+    await bookPayoutFee(
+      prisma,
+      lookup.gatewayPayoutId,
+      lookup.status,
+      lookup.fee,
+    ).catch(onError);
+  }
 }

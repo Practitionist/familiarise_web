@@ -19,6 +19,10 @@ import {
   resolveRazorpayXCredentials,
 } from "@/lib/payments/payouts/razorpay-payouts";
 import { gatewayCurrencySchema } from "@/schemas/webhooks/razorpay";
+import {
+  parsePayoutFee,
+  type PayoutFee,
+} from "@/lib/payments/ledger/payout-fee";
 
 /** What a gateway read about one payout needs: the debit account its first send recorded. */
 export interface PayoutReadScope {
@@ -78,6 +82,10 @@ export type PayoutLookup =
       currency?: string | null;
       referenceId?: string | null;
       fundAccountId?: string | null;
+      /** The RazorpayX id read, which the payout's fee journal is keyed on. */
+      gatewayPayoutId?: string;
+      /** RazorpayX's fee and GST on the payout, once it is processing. */
+      fee?: PayoutFee | null;
     }
   | { kind: "unknown_id"; detail: string }
   | { kind: "gateway_error"; detail: string }
@@ -115,6 +123,8 @@ export async function getRazorpayPayoutStatus(
       reference_id?: unknown;
       fund_account_id?: unknown;
       error?: unknown;
+      fees?: unknown;
+      tax?: unknown;
     };
     // The deprecated `error` object is read as the webhook reads it, so both paths store the same code.
     const legacy = razorpayPayoutErrorSchema.safeParse(raw.error);
@@ -129,6 +139,8 @@ export async function getRazorpayPayoutStatus(
       currency: gatewayCurrencySchema.nullish().parse(raw.currency),
       referenceId: text(raw.reference_id),
       fundAccountId: text(raw.fund_account_id),
+      gatewayPayoutId: providerPayoutId,
+      fee: parsePayoutFee(raw.fees, raw.tax),
       failureReason:
         payout.failure_reason ??
         payout.status_details?.description ??
