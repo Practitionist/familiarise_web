@@ -1204,6 +1204,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
           period: r.period,
           storagePath: r.storagePath,
           mintedByHealer: r.mintedByHealer,
+          withoutInvoice: r.withoutInvoice,
           documentCount: r.documentCount,
           warnings: r.warnings,
         }),

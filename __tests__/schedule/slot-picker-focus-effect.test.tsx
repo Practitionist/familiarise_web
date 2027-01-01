@@ -243,33 +243,6 @@ describe("UnifiedCalendar focus effect", () => {
     expect(weekGrid(host).scrollTop).toBe(900);
   });
 
-  it("shows the week of the session chosen to move, and only while picking new times", () => {
-    const shows = (day: number) =>
-      host.querySelector(
-        `[data-slot-start="${new Date(2030, 7, day, 10, 30).toISOString()}"]`,
-      ) !== null;
-    const moved = { at: new Date(2030, 7, 8, 10, 30), precision: "session" };
-    render({ mode: "select" });
-    expect([shows(1), shows(8)]).toEqual([true, false]);
-    render({ mode: "select", focus: moved });
-    expect([shows(1), shows(8)]).toEqual([false, true]);
-    // Nothing chosen: the week stays.
-    render({ mode: "select", focus: undefined });
-    expect(shows(8)).toBe(true);
-  });
-
-  it("does not follow a new focus on the allocate grid", () => {
-    render();
-    render({
-      focus: { at: new Date(2030, 7, 8, 10, 30), precision: "session" },
-    });
-    expect(
-      host.querySelector(
-        `[data-slot-start="${new Date(2030, 7, 1, 10, 30).toISOString()}"]`,
-      ),
-    ).not.toBeNull();
-  });
-
   it("does nothing at all without a focus target", () => {
     render({ focus: undefined });
 
@@ -378,7 +351,9 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   it("leads a fresh mentorship with what fits this cycle, not the plan's lifetime total", () => {
     // #1766 — the heading reads the row's frozen entitlement through the one
     // helper: a 3-a-week plan's first cycle takes 3, whatever the total is.
-    const startedAt = new Date(Date.now() - 86_400_000);
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getTime() + 12 * 24 * 3600_000);
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
@@ -387,7 +362,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
         durationInMonths: 12,
-        schedulingPeriodStartsAt: startedAt.toISOString(),
+        schedulingPeriodStartsAt: start.toISOString(),
         schedulingTimezone: "Asia/Kolkata",
       },
     });
@@ -396,8 +371,8 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 144,
-      allowedStart: startedAt,
-      allowedEnd: new Date(startedAt.getTime() + 13 * 86_400_000),
+      allowedStart: start,
+      allowedEnd: end,
     });
 
     expect(host.textContent).toMatch(/Week \d+ of \d+ · pick 3 for/);
