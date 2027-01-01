@@ -188,6 +188,17 @@ describe("resolvePlanStart", () => {
     );
   });
 
+  it("takes the prior plan's end as a renewal's start past the 90 days, and nothing later", () => {
+    // A 24-month plan just sold: its renewal page sends the end it shows.
+    const priorEnd = new Date("2028-03-10T06:00:00Z");
+    expect(resolvePlanStart(priorEnd.toISOString(), priorEnd, now)).toEqual(
+      priorEnd,
+    );
+    expect(() =>
+      resolvePlanStart("2028-03-11T06:00:00.000Z", priorEnd, now),
+    ).toThrow(BookingRuleError);
+  });
+
   it("never starts before now; today's midnight pick is accepted", () => {
     expect(
       resolvePlanStart("2026-03-10T00:00:00.000Z", null, now).toISOString(),

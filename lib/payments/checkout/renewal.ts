@@ -23,7 +23,8 @@ const PLAN_END_SELECT = {
 /**
  * The plan's start: the buyer's pick (any time today up to the horizon),
  * never before now, and for a renewal never before the prior plan's end.
- * A pick more than a day old or past the horizon is refused.
+ * A pick more than a day old or past the horizon is refused; a renewal may
+ * name the prior plan's end however far ahead it is.
  */
 export function resolvePlanStart(
   requestedStart: string | undefined,
@@ -31,10 +32,14 @@ export function resolvePlanStart(
   now: Date,
 ): Date {
   const requested = requestedStart ? new Date(requestedStart) : now;
+  const latestMs = Math.max(
+    now.getTime() + PLAN_START_HORIZON_DAYS * DAY_MS,
+    priorPlanEnd?.getTime() ?? 0,
+  );
   if (
     Number.isNaN(requested.getTime()) ||
     requested.getTime() < now.getTime() - DAY_MS ||
-    requested.getTime() > now.getTime() + PLAN_START_HORIZON_DAYS * DAY_MS
+    requested.getTime() > latestMs
   ) {
     throw new BookingRuleError(
       "INVALID_PLAN_START",

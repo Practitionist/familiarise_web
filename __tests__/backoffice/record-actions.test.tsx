@@ -117,6 +117,14 @@ const SESSIONS = {
     bookings: 3,
     payments: 2,
   },
+  addressMoves: [],
+  addressCheck: {
+    onCompanyAddress: false,
+    needsOwnFacts: false,
+    ownFacts: [],
+    moveObjectedAt: null,
+  },
+  addressMoveRequest: null,
 };
 
 interface Write {
