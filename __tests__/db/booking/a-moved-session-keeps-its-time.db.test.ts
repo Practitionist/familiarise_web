@@ -174,7 +174,12 @@ describe.each(["consultation", "mentorship"] as const)(
         const money = () =>
           prisma.payment.findUniqueOrThrow({
             where: { id: b.paymentId },
-            include: { earnings: true, refunds: true },
+            select: {
+              paymentStatus: true,
+              refundOwedKey: true,
+              earnings: { select: { status: true, holdUntilAt: true } },
+              refunds: { select: { id: true } },
+            },
           });
         const [before, paid] = [
           await movedState(b.appointmentId),
