@@ -271,6 +271,17 @@ async function readStanding(
   return { ok: true, userId: profile.user.id };
 }
 
+/**
+ * Shares the expert's account and profile rows until the transaction ends, ahead of `readStanding`: an erasure, a ban or
+ * a profile deletion that reached them first is waited for and then seen, and one that comes later waits, then acts on
+ * the place written here: an erasure can be refused while its session is live. Taken before the plan's row, as those writers take theirs, so the two never deadlock.
+ */
+async function lockAccountInTx(tx: Tx, expertProfileId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT 1 FROM "User" u JOIN "ExpertProfile" p ON p."userId" = u."id"
+    WHERE p."id" = ${expertProfileId}::uuid FOR SHARE OF u, p`;
+}
+
 /** A collaborator cannot also hold a learner's seat on the plan they share in. */
 async function assertHoldsNoSeat(
   db: PrismaLike,
@@ -371,6 +382,7 @@ export async function inviteCollaborator(
 
   const committed = await prisma
     .$transaction(async (tx) => {
+      await lockAccountInTx(tx, expertProfileId);
       await lockPlanRow(tx, ref);
       const plan = await readOpenPlan(tx, ref);
       if (
@@ -644,7 +656,7 @@ async function declineInvitation(
   return summaryOf(ended.collaborator, ref);
 }
 
-/** The accept's own transaction. Every read happens after the plan lock. */
+/** The accept's own transaction. Every read happens after the account and plan locks. */
 async function acceptInTx(
   tx: Tx,
   args: RespondToInvitationArgs,
@@ -652,6 +664,7 @@ async function acceptInTx(
   seenTerms: SeenTerms,
   heldWindows: SessionWindow[],
 ) {
+  await lockAccountInTx(tx, args.expertProfileId);
   await lockPlanRow(tx, ref);
   const plan = await readOpenPlan(tx, ref);
   const standing = await readStanding(tx, args.expertProfileId, plan);

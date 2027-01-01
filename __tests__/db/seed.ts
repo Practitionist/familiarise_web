@@ -74,14 +74,17 @@ export async function lockReferenceCounter() {
   return Prisma.sql`SELECT year FROM "SupportCaseCounter" WHERE year = ${year} FOR UPDATE`;
 }
 
-/** Resolves once `count` sessions in this database are waiting on a lock. */
-export async function waitForLockWaiters(count: number): Promise<void> {
+/** Resolves once `count` sessions in this database are waiting on a lock, or once `signal` says nobody needs it. */
+export async function waitForLockWaiters(
+  count: number,
+  signal?: AbortSignal,
+): Promise<void> {
   const deadline = Date.now() + 10_000;
   for (;;) {
     const [{ waiting }] = await prisma.$queryRaw<{ waiting: number }[]>`
       SELECT count(*)::int AS waiting FROM pg_stat_activity
       WHERE datname = current_database() AND wait_event_type = 'Lock'`;
-    if (waiting >= count) return;
+    if (waiting >= count || signal?.aborted) return;
     if (Date.now() > deadline)
       throw new Error(`Only ${waiting} of ${count} racers reached the lock`);
     await new Promise((resolve) => setTimeout(resolve, 25));

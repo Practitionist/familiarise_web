@@ -411,6 +411,24 @@ async function admittedSeatHolders(
   return new Set(seats.map((s) => s.userId));
 }
 
+/** The learners of a webinar or class the join gate no longer admits; its staff keep their place whatever seat they held. */
+export async function endedSeatHolders(
+  appointmentId: string,
+): Promise<string[]> {
+  const ctx = await loadSeatContext(appointmentId);
+  if (!ctx || !seatEvent(ctx)) return [];
+  const seats = await prisma.appointmentParticipant.findMany({
+    where: { appointmentId, role: "LEARNER" },
+    select: { userId: true },
+  });
+  const userIds = seats.map((seat) => seat.userId);
+  const [admitted, staff] = await Promise.all([
+    admittedSeatHolders(appointmentId, ctx, userIds),
+    seatStaffUserIds(ctx),
+  ]);
+  return userIds.filter((id) => !admitted.has(id) && !staff.has(id));
+}
+
 class PendingRevocations {
   readonly byUser = new Map<string, string>();
   constructor(

@@ -50,6 +50,8 @@ import {
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
   answersAsPlanExpert,
+  refuseRequestStranger,
+  requestNotFoundResponse,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -72,11 +74,7 @@ import {
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { platformCancelDoorRefusal } from "@/lib/booking/platform-cancel";
-import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
+import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 export async function GET(
@@ -132,7 +130,10 @@ export async function GET(
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "consultation", id: consultationId },
         "You can only view consultations you are a participant in",
       );
     }
@@ -152,10 +153,7 @@ export async function GET(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2025"
     ) {
-      return NextResponse.json(
-        { error: "Consultation not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("consultation");
     }
     console.error("Error fetching consultation:", error);
     Sentry.captureException(
@@ -262,10 +260,7 @@ export async function PATCH(
     });
 
     if (!existingConsultation) {
-      return NextResponse.json(
-        { error: "Consultation not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("consultation");
     }
 
     if (!existingConsultation.consultationPlan?.expertProfile?.user?.id) {
@@ -294,7 +289,10 @@ export async function PATCH(
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "consultation", id: consultationId },
         "You can only update consultations you are a participant in",
       );
     }

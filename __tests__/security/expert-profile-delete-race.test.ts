@@ -13,8 +13,8 @@ vi.mock("../../lib/data/public-cache", () => ({
   purgeExpertSurfaces: vi.fn(),
   purgeReviewSurfaces: vi.fn(),
 }));
-vi.mock("../../lib/booking/active-appointments", () => ({
-  checkActiveAppointments: vi.fn(async function () {
+vi.mock("../../lib/booking/hosted-bookings", () => ({
+  hostedBookingsForUser: vi.fn(async function () {
     return { hasActive: false };
   }),
 }));
