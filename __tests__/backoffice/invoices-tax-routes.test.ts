@@ -678,7 +678,7 @@ describe("TDS quarter view", () => {
     );
     const lines = (await res.text()).replace("\uFEFF", "").trim().split("\r\n");
     expect(lines).toEqual([
-      "Deductee,Type,Email,PAN,PAN verified,Section,Gross credited,TDS withheld,Challan,Certificate,Filing",
+      "Deductee,Type,Email,PAN,PAN verified,Section,Credited after refunds,TDS withheld,Challan,Certificate,Filing",
       "Bela Shah,Expert,bela@example.test,,No,194O,60000.00,600.00,,,Not filed",
       "Asha Rao,Expert,asha@example.test,XXXXXX234F,Yes,194O,40000.00,350.00,0510308/00042,,Not filed",
       "Acme Learning Pvt Ltd,Organisation,,XXXXXX999Z,,194J,10000.00,100.00,,CERT-9,Filed",
