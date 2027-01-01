@@ -9,10 +9,7 @@
  */
 import prisma from "@/lib/prisma";
 import { toPlain } from "@/lib/data/serialize";
-import {
-  isScopedRateCardResolutionEnabled,
-  resolveEffectiveRateCard,
-} from "@/lib/api/organizations/rate-card";
+import { resolveEffectiveRateCard } from "@/lib/api/organizations/rate-card";
 import type { CoveredPlanType, PayoutRecipient } from "@prisma/client";
 
 /** Where the expert's split comes from, for the Compensation copy. */
@@ -105,51 +102,46 @@ export async function getMyArrangementData(params: {
     source: rateCardSource(resolved.rateCardId, rateCardOverrideId),
   };
 
-  // The narrower cards that can apply to this expert's bookings: none while a
-  // membership override outranks them or settlement ignores scoped cards.
+  // The narrower cards that can apply to this expert's bookings: none while a membership override outranks them.
   const overrideWins = rateCard.source === "yours";
-  const scopedCards =
-    overrideWins || !isScopedRateCardResolutionEnabled()
-      ? []
-      : await prisma.rateCard.findMany({
-          where: {
-            id: {
-              notIn: [resolved.rateCardId, rateCardOverrideId].filter(
-                (id): id is string => id !== null,
-              ),
+  const scopedCards = overrideWins
+    ? []
+    : await prisma.rateCard.findMany({
+        where: {
+          id: {
+            notIn: [resolved.rateCardId, rateCardOverrideId].filter(
+              (id): id is string => id !== null,
+            ),
+          },
+          effectiveFrom: { lte: now },
+          AND: [
+            { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
+            {
+              OR: [
+                {
+                  ownerOrgId: orgId,
+                  OR: [{ planType: { not: null } }, { planId: { not: null } }],
+                },
+                {
+                  ownerContract: { organizationId: orgId, status: "ACTIVE" },
+                },
+              ],
             },
-            effectiveFrom: { lte: now },
-            AND: [
-              { OR: [{ effectiveTo: null }, { effectiveTo: { gt: now } }] },
-              {
-                OR: [
-                  {
-                    ownerOrgId: orgId,
-                    OR: [
-                      { planType: { not: null } },
-                      { planId: { not: null } },
-                    ],
-                  },
-                  {
-                    ownerContract: { organizationId: orgId, status: "ACTIVE" },
-                  },
-                ],
-              },
-            ],
-          },
-          orderBy: { effectiveFrom: "desc" },
-          take: SCOPED_CARD_TAKE,
-          select: {
-            id: true,
-            planType: true,
-            planId: true,
-            platformBps: true,
-            orgBps: true,
-            expertBps: true,
-            effectiveFrom: true,
-            ownerContract: { select: { effectiveFrom: true } },
-          },
-        });
+          ],
+        },
+        orderBy: { effectiveFrom: "desc" },
+        take: SCOPED_CARD_TAKE,
+        select: {
+          id: true,
+          planType: true,
+          planId: true,
+          platformBps: true,
+          orgBps: true,
+          expertBps: true,
+          effectiveFrom: true,
+          ownerContract: { select: { effectiveFrom: true } },
+        },
+      });
   const planTitles = await scopedPlanTitles(orgId, scopedCards);
   const scopedRateCards = scopedCards.map((card) => {
     const base = {

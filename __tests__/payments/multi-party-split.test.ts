@@ -233,6 +233,7 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
     ...(options.classOwner
       ? { classPlan: { findUnique: vi.fn(async () => options.classOwner) } }
       : {}),
+    bookingUtilization: { findUnique: vi.fn(async () => null) },
     orgMembership: {
       findFirst: vi.fn(
         async ({
