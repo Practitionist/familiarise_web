@@ -15,6 +15,7 @@ vi.mock("../../lib/prisma", () => ({
     meetingPresence: { findMany: vi.fn() },
     // No session's verdict is open; the waiting states are in payer-final-attendance.db.test.ts.
     appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));

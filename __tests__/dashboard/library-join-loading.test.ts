@@ -14,6 +14,7 @@ vi.mock("../../lib/prisma", () => ({
     appointment: { count: vi.fn(), findMany: vi.fn() },
     // No session's verdict is open.
     appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     user: { findMany: vi.fn() },
     planMaterial: { findMany: vi.fn() },
     recording: { findMany: vi.fn() },
