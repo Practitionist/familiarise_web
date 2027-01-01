@@ -37,12 +37,18 @@ class MockDeferSignal {
 }
 const mockCalls: string[] = vi.hoisted(() => []);
 const mockHandleDisputeCreated = vi.hoisted(() => vi.fn());
+/** The status each dispute the create path was handed would be stored in, as the real handler stores it. */
+const mockCreatedStatus = vi.hoisted(() => new Map<string, string>());
 const mockHandleDisputeUpdated = vi.hoisted(() => vi.fn());
 vi.mock("../../app/api/webhooks/utils", () => ({
   DeferSignal: MockDeferSignal,
-  handleDisputeCreated: (...a: unknown[]) => {
+  handleDisputeCreated: async (...a: unknown[]) => {
     mockCalls.push("created");
-    return mockHandleDisputeCreated(...a);
+    const outcome = await mockHandleDisputeCreated(...a);
+    if (!(outcome instanceof MockDeferSignal)) {
+      mockCreatedStatus.set(String(a[0]), String(a[5]));
+    }
+    return outcome;
   },
   handleDisputeUpdated: (...a: unknown[]) => {
     mockCalls.push("updated");
@@ -68,6 +74,7 @@ vi.mock("../../lib/observability/report", async () => ({
 import prisma from "../../lib/prisma";
 import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayDisputes } from "../../lib/payments/discovery/dispute-discovery";
+import { mapDisputeStatus } from "../../lib/payments/dispute-status";
 
 interface DiscoveryPrismaMock {
   dispute: { findMany: Mock; findUnique: Mock };
@@ -143,7 +150,13 @@ beforeEach(() => {
   mockReadCheckpoint.mockResolvedValue(null);
   mockList.mockResolvedValue([]);
   db.dispute.findMany.mockResolvedValue([]);
-  db.dispute.findUnique.mockResolvedValue(null);
+  mockCreatedStatus.clear();
+  db.dispute.findUnique.mockImplementation(
+    async ({ where }: { where: { disputeId: string } }) => {
+      const status = mockCreatedStatus.get(where.disputeId);
+      return status === undefined ? null : { status: mapDisputeStatus(status) };
+    },
+  );
   allPaymentsHeld();
   mockHandleDisputeCreated.mockResolvedValue(undefined);
   mockHandleDisputeUpdated.mockResolvedValue(undefined);
@@ -175,6 +188,17 @@ describe("a dispute the database does not hold", () => {
     );
     expect(mockHandleDisputeUpdated).not.toHaveBeenCalled();
     expect(run).toMatchObject({ listed: 1, imported: 1, errors: [] });
+  });
+
+  it("counts a dispute a webhook stored first, in another status, as not adopted rather than imported", async () => {
+    mockList.mockResolvedValue([listed("disp_raced", { status: "lost" })]);
+    // The webhook wrote the row between the page read and the create; the handler leaves it as it is.
+    mockHandleDisputeCreated.mockResolvedValue(undefined);
+    db.dispute.findUnique.mockResolvedValue({ status: "UNDER_REVIEW" });
+
+    const run = await discoverGatewayDisputes(never);
+
+    expect(run).toMatchObject({ imported: 0, notAdopted: 1, errors: [] });
   });
 
   it("hands a dispute listed as already decided to the handler once, as decided, with its deduction and no invented opening", async () => {
@@ -637,6 +661,22 @@ describe("the place in the list", () => {
 
     expect(mockList).toHaveBeenCalledWith(100, 300);
     expect(positionOf(second)).toEqual({ skip: 0, cutRuns: 0, deferred: [] });
+  });
+
+  it("a run whose list read fails, not cut, starts the count of runs cut in a row again and keeps its place", async () => {
+    allKnownOpen();
+    mockList.mockImplementation(async (_count: number, skip: number) =>
+      fullPage(`disp_${skip}`),
+    );
+    const first = await discoverGatewayDisputes(never);
+    expect(positionOf(first)).toEqual({ skip: 300, cutRuns: 1, deferred: [] });
+
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    mockList.mockRejectedValue(new Error("gateway down"));
+    const failed = await discoverGatewayDisputes(never);
+
+    expect(failed.stoppedShort).toBeNull();
+    expect(positionOf(failed)).toEqual({ skip: 300, cutRuns: 0, deferred: [] });
   });
 
   it("stops at the run deadline inside a page without moving past that page", async () => {

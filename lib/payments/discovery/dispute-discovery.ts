@@ -106,11 +106,13 @@ function discoveryEventId(listed: RazorpayListedDispute): string {
 /**
  * Hands an unknown dispute to the webhook's create path with its listed status.
  * The handler records it, places its holds and, when it is already decided,
- * settles the verdict, all in one transaction.
+ * settles the verdict, all in one transaction. "not-adopted": a webhook stored
+ * the row first, and it does not hold the listed status.
  */
 async function importDispute(
   listed: RazorpayListedDispute,
-): Promise<"imported" | "unknown-payment"> {
+  mapped: DisputeStatus | null,
+): Promise<"imported" | "not-adopted" | "unknown-payment"> {
   const { handleDisputeCreated, DeferSignal } =
     await import("@/app/api/webhooks/utils");
   const created = await handleDisputeCreated(
@@ -130,7 +132,13 @@ async function importDispute(
       amountDeductedPaise: listed.amount_deducted ?? null,
     },
   );
-  return created instanceof DeferSignal ? "unknown-payment" : "imported";
+  if (created instanceof DeferSignal) return "unknown-payment";
+  if (mapped === null) return "imported";
+  const stored = await prisma.dispute.findUnique({
+    where: { disputeId: listed.id },
+    select: { status: true },
+  });
+  return stored?.status === mapped ? "imported" : "not-adopted";
 }
 
 /** Hands a held dispute's listed status to the webhook's update path; true when the row took it. */
@@ -286,15 +294,18 @@ async function handOverDispute(
       const moved = await updateDispute(listed, status, mapped);
       if (moved) run.updated++;
       else if (!item.fillsDeduction && !item.bringsFee) run.notAdopted++;
-    } else if ((await importDispute(listed)) === "imported") {
-      run.imported++;
     } else {
-      pass.unknownPayment.push(listed.id);
-      if (item.needsGatewayRead) {
-        pass.gatewayReadDeferrals++;
-        remembered.set(listed.id, { triedAt: nowSeconds });
+      const imported = await importDispute(listed, mapped);
+      if (imported === "imported") run.imported++;
+      else if (imported === "not-adopted") run.notAdopted++;
+      else {
+        pass.unknownPayment.push(listed.id);
+        if (item.needsGatewayRead) {
+          pass.gatewayReadDeferrals++;
+          remembered.set(listed.id, { triedAt: nowSeconds });
+        }
+        return;
       }
-      return;
     }
     if (item.bringsFee) await recordDisputeFee(listed.id, listed.fee);
     remembered.delete(listed.id);
@@ -458,7 +469,7 @@ export async function discoverGatewayDisputes(
     ? { skip: 0, cutRuns: 0, deferred }
     : {
         skip,
-        cutRuns: run.stoppedShort ? state.cutRuns + 1 : state.cutRuns,
+        cutRuns: run.stoppedShort ? state.cutRuns + 1 : 0,
         deferred,
       };
   run.checkpoint = JSON.stringify(next);
