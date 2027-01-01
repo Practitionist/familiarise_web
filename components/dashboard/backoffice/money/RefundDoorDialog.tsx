@@ -5,7 +5,12 @@ import { useId, useState } from "react";
 import { z } from "zod";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import { refundDetailLines } from "@/lib/appointments/payment-display";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import { rupeesToPaise } from "@/lib/backoffice/rupees";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import {
@@ -53,8 +58,13 @@ const GOES_TO: Record<RefundReturnedTo, string> = {
   CREDITS: "their credits",
 };
 
-async function fetchPayment(id: string): Promise<PaymentDetail> {
-  const res = await fetch(`/api/admin/payments/${encodeURIComponent(id)}`);
+async function fetchPayment(
+  id: string,
+  view: PaymentViewRequest,
+): Promise<PaymentDetail> {
+  const res = await fetch(`/api/admin/payments/${encodeURIComponent(id)}`, {
+    headers: paymentViewHeaders(view),
+  });
   if (!res.ok) throw new Error("Payment not found");
   return res.json() as Promise<PaymentDetail>;
 }
@@ -105,6 +115,8 @@ export function RefundDoorDialog(
     presetAmountRupees?: string;
     /** A held top-up's row: the refund records that it pays this top-up. */
     presetTopUpRef?: string;
+    /** The open payment page it stands on: the same open, so the dialog's read is not logged again. */
+    openedBy?: PaymentViewRequest;
     onClose: () => void;
   }>,
 ) {
@@ -262,6 +274,7 @@ function MoneyDialog({
   presetOccurrenceId,
   presetAmountRupees,
   presetTopUpRef,
+  openedBy,
   onClose,
 }: Readonly<{
   door: Exclude<RefundDoor, "credits">;
@@ -269,9 +282,12 @@ function MoneyDialog({
   presetOccurrenceId?: string;
   presetAmountRupees?: string;
   presetTopUpRef?: string;
+  openedBy?: PaymentViewRequest;
   onClose: () => void;
 }>) {
   const fieldId = useId();
+  const ownView = usePaymentView();
+  const view = openedBy ?? ownView;
   const callDoor = useDoor(INVALIDATE);
   const [typedPayment, setTypedPayment] = useState("");
   let start: HowMuch | null = presetAmountRupees ? "amount" : null;
@@ -284,8 +300,8 @@ function MoneyDialog({
   const idempotencyKey = useKeyFor(inputs);
 
   const payment = useQuery({
-    queryKey: ["refund-door-payment", id],
-    queryFn: () => fetchPayment(id),
+    queryKey: ["refund-door-payment", id, view.viewId],
+    queryFn: () => fetchPayment(id, view),
     enabled: isId(id),
     staleTime: 10_000,
     retry: false,

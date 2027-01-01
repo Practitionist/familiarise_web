@@ -11,6 +11,7 @@ import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { useViewCase } from "@/hooks/usePaymentView";
 import type { Persona } from "@/lib/auth/personas";
 import { personasOf } from "@/lib/auth/personas";
 import {
@@ -18,6 +19,7 @@ import {
   accountStatusBadge,
 } from "@/lib/backoffice/account-status";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360 } from "@/lib/backoffice/user-360";
 import {
@@ -47,6 +49,7 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
   const { basePath, can } = useBackofficeCapability();
   const pathname = usePathname();
   const request = readDashboardViewRequest(useSearchParams());
+  const caseId = useViewCase();
   const { profile, status } = data;
   const person = formatPerson(profile);
   const [caseOpen, setCaseOpen] = useState(false);
@@ -102,7 +105,10 @@ export function User360Header({ data }: Readonly<{ data: User360 }>) {
                   ? [
                       {
                         label: "Follow the money and events",
-                        href: traceHref(basePath, "user", profile.id),
+                        href: forCase(
+                          traceHref(basePath, "user", profile.id),
+                          caseId,
+                        ),
                       },
                     ]
                   : []),

@@ -56,6 +56,7 @@ const trace: EntityTrace = {
   kind: "payment",
   id: "p-1",
   paymentIds: ["p-1"],
+  buyerIds: ["user-1"],
   appointmentId: "appt-1",
   userId: "u-1",
   customer: { id: "u-1", name: "Asha K", email: "asha@example.test" },
