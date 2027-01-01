@@ -290,7 +290,7 @@ function awaitingReason(
     open: boolean | undefined;
     paid: boolean | undefined;
     moving: boolean;
-    plan?: Pick<BucketInput, "planEnded" | "sessionsLeft">;
+    plan?: Pick<BucketInput, "planEnded" | "sessionsToPlace">;
   },
 ): NeedsActionReason | null {
   const { bucket, needsActionReason } = deriveBucket({
@@ -307,7 +307,10 @@ function awaitingReason(
         appointmentId: slot.appointmentId,
       }),
     ),
-    isUnscheduled: slots.length === 0 && !isPendingOrPayment(status),
+    isUnscheduled:
+      slots.length === 0 &&
+      !isPendingOrPayment(status) &&
+      !hold?.plan?.planEnded,
     now,
   });
   if (bucket !== "needsAction") return null;

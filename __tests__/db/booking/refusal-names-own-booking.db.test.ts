@@ -144,7 +144,8 @@ describe("the expert's own booking in the way", () => {
     async (status, kind) => {
       const { host, save, check } = await planToPlace();
       const title = await classAt(host, status);
-      const { error } = await save();
+      const { error, ...refusal } = await save();
+      expect(refusal).toMatchObject({ errorCode: "SLOT_TAKEN" });
       expect(error).toMatch(
         new RegExp(
           `^${day}, 1:30 . 2:30 PM is taken by your ${kind} “${title}”\\. Pick another time\\.$`,

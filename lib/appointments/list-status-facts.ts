@@ -245,8 +245,8 @@ export function bucketFactsOf(
     source?: string | null;
     /** The viewer's own webinar or class seat, when they hold one. */
     seatStatus?: string | null;
-    /** A mentorship's end and the sessions it still owes times (`planStandingOf`). */
-    plan?: Pick<BucketInput, "planEnded" | "sessionsLeft">;
+    /** A mentorship's end and the sessions that can get a time now (`planStandingOf`). */
+    plan?: Pick<BucketInput, "planEnded" | "sessionsToPlace">;
   },
   facts: Pick<AppointmentVM, "paid" | "payDeadline" | "payLapsed"> &
     Partial<Pick<AppointmentVM, "reschedule">>,

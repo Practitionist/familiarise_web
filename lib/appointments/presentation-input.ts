@@ -107,16 +107,16 @@ export function bookingEntitlement(
   });
 }
 
-/** Whether a mentorship has ended, and the sold sessions it still owes a time; empty for any other booking. */
+/** Whether a mentorship has ended, and how many sessions can get a time now; empty for any other booking. */
 export function planStandingOf(
   booking: EntitledBooking,
   now = new Date(),
-): { planEnded?: boolean; sessionsLeft?: number } {
+): { planEnded?: boolean; sessionsToPlace?: number } {
   const entitlement = bookingEntitlement(booking, now);
   return entitlement
     ? {
         planEnded: now >= entitlement.planEndsAt,
-        sessionsLeft: entitlement.remaining,
+        sessionsToPlace: entitlement.cycle.nextBatch,
       }
     : {};
 }

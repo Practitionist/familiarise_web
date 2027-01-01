@@ -92,21 +92,24 @@ export function validationRefusal(
   const message = refusalCopyFor(findings);
   const booked =
     reportedTag(findings) === "CONFLICT" ? bookedStartsOf(conflicts) : [];
+  if (booked.length === 0) {
+    return new AllocationValidationError(message, "VALIDATION_ERROR", {
+      findings,
+    });
+  }
   const own = conflicts.find((conflict) => conflict.onExpertCalendar);
-  return booked.length > 0
-    ? new PickedTimesBookedError(
-        message,
-        booked,
-        { findings },
-        own && expertProfileId
-          ? {
-              appointmentId: own.appointmentId,
-              at: new Date(`${own.slot}Z`),
-              expertProfileId,
-            }
-          : undefined,
-      )
-    : new AllocationValidationError(message, "VALIDATION_ERROR", { findings });
+  return new PickedTimesBookedError(
+    message,
+    booked,
+    { findings },
+    own && expertProfileId
+      ? {
+          appointmentId: own.appointmentId,
+          at: new Date(`${own.slot}Z`),
+          expertProfileId,
+        }
+      : undefined,
+  );
 }
 
 /** The search's shortage for an event with a co-host: the same counts, saying whose time was searched. */

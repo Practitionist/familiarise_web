@@ -43,8 +43,8 @@ export interface BucketInput {
   unpaidSeat?: boolean;
   /** A mentorship past its end takes no more times. */
   planEnded?: boolean;
-  /** A running mentorship's sold sessions with no time yet. */
-  sessionsLeft?: number;
+  /** Sessions a running mentorship's open plan week has room for; 0 once its last week is full. */
+  sessionsToPlace?: number;
   now?: Date;
 }
 
@@ -156,8 +156,8 @@ export function deriveBucket(
   if (input.planEnded && (over || active.length === 0)) {
     return { bucket: "past", needsActionReason: null };
   }
-  // A running plan with sessions left owes times between its weeks; an open move of one waits under Upcoming.
-  if (over && active.length > 0 && input.sessionsLeft) {
+  // A running plan with room for a session owes times between its weeks; an open move of one waits under Upcoming.
+  if (over && active.length > 0 && input.sessionsToPlace) {
     return input.moving
       ? { bucket: "upcoming", needsActionReason: null }
       : awaitingTimes(viewer);
