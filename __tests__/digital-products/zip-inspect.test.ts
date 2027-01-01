@@ -664,6 +664,20 @@ describe("what a document's own part lists declare", () => {
     },
   );
 
+  it("passes a workbook with a link in each of 12,000 rows", async () => {
+    const links = Array.from(
+      { length: 12_000 },
+      (_, row) =>
+        `<Relationship Id="rId${row}" Type="${REL}/hyperlink" Target="https://example.com/catalog/items/${row}" TargetMode="External"/>`,
+    ).join("");
+    await expect(
+      document(
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        `<Relationships>${links}</Relationships>`,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
   it("reads a list known only by its Unicode Path name", async () => {
     const zip = buildZip([
       {

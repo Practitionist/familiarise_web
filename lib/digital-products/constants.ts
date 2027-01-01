@@ -76,8 +76,8 @@ export const ZIP_LIMITS = {
   maxCentralDirectoryBytes: 4 * 1024 * 1024,
   /** Bit-3 entries are read (stored scanned, DEFLATE inflated); their compressed total is capped here. */
   maxDeepScanCompressedBytes: 64 * 1024 * 1024,
-  /** A document's part lists are read whole; together, large real ones hold about 140 KB. */
-  maxPartListBytes: 2 * 1024 * 1024,
+  /** A document's part lists are read whole. Each link in a workbook adds about 180 bytes, so this holds some 45,000. */
+  maxPartListBytes: 8 * 1024 * 1024,
 } as const;
 
 interface AllowedMime {
