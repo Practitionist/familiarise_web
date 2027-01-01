@@ -125,15 +125,33 @@ async function seatOf({ appointmentId, userId }: Seat) {
 }
 const KEPT = { status: "CONFIRMED", ends: [], closed: false, told: [] };
 
-/** Everyone any bell or email went to since `from`. */
-async function toldSince(from: Date) {
+/** An owner of the organisation that pays for the booking. */
+async function sponsorsOwner(c: PaidWhole) {
+  const { organizationId } = await prisma.payment.findUniqueOrThrow({
+    where: { id: c.parentId },
+    select: { organizationId: true },
+  });
+  const { userId } = await seedUser("USER", "sponsor owner");
+  await prisma.orgMembership.create({
+    data: {
+      userId,
+      organizationId: organizationId!,
+      role: "OWNER",
+      status: "ACTIVE",
+    },
+  });
+  return userId;
+}
+
+/** Who of `people` a bell or email went to since `from`; other suites write to the same outboxes. */
+async function toldSince(from: Date, people: string[]) {
   const since = { createdAt: { gte: from } };
   const bells = await prisma.notificationOutbox.findMany({
-    where: since,
+    where: { ...since, recipients: { hasSome: people } },
     select: { recipients: true },
   });
   const emails = await prisma.emailOutbox.findMany({
-    where: since,
+    where: { ...since, deliveryUserId: { in: people } },
     select: { deliveryUserId: true },
   });
   return new Set([
@@ -155,6 +173,7 @@ describe("the bank takes back a whole seat its member paid", () => {
       const neighbour = await disputed(beside.paymentId, SESSION);
       await neighbour.lose();
       const waiter = await waiterOf(c);
+      const owner = await sponsorsOwner(c);
       const before = await stateOf(c);
       const seats = await liveSeatCount(c.appointmentId);
       const from = new Date();
@@ -186,7 +205,11 @@ describe("the bank takes back a whole seat its member paid", () => {
       ]);
       expect(await liveSeatCount(c.appointmentId)).toBe(seats - 1);
       expect(await waiter.told()).toBe("NOTIFIED");
-      expect(await toldSince(from)).toEqual(new Set([c.userId, waiter.userId]));
+      const learners = [c.userId, waiter.userId];
+      const others = [owner, c.host.userId, beside.userId];
+      expect(await toldSince(from, [...learners, ...others])).toEqual(
+        new Set(learners),
+      );
       // No more money goes back, and the seat no longer counts in the sponsor's limit, as when its learner leaves it.
       expect(before).toMatchObject({ used: kind === "class" ? 4 : 1, past: 1 });
       expect(await stateOf(c)).toEqual({
