@@ -421,13 +421,16 @@ export async function autoAllocate(
     // re-search, cut from what the request has left, so no re-search starts
     // the write could not follow.
     const searchBudget = createSearchBudget(searchBudgetMs(deadline));
+    // One clock judges the notice in every search, check and save of this run,
+    // so a time it picks is never refused because the clock moved on.
+    const searchClock = new Date();
     // Read once for the first search and every re-search.
     const cohostBlockedStarts =
       hasCohosts && planId
         ? await loadCohostBlockedStarts(prisma, {
             planType: eventType === "webinar" ? "WEBINAR" : "CLASS",
             planId,
-            span: searchSpanOf(eventType, config, new Date(), leadTimeMs),
+            span: searchSpanOf(eventType, config, searchClock, leadTimeMs),
             excludeAppointmentIds: ownAppointmentIds,
             budget: searchBudget,
           })
@@ -468,6 +471,7 @@ export async function autoAllocate(
           heldSlotStarts,
           searchBudget,
           leadTimeMs,
+          searchClock,
         );
       } catch (error) {
         // #1206 — with `allowPartial` on, a shortage is only raised when the
@@ -508,6 +512,7 @@ export async function autoAllocate(
           // Co-host arm: the expert's own ACCEPTED seats occupy too.
           expertProfileId,
           leadTimeMs,
+          now: searchClock,
         },
       );
 
@@ -739,6 +744,7 @@ export async function autoAllocate(
           txOptions.approvableFrom,
           txOptions.historyReason,
           txOptions.actorUserId,
+          searchClock,
         );
         await holdUntilPaid(tx, appointments, outcome);
 

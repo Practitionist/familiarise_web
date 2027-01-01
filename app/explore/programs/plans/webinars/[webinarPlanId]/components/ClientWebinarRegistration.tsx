@@ -107,6 +107,7 @@ export function ClientWebinarRegistration({
   const isFull = capacity.isFull;
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
   const canJoin = isFull && waitlistEnabled && sessionStatus === "Upcoming";
+  const firstTo = pricePaise > 0 ? "pay" : "register";
   const notifyMe =
     webinarId && (canJoin || isWaiting) ? (
       <NotifyMeButton
@@ -114,6 +115,7 @@ export function ClientWebinarRegistration({
         eventId={webinarId}
         waiting={isWaiting}
         signedIn={isLoggedIn}
+        isFree={pricePaise === 0}
       />
     ) : null;
 
@@ -371,7 +373,7 @@ export function ClientWebinarRegistration({
         )}
         <p className={PANEL_FINE}>
           {notifyMe
-            ? "Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            ? `Registration for this session is closed. Ask to be notified and we will tell you the moment a seat opens; the first to ${firstTo} gets it.`
             : "Registration for this session is closed. Check back in case the host opens more seats, or browse the other sessions on this plan."}
         </p>
       </>,
