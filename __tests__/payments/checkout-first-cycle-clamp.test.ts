@@ -248,6 +248,68 @@ it("an accepted count of sessions without a time is a new attempt, and so is ano
   expect(new Set([unasked, two, six]).size).toBe(3);
 });
 
+const SHOWN = {
+  sessionsPerWeek: 2,
+  sessionDurationInHours: 1,
+  durationInMonths: 3,
+  durationInWeeks: null,
+};
+
+it("other shown terms are a new attempt, and a client that names none keeps its old one", () => {
+  const attempt = (planTermsShown?: typeof SHOWN) =>
+    checkoutRequestFingerprint({
+      appointmentType: "MENTORSHIP",
+      planId: "plan-1",
+      paymentGateway: "RAZORPAY",
+      schedulingPeriodStartsAt: START.toISOString(),
+      planTermsShown,
+    });
+  expect(
+    new Set([
+      attempt(),
+      attempt(SHOWN),
+      attempt({ ...SHOWN, sessionsPerWeek: 3 }),
+    ]).size,
+  ).toBe(3);
+  expect(attempt()).toBe(attempt(undefined));
+});
+
+it.each([
+  ["the same terms", SHOWN, null],
+  ["no terms, as an app that sends none", undefined, null],
+  ["fewer sessions a week", { ...SHOWN, sessionsPerWeek: 1 }, "refused"],
+  [
+    "another session length",
+    { ...SHOWN, sessionDurationInHours: 0.5 },
+    "refused",
+  ],
+  ["another plan length", { ...SHOWN, durationInMonths: 2 }, "refused"],
+])("a page that shows %s", async (_what, planTermsShown, outcome) => {
+  const tx = makeTx();
+  const error = await handleMentorshipCheckout(
+    tx,
+    {
+      appointmentType: "MENTORSHIP",
+      planId: "plan-1",
+      schedulingPeriodStartsAt: START.toISOString(),
+      planTermsShown,
+    } as unknown as CheckoutInput,
+    "learner-profile-1",
+    false,
+    null,
+    "policy-1",
+  ).catch((e: unknown) => e);
+  if (outcome === null) {
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
+  } else {
+    expect(error).toMatchObject({
+      code: "PLAN_TERMS_CHANGED",
+      httpStatus: 409,
+    });
+    expect(tx.mentorship.create).not.toHaveBeenCalled();
+  }
+});
+
 it("the Zod edge takes an accepted count only as a whole number of at least one", () => {
   const parse = (acceptedUnplacedSessions: unknown) =>
     checkoutSchema.safeParse({

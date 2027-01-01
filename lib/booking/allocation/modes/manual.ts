@@ -498,7 +498,11 @@ export async function manualAllocate(
       if (isCohostHoursRefusal(validation.errors)) {
         await assertInsideCohostHours(prisma, cohostHours);
       }
-      throw validationRefusal(validation.errors, validation.conflicts);
+      throw validationRefusal(
+        validation.errors,
+        validation.conflicts,
+        expertProfileId,
+      );
     }
     if (txOptions.checkOnly) return { success: true, appointments: [] };
 

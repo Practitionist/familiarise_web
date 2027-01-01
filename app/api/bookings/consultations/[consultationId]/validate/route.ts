@@ -213,7 +213,12 @@ export async function POST(
           message.includes("mentorship") ? "Mentorship" : "Consultation",
       });
 
-      const answer = await settleWithAllocator(picked, perTime, deadline);
+      const answer = await settleWithAllocator(
+        picked,
+        perTime,
+        deadline,
+        authResult.session.user,
+      );
       return "response" in answer ? answer.response : NextResponse.json(answer);
     } catch (validationError) {
       // The issue paths are developer detail: logged, never the user copy.
