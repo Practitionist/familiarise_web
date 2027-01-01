@@ -29,9 +29,10 @@ export const isParkedOutcome = (
 export async function isCaptureParked(
   tx: Tx,
   gatewayPaymentId: string,
+  only: { notInr?: true } = {},
 ): Promise<boolean> {
   const found = await tx.parkedCapture.findUnique({
-    where: { gatewayPaymentId },
+    where: { gatewayPaymentId, ...(only.notInr && { reason: "NOT_INR" }) },
     select: { id: true },
   });
   return found !== null;
