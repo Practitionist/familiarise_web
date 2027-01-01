@@ -165,6 +165,10 @@ vi.mock("../../lib/prisma", () => ({
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
+    // The paying organisation its cancel notices name.
+    organization: {
+      findUnique: vi.fn(async () => ({ name: "Acme Learning" })),
+    },
   },
 }));
 
@@ -1067,6 +1071,50 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         action: "APPOINTMENT_CANCELLED_FOR_ORG",
       }),
     });
+  });
+
+  it("the funding org's cancel names the organisation, and the learner hears it whatever their switches say", async () => {
+    mockGetSession.mockResolvedValue({
+      user: {
+        id: "org-owner-1",
+        name: "Org Owner",
+        expertProfileId: null,
+        learnerProfileId: null,
+      },
+    });
+    mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
+    mockMembershipFindUnique.mockResolvedValue({
+      status: "ACTIVE",
+      role: "OWNER",
+    });
+    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [1] }),
+    );
+
+    const res = await cancelHandler(
+      makeRequest({ expectedRefundPaise: 0 }),
+      makeParams(APPT),
+    );
+
+    expect(res.status).toBe(200);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.arrayContaining([LEARNER_USER]),
+      expect.objectContaining({
+        cancelledBy: "system",
+        organizationName: "Acme Learning",
+      }),
+      expect.objectContaining({
+        required: {
+          kind: "CANCELLED_BY_ORGANISATION",
+          recipients: [LEARNER_USER],
+        },
+      }),
+    );
+    expect(mockStageCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cancelledBy: "Acme Learning" }),
+    );
   });
 
   it("refuses an EXPERT of the same org", async () => {

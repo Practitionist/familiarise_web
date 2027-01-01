@@ -301,6 +301,8 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
   cancelledBy: "expert" | "learner" | "system";
+  /** An organisation cancelled: the notice names it in place of the platform. */
+  organizationName?: string;
   seatRemoved?: boolean;
   removalNote?: string;
   declined?: boolean;
