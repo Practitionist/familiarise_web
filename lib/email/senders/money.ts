@@ -40,7 +40,6 @@ import {
 } from "@/emails/payments/ClawbackNoticeEmail";
 import ReferralBonusEmail, {
   referralBonusSubject,
-  type ReferralBonusEmailKind,
 } from "@/emails/payments/ReferralBonusEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import {

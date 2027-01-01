@@ -16,7 +16,9 @@ export const hasTestNumber = (documentNumber: string): boolean =>
 
 /** Unescaped, LIKE reads the underscore as any character. */
 const TEST_NUMBER_WHERE = {
-  invoiceNumber: { startsWith: TEST_NUMBER_PREFIX.replace("_", "\\_") },
+  invoiceNumber: {
+    startsWith: TEST_NUMBER_PREFIX.replace("_", String.raw`\_`),
+  },
 };
 
 /** As a filter: every document but those with a test number. */
