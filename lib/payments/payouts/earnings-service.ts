@@ -164,7 +164,6 @@ export interface PreplannedEarningsContext {
     { sharePaise: number; orgSplit: OrgEarningsSplit }
   >;
   tranches: MentorshipTranches | null;
-  legs: Array<{ source: string; amountPaise: number }>;
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
 }
@@ -770,8 +769,8 @@ export async function resolvePaymentForEarnings(
 
 /**
  * Pre-transaction planner that reads rate card, expert profile,
- * collaborator splits, trust-park status, mentorship tranches, and payment
- * legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
+ * collaborator splits, mentorship tranches, and the wallet and overage parts
+ * of the legs BEFORE opening the Phase-1 Serializable transaction so Phase 1 can
  * write ExpertEarnings + OrganizationEarnings + the `booking:<paymentId>`
  * journal atomically alongside appointment confirmation without ballooning
  * Serializable lock hold times.
@@ -819,14 +818,7 @@ async function checkSponsorTrustPark(
   },
 ): Promise<boolean> {
   const sponsorOrgId = payment.organizationId;
-  if (
-    !sponsorOrgId ||
-    !payment.billingAccountId ||
-    typeof db.billingAccount?.findUnique !== "function" ||
-    typeof db.organization?.findUnique !== "function"
-  ) {
-    return false;
-  }
+  if (!sponsorOrgId || !payment.billingAccountId) return false;
   const billingAccount = await db.billingAccount.findUnique({
     where: { id: payment.billingAccountId },
     select: { fundingSource: true },
@@ -1108,7 +1100,7 @@ async function resolvePlannedWalletAndOverage(
     organizationId?: string | null;
     billingAccountId?: string | null;
   },
-  legs: PreplannedEarningsContext["legs"],
+  legs: ReadonlyArray<{ source: string; amountPaise: number }>,
 ): Promise<{
   walletLegOrgId: string | null;
   orgOverageSurchargePaise: number;
@@ -1294,7 +1286,6 @@ export async function planEarningsForPayment(
     partySettlements,
     collabSettlements,
     tranches,
-    legs,
     walletLegOrgId,
     orgOverageSurchargePaise,
   };
