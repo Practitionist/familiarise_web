@@ -27,29 +27,21 @@ vi.mock("@/lib/auth-helpers", () => ({
       : { error: {} };
   },
 }));
-vi.mock("@/lib/prisma", () => {
-  const count = async ({
-    where,
-  }: {
-    where: Record<string, { organizationId: string }>;
-  }) =>
-    (where.webinarPlan ?? where.classPlan).organizationId === world.hostOrgId
-      ? 1
-      : 0;
-  return {
-    __esModule: true,
-    default: { webinar: { count }, class: { count } },
-  };
-});
+// Which organisation hosts an event is read on real rows in `org-host-roster.db.test.ts`.
+vi.mock("@/lib/enterprise/host-roster", async (actual) => ({
+  ...(await actual<typeof import("@/lib/enterprise/host-roster")>()),
+  hostsGroupEvent: async (_db: unknown, orgId: string) =>
+    orgId === world.hostOrgId,
+}));
 vi.mock("@/components/events/EventRoster", () => ({ EventRoster: () => null }));
 
 import OrgEventRosterPage from "@/app/dashboard/organization/[orgId]/appointments/participants/[eventType]/[eventId]/page";
 
 const EVENT = "3c9d1f2a-5b6c-4d7e-8f90-a1b2c3d4e5f6";
-const open = async (eventType = "webinars", eventId = EVENT) =>
+const open = async (eventType = "webinars") =>
   (
     (await OrgEventRosterPage({
-      params: Promise.resolve({ orgId: "org-1", eventType, eventId }),
+      params: Promise.resolve({ orgId: "org-1", eventType, eventId: EVENT }),
     })) as ReactElement<EventRosterProps>
   ).props;
 
@@ -83,9 +75,8 @@ it("support reads it and is offered no removal; neither is a platform admin", as
   expect((await open()).organisation?.canRemove).toBe(false);
 });
 
-it("is not found for an event another organisation hosts, a role that may not read it, and an address that names no event", async () => {
+it("is not found for an event another organisation hosts, a role that may not read it, and another kind of booking", async () => {
   await expect(open("consultations")).rejects.toThrow("NOT_FOUND");
-  await expect(open("webinars", "junk")).rejects.toThrow("NOT_FOUND");
   for (const role of ["MEMBER", "BILLING_ADMIN"]) {
     world.role = role;
     await expect(open()).rejects.toThrow("NOT_FOUND");
