@@ -434,6 +434,17 @@ export function appointmentTypeLabel(
   return APPOINTMENT_TYPE_LABEL[key] ?? key.toLowerCase().replace(/_/g, " ");
 }
 
+/** What a trial left without a time is told: no one can place it again, so it ends after `PARKED_MAX_DAYS`. */
+export const TRIAL_WITHOUT_TIME_TEXT =
+  "No new time was agreed, so it ends in 7 days and anything paid is refunded in full.";
+
+/** How a released booking goes on, when it is not that the expert sets the new time. */
+export function releasedEndsText(appointmentType: string): string | undefined {
+  return appointmentType.toUpperCase() === "TRIAL"
+    ? TRIAL_WITHOUT_TIME_TEXT
+    : undefined;
+}
+
 /**
  * The name to print when the plan row behind a notification is gone.
  *

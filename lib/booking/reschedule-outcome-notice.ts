@@ -173,6 +173,8 @@ async function notifyRescheduleEnded(
       orderBy: { startsAt: "asc" },
       select: { startsAt: true },
     });
+    // Every released session was placed or ended meanwhile: nothing is left without a time.
+    if (outcome === "RELEASED" && !restored) return;
     const dashboardUrl = appointmentItemHref(appt.id);
     // A lapse reaches every party; a withdrawal reaches everyone but the proposer who withdrew.
     const required =

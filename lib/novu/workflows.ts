@@ -366,6 +366,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   /** "old → new" per moved session, at most ten, then "and N more". */
   movesText?: string;
   movedCount?: number;
+  /** RELEASED with no one to set a new time (a trial): how the booking ends. */
+  endsText?: string;
 };
 
 export type PaymentSuccessPayload = NotificationScope & {
