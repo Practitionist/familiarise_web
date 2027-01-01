@@ -143,10 +143,11 @@ sequenceDiagram
 Why each step is there:
 
 - **The calendar hold** (`withHostSlotBatch` in `lib/booking/host-slot-batch.ts`) takes the same short-lived locks on the invitee's time that checkout and the allocator take, so nobody can book the invitee at a session while the accept is deciding. It is taken before the transaction and renewed at the top of each attempt.
-- **The plan lock comes first inside the transaction**, so the accept queues behind any team or schedule change on the plan and reads what that change committed.
+- **The invitee's account and profile come first** (`lockAccountInTx`), so an erasure, a ban or a profile deletion is seen by the standing check, or waits and then ends the place. An invitation takes them too.
+- **Then the plan lock**, so the accept reads what any team or schedule change committed.
 - **The schedule is read twice.** The hold was taken for the sessions read before the transaction. If the host re-timed or added a session in between, the held set no longer covers the plan, and the accept answers `SCHEDULE_CHANGED` instead of joining a team at times it never checked.
 - **The update names the terms.** Its `WHERE` carries the status, the role and the share the invitee saw, so one statement both decides the race with a concurrent edit and binds the accept to those terms.
-- **Standing is re-read.** An invitee may have been suspended, un-verified or have moved abroad since the invitation.
+- **Standing is re-read**, as it may have changed since the invitation.
 - **The grant and its fence** run after the commit and cannot fail the accept. See [04 — Stream chat](04-stream-chat-integration.md#granting).
 
 A decline is one small transaction: `endCollaboration` to `DECLINED`, conditional on the row being the caller's and still `PENDING`. It applies whatever the plan's state.
@@ -189,7 +190,7 @@ Removal, leaving, declining, expiry, loss of standing and an organisation's clos
 
 **Which transactions are Serializable.** The accept only, inside `withSerializableRetry` (`lib/db/serializable-retry.ts`). A Serializable transaction that had to wait for the plan lock fails with a serialization error by design and is replayed on a fresh snapshot; when the attempts run out the answer is `CONFLICT`. Invite, change of terms and the endings run at the default level and rely on the plan lock and on conditional updates.
 
-**The lock order.** Every path takes locks in the same order: first the calendar hold (outside the database), then the plan row, then collaborator and session rows. No path takes the plan row and then asks for a calendar hold, which is what keeps the accept and the schedule writers from waiting on each other in a cycle.
+**The lock order.** Every path takes locks in the same order: first the calendar hold (outside the database), then the invitee's account and profile, then the plan row, then collaborator and session rows. No path takes the plan row and then asks for a calendar hold, so the accept and the schedule writers never wait on each other.
 
 **Conditional updates.** Every status change names the expected status in its `WHERE`. Of two requests racing on one row, one matches and one does not, and the loser gets a clean refusal.
 
