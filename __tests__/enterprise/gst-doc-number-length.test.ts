@@ -13,6 +13,9 @@ import { describe, expect, it, vi } from "vitest";
 import { generateOrgInvoiceNumber } from "../../lib/payments/billing/invoice-numbering";
 import { generateOrgCreditNoteNumber } from "../../lib/payments/billing/credit-note-numbering";
 import { GST_DOC_NUMBER_MAX_LEN } from "../../lib/payments/billing/invoice-numbering";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 // Minimal fake tx client: the counter upsert just returns a fixed nextSeq so
 // the allocated sequence is deterministic (nextSeq - 1).
@@ -24,7 +27,8 @@ function fakeTx(nextSeq: number) {
   } as never;
 }
 
-const issuedAt = new Date("2026-06-05T10:00:00Z");
+const issuedAt = new Date("2027-02-05T10:00:00Z");
+const invoice = { invoiceNumber: "WIPRO-2026-0001", issuedAt };
 
 describe("GST document-number length cap (Rule 46(b) / Rule 53)", () => {
   const prefixes = ["AB", "WIPRO", "ACCENTURE", "VERYLONGORGNAME"];
@@ -48,6 +52,7 @@ describe("GST document-number length cap (Rule 46(b) / Rule 53)", () => {
         fakeTx(2),
         { id: "org_1", slug: prefix, invoiceNumberPrefix: prefix },
         issuedAt,
+        invoice,
       );
       expect(creditNoteNumber.length).toBeLessThanOrEqual(
         GST_DOC_NUMBER_MAX_LEN,
@@ -60,6 +65,7 @@ describe("GST document-number length cap (Rule 46(b) / Rule 53)", () => {
       fakeTx(2),
       { id: "org_1", slug: "wipro", invoiceNumberPrefix: "WIPRO" },
       issuedAt,
+      invoice,
     );
     // The old output was `WIPRO-CN-2026-0001` (18). It must now fit the cap and
     // still carry the CN infix, the FY, and the zero-padded sequence.

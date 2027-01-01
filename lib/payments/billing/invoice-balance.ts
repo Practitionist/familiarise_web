@@ -112,6 +112,7 @@ async function takenAfterGoLive(
   const goLiveDay = istCalendarDay(goLiveAt).getTime();
   const receivedDay = receipt.receivedOn.getTime();
   if (receivedDay !== goLiveDay) return receivedDay > goLiveDay;
+  // The inbox files an `order.paid` under the payment it carries, so the payment's id finds both events.
   const signedAt = await storedCaptureTime(db, {
     orderId: null,
     gatewayPaymentId: receipt.reference,

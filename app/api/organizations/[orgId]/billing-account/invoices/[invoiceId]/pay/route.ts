@@ -13,6 +13,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { isEndedTestInvoice } from "@/lib/payments/billing/test-documents";
 import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
 import {
   applyOrgInvoiceCapture,
@@ -90,6 +91,7 @@ export async function POST(
       status: true,
       invoiceNumber: true,
       paidAt: true,
+      issuedAt: true,
       providerPaymentOrderId: true,
     },
   });
@@ -110,6 +112,17 @@ export async function POST(
       {
         error: `Cannot pay an invoice in ${invoice.status} state`,
         invoiceStatus: invoice.status,
+      },
+      { status: 409 },
+    );
+  }
+
+  if (isEndedTestInvoice(invoice)) {
+    return NextResponse.json(
+      {
+        error:
+          "This is a test invoice from before we took real payments, so there is nothing to pay. We will cancel it.",
+        code: "INVOICE_IS_A_TEST",
       },
       { status: 409 },
     );

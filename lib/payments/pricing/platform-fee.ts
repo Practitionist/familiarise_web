@@ -1,6 +1,7 @@
 import type { PaymentAttributionSource, Prisma } from "@prisma/client";
 
 import type { PrismaLike, Tx } from "@/lib/prisma";
+import { isPracticePayment } from "@/lib/payments/go-live";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { prorate } from "@/lib/payments/utils/money";
 
@@ -130,6 +131,21 @@ type FeePayment = {
   attributionSource: PaymentAttributionSource | null;
 };
 
+/** Who brought the buyer to this expert, by their first paid sale; a practice sale is no first sale. */
+export async function readRelationshipSource(
+  db: Pick<PrismaLike, "expertCustomerRelationship">,
+  pair: { expertProfileId: string; buyerUserId: string },
+): Promise<PaymentAttributionSource | null> {
+  const owned = await db.expertCustomerRelationship.findUnique({
+    where: { expertProfileId_buyerUserId: pair },
+    select: {
+      source: true,
+      firstPayment: { select: { capturedAt: true, createdAt: true } },
+    },
+  });
+  return owned && !isPracticePayment(owned.firstPayment) ? owned.source : null;
+}
+
 /** Stamped source, else the buyer's stored relationship with this expert, else marketplace. */
 async function resolveSource(
   db: PrismaLike,
@@ -137,16 +153,11 @@ async function resolveSource(
   expertProfileId: string,
 ): Promise<PaymentAttributionSource> {
   if (payment.attributionSource) return payment.attributionSource;
-  const owned = await db.expertCustomerRelationship.findUnique({
-    where: {
-      expertProfileId_buyerUserId: {
-        expertProfileId,
-        buyerUserId: payment.userId,
-      },
-    },
-    select: { source: true },
+  const owned = await readRelationshipSource(db, {
+    expertProfileId,
+    buyerUserId: payment.userId,
   });
-  return owned?.source ?? "MARKETPLACE";
+  return owned ?? "MARKETPLACE";
 }
 
 /** The platform's take on `grossPaise` at `bps`, rounded down as every settlement rounds it. */

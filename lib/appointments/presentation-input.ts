@@ -107,6 +107,20 @@ export function bookingEntitlement(
   });
 }
 
+/** Whether a mentorship has ended, and how many sessions can get a time now; empty for any other booking. */
+export function planStandingOf(
+  booking: EntitledBooking,
+  now = new Date(),
+): { planEnded?: boolean; sessionsToPlace?: number } {
+  const entitlement = bookingEntitlement(booking, now);
+  return entitlement
+    ? {
+        planEnded: now >= entitlement.planEndsAt,
+        sessionsToPlace: entitlement.cycle.nextBatch,
+      }
+    : {};
+}
+
 type Money = bigint | number | string;
 type Priced = { pricePaise: Money };
 type Requested = {

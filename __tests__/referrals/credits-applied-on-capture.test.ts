@@ -158,6 +158,7 @@ it("rewards: the bell is policy-filtered and keyed per referral; the email follo
   const reward = {
     kind: "BONUS_EARNED" as const,
     referralId: "ref_1",
+    signedUpAt: new Date("2027-01-12T09:00:00Z"),
     counterpartyName: "Asha",
     amountPaise: 20_000,
   };
@@ -181,6 +182,7 @@ it("welcome: states the discount as a cap", async () => {
     kind: "WELCOME_BONUS",
     userId: "buyer",
     referralId: "ref_2",
+    signedUpAt: new Date("2027-01-12T09:00:00Z"),
     counterpartyName: "Asha",
     amountPaise: 15_000,
   });
