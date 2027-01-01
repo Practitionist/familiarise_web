@@ -165,12 +165,14 @@ async function paidSession(
   } = {},
 ) {
   const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
-  const startsAt = ago(endedHoursAgo + 1);
+  // One clock read: two would make the session an hour and a millisecond or two long.
+  const endsAt = ago(endedHoursAgo);
+  const startsAt = new Date(endsAt.getTime() - HOUR_MS);
   const seeded = await seedOneToOne(
     kind,
     host,
     learner,
-    { startsAt, endsAt: ago(endedHoursAgo) },
+    { startsAt, endsAt },
     {
       status: "APPROVED",
       isTentative: false,
