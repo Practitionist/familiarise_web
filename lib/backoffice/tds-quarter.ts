@@ -6,7 +6,13 @@
 
 import prisma from "@/lib/prisma";
 import {
+  deducteeOf,
+  quarterCredits,
+  readYearRecords,
+} from "@/lib/compliance/tds-credit";
+import {
   indianFyQuarterOf,
+  tdsDeducteeKey,
   tdsReturnCoverageSchema,
   tdsReturnCoverageStoragePath,
   type TdsReturnCoverage,
@@ -32,14 +38,7 @@ interface TdsQuarterGroup extends DeducteeRef {
   certificateNumber: string | null;
   isReportedInForm26Q: boolean;
   tdsPaise: number;
-  /** The highest year-to-date amount credited that the group's records carry. */
-  creditedToDatePaise: number;
   recordCount: number;
-}
-
-/** The highest year-to-date amount credited to a deductee in the quarters before. */
-interface TdsEarlierGroup extends DeducteeRef {
-  creditedToDatePaise: number;
 }
 
 type TdsQuarterDeductee = Pick<
@@ -83,6 +82,38 @@ export function wholeDeducteeGroups<Group extends DeducteeRef>(
   };
 }
 
+/** What a deductee was credited, from a map keyed by {@link tdsDeducteeKey}. */
+export function creditOf(
+  credits: ReadonlyMap<string, number>,
+  ref: DeducteeRef,
+): number {
+  const deductee = deducteeOf(ref);
+  return deductee
+    ? (credits.get(tdsDeducteeKey(deductee.type, deductee.id)) ?? 0)
+    : 0;
+}
+
+const idsOf = (ids: readonly (string | null)[]): string[] => [
+  ...new Set(ids.flatMap((id) => (id ? [id] : []))),
+];
+
+/** The year's records of these deductees up to the end of `throughQuarter`. */
+export async function readDeducteeRecords(
+  financialYear: string,
+  throughQuarter: number,
+  deductees: readonly DeducteeRef[],
+) {
+  if (deductees.length === 0) return [];
+  return readYearRecords(financialYear, throughQuarter, {
+    OR: [
+      {
+        expertProfileId: { in: idsOf(deductees.map((d) => d.expertProfileId)) },
+      },
+      { organizationId: { in: idsOf(deductees.map((d) => d.organizationId)) } },
+    ],
+  });
+}
+
 const deducteeKind = (ref: DeducteeRef): TdsDeducteeKind =>
   ref.expertProfileId ? "EXPERT" : "ORGANIZATION";
 
@@ -94,7 +125,6 @@ interface DeducteeTotals extends DeducteeRef {
   challans: Set<string>;
   certificates: Set<string>;
   tdsPaise: number;
-  creditedToDatePaise: number;
   recordCount: number;
   unfiledCount: number;
 }
@@ -106,17 +136,12 @@ const emptyTotals = (ref: DeducteeRef): DeducteeTotals => ({
   challans: new Set(),
   certificates: new Set(),
   tdsPaise: 0,
-  creditedToDatePaise: 0,
   recordCount: 0,
   unfiledCount: 0,
 });
 
 function addGroup(totals: DeducteeTotals, group: TdsQuarterGroup): void {
   totals.tdsPaise += group.tdsPaise;
-  totals.creditedToDatePaise = Math.max(
-    totals.creditedToDatePaise,
-    group.creditedToDatePaise,
-  );
   totals.recordCount += group.recordCount;
   if (!group.isReportedInForm26Q) totals.unfiledCount += group.recordCount;
   if (group.tdsSection) totals.sections.add(group.tdsSection);
@@ -128,18 +153,11 @@ function addGroup(totals: DeducteeTotals, group: TdsQuarterGroup): void {
 const byWithholding = (a: TdsQuarterDeductee, b: TdsQuarterDeductee) =>
   b.tdsPaise - a.tdsPaise || a.id.localeCompare(b.id);
 
-/**
- * One row per deductee for a quarter. The amount credited in the quarter is
- * the rise in the stored year-to-date figure since the quarters before, the
- * same reading the year's quarter totals use.
- */
+/** One row per deductee for a quarter, with what `credits` ({@link quarterCredits}) says each was credited in it. */
 export function foldQuarterDeductees(
   groups: readonly TdsQuarterGroup[],
-  earlier: readonly TdsEarlierGroup[],
+  credits: ReadonlyMap<string, number>,
 ): TdsQuarterDeductee[] {
-  const creditedBefore = new Map(
-    earlier.map((group) => [deducteeId(group), group.creditedToDatePaise]),
-  );
   const byDeductee = new Map<string, DeducteeTotals>();
   for (const group of groups) {
     const id = deducteeId(group);
@@ -154,10 +172,7 @@ export function foldQuarterDeductees(
       expertProfileId: totals.expertProfileId,
       organizationId: totals.organizationId,
       sections: alphabetical(totals.sections),
-      creditedPaise: Math.max(
-        0,
-        totals.creditedToDatePaise - (creditedBefore.get(id) ?? 0),
-      ),
+      creditedPaise: creditOf(credits, totals),
       tdsPaise: totals.tdsPaise,
       challans: alphabetical(totals.challans),
       certificates: alphabetical(totals.certificates),
@@ -269,7 +284,6 @@ async function readQuarterGroups(
     ],
     where: { financialYear, quarter },
     _sum: { tdsAmountPaise: true },
-    _max: { cumulativeAmountCreditedPaise: true },
     _count: true,
     orderBy: [
       { expertProfileId: "asc" },
@@ -290,49 +304,7 @@ async function readQuarterGroups(
     certificateNumber: group.certificateNumber,
     isReportedInForm26Q: group.isReportedInForm26Q,
     tdsPaise: Number(group._sum.tdsAmountPaise ?? 0),
-    creditedToDatePaise: Number(group._max.cumulativeAmountCreditedPaise ?? 0),
     recordCount: group._count,
-  }));
-}
-
-const uniqueIds = (ids: readonly (string | null)[]): string[] => [
-  ...new Set(ids.flatMap((id) => (id ? [id] : []))),
-];
-
-/**
- * The year-to-date figure each of the quarter's deductees reached in the quarters before. A
- * record names one deductee, so the read answers at most one group for each of them.
- */
-async function readEarlierGroups(
-  financialYear: string,
-  quarter: number,
-  deductees: readonly DeducteeRef[],
-): Promise<TdsEarlierGroup[]> {
-  if (quarter <= 1 || deductees.length === 0) return [];
-  const groups = await prisma.tDSRecord.groupBy({
-    by: ["expertProfileId", "organizationId"],
-    where: {
-      financialYear,
-      quarter: { lt: quarter },
-      OR: [
-        {
-          expertProfileId: {
-            in: uniqueIds(deductees.map((d) => d.expertProfileId)),
-          },
-        },
-        {
-          organizationId: {
-            in: uniqueIds(deductees.map((d) => d.organizationId)),
-          },
-        },
-      ],
-    },
-    _max: { cumulativeAmountCreditedPaise: true },
-  });
-  return groups.map((group) => ({
-    expertProfileId: group.expertProfileId,
-    organizationId: group.organizationId,
-    creditedToDatePaise: Number(group._max.cumulativeAmountCreditedPaise ?? 0),
   }));
 }
 
@@ -385,7 +357,10 @@ export async function readTdsQuarter(args: {
   );
   const deductees = foldQuarterDeductees(
     groups,
-    await readEarlierGroups(financialYear, quarter, groups),
+    quarterCredits(
+      await readDeducteeRecords(financialYear, quarter, groups),
+      quarter,
+    ),
   );
   const identities = await readIdentities(deductees, args.showEmail);
   const needle = args.q?.toLowerCase();

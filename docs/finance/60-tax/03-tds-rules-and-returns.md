@@ -70,6 +70,8 @@ flowchart TD
 
 **What goes in.** Experts and organisations, one line for each deductee and section, so a record keeps the section it was withheld under and a reversal lands on its own record's section; the PAN and earlier-quarter baseline are looked up once per deductee. Records already marked filed are excluded, and the draft says how many; a line whose records are all filed is left out whole, so a second export never repeats a filed credit. The amount credited on a line is the sum of the quarter's completed payout amounts for that deductee and section (the expert payout amount, or the organisation net payout), net of reversal base reductions. A record with no linked payout adds its own credit instead: the rise in the deductee's running total since the previous credit record, or, for the first record of the quarter, its tax divided by its rate (with no rate, its total less the earlier-quarter baseline). A deductee whose records are all unlinked and unfiled, in one section, is credited the highest total of the quarter's credit records less the highest of earlier quarters, net of reductions. A reversal never adds credit: its row repeats its original's running total, which can belong to an earlier year. So a line that mixes linked and unlinked records can exceed its completed linked payouts without being an error. For example, ₹10,000.00 paid through a linked payout and an unlinked record whose total rose by ₹3,000.00 files ₹13,000.00.
 
+**The TDS tab shows the same credit.** The tab and the draft read the amount credited through one module, `lib/compliance/tds-credit.ts`, so for a quarter with nothing filed the tab's figure is the sum of the deductee's lines in the draft. The tab keeps counting records already filed, because it shows the whole quarter and the draft only what is still due; a deductee's figure for the year is the sum of its four quarters.
+
 A record's year and quarter come from the payout's deduction date, `tdsDeductedAt` (the first submission, never moved by a retry), and from completion only when it carries none.
 
 **What comes out.** A masked draft in the job log (name, type, section, code, amounts, last four PAN characters), and a full-PAN CSV in the private `org-invoices` bucket at `compliance/tds/<FY>-Q<quarter>.a.csv` or `.b.csv`, whichever the current export does not name, so at most two files hold a quarter's PANs. The ids of its records are written beside it as `<FY>-Q<quarter>.records.json` after the CSV, so a run that stops partway leaves the previous export whole. The log gets only the path, and no decrypted PAN reaches a log or a log artifact. Columns: `deductee_type,pan,deductee_name,section,payment_code,amount_credited_paise,tds_deducted_paise,quarter,financial_year,is_reversal`. A reversed deductee gets a second row with `is_reversal` true, zero credited and a negative figure, because the return treats it as an adjustment. Cells are escaped against spreadsheet formula injection, but plain numbers are left so negatives import as numbers.
@@ -99,7 +101,7 @@ When the return is due, and when the tax must be deposited, are in the [statutor
 
 ## Where in code
 
-- `lib/compliance/tds-194o.ts`, `tds.ts`, `tds-return.ts`.
+- `lib/compliance/tds-194o.ts`, `tds.ts`, `tds-return.ts`, `tds-credit.ts`.
 - `lib/payments/tax/tds-service.ts`, `pan-crypto.ts`; `lib/payments/payouts/expert-tds.ts`.
 - `jobs/compliance/tds-26q-draft-export.ts`, `app/api/admin/compliance/tds-return/route.ts`, `app/api/admin/tds/route.ts`.
 - `prisma/seedFiles/15a-create-tds-rates.ts`.

@@ -1,7 +1,8 @@
 /**
  * The two statutory exports on real Postgres: the GST register stamps only the
  * documents its file carries, and the TDS return draft files each deduction and
- * reversal once, under the section it was withheld in.
+ * reversal once, under the section it was withheld in. The TDS tab shows the
+ * same amount credited as the draft.
  */
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -35,6 +36,19 @@ vi.mock("../../../lib/storage/private-finance-object", () => ({
   },
 }));
 
+vi.mock("@/lib/auth-helpers", () => ({
+  requireBackofficeSurface: async () => ({
+    session: { user: { id: "", role: "ADMIN" } },
+  }),
+}));
+vi.mock("@/lib/feature-flags", async (original) => ({
+  ...(await original<typeof import("@/lib/feature-flags")>()),
+  ENABLE_TDS_ADMIN_VIEW: true,
+}));
+
+import { NextRequest } from "next/server";
+import { z } from "zod";
+import { GET as tdsTab } from "../../../app/api/admin/tds/route";
 import { runGstOutwardRegisterExport } from "../../../jobs/compliance/gst-outward-register-export";
 import { runTdsReturnDraftExport } from "../../../jobs/compliance/tds-26q-draft-export";
 import { mintConsumerInvoice } from "../../../lib/payments/billing/consumer-invoice";
@@ -260,4 +274,112 @@ it("a deductee whose records are all filed is not on a later export of the quart
     filed: true,
   });
   expect(await filedLines(TDS_PERIOD, name)).toEqual([]);
+}, 60_000);
+
+const tab = async (query: string) =>
+  (
+    await tdsTab(new NextRequest(`http://localhost/api/admin/tds?${query}`))
+  ).json() as Promise<unknown>;
+const quarterTab = z.object({
+  rows: z.array(z.object({ creditedPaise: z.number(), tdsPaise: z.number() })),
+});
+const yearTab = z.object({
+  experts: z.array(z.object({ totalCredited: z.number() })),
+});
+const summaryTab = z.object({
+  quarters: z.array(z.object({ totalAmountCredited: z.number() })),
+});
+
+it("the TDS tab credits what the draft credits: a refund this year on last year's payout brings none of last year's credit", async () => {
+  const { expertProfileId, name } = await seedDeductee();
+  const payoutId = await seedDeduction(expertProfileId, {
+    period: { financialYear: "2025-26", quarter: 4 },
+    section: "194O",
+    amountPaise: 1_000_000,
+    tdsPaise: 1_000,
+    rateBps: 10,
+    creditedToDatePaise: 80_000_000,
+    filed: true,
+  });
+  await prisma.$transaction((tx) =>
+    recordTdsReversal(tx, { payoutId, expertProfileId }),
+  );
+  const { financialYear, quarter } = await prisma.tDSRecord.findFirstOrThrow({
+    where: { payoutId, isReversal: true },
+  });
+  const who = `fy=${financialYear}&q=${encodeURIComponent(name)}`;
+
+  const shown = quarterTab.parse(
+    await tab(`view=quarter&quarter=${quarter}&${who}`),
+  );
+  expect(shown.rows).toEqual([{ creditedPaise: 0, tdsPaise: -1_000 }]);
+  expect(yearTab.parse(await tab(`view=experts&${who}`)).experts).toEqual([
+    { totalCredited: 0 },
+  ]);
+}, 60_000);
+
+it("the TDS tab credits what the draft credits: a refunded payout and the one after it, before and after the filing", async () => {
+  const period = { financialYear: "2045-46", quarter: 2 };
+  const { expertProfileId, name } = await seedDeductee();
+  const who = `fy=${period.financialYear}&q=${encodeURIComponent(name)}`;
+  /** The year's total of each quarter, everyone in it. */
+  const totals = async () =>
+    summaryTab
+      .parse(await tab(`fy=${period.financialYear}`))
+      .quarters.map((q) => q.totalAmountCredited);
+  const before = await totals();
+  const line = { section: "194O", tdsPaise: 1_000, rateBps: 10 };
+  const payoutId = await seedDeduction(expertProfileId, {
+    ...line,
+    period,
+    amountPaise: 1_000_000,
+    creditedToDatePaise: 1_000_000,
+  });
+  await prisma.tDSRecord.create({
+    data: {
+      ...period,
+      expertProfileId,
+      payoutId,
+      cumulativeAmountCreditedPaise: 1_000_000,
+      tdsAmountPaise: -1_000,
+      tdsRateBps: 10,
+      tdsSection: "194O",
+      isReversal: true,
+    },
+  });
+  await seedDeduction(expertProfileId, {
+    ...line,
+    period,
+    amountPaise: 400_000,
+    tdsPaise: 400,
+    creditedToDatePaise: 400_000,
+  });
+  await seedDeduction(expertProfileId, {
+    ...line,
+    period: { ...period, quarter: 3 },
+    amountPaise: 300_000,
+    tdsPaise: 300,
+    creditedToDatePaise: 700_000,
+  });
+
+  const credited = (await filedLines(period, name)).map((cells) => cells[1]);
+  expect(credited).toEqual(["0", "400000"]);
+  const shown = async () => ({
+    quarter: quarterTab.parse(await tab(`view=quarter&quarter=2&${who}`)).rows,
+    year: yearTab.parse(await tab(`view=experts&${who}`)).experts,
+    quarters: (await totals()).map((total, i) => total - before[i]),
+  });
+  const expected = {
+    quarter: [{ creditedPaise: 400_000, tdsPaise: 400 }],
+    year: [{ totalCredited: 700_000 }],
+    quarters: [0, 400_000, 300_000, 0],
+  };
+  expect(await shown()).toEqual(expected);
+
+  // The tab keeps showing a credit once it is filed.
+  await prisma.tDSRecord.updateMany({
+    where: { expertProfileId, ...period },
+    data: { isReportedInForm26Q: true },
+  });
+  expect(await shown()).toEqual(expected);
 }, 60_000);

@@ -17,8 +17,8 @@ import {
   tdsDeducteeKey,
   type TdsReturnSourceRow,
 } from "@/lib/compliance/tds-return";
+import { accumulateByDeductee } from "@/lib/compliance/tds-credit";
 import {
-  accumulateByDeductee,
   buildSourceRows,
   loadPaymentCodesBySection,
 } from "../../jobs/compliance/tds-26q-draft-export";
