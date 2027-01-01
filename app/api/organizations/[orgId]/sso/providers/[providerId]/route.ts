@@ -14,6 +14,7 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { deriveCallbackUrl } from "@/lib/sso/derive-urls";
 import { redactOidcConfig } from "@/lib/sso/redact-oidc-config";
@@ -158,6 +159,8 @@ export async function PATCH(
     requireActive: true,
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
 
   const parsed = updateProviderSchema.safeParse(
     await req.json().catch(() => null),
@@ -321,6 +324,8 @@ export async function DELETE(
     requireActive: true,
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
 
   try {
     // The bell below names the domain owners recognize; the slug stays in
