@@ -195,7 +195,7 @@ describe("the reader", () => {
     expect(emails?.rows.map((e) => e.id)).toEqual(
       mockEmails.slice(0, 25).map((e) => e.id),
     );
-    // Thirteen tables read once each, and one count for the queue that overflows its page.
+    // Fourteen tables read once each, and one count for the queue that overflows its page.
     expect(statements()).toBe(15);
     // Two queues under one page are their own totals.
     expect(queues.find((q) => q.key === "disputesDue")?.items?.total).toBe(2);
