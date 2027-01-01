@@ -160,7 +160,6 @@ beforeEach(() => {
         return Response.json({
           data: shares,
           standard: { platformBps: 1000, orgBps: 1000, expertBps: 8000 },
-          scopedInUse: false,
         });
       case "/earnings":
         return Response.json(
@@ -500,12 +499,11 @@ describe("the shares", () => {
     list();
   };
 
-  it("offers one share for every booking while nothing else is used", async () => {
+  it("offers one share for every booking, or for one kind of session", async () => {
     open();
     await press("Change it");
     await screen.findByRole("dialog");
-    expect(screen.queryByText("Webinars only")).toBeNull();
-    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByRole("combobox")).toHaveTextContent("Every booking");
     const type = (label: string, value: string) =>
       fireEvent.change(screen.getByLabelText(label), { target: { value } });
     type("You %", "15");
@@ -531,13 +529,13 @@ describe("the shares", () => {
     });
   });
 
-  it("shows no share for one kind of session, because none is in use", async () => {
+  it("shows the share in use for one kind of session", async () => {
     open();
     expect(
       await screen.findByText(/Familiarise 10%, Academy 10%, the expert 80%/),
     ).toBeInTheDocument();
-    expect(screen.queryByText(/one kind of session/)).toBeNull();
-    expect(screen.queryByText("Webinars")).toBeNull();
+    expect(screen.getByText(/one kind of session/)).toBeInTheDocument();
+    expect(screen.getByText("Webinars")).toBeInTheDocument();
   });
 });
 
