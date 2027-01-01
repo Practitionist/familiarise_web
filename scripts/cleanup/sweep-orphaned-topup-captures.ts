@@ -14,6 +14,7 @@
  * a mismatch is never credited. A capture is read at any age until it is credited or refunded.
  */
 import type { Prisma } from "@prisma/client";
+import { readGoLive } from "@/lib/payments/go-live";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { confirmTopUp } from "@/lib/api/organizations/wallet";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
@@ -55,16 +56,20 @@ const DEFAULT_GRACE_MINUTES = 5;
 /**
  * Shared by the sweep's query and the ticker's idle probe. No lower age bound: the money is held until the
  * top-up is credited or the capture is refunded, and the read cursor keeps old failures from crowding out new ones.
+ * Once the go-live moment has passed, a top-up opened on test keys is left out: the live keys can't read its payment.
  */
 function orphanedTopupCaptureWhere(
   captureBefore: Date,
 ): Prisma.WalletTopUpWhereInput {
+  const goLive = readGoLive();
   return {
     // FAILED is an abandoned row whose order captured late.
     status: { in: ["PENDING", "FAILED"] },
     gatewayPaymentId: { not: null },
     capturedAt: { lt: captureBefore },
     captureRefundedAt: null,
+    ...(goLive.state === "set" &&
+      captureBefore >= goLive.at && { createdAt: { gte: goLive.at } }),
   };
 }
 

@@ -4,7 +4,7 @@
  * not read again, and the wallet and ledger never see it. A capture is read at any age, so one
  * older than 30 days is still credited, or closed once refunded.
  */
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 
@@ -38,6 +38,7 @@ const FORTY_FIVE_DAYS = 45 * 24 * 3_600_000;
 async function capturedTopUp(
   capturedAgoMs: number,
   capturedPaise: number = CAPTURED,
+  createdAt: Date = new Date(),
 ) {
   const org = await prisma.organization.create({
     data: { name: "Acme", slug: `db-tier-${randomUUID()}`, status: "ACTIVE" },
@@ -59,6 +60,7 @@ async function capturedTopUp(
       amountPaise: BigInt(AUTHORISED),
       status: "PENDING",
       capturedAt: new Date(Date.now() - capturedAgoMs),
+      createdAt,
     },
   });
   const gatewaySays = (status: "captured" | "refunded") =>
@@ -93,6 +95,7 @@ async function capturedTopUp(
 }
 
 beforeEach(() => void readCapture.mockReset());
+afterEach(() => void vi.unstubAllEnvs());
 
 it.each([
   ["ten minutes", TEN_MINUTES],
@@ -146,4 +149,21 @@ it("credits a matching capture taken 45 days ago", async () => {
     balance: AUTHORISED,
     journals: 1,
   });
+});
+
+it("stops reading a top-up opened on test keys once the go-live moment has passed", async () => {
+  const { gatewaySays } = await capturedTopUp(
+    FORTY_FIVE_DAYS,
+    AUTHORISED,
+    new Date(Date.now() - FORTY_FIVE_DAYS),
+  );
+  gatewaySays("captured");
+
+  vi.stubEnv("PAYMENTS_LIVE_FROM", "2026-12-31T00:00:00+05:30");
+  await sweepOrphanedTopupCaptures();
+  expect(readCapture).not.toHaveBeenCalled();
+
+  // A moment still to come changes nothing: the test keys are in.
+  vi.stubEnv("PAYMENTS_LIVE_FROM", "2099-01-01T00:00:00+05:30");
+  expect(await sweepOrphanedTopupCaptures()).toMatchObject({ recredited: 1 });
 });

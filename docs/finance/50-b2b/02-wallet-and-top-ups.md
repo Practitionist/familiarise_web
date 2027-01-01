@@ -119,7 +119,7 @@ flowchart TD
   F -->|no| H["Alert; listed on the Stuck tab"]
 ```
 
-- `sweep-orphaned-topup-captures` (every 15 minutes) takes `PENDING` and `FAILED` rows that carry `capturedAt` and `gatewayPaymentId`, least recently read first, so mismatches never crowd out a newer capture. A run answers 207 when a row stays uncredited, mismatched, or its read cursor cannot be stamped.
+- `sweep-orphaned-topup-captures` (every 15 minutes) takes `PENDING` and `FAILED` rows that carry `capturedAt` and `gatewayPaymentId`, least recently read first, so mismatches never crowd out a newer capture. Once the go-live moment has passed it leaves out a top-up opened before it, which the live keys can't read. A run answers 207 when a row stays uncredited, mismatched, or its read cursor cannot be stamped.
 - `abandoned-org-top-ups` (hourly slices from 03:10 to 19:10 UTC) takes `PENDING` rows with a minted order, no payment and no capture, older than 48 hours, which is longer than Razorpay's 24-hour retry window. A captured order goes to `confirmTopUp`, a payable one is kept, and one proven empty is marked `FAILED` by a conditional write, so a webhook that confirms in between wins. A row with no order id is never touched.
 
 Every captured top-up that is not credited and has no `captureRefundedAt` is listed on the Stuck tab of System health, under "Wallet money that didn’t arrive", at any age. See [the runbook](../70-operations/05-money-runbooks.md#2-a-wallet-top-up-was-paid-but-not-credited).
