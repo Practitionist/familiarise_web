@@ -9,6 +9,7 @@ import {
   answerClassMove,
   hostedClassOrRefusal,
 } from "@/lib/booking/class-move-route";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const BodySchema = z.object({
   expectedRefundPaise: z.number().int().nonnegative(),
@@ -32,11 +33,11 @@ export async function GET(_request: Request, { params }: { params: Params }) {
     },
     async () =>
       NextResponse.json(
-        {
+        withAmountCurrency({
           ...(await previewClassEndEarly(gate.hosted)),
           // An operator's end is recorded under the operator and strikes nobody.
           strike: gate.host === "expert",
-        },
+        }),
         { headers: { "Cache-Control": "private, no-store" } },
       ),
   );
@@ -65,12 +66,14 @@ export async function POST(
         );
       }
       return NextResponse.json(
-        await endClassEarly({
-          hosted: gate.hosted,
-          actorUserId: userId,
-          byExpert: gate.host === "expert",
-          expectedRefundPaise: body.data.expectedRefundPaise,
-        }),
+        withAmountCurrency(
+          await endClassEarly({
+            hosted: gate.hosted,
+            actorUserId: userId,
+            byExpert: gate.host === "expert",
+            expectedRefundPaise: body.data.expectedRefundPaise,
+          }),
+        ),
       );
     },
   );

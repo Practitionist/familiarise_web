@@ -198,6 +198,8 @@ const UNGUARDED: Record<string, string> = {
     "The random token mailed to the account's own address is the key.",
   "POST /api/privacy/keep-account":
     "The random token mailed to the account's own address is the key.",
+  "POST /api/privacy/keep-address":
+    "The random token mailed to the account's own address is the key.",
   "GET /api/programs/stats": PUBLIC_PAGE,
   "GET /api/referrals/code/check/[code]":
     "Checks a referral code before sign-up, limited by address.",

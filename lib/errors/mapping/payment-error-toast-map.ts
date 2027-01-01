@@ -200,8 +200,20 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "You already have this plan",
     description: null,
   },
-  [ErrorTypes.NOT_PLACEABLE]: {
-    title: "No free time in the first week",
+  [ErrorTypes.ROOM_UNCONFIRMED]: {
+    title: "Some sessions may not get a time",
+    description: null,
+  },
+  [ErrorTypes.PLAN_START_MOVED]: {
+    title: "Your plan starts later",
+    description: null,
+  },
+  [ErrorTypes.EXPERT_NO_FREE_TIME]: {
+    title: "This expert has no free time",
+    description: null,
+  },
+  [ErrorTypes.PLAN_TERMS_CHANGED]: {
+    title: "The plan changed",
     description: null,
   },
   [ErrorTypes.PLAN_CLIENTS_FULL]: {

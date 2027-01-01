@@ -10,6 +10,7 @@ import {
   EarningStatus,
   GatewayPayoutStatus,
   PaymentGateway,
+  PaymentMethod,
   PaymentStatus,
   PayoutHoldGate,
   PayoutMethod,
@@ -82,6 +83,7 @@ export const paymentListItemSchema = z.object({
   /** The gateway payment id (`pay_…`); null until a capture exists. */
   gatewayPaymentId: z.string().nullable(),
   paymentGateway: z.nativeEnum(PaymentGateway),
+  paymentMethod: z.nativeEnum(PaymentMethod),
   paymentStatus: z.nativeEnum(PaymentStatus),
   /** A development mock order, read by `isDevelopmentMockPayment`. */
   isMockPayment: z.boolean(),

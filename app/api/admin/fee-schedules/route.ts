@@ -23,6 +23,7 @@ import {
   type ActiveFeeSchedule,
 } from "@/lib/payments/pricing/platform-fee";
 import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const bps = z.number().int().min(0).max(10_000);
 
@@ -98,7 +99,7 @@ export async function GET(req: NextRequest) {
     page,
     limit,
   };
-  return NextResponse.json(body);
+  return NextResponse.json(withAmountCurrency(body));
 }
 
 export const POST = withOpsAction(

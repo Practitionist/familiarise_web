@@ -1,4 +1,5 @@
 import type { CoveredPlanType, Prisma } from "@prisma/client";
+import { max } from "date-fns";
 
 import type { PrismaLike } from "@/lib/prisma";
 
@@ -63,7 +64,7 @@ export async function coverStartsAt(
   });
   const starts = seats.flatMap(({ periodStart, periodEnd, program }) => {
     const { effectiveFrom, effectiveTo } = program.contract;
-    const start = periodStart > effectiveFrom ? periodStart : effectiveFrom;
+    const start = max([periodStart, effectiveFrom]);
     const covers =
       start > now &&
       start <= periodEnd &&

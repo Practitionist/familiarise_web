@@ -208,6 +208,7 @@ describe("changing the fee", () => {
       subtotalPaise: 12_000_000,
       taxPaise: 2_160_000,
       totalPaise: 14_160_000,
+      currency: "INR",
     });
 
     const res = await reprice({

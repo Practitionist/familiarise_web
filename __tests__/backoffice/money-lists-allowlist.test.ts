@@ -75,6 +75,7 @@ const paymentRow = {
   paymentIntent: "order_1",
   gatewayPaymentId: "pay_1",
   paymentGateway: "RAZORPAY",
+  paymentMethod: "UPI",
   paymentStatus: "SUCCEEDED",
   isMockPayment: false,
   createdAt: new Date("2026-11-01T04:00:00Z"),

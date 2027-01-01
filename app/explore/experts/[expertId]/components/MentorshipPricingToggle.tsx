@@ -33,6 +33,8 @@ import {
   dayRangeBounds,
 } from "@/lib/time/grid-zone";
 import { MentorshipTrialStep } from "./MentorshipTrialStep";
+import { usePlanFeasibility } from "@/hooks/use-plan-feasibility";
+import { planRoomWarning, planStartNotice } from "@/schemas/plan-feasibility";
 import { usePlanBuyBlocked } from "../hooks/usePlanBuyBlocked";
 import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
 import { REFUND_POLICY_COPY } from "@/lib/payments/operations/refund-policy-copy";
@@ -94,7 +96,10 @@ interface MentorshipPricingToggleProps {
     option: PricingOption,
     schedulingPeriod: { startDate: Date; endDate: Date },
   ) => void;
+  /** The viewer's zone, for trial times. */
   timezone: string;
+  /** The expert's scheduling zone: a plan's start and weeks are its calendar days. */
+  planZone: string;
   autoOpenTrial?: boolean;
 }
 
@@ -132,7 +137,10 @@ function FirstCycleSummary({
         {perCycle} session{perCycle === 1 ? "" : "s"} per cycle ·{" "}
         {option.totalSessions ?? "—"} in the plan
       </p>
-      <p>Times shown in {zoneDisplayLabel(new Date(), timezone)}</p>
+      <p>
+        Dates are in the expert&apos;s time zone,{" "}
+        {zoneDisplayLabel(new Date(), timezone)}
+      </p>
     </>
   );
 }
@@ -143,6 +151,8 @@ function MentorshipReviewStep({
   firstCycle,
   timezone,
   invalidMessage,
+  room,
+  laterStart,
   checkoutDisabled,
   onBack,
   onCheckout,
@@ -151,6 +161,10 @@ function MentorshipReviewStep({
   firstCycle: { start: Date; end: Date } | null;
   timezone: string;
   invalidMessage?: string;
+  /** Why the plan is not sold now, or what the expert's open hours can hold, when that is not the whole plan. */
+  room: string | null;
+  /** Says the start the plan gets instead, when the week picked has no free time. */
+  laterStart: string | null;
   checkoutDisabled: boolean;
   onBack: () => void;
   onCheckout: () => void;
@@ -177,6 +191,12 @@ function MentorshipReviewStep({
           )}
           <p>No booking fee. The total is shown before you pay.</p>
         </BookingSummary>
+        {(laterStart || room) && (
+          <output className="block space-y-1.5 rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
+            {laterStart && <p className="font-semibold">{laterStart}</p>}
+            {room && <p>{room}</p>}
+          </output>
+        )}
         <div className="rounded-r-xl border-l-4 border-page-deep bg-page-soft px-3.5 py-3 text-sm">
           <p className="font-bold">If you stop</p>
           <p>
@@ -219,6 +239,7 @@ export default function MentorshipPricingToggle({
   onSelectPlanId,
   handleMentorshipBooking,
   timezone,
+  planZone,
   expertDetails,
   autoOpenTrial,
 }: Readonly<MentorshipPricingToggleProps>) {
@@ -324,23 +345,51 @@ export default function MentorshipPricingToggle({
   }, [autoOpenTrial, trialOpen, autoTrialHandled, openTrialStep]);
 
   // #1766 — the buyer picks a START only; the window is the first cycle and
-  // the server derives it again in the expert's zone. Shown here in the
-  // viewer's zone so the summary reads in their own calendar.
-  // The picked calendar day starts at midnight in the viewer's zone.
+  // the server derives it again in the expert's zone. The picked day is a
+  // day of that zone, so the dates here are the ones checkout prints.
+  const pickedStart = useMemo(
+    () =>
+      schedulingStartDate
+        ? dayRangeBounds(schedulingStartDate, schedulingStartDate, planZone)
+            .start
+        : null,
+    [schedulingStartDate, planZone],
+  );
+
+  // The start and the room checkout will hold this buyer to, told before they go there.
+  const feasibility = usePlanFeasibility(
+    selectedOption?.id ?? "",
+    pickedStart?.toISOString() ?? null,
+    { enabled: step === "review" && Boolean(session?.user?.id) },
+  );
+  // A full first week moves the start, on the review step where it is read.
+  const nextStart =
+    step === "review" ? (feasibility?.nextStartsAt ?? null) : null;
   const firstCycle = useMemo(() => {
-    if (!schedulingStartDate || !selectedOption) return null;
+    if (!pickedStart || !selectedOption) return null;
     return firstCycleWindow(
       {
         sessionsPerWeek: selectedOption.sessionsPerWeek ?? 1,
         durationInMonths: selectedOption.durationInMonths ?? 1,
       },
-      dayRangeBounds(schedulingStartDate, schedulingStartDate, timezone).start,
-      timezone,
+      nextStart ? new Date(nextStart) : pickedStart,
+      planZone,
     );
-  }, [schedulingStartDate, selectedOption, timezone]);
+  }, [pickedStart, nextStart, selectedOption, planZone]);
+  const noFreeTime = feasibility?.noFreeTime ?? null;
+  const roomWarning =
+    feasibility && selectedOption && !noFreeTime
+      ? planRoomWarning(feasibility, {
+          totalSessions: selectedOption.totalSessions ?? feasibility.needed,
+          sessionMinutes: Math.round(
+            (selectedOption.sessionDurationInHours ?? 1) * 60,
+          ),
+          buyerPays: selectedOption.pricePaise > 0,
+        })
+      : null;
 
-  // Today in the viewer's zone; the past is never offered.
-  const today = calendarDayOf(new Date(), timezone);
+  // Today in the expert's zone; the past is never offered.
+  const today = calendarDayOf(new Date(), planZone);
   const todayKey = calendarDateKey(today);
   const validation = useMemo((): { valid: boolean; message?: string } => {
     if (!schedulingStartDate) {
@@ -610,13 +659,13 @@ export default function MentorshipPricingToggle({
                     <p className="text-lg font-bold">
                       {formatInViewerZone(
                         firstCycle.start,
-                        timezone,
+                        planZone,
                         "MMM dd, yyyy",
                       )}{" "}
                       →{" "}
                       {formatInViewerZone(
                         lastInstantBefore(firstCycle.end),
-                        timezone,
+                        planZone,
                         "MMM dd, yyyy",
                       )}
                     </p>
@@ -638,7 +687,8 @@ export default function MentorshipPricingToggle({
                 )}
 
                 <p className="text-sm text-zinc-400">
-                  Times shown in {zoneDisplayLabel(new Date(), timezone)}
+                  Dates are in the expert&apos;s time zone,{" "}
+                  {zoneDisplayLabel(new Date(), planZone)}
                 </p>
               </DialogBody>
 
@@ -668,9 +718,15 @@ export default function MentorshipPricingToggle({
             <MentorshipReviewStep
               option={selectedOption}
               firstCycle={firstCycle}
-              timezone={timezone}
+              timezone={planZone}
               invalidMessage={validation.message}
-              checkoutDisabled={!validation.valid || buyBlocked}
+              room={noFreeTime ?? roomWarning}
+              laterStart={
+                nextStart ? planStartNotice(nextStart, planZone) : null
+              }
+              checkoutDisabled={
+                !validation.valid || buyBlocked || noFreeTime !== null
+              }
               onBack={() => setStep("start")}
               onCheckout={handleContinueToCheckout}
             />

@@ -37,6 +37,7 @@ import {
 } from "../components/PlanCheckoutShell";
 import { BuyerBusyNotice } from "../components/BuyerBusyNotice";
 import { useBuyerClashes } from "../useBuyerClashes";
+import { useOwnSeatOrder } from "../useOwnSeatOrder";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
 import type { CheckoutApiError } from "../utils";
 import {
@@ -161,17 +162,34 @@ export function useClassCheckout(
   // The batch named by ?eventId= (never silently another one), else the first
   // joinable batch; its card carries the late-join price.
   const eventId = validatedSearchParams?.eventId;
-  const batch = useMemo(() => {
+  const picked = useMemo(() => {
     const plan = planData?.data;
     if (!plan) return null;
     const cards = deriveBatchCards(plan, plan.classes, new Date(), {
       timeZone: viewer.zone,
     });
-    const pick = eventId
-      ? cards.find((c) => c.classId === eventId)
-      : cards.find((c) => c.canEnrol);
-    return pick?.canEnrol ? pick : null;
+    return (
+      (eventId
+        ? cards.find((c) => c.classId === eventId)
+        : cards.find((c) => c.canEnrol)) ?? null
+    );
   }, [planData, eventId, viewer.zone]);
+  // The seat is sold exactly the session numbers the details and the price show.
+  const seatFields = useMemo(
+    () =>
+      picked?.enrolment.state === "open" && planDetails
+        ? {
+            appointmentType: "CLASS" as const,
+            planId: planDetails.id,
+            eventId: picked.classId,
+            classSessionsShown: picked.enrolment.soldOrdinals,
+          }
+        : null,
+    [picked, planDetails],
+  );
+  const ownSeat = useOwnSeatOrder(seatFields, !!seatFields && !!picked?.isFull);
+  const { held: seatIsOwn } = ownSeat;
+  const batch = picked?.canEnrol || seatIsOwn ? picked : null;
   const availableClassId = batch?.classId ?? null;
   const batchPricePaise =
     batch?.enrolment.state === "open"
@@ -182,6 +200,7 @@ export function useClassCheckout(
   useEffect(() => {
     if (!planData?.data?.classes) return;
     const checkStaleness = () => {
+      if (seatIsOwn) return;
       const hasAvailable = deriveBatchCards(
         planData.data,
         planData.data.classes,
@@ -201,7 +220,7 @@ export function useClassCheckout(
     checkStaleness();
     const intervalId = setInterval(checkStaleness, 60_000);
     return () => clearInterval(intervalId);
-  }, [planData, batch, viewer.zone]);
+  }, [planData, batch, seatIsOwn, viewer.zone]);
 
   // The batch the checkout books; a late joiner's first session is the next one.
   const nextClassSession = planDetails?.classes
@@ -224,19 +243,7 @@ export function useClassCheckout(
     }
   }, [validatedSearchParams, planData, availableClassId]);
 
-  // The seat is sold exactly the session numbers the details and the price show.
-  const checkoutPlanFields = useMemo(
-    () =>
-      batch?.enrolment.state === "open" && planDetails
-        ? {
-            appointmentType: "CLASS" as const,
-            planId: planDetails.id,
-            eventId: batch.classId,
-            classSessionsShown: batch.enrolment.soldOrdinals,
-          }
-        : null,
-    [batch, planDetails],
-  );
+  const checkoutPlanFields = batch ? seatFields : null;
 
   const { clashes, readAgain } = useBuyerClashes(checkoutPlanFields);
   const hasOtherBatch =
@@ -268,7 +275,7 @@ export function useClassCheckout(
 
   return {
     appointmentType: "CLASS",
-    isLoading: checkoutPlanQuery.isPending,
+    isLoading: checkoutPlanQuery.isPending || ownSeat.isLoading,
     error: staleError ?? loadErrorMessage(checkoutPlanQuery.error),
     missingMessage: complete
       ? null
@@ -407,6 +414,7 @@ export function useClassCheckout(
     ),
     checkoutPlanFields,
     soldOut: false,
+    beforePay: ownSeat.startPaying,
     onCheckoutRefusal,
     mockFlow: { kind: "unified", type: "CLASS" },
     preflight,

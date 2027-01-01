@@ -12,6 +12,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { leavingBlockers } from "@/lib/enterprise/funding-switch";
 import prisma from "@/lib/prisma";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const OFFERED = ["PERSONAL", "WALLET"] as const;
 
@@ -44,11 +45,15 @@ export async function GET(
   }
 
   const blockers = await leavingBlockers(prisma, account);
-  return NextResponse.json({
-    fundingSource: account.fundingSource,
-    options: OFFERED.filter((to) => to !== account.fundingSource).map((to) => ({
-      to,
-      blockers,
-    })),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      fundingSource: account.fundingSource,
+      options: OFFERED.filter((to) => to !== account.fundingSource).map(
+        (to) => ({
+          to,
+          blockers,
+        }),
+      ),
+    }),
+  );
 }

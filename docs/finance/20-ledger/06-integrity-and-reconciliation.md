@@ -89,6 +89,7 @@ flowchart TB
 | `UNAPPLIED_RECEIPTS_RESIDUE`           | a parked capture's balance ignores a settled refund (**full only**)                                                                              |
 | `ORG_INVOICE_GST_MISMATCH`             | invoice or wallet-overage GST differs from `GST_PAYABLE`                                                                                         |
 | `PROGRAM_ASSIGNMENT_ENGAGEMENTS_DRIFT` | engagements used differ from the usage log                                                                                                       |
+| `PROGRAM_PERIOD_RETURNED_TOO_MUCH`     | a booking gave a programme period back more than that period had counted for it                                                                  |
 | `CREDIT_POOL_CONSUMED_DRIFT`           | pool money consumed differs from the usage log                                                                                                   |
 | `OVERAGE_COUNT_DRIFT`                  | the overage counter differs from the sessions past the limit that still count                                                                    |
 | `OVERAGE_CHARGESTATUS_INTEGRITY`       | an overage's status lacks its payment, invoice line or time                                                                                      |

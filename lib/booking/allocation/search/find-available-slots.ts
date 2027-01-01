@@ -49,10 +49,7 @@ import {
   SlotShortageError,
   SearchTimeoutError,
 } from "@/utils/scheduling-engine/errors";
-import {
-  customSpansInStartOrder,
-  sortWeeklyByNextOccurrence,
-} from "@/lib/booking/allocation/search/recurrence";
+import { customSpansInStartOrder } from "@/lib/booking/allocation/search/recurrence";
 import {
   DAY_MS,
   ALLOCATOR_SEARCH_TIME_BUDGET_MS,
@@ -179,6 +176,8 @@ export async function findAvailableSlots(
   sharedBudget?: SearchBudget,
   // No candidate starts sooner than this from now (`leadMsFor`).
   leadTimeMs: number = MINIMUM_BOOKING_LEAD_TIME_MS,
+  // The clock the caller also checks the answer by.
+  occupancyClock: Date = new Date(),
 ): Promise<Date[]> {
   const walk: AllocationWalkContext = {
     eventType,
@@ -198,7 +197,6 @@ export async function findAvailableSlots(
   // keeps this query O(upcoming bookings) instead of O(entire expert
   // history) — the pool-starvation shape documented in
   // docs/performance/05-allocation-500-investigation.md.
-  const occupancyClock = new Date();
 
   // Get all existing booked slots for this expert
   // FIX Bug #15: Use centralized occupancy policy for consistent conflict detection
@@ -350,9 +348,9 @@ export async function findAvailableSlots(
     );
   }
 
-  // The earliest a placed session may start: occupancy is read from the real
-  // clock above, candidates start no sooner than the lead time after it.
-  const now = new Date(occupancyClock.getTime() + leadTimeMs);
+  // The earliest a placed session may start: later than the lead time after
+  // the clock, since a start exactly on it is too soon (`isTooSoonFor`).
+  const now = new Date(occupancyClock.getTime() + leadTimeMs + 1);
   const selectedSlots: Date[] = [];
   // Opened once the reads are done, so the ceiling bounds the SEARCH (the only
   // O(window) work in this request) and not the queries that feed it. A
@@ -360,14 +358,6 @@ export async function findAvailableSlots(
   // `allowPartial` keeps working exactly as it does for a full calendar.
   const searchBudget =
     sharedBudget ?? createSearchBudget(ALLOCATOR_SEARCH_TIME_BUDGET_MS);
-
-  // Sort weekly slots by next calendar occurrence (not raw clock time)
-  // so auto-allocation picks the chronologically earliest slot first.
-  // Without this, Tue 08:00 (480min) would sort before Mon 09:00 (540min).
-  const sortedWeekly =
-    expert.scheduleType === ScheduleType.WEEKLY
-      ? sortWeeklyByNextOccurrence(projectableWeekly, now)
-      : [];
 
   // #1065 — the preference's ceiling. Zero when nothing was asked for, which
   // makes every "is this candidate perfect?" test below true on the first
@@ -382,7 +372,7 @@ export async function findAvailableSlots(
       slotsPerCall,
       bookedSlots,
       now,
-      sortedWeekly,
+      projectableWeekly,
       expert.availabilityWindowsCustom,
       config.schedulingTimezone,
       preference,
@@ -469,8 +459,9 @@ export async function findAvailableSlots(
       : MAX_MENTORSHIP_SESSIONS_PER_DAY;
 
   // Availability over the whole period, projected once and filed by the UTC day
-  // each span starts on: weekly occurrences in `sortedWeekly` order, custom rows
-  // as one slice per scheduling-zone day in start order.
+  // each span starts on, in start order within a day: weekly occurrences whole,
+  // custom rows as one slice per scheduling-zone day. A span already open when
+  // the period starts is filed under the first day walked.
   const periodStart = new Date(
     Date.UTC(
       startDate.getUTCFullYear(),
@@ -479,23 +470,24 @@ export async function findAvailableSlots(
     ),
   );
   const rowSpansByUtcDay = new Map<number, RowSpan[]>();
-  const fileSpan = (dayMs: number, span: RowSpan) => {
+  const fileSpan = (span: RowSpan) => {
+    const dayMs = Math.max(
+      Math.floor(span.start.getTime() / DAY_MS) * DAY_MS,
+      periodStart.getTime(),
+    );
     const spans = rowSpansByUtcDay.get(dayMs) ?? [];
     spans.push(span);
     rowSpansByUtcDay.set(dayMs, spans);
   };
   if (expert.scheduleType === ScheduleType.WEEKLY) {
     const periodEnd = new Date(endDate.getTime() + DAY_MS);
-    for (const slot of sortedWeekly) {
+    for (const slot of projectableWeekly) {
       for (const occurrence of weeklyRowIntervalsInRange(
         slot,
         periodStart,
         periodEnd,
       )) {
-        fileSpan(Math.floor(occurrence.start.getTime() / DAY_MS) * DAY_MS, {
-          start: occurrence.start,
-          endMs: occurrence.end.getTime(),
-        });
+        fileSpan({ start: occurrence.start, endMs: occurrence.end.getTime() });
       }
     }
   } else {
@@ -507,8 +499,11 @@ export async function findAvailableSlots(
       config.schedulingTimezone,
       { startMs: startDate.getTime(), endMs: endDate.getTime() },
     )) {
-      fileSpan(Math.floor(span.start.getTime() / DAY_MS) * DAY_MS, span);
+      fileSpan(span);
     }
+  }
+  for (const spans of rowSpansByUtcDay.values()) {
+    spans.sort((a, b) => a.start.getTime() - b.start.getTime());
   }
 
   /**

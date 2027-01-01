@@ -1,6 +1,11 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { companySignInOf } from "@/lib/sso/company-sign-in";
+import {
+  addressCheckOf,
+  addressMovesOf,
+} from "@/lib/auth/company-address-record";
+import { moveRequestShown } from "@/lib/auth/company-address-wait";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, adminSessionAccessLimiter } from "@/lib/rate-limit";
 import { sessionRouteError } from "@/lib/auth/session-response";
@@ -86,6 +91,9 @@ export async function GET(_req: Request, { params }: RouteParams) {
       {
         sessions: rows.map((row) => toPublicSession(row)),
         companySignIn: await companySignInOf(userId),
+        addressMoves: await addressMovesOf(userId),
+        addressCheck: await addressCheckOf(userId),
+        addressMoveRequest: await moveRequestShown(userId),
       },
       { status: 200 },
     );

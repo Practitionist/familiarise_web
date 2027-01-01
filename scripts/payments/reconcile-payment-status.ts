@@ -29,7 +29,10 @@ import { PaymentStatus, PaymentGateway, Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
-import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import {
+  CaptureTimeUnknownError,
+  isCaptureDeferred,
+} from "@/lib/payments/webhooks/capture-time";
 import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
 import { captureToApply } from "@/lib/payments/webhooks/order-holding";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
@@ -95,6 +98,12 @@ const reconcilableIntentWhere = {
   ],
 } satisfies Prisma.PaymentWhereInput;
 
+/** What a row of any cohort carries into the run. */
+const COHORT_INCLUDE = {
+  user: { select: { email: true, name: true } },
+  appointment: { select: { id: true, appointmentType: true } },
+} satisfies Prisma.PaymentInclude;
+
 /** The stale-window cohort; shared with the ticker's idle probe. */
 function stalePendingPaymentWhere(
   minAge: Date,
@@ -109,6 +118,17 @@ function stalePendingPaymentWhere(
     },
     AND: [reconcilableIntentWhere, notManualRecoveryWhere],
   };
+}
+
+/**
+ * Last read before its hold ended: what its buyer paid since then is unread, so it queues as never read.
+ * One read after the hold's end takes it out, so a row that stays PENDING still rotates.
+ */
+function unreadSinceHoldEndedWhere(now: Date) {
+  return {
+    expiresAt: { lt: now },
+    lastReconciledAt: { lt: prisma.payment.fields.expiresAt },
+  } satisfies Prisma.PaymentWhereInput;
 }
 
 // EXPIRED by a deadline or a cancel, or FAILED by one attempt while another on the same order may have paid.
@@ -173,10 +193,7 @@ async function readClosedOrderCohort(now: Date, limit: number) {
     where: {
       AND: [{ id: { in: ids.map((r) => r.id) } }, closedOrderProbeWhere(now)],
     },
-    include: {
-      user: { select: { email: true, name: true } },
-      appointment: { select: { id: true, appointmentType: true } },
-    },
+    include: COHORT_INCLUDE,
   });
   const byId = new Map(rows.map((r) => [r.id, r]));
   return ids.flatMap((r) => byId.get(r.id) ?? []);
@@ -575,10 +592,7 @@ async function reconcilePaymentStatusUnlocked(
   // Find stale PENDING payments
   const stalePendingPayments = await prisma.payment.findMany({
     where: stalePendingPaymentWhere(minAge, maxAge),
-    include: {
-      user: { select: { email: true, name: true } },
-      appointment: { select: { id: true, appointmentType: true } },
-    },
+    include: COHORT_INCLUDE,
     orderBy: [LEAST_RECENTLY_RECONCILED, { id: "asc" }],
     take: limit,
   });
@@ -587,10 +601,7 @@ async function reconcilePaymentStatusUnlocked(
   // the window above never reaches. Only an unknown-id answer acts on them.
   const orphanCandidates = await prisma.payment.findMany({
     where: orphanPendingCandidateWhere(orphanCutoff),
-    include: {
-      user: { select: { email: true, name: true } },
-      appointment: { select: { id: true, appointmentType: true } },
-    },
+    include: COHORT_INCLUDE,
     orderBy: [LEAST_RECENTLY_RECONCILED, { id: "asc" }],
     take: limit,
   });
@@ -600,10 +611,25 @@ async function reconcilePaymentStatusUnlocked(
   const closedOrders = await readClosedOrderCohort(new Date(), limit);
   const closedOrderIds = new Set(closedOrders.map((p) => p.id));
 
+  // The buyer may have paid after the last read, so these go ahead of newer orders once.
+  const holdEndedSinceRead = await prisma.payment.findMany({
+    where: {
+      ...stalePendingPaymentWhere(minAge, maxAge),
+      ...unreadSinceHoldEndedWhere(new Date()),
+    },
+    include: COHORT_INCLUDE,
+    orderBy: { id: "asc" },
+    take: limit,
+  });
+  const holdEndedIds = new Set(holdEndedSinceRead.map((p) => p.id));
+
   const pendingCohort = [
-    ...stalePendingPayments,
+    ...holdEndedSinceRead.map((p) => ({ ...p, lastReconciledAt: null })),
+    ...stalePendingPayments.filter((p) => !holdEndedIds.has(p.id)),
     ...orphanCandidates.filter(
-      (p) => !stalePendingPayments.some((s) => s.id === p.id),
+      (p) =>
+        !holdEndedIds.has(p.id) &&
+        !stalePendingPayments.some((s) => s.id === p.id),
     ),
   ].sort(compareLeastRecentlyReconciled);
   // Pending work and closed orders share the limit half and half, so neither starves the other.
@@ -653,6 +679,8 @@ async function reconcilePaymentStatusUnlocked(
     totalProcessed++;
     // A closed order another door is confirming keeps its place for the next run.
     let keepPlace = false;
+    // A capture held only for its evidence wait queues as never read; the wait ends within 15 minutes, so it soon frees the head.
+    let dueNextRun = false;
     try {
       // #1861 P4b — every key is written each row ("none" when unknown), so a
       // captured error never carries a previous row's ids.
@@ -983,6 +1011,7 @@ async function reconcilePaymentStatusUnlocked(
                 `   Skipped: ${payment.id} is not decided yet (${err.message})`,
               );
               skippedCount++;
+              dueNextRun = err instanceof CaptureTimeUnknownError;
               continue;
             }
             const msg = err instanceof Error ? err.message : String(err);
@@ -1056,7 +1085,9 @@ async function reconcilePaymentStatusUnlocked(
     } finally {
       try {
         // Attempted timeouts rotate too; an unstarted candidate never reaches this block.
-        if (!keepPlace) {
+        if (dueNextRun) {
+          await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = NULL WHERE id = ${payment.id}`;
+        } else if (!keepPlace) {
           await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
         }
       } catch (error) {
