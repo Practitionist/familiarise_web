@@ -293,6 +293,7 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         id: "inv1",
         organizationId: "org1",
         status: "ISSUED",
+        invoiceNumber: "ACME-2026-0002",
         issuedAt: new Date("2026-05-01T00:00:00.000Z"),
         subtotalPaise: 1000,
         totalPaise: 1181,
