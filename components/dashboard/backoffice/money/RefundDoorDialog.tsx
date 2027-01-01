@@ -287,6 +287,7 @@ function MoneyDialog({
 }>) {
   const fieldId = useId();
   const ownView = usePaymentView();
+  const view = openedBy ?? ownView;
   const callDoor = useDoor(INVALIDATE);
   const [typedPayment, setTypedPayment] = useState("");
   let start: HowMuch | null = presetAmountRupees ? "amount" : null;
@@ -299,8 +300,8 @@ function MoneyDialog({
   const idempotencyKey = useKeyFor(inputs);
 
   const payment = useQuery({
-    queryKey: ["refund-door-payment", id],
-    queryFn: () => fetchPayment(id, openedBy ?? ownView),
+    queryKey: ["refund-door-payment", id, view.viewId],
+    queryFn: () => fetchPayment(id, view),
     enabled: isId(id),
     staleTime: 10_000,
     retry: false,

@@ -34,9 +34,11 @@ These do not count, because they are not one customer's history: the lists of re
 
 ## One row for each open
 
-Several of these screens read again by themselves: a payment with an open dispute every 15 seconds, a case every 30. Those reads must not fill the log. So each screen makes an id when it opens and sends it with every read (`usePaymentView`, header `x-view-id`). The database holds one row for each staff member, customer and id, and a repeated read changes nothing.
+Several of these screens read again by themselves: a payment with an open dispute every 15 seconds, a case every 30. Those reads must not fill the log. So each screen makes an id when it opens and sends it with every read (`usePaymentView`, header `x-view-id`). The database holds one row for each staff member, customer, id and day, and a repeated read changes nothing. The day is the server's own (UTC), so a screen left open overnight writes one more row, and an id sent again by hand can't hide a later day.
 
-The server never depends on the screen for this. A read without an id counts as an open of its own, so leaving it out writes more, not less. A page that shows its stored copy for a moment without asking the server is the same open.
+The server never depends on the screen for this. A read without an id counts as an open of its own, so leaving it out writes more, not less.
+
+**Every open reaches the server.** The app keeps answers in the browser for a few minutes, and a screen opened again from that copy would leave no row. So the view id is part of the query's key, the case page always reads when it opens, and a trace shown from the router's copy is read again.
 
 The case comes from the address: links from a case carry `?case=`, and the next page passes it on (`forCase`). It is what the staff member came from, not a proof that the case needed it.
 

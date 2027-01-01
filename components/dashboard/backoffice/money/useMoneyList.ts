@@ -13,6 +13,10 @@ import {
   type ListDateRange,
 } from "@/lib/backoffice/list-date-range";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 
 export const MONEY_PAGE_SIZE = 20;
 
@@ -40,7 +44,8 @@ export interface MoneyListOptions<S extends z.ZodTypeAny, Row> {
   /** Where Enter on a row goes. */
   rowHref: (row: Row) => string | undefined;
   enabled?: boolean;
-  headers?: HeadersInit;
+  /** A list whose opens are logged: each open reads for itself, never from what an earlier one left in the cache. */
+  view?: PaymentViewRequest;
 }
 
 /**
@@ -68,16 +73,18 @@ export function useMoneyList<
   const toPaging = options.toPaging ?? pageAndLimit;
   const enabled = options.enabled ?? true;
 
-  const { endpoint, schema, failure, headers } = options;
+  const { endpoint, schema, failure, view } = options;
   const query = useQuery({
-    queryKey: [options.queryKey, filterQuery, list.page],
+    queryKey: [options.queryKey, filterQuery, list.page, view?.viewId],
     queryFn: async () => {
       const params = new URLSearchParams(filterQuery);
       for (const [key, value] of Object.entries(toPaging(list.page))) {
         params.set(key, value);
       }
       return readListBody(
-        await fetch(`${endpoint}?${params}`, { headers }),
+        await fetch(`${endpoint}?${params}`, {
+          headers: view && paymentViewHeaders(view),
+        }),
         schema,
         failure,
       );

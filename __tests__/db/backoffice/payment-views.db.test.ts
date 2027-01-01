@@ -175,6 +175,15 @@ it("a refetch by the same open screen writes nothing; a second open does, and so
   await openPayment(paymentId, { [VIEW_ID_HEADER]: "not an id" });
   await settled();
   expect(await rowsOf(userId)).toHaveLength(4);
+  // The same id sent again on a later day is logged again.
+  const [first] = await rowsOf(userId);
+  await prisma.paymentViewLog.update({
+    where: { id: first.id },
+    data: { viewedAt: new Date(Date.now() - 86_400_000) },
+  });
+  for (let i = 0; i < 2; i++) await openPayment(paymentId, open);
+  await settled();
+  expect(await rowsOf(userId)).toHaveLength(5);
   // One screen that goes from one customer to the next opens each of them.
   const other = await customer();
   await openPayment(other.paymentId, open);
@@ -251,6 +260,9 @@ it("only an administrator reads it, by customer and by member of staff", async (
   );
   expect(await read({ customer: a.userId, actorUserId: asha })).toHaveLength(1);
   expect(await read({ customer: "nobody@example.test" })).toEqual([]);
+  expect(
+    await read({ customer: `${"a".repeat(64)}@${"b".repeat(255)}` }),
+  ).toEqual([]);
 });
 
 it("after an erasure the row stays for its year and names nobody", async () => {

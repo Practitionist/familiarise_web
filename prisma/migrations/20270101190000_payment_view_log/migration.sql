@@ -14,7 +14,8 @@ CREATE TABLE "PaymentViewLog" (
 
     CONSTRAINT "PaymentViewLog_pkey" PRIMARY KEY ("id")
 );
-CREATE UNIQUE INDEX "PaymentViewLog_actorUserId_customerUserId_viewId_key" ON "PaymentViewLog"("actorUserId", "customerUserId", "viewId");
+-- A screen that reads again writes one row. The day, on the server's clock, is part of the key, so an id sent again counts once more the next day.
+CREATE UNIQUE INDEX "payment_view_log_one_per_open_and_day" ON "PaymentViewLog"("actorUserId", "customerUserId", "viewId", (("viewedAt" AT TIME ZONE 'UTC')::date));
 CREATE INDEX "PaymentViewLog_customerUserId_viewedAt_idx" ON "PaymentViewLog"("customerUserId", "viewedAt");
 CREATE INDEX "PaymentViewLog_actorUserId_viewedAt_idx" ON "PaymentViewLog"("actorUserId", "viewedAt");
 CREATE INDEX "PaymentViewLog_viewedAt_idx" ON "PaymentViewLog"("viewedAt");

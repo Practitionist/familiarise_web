@@ -37,10 +37,7 @@ import {
   type RefundedMarker,
 } from "@/lib/backoffice/money-list-schemas";
 import { PAYMENT_WORDS } from "@/lib/backoffice/money-words";
-import {
-  forCase,
-  paymentViewHeaders,
-} from "@/lib/backoffice/payment-view-request";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import { SESSION_TYPE_LABEL } from "@/lib/labels/org-labels";
 import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
@@ -139,7 +136,7 @@ export function PaymentsList() {
     rowsOf: (page) => page.payments,
     totalOf: (page) => page.total,
     rowHref: paymentHref,
-    headers: paymentViewHeaders(view),
+    view,
   });
   const { list, day } = payments;
   const filtered = payments.filterParams.size > 0;

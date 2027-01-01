@@ -246,7 +246,8 @@ export function PaymentDetailPage({
     error,
     refetch,
   } = useQuery({
-    queryKey: ["admin-payment", paymentId],
+    // Each open reads for itself, so that it is logged.
+    queryKey: ["admin-payment", paymentId, view.viewId],
     queryFn: () => fetchPaymentDetails(paymentId, view),
     staleTime: 30 * 1000,
     // A live dispute moves on the gateway's clock while the operator decides
