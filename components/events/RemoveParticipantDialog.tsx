@@ -28,11 +28,13 @@ import {
   CONDUCT_REMOVAL_REASONS,
   CONDUCT_REMOVAL_REASON_LABELS,
   ConductRemovalReasonSchema,
+  ManagerRemovalReasonSchema,
   type ConductRemovalReasonInput,
 } from "@/schemas/conduct-removal";
 
 export type RemovalChoice =
-  { mode: "NO_FAULT" } | ({ mode: "CONDUCT" } & ConductRemovalReasonInput);
+  | { mode: "NO_FAULT"; reason?: string }
+  | ({ mode: "CONDUCT" } & ConductRemovalReasonInput);
 
 export interface RemoveParticipantDialogProps {
   open: boolean;
@@ -43,6 +45,11 @@ export interface RemoveParticipantDialogProps {
   allowNoFault: boolean;
   /** The seat was never paid for, so a no-fault removal refunds nothing. */
   freeSeat?: boolean;
+  /**
+   * Set when a manager of the host organisation removes them: a removal with a refund
+   * needs a reason too, and the dialog says where that refund goes.
+   */
+  manager?: { refundGoesTo: string | null };
   /** Throw to keep the dialog open; the message of a thrown Error is shown as-is. */
   onSubmit: (choice: RemovalChoice) => Promise<void>;
 }
@@ -63,6 +70,7 @@ export function RemoveParticipantDialog({
   eventTitle,
   allowNoFault,
   freeSeat = false,
+  manager,
   onSubmit,
 }: Readonly<RemoveParticipantDialogProps>) {
   const [mode, setMode] = useState<RemovalChoice["mode"]>(
@@ -72,6 +80,8 @@ export function RemoveParticipantDialog({
   const [note, setNote] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [managerReason, setManagerReason] = useState("");
+  const managerReasonId = useId();
   const noteId = useId();
   const errorId = useId();
 
@@ -79,7 +89,10 @@ export function RemoveParticipantDialog({
     reason,
     note: note || undefined,
   });
-  const canSubmit = mode === "NO_FAULT" || conduct.success;
+  const why = manager
+    ? ManagerRemovalReasonSchema.safeParse({ reason: managerReason })
+    : null;
+  const canSubmit = mode === "NO_FAULT" ? !why || why.success : conduct.success;
 
   const close = (next: boolean) => {
     // A request in flight cannot be abandoned by closing the dialog.
@@ -88,6 +101,7 @@ export function RemoveParticipantDialog({
       setMode(allowNoFault ? "NO_FAULT" : "CONDUCT");
       setReason("");
       setNote("");
+      setManagerReason("");
       setError(null);
     }
     onOpenChange(next);
@@ -96,7 +110,7 @@ export function RemoveParticipantDialog({
   const submit = async () => {
     const choice: RemovalChoice | null =
       mode === "NO_FAULT"
-        ? { mode: "NO_FAULT" }
+        ? { mode: "NO_FAULT", ...why?.data }
         : conduct.success
           ? { mode: "CONDUCT", ...conduct.data }
           : null;
@@ -215,20 +229,53 @@ export function RemoveParticipantDialog({
               </div>
               <p className="text-xs text-muted-foreground">
                 {attendeeName ?? "The attendee"} will see this reason and note,
-                and is blocked from this event&apos;s calls. Your earnings from
-                this seat are held while support reviews it; support decides
-                within 72 hours. If support overturns the removal, whatever is
-                still unrefunded on their seat goes back to them. If support
-                doesn&apos;t decide in time, they are refunded the sessions that
-                had not been delivered when you removed them.
+                and is blocked from this event&apos;s calls.{" "}
+                {manager ? "The" : "Your"} earnings from this seat are held
+                while support reviews it; support decides within 72 hours. If
+                support overturns the removal, whatever is still unrefunded on
+                their seat goes back to them. If support doesn&apos;t decide in
+                time, they are refunded the sessions that had not been delivered
+                when you removed them.
               </p>
             </div>
+          )}
+
+          {mode === "NO_FAULT" && manager && (
+            <div className="space-y-1.5">
+              <Label htmlFor={managerReasonId}>Reason</Label>
+              <Textarea
+                id={managerReasonId}
+                value={managerReason}
+                onChange={(e) => setManagerReason(e.target.value)}
+                maxLength={CONDUCT_REMOVAL_NOTE_MAX}
+                rows={2}
+                disabled={pending}
+                required
+                aria-describedby={`${managerReasonId}-hint`}
+                placeholder="For example: signed up by mistake"
+              />
+              <p
+                id={`${managerReasonId}-hint`}
+                className="text-xs text-muted-foreground"
+              >
+                Kept in your organisation&apos;s activity log.{" "}
+                {attendeeName ?? "The learner"} doesn&apos;t see it.
+              </p>
+            </div>
+          )}
+
+          {mode === "NO_FAULT" && manager?.refundGoesTo && (
+            <p className="text-sm">
+              Any refund goes to {manager.refundGoesTo}.
+            </p>
           )}
 
           {mode === "NO_FAULT" && (
             <p className="text-xs text-muted-foreground">
               {freeSeat
-                ? "Their seat was free, so there is nothing to refund."
+                ? manager
+                  ? "There is nothing to refund on this seat."
+                  : "Their seat was free, so there is nothing to refund."
                 : "Every session they have not had is refunded in full at any notice, a session under way included; a seat with nothing delivered yet is refunded in full. Our support team works out the refund instead when an earlier refund on this seat does not record what it paid for, or when the seat was paid with credits and some sessions have been delivered."}
             </p>
           )}

@@ -68,6 +68,7 @@ const toOrg = (over: object = {}) => ({
   igstPaise: 90_000,
   totalPaise: 590_000,
   outstandingPaise: 240_000,
+  settledByCreditNote: false,
   creditTaken: [],
   creditSent: [],
   currency: "INR",

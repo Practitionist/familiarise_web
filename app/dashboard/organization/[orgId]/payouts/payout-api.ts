@@ -58,7 +58,9 @@ const onePayout = z.object({
     approvedBy: z.string().nullable(),
     bank: z.object({ name: z.string(), last4: z.string() }).nullable(),
     accountChanged: z.boolean(),
-    failedBecause: z.enum(["account-changed", "account", "other"]).nullable(),
+    failedBecause: z
+      .enum(["account-changed", "account", "practice", "other"])
+      .nullable(),
     approval: z
       .discriminatedUnion("how", [
         z.object({ how: z.literal("press") }),
@@ -108,6 +110,7 @@ const earningsPage = z.object({
       createdAt: z.string(),
       title: z.string().nullable(),
       expertName: z.string().nullable(),
+      practice: z.boolean().default(false),
     }),
   ),
   pagination: z.object({ total: z.number(), limit: z.number() }),

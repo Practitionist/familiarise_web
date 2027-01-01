@@ -15,7 +15,7 @@ import {
   invoiceIssuedKey,
   postInvoiceVoidedJournal,
 } from "./org-invoice-journal";
-import { readCreditUses } from "./invoice-balance";
+import { readCreditedSettlements, readCreditUses } from "./invoice-balance";
 import { releaseInvoiceCredit } from "./invoice-credit";
 import {
   lockPayableInvoice,
@@ -91,9 +91,14 @@ export async function voidOrgInvoice(
     );
   }
   if (invoice.status === "PAID" || invoice.status === "REFUNDED") {
+    const settled = (await readCreditedSettlements(tx, [invoiceId])).get(
+      invoiceId,
+    );
     throw new OpsRefusal(
       "INVOICE_PAID_USE_REFUND",
-      "A paid invoice cannot be voided; refund it instead.",
+      settled?.byCreditNote
+        ? "This invoice is settled by credit note, so nothing is left to cancel."
+        : "A paid invoice cannot be voided; refund it instead.",
     );
   }
   if (invoice.status !== "ISSUED" && invoice.status !== "OVERDUE") {

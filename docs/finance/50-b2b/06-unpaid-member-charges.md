@@ -123,6 +123,28 @@ A learner who cancels late gets a share of the price back. The member's own char
 - Goodwill never touches a charge.
 - The member gets a bell when an unpaid charge falls, and also when a refund in full cancels it. A paid one is told by its own refund.
 
+## A booking its member pays whole
+
+**Decided** 30 December 2026 by the owner. **Enforced by** `refundPaidByMember` (`lib/payments/operations/member-paid-refund.ts`).
+
+A sponsor that pays by invoice or from its wallet has no session left in its limit. The booking then costs it ₹0.00, and the member is charged all of it: ₹1,319.24 for a ₹1,000.00 session (₹1,180.00 with GST, a 10% surcharge and its GST). A consultation, a webinar seat or a class seat can be one; a mentorship never is, as its sponsor always pays the GST.
+
+Every door still sizes its refund, on the price of ₹1,180.00 (`atSessionPrice`), and marks it owed on the booking's own payment in its own commit. One settlement gives that share back to everyone, in one transaction:
+
+| What ended it                                                               | Member, paid              | Member, not paid         | Expert's ₹800.00 | Use of the limit |
+| --------------------------------------------------------------------------- | ------------------------- | ------------------------ | ---------------- | ---------------- |
+| Our team, the expert or an organiser; an absence; an outage; an early leave | ₹1,319.24 back            | Cancelled, and told      | Comes back       | Comes back       |
+| The learner, 10 hours before a consultation                                 | ₹659.62 back              | ₹659.62 left, and told   | ₹400.00 stays    | Stays used       |
+| The learner, 1 hour before                                                  | Nothing                   | Still owes ₹1,319.24     | Stays            | Stays used       |
+| One of a class's four sessions is lost, none in its place                   | A quarter of what it paid | A quarter less, and told | A quarter back   | One comes back   |
+
+- The booking's refund row is ₹0.00 and records the part of the price (`memberPaid`), so the next refund starts from what is left. The money goes back on the member's own payment.
+- A booking whose payment is above ₹0.00 never takes this way: the settlement reads the amount again under the row's lock. If the member's charge lapsed first, the price is back on the booking, and its ordinary refund returns it to the sponsor.
+- A person refunds an amount of what the member paid; the same share of the price follows ([limits](../70-operations/08-staff-refund-limits.md#a-members-own-payment-for-a-session-past-the-limit)). Refunding the member's own payment by itself moves only their money: the session still counts, and the expert keeps their pay.
+- **Everyone is told the member's money**, never the ₹0.00 or the ₹1,180.00 (`answeredRefund`, `inPayersMoney`). One who has not paid gets no refund notice: "You no longer need to pay your extra charge of ₹1,319.24.", or what is cancelled and what is left.
+- **An admin's refund of a whole event sends no more than was cleared.** If the member pays in between, their seat waits for a person (`cleared-member-cash.ts`). Any other cancel returns the ₹1,319.24 by itself.
+- The daily check names a cancelled one whose charge still stands ([`MEMBER_CHARGE_AFTER_CANCEL`](../70-operations/06-ledger-drift-runbook.md)).
+
 ## A session never held when its mentorship closes
 
 **Decided** 30 December 2026 by the owner. **Enforced by** `returnMemberCharge` (`lib/payments/billing/member-charge-return.ts`), called by `settleGivenBackSessions` where [the organisation's own charge is credited](07-credit-on-a-paid-invoice.md#who-has-paid-what-once-a-mentorship-closes).
@@ -148,7 +170,7 @@ By licence it pays ₹0.00 whatever the member did. A session cancelled late ret
 - **What keeps the charge** is what keeps the organisation's: the session was held, waits for its verdict, or was cancelled by the learner too late for a full refund. A later ruling of our outage or of the expert's absence returns it, even when the organisation itself is owed nothing more.
 - **One charge for two sessions, one of them held.** Only the other's part goes: ₹3,354.00 of ₹6,708.00, with its surcharge and GST. The paid charge stays `CHARGED`, a `REVERSED` event of its own records the part (`batchKey` `removed:<eventId>:…`), and a later full refund returns only the rest. An unpaid payment falls to ₹3,354.00.
 - **An open Razorpay order asks the old amount**, so it is replaced as [a re-minted order](../10-money-in/06-holds-retries-and-deadlines.md) is: money that still arrives on it goes back in full, and the member pays ₹3,354.00 on a new order. The same holds for a charge cancelled whole.
-- **Only once.** What we refunded on the member's payment by hand comes off what is owed. If another refund is already owed on it, the difference is named for a person.
+- **Only once.** What we refunded on the member's payment by hand comes off what is owed. Two sessions given back before the first refund went out are one refund of both. If a refund of another kind is already owed on it, the difference is named for a person.
 - **On an issued invoice of its own** a note without GST credits the base, as when the member pays late. The booking's line already carried the GST of the full price.
 - The expert's pay the charge held is released, less the pay of the session never held. Where the bank already had it and a later ruling returns the charge, the expert keeps it for a session our outage took and owes it back for one they missed.
 
@@ -181,6 +203,7 @@ The organisation bears the ₹200.00 that was not refunded. The simple rule was 
 | The member's payment, on time or late       | `lib/payments/webhooks/overage-handlers.ts`, `app/api/overage/[overageEventId]/order/route.ts`  |
 | A late payment whose webhook was lost       | `scripts/payments/reconcile-payment-status.ts` (`settleClosedSidePayment`)                      |
 | The two jobs                                | `scripts/cleanup/sweep-abandoned-overage-charges.ts`, `jobs/billing/timeout-member-overages.ts` |
+| A booking its member pays whole             | `lib/payments/billing/paid-by-member.ts`, `lib/payments/operations/member-paid-refund.ts`       |
 | A session never held                        | `lib/payments/billing/member-charge-return.ts`, `lib/payments/billing/removed-sessions.ts`      |
 | Refunds and credit notes                    | `lib/payments/operations/refund.ts`                                                             |
 | Voiding an invoice to bill again            | `lib/payments/billing/invoice-bookings-release.ts`                                              |

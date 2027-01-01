@@ -16,7 +16,11 @@
 import * as Sentry from "@sentry/nextjs";
 import prisma, { type Tx } from "@/lib/prisma";
 import type { Prisma, SystemEventSeverity } from "@prisma/client";
-import { emitTelemetryLog } from "@/lib/observability/betterstack-telemetry";
+import { afterCommit } from "@/lib/db/after-commit";
+import {
+  emitTelemetryLog,
+  type TelemetryLog,
+} from "@/lib/observability/betterstack-telemetry";
 import { entityIdOf } from "@/lib/observability/entity-id";
 import { currentRun } from "@/lib/cron/run-context";
 import {
@@ -155,12 +159,18 @@ export async function recordSystemEvent(
   }
 
   // Not awaited: this runs on the webhook critical path, and the row above is the truth.
-  emitEventTelemetry(params);
+  emitEventTelemetry(params, params.db);
 }
 
-/** The telemetry line of a recorded event: fixed fields only; the context stays in Postgres and only its entity id leaves. */
-function emitEventTelemetry(params: RecordSystemEventParams): void {
-  void emitTelemetryLog({
+/**
+ * The telemetry line of a recorded event: fixed fields only; the context stays in Postgres and only its entity id
+ * leaves. A row written through a transaction client sends its line once that transaction commits.
+ */
+function emitEventTelemetry(
+  params: RecordSystemEventParams,
+  db?: Tx | typeof prisma,
+): void {
+  const line: TelemetryLog = {
     level: severityToTelemetryLevel(params.severity ?? "INFO"),
     message: params.message,
     category: params.category,
@@ -170,7 +180,8 @@ function emitEventTelemetry(params: RecordSystemEventParams): void {
     ...(params.correlationId ? { correlation_id: params.correlationId } : {}),
     ...jobRunField(),
     ...entityField(params.context),
-  });
+  };
+  afterCommit(db, () => void emitTelemetryLog(line));
 }
 
 /** One event for {@link insertSystemEventsTx}. */
@@ -214,14 +225,14 @@ export function emitSystemEventsTelemetry(
 
 /**
  * {@link recordSystemEvent} for several events on the caller's transaction, in
- * one insert, each with its telemetry line; a failed insert is rethrown.
+ * one insert, each with its telemetry line once it commits; a failed insert is rethrown.
  */
 export async function recordSystemEventsTx(
   tx: Tx,
   events: readonly SystemEventTxRow[],
 ): Promise<void> {
   await insertSystemEventsTx(tx, events);
-  emitSystemEventsTelemetry(events);
+  for (const e of events) emitEventTelemetry(e, tx);
 }
 
 /**
@@ -265,21 +276,24 @@ export async function recordSystemError(params: {
 
   if (params.skipSentry) return;
 
-  // Escalate to Sentry so engineers see it without querying the DB.
-  // Best-effort: never throw. Callers of recordSystemError already swallow
-  // exceptions, so a failing captureException must not change that contract.
+  // Escalate to Sentry so engineers see it without querying the DB; a row written
+  // in a transaction waits for its commit. Best-effort: never throw. Callers of
+  // recordSystemError already swallow exceptions, so a failing captureException
+  // must not change that contract.
   const errorObj =
     params.err instanceof Error ? params.err : new Error(errorMessage);
-  Sentry.captureException(errorObj, {
-    tags: { subsystem: "system-events", category: params.category },
-    contexts: {
-      systemEvent: {
-        organizationId: params.organizationId ?? null,
-        category: params.category,
-        summary: params.summary,
-        correlationId: params.correlationId ?? null,
+  afterCommit(params.db, () => {
+    Sentry.captureException(errorObj, {
+      tags: { subsystem: "system-events", category: params.category },
+      contexts: {
+        systemEvent: {
+          organizationId: params.organizationId ?? null,
+          category: params.category,
+          summary: params.summary,
+          correlationId: params.correlationId ?? null,
+        },
       },
-    },
+    });
   });
 }
 

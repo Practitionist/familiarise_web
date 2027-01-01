@@ -11,6 +11,7 @@ import {
   reportSentryMessage,
 } from "@/lib/observability/report";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { goLiveProblem } from "@/lib/payments/go-live";
 import { PaymentError } from "@/lib/payments/core/types";
 import crypto from "crypto";
 import { z } from "zod";
@@ -1049,6 +1050,9 @@ export function missingLivePayoutSettings(): string[] {
       missing.push(`RAZORPAYX_WEBHOOK_SECRET (same as ${name})`);
     }
   }
+  // Live payouts must know which money is practice money before one leaves.
+  const goLive = goLiveProblem();
+  if (goLive) missing.push(goLive);
   return missing;
 }
 

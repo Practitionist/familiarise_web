@@ -67,7 +67,7 @@ The rule prescribes no method, form or signatory, so the method in section 3 is 
 | 10  | Nagging                | Pass                        | No app, push or cookie prompts. The announcement bar remembers its dismissal. The chat digest is at most one per person in 30 minutes, and a seat-opened notice at most one per waitlist row in 12 hours (F-18).                                                                                                            |
 | 11  | Trick question         | Pass                        | Plain wording, no double negatives and no reversed boxes.                                                                                                                                                                                                                                                                   |
 | 12  | SaaS billing           | Not applicable to consumers | Nothing recurs and trials never turn into a charge (`lib/trials/conversion.ts`). Organisation contracts renew between businesses and are outside this audit.                                                                                                                                                                |
-| 13  | Rogue malware          | Pass; F-07, F-08 (P2)       | No third-party advertising scripts and no scare messages. Uploaded files are checked by type, signature, script, macro and archive (`lib/digital-products/verify-asset.ts`, `zip-inspect.ts`).                                                                                                                              |
+| 13  | Rogue malware          | Pass; F-08 (P2)             | No third-party advertising scripts and no scare messages. Uploaded files are checked by type, signature, script, macro and archive (`lib/digital-products/verify-asset.ts`, `zip-inspect.ts`).                                                                                                                              |
 
 ### 5.2 Extra checks
 
@@ -93,7 +93,7 @@ P0 blocks signing. P1 is a misstatement a buyer can see. P2 is a gap or a harden
 | F-04 | 9                | P1  | "Featured", "Pick" and "Trending" suggested an editor's or a paid choice. The labels now name the order.                                                                     | Fixed                                |
 | F-05 | 1                | P1  | Promotional templates used closing-soon wording and invented numbers. Removed, and one leftover subject line on 30 December. `emails/promotional/README.md` holds the rules. | Fixed                                |
 | F-06 | 1                | P2  | The failed-payment page now says how long the booking is held and when it was released.                                                                                      | Fixed                                |
-| F-07 | 13               | P2  | Office macros and embedded programs are refused by their standard part names. Deeper inspection is #2692.                                                                    | Partly fixed                         |
+| F-07 | 13               | P2  | Office macros and embedded programs are refused by part name and by the types the document declares for its parts.                                                           | Fixed                                |
 | F-08 | 13               | P2  | No antivirus scan. The checks in row 13 stand in for it.                                                                                                                     | Accepted; a vendor and cost decision |
 | F-09 | 5                | P2  | No "plan ends soon" notice. Nothing renews or charges by itself, so nobody is trapped.                                                                                       | Accepted                             |
 | F-10 | 8                | P2  | Checkout lists the price before GST, then GST, then the total. The total equals the price shown before.                                                                      | Accepted                             |
@@ -120,11 +120,11 @@ P0 blocks signing. P1 is a misstatement a buyer can see. P2 is a gap or a harden
 
 ## 7. Outcome
 
-Of 30 findings, 19 are fixed, F-11 and F-18 are closed, and five are accepted or partly fixed P2 items with a reason (F-07 to F-10 and F-20). F-16 and F-22 are questions for counsel. F-13 needs the owner, and so does the signature on F-15. No open finding leaves one of the 13 patterns in a buyer flow.
+Of 30 findings, 20 are fixed, F-11 and F-18 are closed, and four are accepted P2 items with a reason (F-08 to F-10 and F-20). F-16 and F-22 are questions for counsel. F-13 needs the owner, and so does the signature on F-15. No open finding leaves one of the 13 patterns in a buyer flow.
 
 Proposed `outcomeSummary`, for the signatory to accept or change after section 8 is complete:
 
-> We found and fixed every practice we identified that could mislead a buyer. No dark pattern is known to remain. Two improvements stay open: a deeper check of uploaded Office files, and a reminder before a mentorship ends.
+> We found and fixed every practice we identified that could mislead a buyer. No dark pattern is known to remain. One improvement stays open: a reminder before a mentorship ends.
 
 ## 8. Browser walk
 

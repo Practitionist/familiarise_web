@@ -5,7 +5,7 @@ import {
   singleUseTokensOf,
   storedVerificationIdentifier,
   verificationsOf,
-} from "@/lib/auth/account-lifecycle";
+} from "@/lib/auth/verification-rows";
 import type { EmailChangeRefusal } from "@/lib/auth/email-change-contract";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";

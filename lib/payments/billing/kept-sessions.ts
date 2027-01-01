@@ -204,6 +204,7 @@ async function classSessionsKept(
   tx: Pick<Tx, "appointmentParticipant" | "bookingStatusHistory">,
   { payment }: MeteredBooking,
   refundedPaise: number,
+  pricePaise: number,
 ): Promise<Kept> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: { paymentId: payment.id, role: "LEARNER" },
@@ -220,7 +221,7 @@ async function classSessionsKept(
   const kept = numbers((s) => heldOrUndecided(s, at));
   const notHad = seat.sessionsSold.length - kept.size;
   const allReturned =
-    Math.floor((payment.amountPaise * notHad) / seat.sessionsSold.length) <=
+    Math.floor((pricePaise * notHad) / seat.sessionsSold.length) <=
     refundedPaise + seat.sessionsSold.length;
   if (!leftAt || allReturned) return { uses: kept.size, paidFor: kept.size };
   const shareBps = (s: Session) =>
@@ -246,11 +247,12 @@ async function classSessionsKept(
   };
 }
 
-/** What a refund of part of a booking's price may not give back of the limit. `refundedPaise` is all of it so far. */
+/** What a refund of part of a booking's price may not give back of the limit. `refundedPaise` is all of it so far, and `pricePaise` the price where the booking's own payment is not it. */
 export async function usesKept(
   tx: Tx,
   paymentId: string,
   refundedPaise: number,
+  pricePaise?: number,
 ): Promise<Kept> {
   const booking = await readMeteredBooking(tx, { id: paymentId });
   const appointment = booking?.payment.appointment;
@@ -258,7 +260,14 @@ export async function usesKept(
   if (appointment.mentorship) {
     return (await givenBackAtClose(tx, booking)).kept;
   }
-  if (appointment.classId) return classSessionsKept(tx, booking, refundedPaise);
+  if (appointment.classId) {
+    return classSessionsKept(
+      tx,
+      booking,
+      refundedPaise,
+      pricePaise ?? booking.payment.amountPaise,
+    );
+  }
   const now = new Date();
   const held = appointment.occurrences.some((s) => heldOrUndecided(s, now));
   return {

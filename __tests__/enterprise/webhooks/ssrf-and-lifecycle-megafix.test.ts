@@ -390,6 +390,8 @@ describe("Outbound webhook worker security, backoff, Sentry & OrgAuditLog", () =
           organizationId: "org-1",
           role: "EXPERT",
           status: "ACTIVE",
+          // The write that ends the sign-ins under way reads this.
+          email: "erased@example.test",
         },
       ]),
       orgMembership: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },

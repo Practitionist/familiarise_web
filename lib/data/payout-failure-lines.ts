@@ -4,7 +4,11 @@
  * earnings it released that still wait in the balance.
  */
 import type { PrismaLike } from "@/lib/prisma";
-import { payoutFailureLine } from "@/lib/dashboard/payout-failure-words";
+import {
+  failedForPracticeMoney,
+  payoutFailureLine,
+  PRACTICE_PAYOUT_WORDS,
+} from "@/lib/dashboard/payout-failure-words";
 import { payoutAccountHold } from "@/lib/payments/payouts/payout-requirements";
 
 /** A payout row read with `PAYOUT_FAILURE_FACTS_SELECT` (payout-service.ts) beside its id, status, amount and processedAt. */
@@ -13,6 +17,7 @@ export interface PayoutFailureFactsRow {
   status: string;
   amountPaise: number;
   processedAt: Date | null;
+  failureReason: string | null;
   failureClass: "BAD_ACCOUNT" | "TRANSIENT" | "OTHER" | null;
   failureCode: string | null;
   attempt: number;
@@ -25,7 +30,7 @@ export interface PayoutFailureFactsRow {
   } | null;
 }
 
-/** Each classified failed or returned payout's line, by payout id; `payoutsPaused` is the stop switch or the expert's pause. */
+/** Each classified failed or returned payout's line, and one that held practice money, by payout id; `payoutsPaused` is the stop switch or the expert's pause. */
 export async function payoutFailureLines(
   db: PrismaLike,
   expertProfileId: string,
@@ -33,6 +38,11 @@ export async function payoutFailureLines(
   payoutsPaused: boolean,
 ): Promise<Map<string, string>> {
   const lines = new Map<string, string>();
+  for (const r of rows) {
+    if (r.status === "FAILED" && failedForPracticeMoney(r.failureReason)) {
+      lines.set(r.id, PRACTICE_PAYOUT_WORDS);
+    }
+  }
   const classified = rows.filter(
     (r) =>
       (r.status === "FAILED" || r.status === "REVERSED") &&

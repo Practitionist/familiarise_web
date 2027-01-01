@@ -175,6 +175,11 @@ import {
   readGatewayPayoutFacts,
 } from "./payout-gateway-lookup";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import {
+  goLiveProblem,
+  payablePaymentWhere,
+  practicePaymentWhere,
+} from "@/lib/payments/go-live";
 import { recordGatewayPayoutStatus } from "./gateway-payout-status";
 import { isId } from "@/schemas/common/id";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
@@ -185,6 +190,8 @@ import {
   type GatewayFailure,
 } from "./payout-failure-class";
 import {
+  failedForPracticeMoney,
+  PRACTICE_PAYOUT_WORDS,
   payoutFailureFirstSentence,
   payoutFailureMessage,
   type PayoutFailureNoticeKind,
@@ -192,12 +199,13 @@ import {
 import { lockExpertPayoutDefault } from "./payout-account-change";
 import { validationFields } from "./payout-account-name-check";
 
-/** Earnings a batch may claim: READY, unbatched, and nothing owed back on the payment. */
-const BATCHABLE_EARNINGS = {
-  status: EarningStatus.READY,
-  payoutId: null,
-  payment: NO_MONEY_OWED_PAYMENT,
-} satisfies Prisma.ExpertEarningsWhereInput;
+/** Earnings a batch may claim: READY, unbatched, nothing owed back on the payment, and no practice money. */
+const batchableEarnings = () =>
+  ({
+    status: EarningStatus.READY,
+    payoutId: null,
+    payment: { ...NO_MONEY_OWED_PAYMENT, AND: [payablePaymentWhere()] },
+  }) satisfies Prisma.ExpertEarningsWhereInput;
 
 export interface PayoutSummary {
   id: string;
@@ -279,7 +287,7 @@ export async function checkPayoutEligibility(
   expertProfileId: string,
 ): Promise<ExpertPayoutEligibility> {
   const readyEarningsAgg = await prisma.expertEarnings.aggregate({
-    where: { expertProfileId, ...BATCHABLE_EARNINGS },
+    where: { expertProfileId, ...batchableEarnings() },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
 
@@ -433,7 +441,7 @@ async function runPayoutBatch(
     const eligibleExperts = await prisma.expertEarnings.groupBy({
       by: ["expertProfileId"],
       where: {
-        ...BATCHABLE_EARNINGS,
+        ...batchableEarnings(),
         ...(expertProfileIds?.length
           ? { expertProfileId: { in: expertProfileIds } }
           : {}),
@@ -585,7 +593,7 @@ async function payoutEarningsSelection(
   leftPaise: number;
 } | null> {
   const readyEarnings = await db.expertEarnings.findMany({
-    where: { expertProfileId, ...BATCHABLE_EARNINGS },
+    where: { expertProfileId, ...batchableEarnings() },
     select: {
       id: true,
       paymentId: true,
@@ -772,7 +780,7 @@ async function mintExpertPayout(draft: ExpertPayoutDraft): Promise<{
         const linkResult = await tx.expertEarnings.updateMany({
           where: {
             id: { in: picked.chosen.map((e) => e.id) },
-            ...BATCHABLE_EARNINGS,
+            ...batchableEarnings(),
           },
           data: {
             payoutId: payout.id,
@@ -879,7 +887,7 @@ async function retryableEarnings(
     where: {
       releasedFromPayoutId: { not: null },
       ...where,
-      ...BATCHABLE_EARNINGS,
+      ...batchableEarnings(),
     },
     select: {
       id: true,
@@ -1107,7 +1115,7 @@ async function mintTransientRetryTx(
     earningIds,
   });
   const linked = await tx.expertEarnings.updateMany({
-    where: { id: { in: earningIds }, ...BATCHABLE_EARNINGS },
+    where: { id: { in: earningIds }, ...batchableEarnings() },
     data: { payoutId: successor.id, status: EarningStatus.BATCHED },
   });
   if (linked.count !== earningIds.length) {
@@ -1481,6 +1489,19 @@ export const APPROVED_PAYOUT_WHERE = {
   retryCount: { lt: PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS },
 } satisfies Prisma.ExpertPayoutWhereInput;
 
+/** Which of these payouts hold practice money, so their send gate fails them. */
+async function practicePayoutIds(
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const practice = practicePaymentWhere();
+  if (!practice || ids.length === 0) return new Set();
+  const rows = await prisma.expertPayout.findMany({
+    where: { id: { in: [...ids] }, earnings: { some: { payment: practice } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function processApprovedPayouts(
   opts: {
     budgetMs?: number;
@@ -1539,9 +1560,21 @@ export async function processApprovedPayouts(
     // A paused expert's payouts are skipped up front: no start, no cap headroom, no balance share.
     const results: PayoutResult[] = [];
     const disbursable: typeof approvedPayouts = [];
+    // Nor does one that holds practice money: its gate fails it, whatever the balance, so it runs first.
+    const practice = await practicePayoutIds(approvedPayouts.map((p) => p.id));
+    const failedPractice: PayoutResult[] = [];
     for (const payout of approvedPayouts) {
       if (payout.expertProfile.payoutsPausedAt) {
         results.push({ payoutId: payout.id, success: false, skipped: true });
+      } else if (practice.has(payout.id)) {
+        const outOfTime =
+          opts.budgetMs !== undefined &&
+          Date.now() - startedAt >= opts.budgetMs;
+        if (!opts.signal?.aborted && !outOfTime) {
+          failedPractice.push(
+            await processSinglePayout(payout, failures, opts.signal),
+          );
+        }
       } else {
         disbursable.push(payout);
       }
@@ -1571,7 +1604,7 @@ export async function processApprovedPayouts(
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
-      return [];
+      return failedPractice;
     }
 
     // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
@@ -1652,7 +1685,7 @@ export async function processApprovedPayouts(
       );
     }
 
-    return results;
+    return [...failedPractice, ...results];
   } finally {
     failures.flush();
     await releaseLock(PAYOUT_PROCESS_LOCK_KEY, lockToken);
@@ -1778,7 +1811,7 @@ export async function createInstantPayout(
   now: Date = new Date(),
   opts?: { createdBy?: string },
 ): Promise<InstantPayoutOutcome> {
-  if (!ENABLE_LIVE_PAYOUTS) {
+  if (!ENABLE_LIVE_PAYOUTS || goLiveProblem() !== null) {
     throw new InstantPayoutError(
       "PAYOUTS_DISABLED",
       "Payouts are not switched on yet.",
@@ -1892,6 +1925,10 @@ export async function processPayoutById(
       include: APPROVED_PAYOUT_INCLUDE,
     });
     if (!payout) return null;
+    // Its gate fails it and sends nothing, so no balance is asked for.
+    if ((await practicePayoutIds([payoutId])).has(payoutId)) {
+      return await processSinglePayout(payout, failures);
+    }
     const preflight = await assertPayoutBalance(payout.amountPaise);
     if (!preflight.ok) {
       console.warn(
@@ -2227,14 +2264,11 @@ async function claimExpertPayoutForDisbursement(
       `[Payouts] Payout ${payoutId} failed — ${claimOutcome.shortfallReason}`,
     );
     await flushExpertPayoutNotice(claimOutcome.notice);
-    failures.add(
-      "payout.shortfall-before-send",
-      new Error(
-        "Payout failed before its send: its earnings no longer cover it",
-      ),
-      { payoutId, owedPaise: claimOutcome.owedPaise, amount },
-      { level: "error" },
-    );
+    reportFailedUnsent(failures, claimOutcome.shortfallReason, {
+      payoutId,
+      owedPaise: claimOutcome.owedPaise,
+      amount,
+    });
     return {
       blocked: {
         payoutId,
@@ -2623,14 +2657,10 @@ async function processSinglePayout(
     }
     if (staged.kind === "short") {
       await flushExpertPayoutNotice(staged.notice);
-      failures.add(
-        "payout.shortfall-before-send",
-        new Error(
-          "Payout failed before its send: its earnings no longer cover it",
-        ),
-        { payoutId: payout.id, reason: staged.reason },
-        { level: "error" },
-      );
+      reportFailedUnsent(failures, staged.reason, {
+        payoutId: payout.id,
+        reason: staged.reason,
+      });
       return { payoutId: payout.id, success: false, error: staged.reason };
     }
     if (staged.kind === "refused") {
@@ -2955,8 +2985,34 @@ async function failUnsentExpertPayoutTx(
       currency: SETTLEMENT_CURRENCY,
       method: row.method,
       reason: reason.slice(0, 500),
+      ...(failedForPracticeMoney(reason)
+        ? { message: PRACTICE_PAYOUT_WORDS }
+        : {}),
     }),
   };
+}
+
+/** One payout that failed before its send: a shortfall is a fault, practice money is expected around the go-live moment. */
+function reportFailedUnsent(
+  failures: RunFailureReporter,
+  reason: string,
+  context: Record<string, unknown>,
+): void {
+  if (failedForPracticeMoney(reason)) {
+    failures.add(
+      "payout.before-go-live",
+      new Error("Payout failed before its send: it holds practice money"),
+      context,
+      { expected: true },
+    );
+    return;
+  }
+  failures.add(
+    "payout.shortfall-before-send",
+    new Error("Payout failed before its send: its earnings no longer cover it"),
+    context,
+    { level: "error" },
+  );
 }
 
 /**
@@ -3097,7 +3153,11 @@ function expertMoneyChecks(
   amount: number,
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
+  | "practiceMoney"
+  | "activeDispute"
+  | "refundInFlightOrOwed"
+  | "memberOverageUnpaid"
+  | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await db.expertEarnings.findFirst({
@@ -3105,6 +3165,10 @@ function expertMoneyChecks(
       select: { id: true },
     })) !== null;
   return {
+    practiceMoney: async () => {
+      const practice = practicePaymentWhere();
+      return practice !== null && gated(practice);
+    },
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: async () =>
       (await gated(REFUND_GATED_PAYMENT_WHERE)) ||

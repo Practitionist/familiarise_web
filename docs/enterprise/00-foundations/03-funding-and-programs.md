@@ -112,11 +112,11 @@ The meter moves in one conditional write inside the booking transaction, so unde
 
 `overageBehavior` decides. When a new programme does not say, an `INVOICE` sponsor's programme defaults to `CHARGE_ORG`, so the extra rides the invoice it already pays, and every other source defaults to `BLOCK` (`defaultOverageBehaviorForFunding`). Both charging behaviours require a positive `maxOveragePerCyclePaise` when a programme is saved through the API, and an unlimited seat cap accepts no overage settings. No pairing of source, type and behaviour is refused; the admin screens only label some as advanced or discouraged ([guidance tiers](../../finance/50-b2b/01-funding-rails-and-permutations.md#every-combination-is-accepted)). Before paying, the payer picker previews the outcome (`GET /api/organizations/[orgId]/checkout/overage-preview`), which is advice; checkout decides.
 
-| Behaviour       | What happens to an over-cap booking on a sponsored source                                                                                                           |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `BLOCK`         | Checkout refuses it (402, `PROGRAM_SESSION_CAP_REACHED`). Nothing is written.                                                                                       |
-| `CHARGE_ORG`    | It goes through and the organisation owes the over-cap part: on its next invoice, or, from a wallet that already paid the price, only the surcharge and its GST.    |
-| `CHARGE_MEMBER` | **Accepted today.** It goes through, the member gets a separate card payment for the over-cap part, and the expert's earnings are held until that charge is closed. |
+| Behaviour       | What happens to an over-cap booking on a sponsored source                                                                                                                                   |
+| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `BLOCK`         | Checkout refuses it (402, `PROGRAM_SESSION_CAP_REACHED`). Only [the sponsor's notice](../../finance/50-b2b/01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal) is written. |
+| `CHARGE_ORG`    | It goes through and the organisation owes the over-cap part: on its next invoice, or, from a wallet that already paid the price, only the surcharge and its GST.                            |
+| `CHARGE_MEMBER` | **Accepted today.** It goes through, the member gets a separate card payment for the over-cap part, and the expert's earnings are held until that charge is closed.                         |
 
 On `PERSONAL` funding none of this applies. The member's card paid the full price, so the booking uses none of the cap, is never refused by it and records no overage charge ([who counts](../../finance/50-b2b/03-rate-cards-and-overage.md#who-paid-decides-what-counts)).
 

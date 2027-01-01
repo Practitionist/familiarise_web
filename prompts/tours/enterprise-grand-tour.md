@@ -2177,7 +2177,7 @@ The 8 workflows:
 4. `notifyOrgInvoicePaid` — sent on payment webhook
 5. `notifyOrgWalletTopupConfirmed` — sent on top-up webhook
 6. `notifyOrgPayoutCompleted` — sent on payout success
-7. `notifyOrgProgramExhausted` — sent when ProgramAssignment hits cap
+7. `tellSponsorLimitRefused`: sent when the limit first refuses a booking in a period
 8. `notifyOrgSsoProviderDeleted` — sent on SSO provider DELETE
 
 **Why it matters.** If notifications silently fail, customers don't

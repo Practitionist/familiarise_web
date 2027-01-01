@@ -88,6 +88,8 @@ export const orgInvoicesSchema = z.object({
       totalPaise: z.number().int(),
       /** What it still owes, never below zero. */
       outstandingPaise: z.number().int().nonnegative(),
+      /** Its credit notes settled it and no money came for it. */
+      settledByCreditNote: z.boolean(),
       creditTaken: z.array(creditUseSchema),
       creditSent: z.array(creditSentSchema),
       currency: z.string(),

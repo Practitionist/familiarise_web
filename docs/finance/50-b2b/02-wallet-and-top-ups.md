@@ -145,7 +145,7 @@ A capture on another order, for another amount, or for a row with no order id is
 
 ## Spending: `walletDebit`
 
-A wallet checkout first reads the freeze state inside the booking transaction, then debits with one conditional statement:
+A wallet checkout reads the freeze state inside the booking transaction, then debits [the organisation's own part](01-funding-rails-and-permutations.md#the-gates-checkout-applies) with one conditional statement:
 
 ```
 UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount
@@ -154,7 +154,7 @@ UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount
 
 Because the check and the decrement are one statement, two bookings cannot both spend the last rupee. The loser matches no row and `WALLET_INSUFFICIENT_FUNDS` (402) rolls the booking back. The error reports only the requested amount, because reading the balance back would add a query inside a transaction that runs on one connection.
 
-`walletDebit` and `walletCredit` move only the cache. A `walletCredit` caller must post the `Cr WALLET` line in the same transaction, or `WALLET_BALANCE_DRIFT` freezes the wallet. For a checkout debit the `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing.
+`walletDebit` and `walletCredit` move only the cache. A `walletCredit` caller must post the `Cr WALLET` line in the same transaction, or `WALLET_BALANCE_DRIFT` freezes the wallet. For a checkout debit the `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing. A booking its member pays whole took nothing, so it has no such line.
 
 ## The freeze
 
