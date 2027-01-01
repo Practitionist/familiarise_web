@@ -24,9 +24,15 @@ import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { usePaymentView } from "@/hooks/usePaymentView";
 import { paymentDiscountBreakdown } from "@/lib/appointments/payment-display";
 import { disputeStateBadge } from "@/lib/backoffice/dispute-states";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
+import {
+  forCase,
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import { razorpayPaymentUrl } from "@/lib/backoffice/razorpay-links";
 import { disputeReasonText } from "@/lib/labels/money-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
@@ -51,8 +57,13 @@ const TERMINAL_DISPUTE_STATUSES = new Set([
 
 const disputeStatusValue = z.nativeEnum(DisputeStatus);
 
-async function fetchPaymentDetails(paymentId: string): Promise<PaymentDetail> {
-  const response = await fetch(`/api/admin/payments/${paymentId}`);
+async function fetchPaymentDetails(
+  paymentId: string,
+  view: PaymentViewRequest,
+): Promise<PaymentDetail> {
+  const response = await fetch(`/api/admin/payments/${paymentId}`, {
+    headers: paymentViewHeaders(view),
+  });
   if (!response.ok) {
     throw new Error("Failed to fetch payment details");
   }
@@ -228,14 +239,16 @@ export function PaymentDetailPage({
     searchParams.get("refund") === "1",
   );
 
+  const view = usePaymentView();
   const {
     data: payment,
     isLoading,
     error,
     refetch,
   } = useQuery({
-    queryKey: ["admin-payment", paymentId],
-    queryFn: () => fetchPaymentDetails(paymentId),
+    // Each open reads for itself, so that it is logged.
+    queryKey: ["admin-payment", paymentId, view.viewId],
+    queryFn: () => fetchPaymentDetails(paymentId, view),
     staleTime: 30 * 1000,
     // A live dispute moves on the gateway's clock while the operator decides
     // whether to refund, so the page polls until every dispute has a verdict.
@@ -297,7 +310,10 @@ export function PaymentDetailPage({
               items={[
                 {
                   label: "Follow the money and events",
-                  href: traceHref(basePath, "payment", payment.id),
+                  href: forCase(
+                    traceHref(basePath, "payment", payment.id),
+                    view.caseId,
+                  ),
                 },
               ]}
             />
@@ -321,6 +337,7 @@ export function PaymentDetailPage({
         <RefundDoorDialog
           door="issue"
           presetPaymentId={payment.id}
+          openedBy={view}
           onClose={() => {
             setRefundOpen(false);
             void refetch();
