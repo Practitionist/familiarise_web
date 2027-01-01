@@ -5,6 +5,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { opsActorOf } from "@/lib/backoffice/ops-action-log";
 import { previewSessionDecision } from "@/lib/backoffice/session-refund-limit";
 import { sessionDecisionQuerySchema } from "@/schemas/backoffice/door-impact";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** What `?decision=` on this session can refund, and why this operator may not take it; nothing is written. */
 export async function GET(
@@ -23,10 +24,12 @@ export async function GET(
   );
   if (query.error) return query.error;
   return NextResponse.json(
-    await previewSessionDecision(opsActorOf(auth.session), {
-      occurrenceId,
-      decision: query.data.decision,
-    }),
+    withAmountCurrency(
+      await previewSessionDecision(opsActorOf(auth.session), {
+        occurrenceId,
+        decision: query.data.decision,
+      }),
+    ),
     { headers: { "Cache-Control": "no-store" } },
   );
 }

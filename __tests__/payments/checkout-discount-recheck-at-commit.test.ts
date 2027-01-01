@@ -45,6 +45,7 @@ vi.mock("../../lib/referrals/service", async () => ({
   applyCreditsToPayment: (...args: unknown[]) => applyCredits(...args),
 }));
 
+import { purchaseTermsOf } from "@/lib/booking/entitlement";
 import type { Tx } from "@/lib/prisma";
 import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import { settleCheckoutLegs } from "@/lib/payments/checkout/commit/payment-legs";
@@ -463,6 +464,12 @@ describe("a code that gives the buyer the same total at the commit", () => {
 it("resumes an order already minted with the code without reading the code again", async () => {
   const priced = await calculateAmountAndValidate(checkout, "buyer");
   const openedAt = new Date(Date.now() - 10 * 60_000);
+  const offering = {
+    sessionsPerWeek: 1,
+    sessionDurationInHours: 1,
+    durationInMonths: 1,
+    durationInWeeks: null,
+  };
   tx.payment.findMany.mockResolvedValue([
     {
       id: "pay-open",
@@ -479,6 +486,10 @@ it("resumes an order already minted with the code without reading the code again
           schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
           createdAt: openedAt,
           renewedFromMentorshipId: null,
+          // Frozen on the offering's own terms.
+          schedulingTimezone: "Asia/Kolkata",
+          ...purchaseTermsOf(offering, openedAt, "Asia/Kolkata"),
+          mentorshipPlan: offering,
         },
         participants: [],
       },

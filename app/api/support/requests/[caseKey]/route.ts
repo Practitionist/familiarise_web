@@ -3,6 +3,7 @@ import { requireApiAuth } from "@/lib/auth-helpers";
 import { supportError } from "@/lib/api/support-http";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { readOwnSupportCase } from "@/lib/support/own-case-read";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -19,8 +20,7 @@ export async function GET(
     ? await readOwnSupportCase(caseId, auth.session.user.id)
     : null;
   if (!data) return supportError({ status: 404, code: "NOT_FOUND" });
-  return NextResponse.json(
-    { data },
-    { headers: { "Cache-Control": "private, no-store" } },
-  );
+  return NextResponse.json(withAmountCurrency({ data }), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
 }

@@ -126,6 +126,7 @@ function makeWorld() {
       ),
     },
     payment: {
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => side),
       updateMany: vi.fn(async function () {
         return { count: 1 };

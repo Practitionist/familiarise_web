@@ -198,6 +198,8 @@ export function computeRefundPct(
 
 /** A placed plan session as a cancel prices it, in epoch ms. */
 export interface ScheduledStart {
+  /** Absent on a quote stored before it was kept, whose starts name their sessions. */
+  sessionId?: string;
   /** When it really starts; a released one still without a new time sits past every placed one. */
   startsAt: number;
   /** The instant its notice is measured to: its start, capped by the shortest notice the learner gave when moving it. */
@@ -477,7 +479,7 @@ function quoteUnusedSessions(
   /** Sessions owed in full whatever the tiers: the outages, and those the expert missed. */
   fullOwed: number;
   /** The share, in basis points, refunded of each placed session that did not get its full price, and of one with no time. */
-  refundedShort: { placedBps: number[]; unplacedBps: number };
+  refundedShort: RefundedShort;
   member: BookingRefundQuote["member"];
 } {
   const total = input.sessionsTotal;
@@ -500,14 +502,14 @@ function quoteUnusedSessions(
   const outages = input.outageVoids ?? 0;
   const fullOwed = Math.min(owed, outages + (input.expertAbsentVoids ?? 0));
   const fullPlaced = Math.max(0, fullOwed - neverScheduled);
+  const atTheirNotice = scheduled
+    .sort((a, b) => a.startsAt - b.startsAt)
+    .slice(0, scheduled.length - fullPlaced);
   const { perBps, startBps } = sessionsByTier({
     policy: input.policy,
     isExpertInitiated: input.isExpertInitiated,
     nowMs: now,
-    starts: scheduled
-      .sort((a, b) => a.startsAt - b.startsAt)
-      .slice(0, scheduled.length - fullPlaced)
-      .map((s) => s.noticeAt),
+    starts: atTheirNotice.map((s) => s.noticeAt),
     neverScheduled: neverScheduled - (fullOwed - fullPlaced),
   });
   if (fullOwed > 0) perBps.set(10_000, (perBps.get(10_000) ?? 0) + fullOwed);
@@ -520,7 +522,9 @@ function quoteUnusedSessions(
   });
 
   const refundedShort = {
-    placedBps: startBps.filter((bps) => bps < 10_000),
+    placed: atTheirNotice
+      .map((session, i) => ({ session, bps: startBps[i] }))
+      .filter(({ bps }) => bps < 10_000),
     unplacedBps: Math.round(
       computeRefundPct(
         input.policy,
@@ -550,7 +554,7 @@ function quoteUnusedSessions(
 /** What the extra sessions among those given back change of the refund, and of what their member pays. Nothing without any. */
 function extraSessionsShare(
   payers: PlanPayers | undefined,
-  { placedBps, unplacedBps }: { placedBps: number[]; unplacedBps: number },
+  refundedShort: RefundedShort,
   scheduled: readonly unknown[],
 ): {
   adjustPaise: number;
@@ -564,11 +568,8 @@ function extraSessionsShare(
   const { unheld, owedInFull, charges } = payers;
   const late = lateShares(
     { unheld, owedInFull, scheduled: scheduled.length },
-    {
-      placedBps,
-      unplacedBps,
-    },
-  );
+    refundedShort,
+  ).map(({ bps }) => bps);
   const share = payersShare(
     charges,
     returnedShares(unheld - late.length, late),
@@ -584,25 +585,36 @@ function extraSessionsShare(
   };
 }
 
-/** The counted sessions a cancel refunded only in part: the share of each, in basis points. Those with no time follow the placed ones. */
+/** The sessions a cancel did not refund in full, each with the share of its price it did, in basis points. */
+interface RefundedShort {
+  placed: LateShare[];
+  /** The share of every session that had no time. */
+  unplacedBps: number;
+}
+export interface LateShare {
+  /** Absent for a session that had no time. */
+  session?: ScheduledStart;
+  bps: number;
+}
+
+/** The counted sessions a cancel refunded only in part. Those with no time follow the placed ones. */
 export function lateShares(
   sessions: { unheld: number; owedInFull: number; scheduled: number },
-  { placedBps, unplacedBps }: { placedBps: number[]; unplacedBps: number },
-): number[] {
+  { placed, unplacedBps }: RefundedShort,
+): LateShare[] {
   const { unheld, owedInFull, scheduled } = sessions;
   const unplaced =
     unplacedBps < 10_000 ? Math.max(0, unheld - scheduled - owedInFull) : 0;
   return [
-    ...placedBps,
-    ...Array.from({ length: unplaced }, () => unplacedBps),
+    ...placed,
+    ...Array.from({ length: unplaced }, () => ({ bps: unplacedBps })),
   ].slice(0, unheld);
 }
 
 /** Which of a plan's sessions its cancel did not refund in full, so the expert keeps pay for them. */
 export const sessionsRefundedShort = (
   input: BookingRefundQuoteInput & { sessionsTotal: number },
-): { placedBps: number[]; unplacedBps: number } =>
-  quoteUnusedSessions(input).refundedShort;
+): RefundedShort => quoteUnusedSessions(input).refundedShort;
 
 /** How much of the refund names the outage: whole sessions left after what the payment already got back for single sessions. */
 function namedOutage(

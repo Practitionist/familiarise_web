@@ -7,7 +7,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { getClassPlanDetail } from "@/lib/data/plan-details";
 import { planTeamForViewer } from "@/lib/api/plans/public-team";
 import {
-  viewerSeatAppointmentIds,
+  viewerSeats,
   viewerWaitlistAppointmentIds,
 } from "@/lib/data/viewer-seats";
 import {
@@ -74,16 +74,15 @@ export default async function ClassDetailsPage({
   const batchAppointmentIds = classPlan.classes.flatMap((c) =>
     c.appointment ? [c.appointment.id] : [],
   );
-  const [enrolledAppointmentIds, waitingAppointmentIds, collaborators] =
-    await Promise.all([
-      viewerSeatAppointmentIds(viewerUserId, batchAppointmentIds),
-      viewerWaitlistAppointmentIds(viewerUserId, batchAppointmentIds),
-      planTeamForViewer(
-        classPlan.collaborators,
-        { planType: "class", planId: classPlanId },
-        session,
-      ),
-    ]);
+  const [seats, waitingAppointmentIds, collaborators] = await Promise.all([
+    viewerSeats(viewerUserId, batchAppointmentIds),
+    viewerWaitlistAppointmentIds(viewerUserId, batchAppointmentIds),
+    planTeamForViewer(
+      classPlan.collaborators,
+      { planType: "class", planId: classPlanId },
+      session,
+    ),
+  ]);
 
   const planWithDefaults = {
     ...classPlan,
@@ -96,7 +95,8 @@ export default async function ClassDetailsPage({
     <>
       <ClassDetails
         plan={planWithDefaults}
-        enrolledAppointmentIds={enrolledAppointmentIds}
+        enrolledAppointmentIds={seats.registered}
+        unfinishedSeats={seats.unfinished}
         waitingAppointmentIds={waitingAppointmentIds}
         viewerUserId={viewerUserId}
         profileZone={viewerZone.own ? viewerZone.zone : null}

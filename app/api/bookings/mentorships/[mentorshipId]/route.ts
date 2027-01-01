@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
@@ -602,11 +605,13 @@ export async function PATCH(
       }
 
       // Named fields only: the result also carries the staged bells and rendered emails.
-      return NextResponse.json({
-        data: withPlanCurrency(result.data),
-        duplicate: result.duplicate,
-        refund: rejectionRefund,
-      });
+      return NextResponse.json(
+        withAmountCurrency({
+          data: withPlanCurrency(result.data),
+          duplicate: result.duplicate,
+          refund: rejectionRefund,
+        }),
+      );
     } catch (error) {
       // A rule refusal is the outer catch's 409, not a fault to capture.
       if (!(error instanceof BookingRuleError)) {

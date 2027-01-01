@@ -25,27 +25,14 @@ vi.mock("../../lib/db/serializable-retry", () => ({
   withSerializableRetry: (fn: () => unknown) => fn(),
 }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
-// The first-week room check reads published hours; one free session by default.
-const firstWeekRoom = vi.hoisted(() => ({ placeable: 2 }));
-vi.mock("../../lib/booking/feasibility", () => ({
-  __esModule: true,
-  assessExpertFeasibility: vi.fn(async function () {
-    return {
-      verdict: "ok",
-      weeks: [
-        {
-          weekStartMs: 0,
-          publishedCapacity: 2,
-          placeable: firstWeekRoom.placeable,
-        },
-      ],
-      longestWindowMinutes: 120,
-      bestWeekPublishedSessions: 2,
-      reasons: [],
-    };
-  }),
-  firstWeekPlaceable: (report: { weeks: { placeable: number }[] }) =>
-    report.weeks[0]?.placeable ?? 0,
+// The room check reads published hours; the whole cadence fits by default.
+const mockStart = vi.hoisted(() => ({
+  movedToMs: null as number | null,
+  noFreeTime: null,
+  room: { fits: 8, needed: 8, weeks: 4 },
+}));
+vi.mock("../../lib/booking/plan-start", () => ({
+  judgePlanStart: vi.fn(async () => mockStart),
 }));
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -54,13 +41,14 @@ vi.mock("../../lib/events/capacity", () => ({
 }));
 
 import "../fixtures/class-checkout-edges";
-import { assessExpertFeasibility } from "../../lib/booking/feasibility";
+import { judgePlanStart } from "../../lib/booking/plan-start";
 import { handleMentorshipCheckout } from "../../lib/payments/checkout/handlers/mentorship";
 import {
   classifyError,
   isBusinessErrorCode,
 } from "../../lib/errors/classification/payment-error-classification";
 import type { Tx } from "../../lib/prisma";
+import { checkoutRequestFingerprint } from "../../lib/payments/operations/checkout-replay";
 import { checkoutSchema, type CheckoutInput } from "../../schemas/checkout";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -102,7 +90,10 @@ function heldRow(completed: number) {
   };
 }
 
-function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
+function makeTx(
+  liveRows: ReturnType<typeof heldRow>[] = [],
+  sessionDurationInHours = 1,
+) {
   const tx = {
     mentorshipPlan: {
       findUnique: vi.fn().mockResolvedValue({
@@ -111,7 +102,7 @@ function makeTx(liveRows: ReturnType<typeof heldRow>[] = []) {
         durationInMonths: 3,
         durationInWeeks: null,
         sessionsPerWeek: 2,
-        sessionDurationInHours: 1,
+        sessionDurationInHours,
         totalSessions: 24,
         expertProfileId: "cp-1",
         expertProfile: { user: { timezone: "Asia/Kolkata" } },
@@ -170,10 +161,13 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   expect(data.sessionsPerWeek).toBe(2);
   expect(data.sessionMinutes).toBe(60);
   expect(data.schedulingTimezone).toBe("Asia/Kolkata");
-  // The first-week room also counts the expert's other sold, unplaced plans.
-  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+  // The start and the room are judged again here, inside the sale's own transaction.
+  expect(judgePlanStart).toHaveBeenCalledWith(
     tx,
-    expect.objectContaining({ planDemand: { excludeMentorshipIds: [] } }),
+    expect.objectContaining({
+      startMs: START.getTime(),
+      excludeMentorshipIds: [],
+    }),
   );
   // The buyer holds a seat on the placeholder from the moment of purchase.
   const seated = (tx.appointmentParticipant.createMany as Mock).mock.calls[0][0]
@@ -240,6 +234,32 @@ it("a checkout paid on the spot converts the pair's trial through the CAS helper
   });
 });
 
+it("an accepted count of sessions without a time is a new attempt, and so is another count", () => {
+  const [unasked, two, six] = [undefined, 2, 6].map(
+    (acceptedUnplacedSessions) =>
+      checkoutRequestFingerprint({
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        paymentGateway: "RAZORPAY",
+        schedulingPeriodStartsAt: START.toISOString(),
+        acceptedUnplacedSessions,
+      }),
+  );
+  expect(new Set([unasked, two, six]).size).toBe(3);
+});
+
+it("the Zod edge takes an accepted count only as a whole number of at least one", () => {
+  const parse = (acceptedUnplacedSessions: unknown) =>
+    checkoutSchema.safeParse({
+      appointmentType: "MENTORSHIP",
+      planId: "0196f0a0-0000-7000-8000-000000000001",
+      schedulingPeriodStartsAt: START.toISOString(),
+      acceptedUnplacedSessions,
+    }).success;
+  expect([undefined, 1, 6].map(parse)).toEqual([true, true, true]);
+  expect([0, -1, 1.5, "3", null].map(parse)).toEqual(Array(5).fill(false));
+});
+
 it("the Zod edge accepts a start alone and still refuses a reversed pair", () => {
   const base = {
     appointmentType: "MENTORSHIP",
@@ -260,7 +280,114 @@ it("the Zod edge accepts a start alone and still refuses a reversed pair", () =>
   ).toBe(false);
 });
 
-// #1766 — the double-buy guard follows the entitlement, not the window.
+describe("a plan whose sessions don't all have an open time", () => {
+  /** Of the first weeks' eight sessions, `fits` can get a time. */
+  const buy = (tx: Tx, fits: number, accepted?: number) => {
+    mockStart.room = { fits, needed: 8, weeks: 4 };
+    return handleMentorshipCheckout(
+      tx,
+      {
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        schedulingPeriodStartsAt: START.toISOString(),
+        acceptedUnplacedSessions: accepted,
+      } as unknown as CheckoutInput,
+      "learner-profile-1",
+      false,
+      null,
+      "policy-1",
+    );
+  };
+  const historyReason = (tx: Tx) =>
+    (tx.bookingStatusHistory.create as Mock).mock.calls[0][0].data.reason;
+  afterEach(() => {
+    mockStart.room = { fits: 8, needed: 8, weeks: 4 };
+    mockStart.movedToMs = null;
+  });
+
+  it("sells without a question, and without a note, when every session fits", async () => {
+    const tx = makeTx();
+    await buy(tx, 8);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
+    expect(historyReason(tx) ?? null).toBeNull();
+  });
+
+  it.each([
+    ["some sessions", 7, undefined],
+    ["one more than accepted", 1, 6],
+  ])(
+    "asks the buyer with the count when %s has no time, and books nothing",
+    async (_what, fits, accepted) => {
+      const tx = makeTx();
+      const error = await buy(tx, fits, accepted).catch((e: unknown) => e);
+      expect(error).toMatchObject({
+        httpStatus: 409,
+        code: "ROOM_UNCONFIRMED",
+        room: { fits, needed: 8, weeks: 4 },
+      });
+      expect(tx.mentorship.create).not.toHaveBeenCalled();
+      expect(isBusinessErrorCode("ROOM_UNCONFIRMED")).toBe(true);
+      expect(classifyError(error)).toMatchObject({
+        httpStatus: 409,
+        errorType: "ROOM_UNCONFIRMED_ERROR",
+      });
+    },
+  );
+
+  it.each([
+    ["exactly the accepted count", 6, 2],
+    ["fewer than the accepted count", 7, 2],
+  ])("sells with %s, and keeps what was accepted", async (_what, fits, n) => {
+    const tx = makeTx();
+    await buy(tx, fits, n);
+    expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
+    expect(historyReason(tx)).toBe(
+      `Bought after accepting up to ${n} with no time yet: ${fits} of the first 8 had one`,
+    );
+  });
+
+  it("never sells a start whose first week is full, whatever was accepted, and names the new one", async () => {
+    // 9 March in India.
+    mockStart.movedToMs = Date.parse("2026-03-08T18:30:00.000Z");
+    const tx = makeTx();
+    const error = await buy(tx, 6, 8).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      httpStatus: 409,
+      code: "PLAN_START_MOVED",
+      nextStartsAt: "2026-03-08T18:30:00.000Z",
+      zone: "Asia/Kolkata",
+      message: expect.stringMatching(
+        /^Your plan starts on 9 March\. Your expert is full before that\. .* You have not been charged\.$/,
+      ),
+    });
+    expect(tx.mentorship.create).not.toHaveBeenCalled();
+    expect(classifyError(error)).toMatchObject({
+      httpStatus: 409,
+      errorType: "PLAN_START_MOVED_ERROR",
+    });
+  });
+
+  it("a tick never buys past a held plan or the expert's client limit", async () => {
+    await expect(buy(makeTx([heldRow(4)]), 1, 8)).rejects.toMatchObject({
+      code: "MENTORSHIP_ALREADY_ACTIVE",
+    });
+    const full = makeTx();
+    Object.assign(full, {
+      expertProfile: {
+        findUnique: vi.fn().mockResolvedValue({ maxActivePlanClients: 1 }),
+      },
+    });
+    (full.mentorship.findMany as Mock).mockImplementation(
+      async (args: { distinct?: unknown }) =>
+        args.distinct ? [{ requestedById: "someone-else" }] : [],
+    );
+    await expect(buy(full, 1, 8)).rejects.toMatchObject({
+      code: "PLAN_CLIENTS_FULL",
+    });
+  });
+});
+
+// The double-buy guard follows the entitlement, not the window.
 describe("double-buy guard", () => {
   const checkout = (tx: Tx) =>
     handleMentorshipCheckout(
@@ -275,23 +402,6 @@ describe("double-buy guard", () => {
       null,
       "policy-1",
     );
-
-  it("refuses a plan whose first week the expert's hours can't hold at all", async () => {
-    firstWeekRoom.placeable = 0;
-    try {
-      const tx = makeTx();
-      const error = await checkout(tx).catch((e: unknown) => e);
-      expect(error).toMatchObject({ httpStatus: 409, code: "NOT_PLACEABLE" });
-      expect(tx.mentorship.create).not.toHaveBeenCalled();
-      expect(isBusinessErrorCode("NOT_PLACEABLE")).toBe(true);
-      expect(classifyError(error)).toMatchObject({
-        httpStatus: 409,
-        errorType: "NOT_PLACEABLE_ERROR",
-      });
-    } finally {
-      firstWeekRoom.placeable = 2;
-    }
-  });
 
   it("refuses with a typed 409 while a live row has sessions left", async () => {
     const tx = makeTx([heldRow(4)]);
