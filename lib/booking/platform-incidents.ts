@@ -49,6 +49,7 @@ import {
 import { refundSettlesPaise, storedSessionsSold } from "./class-series";
 import { reportSeatSessionsUnknownFrom } from "./seat-sessions-unknown";
 import { lateOutageShortfall } from "./late-outage";
+import { moveRenewalToPlanEnd } from "./renewal-window";
 import { readPlanClose, type PlanClose } from "./plan-cancel-quote";
 import { SessionPayInFlightError } from "@/lib/payments/operations/corrected-fault";
 import { CLAIMED_SESSION } from "@/lib/payments/operations/platform-miss";
@@ -1139,19 +1140,21 @@ export async function extendPlanForIncident(
       select: EXTENDABLE_SELECT,
     });
     if (!sub || !planIsExtendable(sub, now)) return false;
+    const planEnd = new Date(
+      mentorshipPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
+    );
     const { count } = await tx.mentorship.updateMany({
       where: {
         id: mentorshipId,
         status: sub.status,
         planEndsAt: sub.planEndsAt,
       },
-      data: {
-        planEndsAt: new Date(
-          mentorshipPlanEnd(sub).getTime() + INCIDENT_PLAN_EXTENSION_MS,
-        ),
-      },
+      data: { planEndsAt: planEnd },
     });
-    if (count === 1) return true;
+    if (count === 1) {
+      await moveRenewalToPlanEnd(tx, { mentorshipId, planEnd, now });
+      return true;
+    }
   }
   // Rolls the remedy's done stamp back with it; the next run re-applies.
   throw new Error(`Mentorship ${mentorshipId} moved under the extension`);

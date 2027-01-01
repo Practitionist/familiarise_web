@@ -132,6 +132,8 @@ export class PlanStartMovedError extends BookingRuleError {
     /** The expert's zone, whose calendar day the start is. */
     readonly zone: string,
     message: string,
+    /** The start is later because the plan it renews ends later, not because the expert is full. */
+    readonly afterRenewedPlan = false,
   ) {
     super("PLAN_START_MOVED", message);
   }

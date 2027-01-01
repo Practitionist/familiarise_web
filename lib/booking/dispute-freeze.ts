@@ -24,6 +24,7 @@ import {
 } from "@/lib/booking/backup-interest";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
+import { moveRenewalToPlanEnd } from "@/lib/booking/renewal-window";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
@@ -553,6 +554,11 @@ async function applyVerdictToPlan(
     data: { planEndsAt: newEnd },
   });
   if (moved.count === 0) return;
+  const renewalMoved = await moveRenewalToPlanEnd(tx, {
+    mentorshipId: sub.id,
+    planEnd: newEnd,
+    now: args.now,
+  });
   await markPlan(tx, plan, PLAN_FREEZE_MARK.resumed, args.now);
 
   // Staged with the verdict; the outbox relay delivers it.
@@ -570,7 +576,7 @@ async function applyVerdictToPlan(
         content: `The payment dispute on ${sub.mentorshipPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
           newEnd,
           zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
-        )}.`,
+        )}.${renewalMoved ? " Its renewal starts then." : ""}`,
         linkUrl: notificationHref(booking.organizationId, "appointments"),
       } satisfies AnnouncementPayload,
       dedupeKey: `dispute-resumed:${sub.id}:${newEnd.getTime()}:${userId}`,

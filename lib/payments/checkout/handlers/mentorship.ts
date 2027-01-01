@@ -28,6 +28,10 @@ export async function handleMentorshipCheckout(
   cancellationPolicyId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
 ): Promise<MentorshipCheckoutResult> {
+  // The plan being renewed keeps its end until this commits; one that moved it first restarts this transaction.
+  if (data.renewsMentorshipId) {
+    await tx.$queryRaw`SELECT id FROM "Mentorship" WHERE id = ${data.renewsMentorshipId}::uuid FOR SHARE`;
+  }
   const purchase = await resolveMentorshipPurchase(
     tx,
     data,

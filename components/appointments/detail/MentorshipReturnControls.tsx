@@ -64,7 +64,7 @@ export function useMentorshipReturnActions({
       toast({
         title: "Session returned to your plan",
         description: data.planEndsAt
-          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(data.planEndsAt)), viewer, "EEE d MMM")}. Your expert has been told, so a new time can be booked.`
+          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(data.planEndsAt)), viewer, "EEE d MMM")}.${data.renewalMoved ? " Your renewal starts after that." : ""} Your expert has been told, so a new time can be booked.`
           : "Your expert has been told, so a new time can be booked.",
       });
       onChanged();

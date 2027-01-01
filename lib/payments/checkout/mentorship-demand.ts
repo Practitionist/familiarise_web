@@ -35,6 +35,17 @@ import {
   resolvePriorMentorshipForRenewal,
 } from "@/lib/payments/checkout/renewal";
 
+/** The buyer saw an earlier start than the plan gets: the plan it renews ends later now. */
+function renewalStartMovedError(startsAt: Date, zone: string) {
+  const nextStartsAt = startsAt.toISOString();
+  return new PlanStartMovedError(
+    nextStartsAt,
+    zone,
+    `${planStartNotice(nextStartsAt, zone, true)} Refresh the page to start then. You have not been charged.`,
+    true,
+  );
+}
+
 export type MentorshipPurchase = Awaited<
   ReturnType<typeof resolveMentorshipPurchase>
 >;
@@ -78,6 +89,14 @@ export async function resolveMentorshipPurchase(
   const priorPlanEnd = priorMentorship
     ? mentorshipPlanEnd(priorMentorship)
     : null;
+  // A named start is one the buyer was shown; a request that names none starts when the plan it renews ends.
+  if (
+    priorPlanEnd &&
+    data.schedulingPeriodStartsAt &&
+    new Date(data.schedulingPeriodStartsAt) < priorPlanEnd
+  ) {
+    throw renewalStartMovedError(priorPlanEnd, schedulingTimezone);
+  }
   const { start: startDate, end: endDate } =
     precomputedSchedulingPeriod &&
     (!priorPlanEnd || precomputedSchedulingPeriod.startsAt >= priorPlanEnd)
@@ -350,6 +369,14 @@ export async function acceptRoomOnResume(
     },
     [mentorshipId],
   );
+  if (
+    purchase.startDate.getTime() !== held.schedulingPeriodStartsAt.getTime()
+  ) {
+    throw renewalStartMovedError(
+      purchase.startDate,
+      purchase.schedulingTimezone,
+    );
+  }
   if (!heldOnCurrentTerms(held, purchase.plan)) {
     throw new BookingRuleError(
       "PLAN_TERMS_CHANGED",

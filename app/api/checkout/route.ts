@@ -531,7 +531,11 @@ export async function POST(req: NextRequest) {
         ...(error instanceof RoomUnconfirmedError ? error.room : {}),
         // The start the plan gets instead of the one asked for.
         ...(error instanceof PlanStartMovedError
-          ? { nextStartsAt: error.nextStartsAt, zone: error.zone }
+          ? {
+              nextStartsAt: error.nextStartsAt,
+              zone: error.zone,
+              afterRenewedPlan: error.afterRenewedPlan,
+            }
           : {}),
         ...(error instanceof DiscountExhaustedError
           ? {

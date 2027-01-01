@@ -42,11 +42,20 @@ export const planStartMovedSchema = z.object({
   nextStartsAt: z.string().datetime(),
   /** The expert's scheduling zone, whose calendar day the start is. */
   zone: z.string().min(1),
+  /** The plan being renewed ends later than the page showed. */
+  afterRenewedPlan: z.boolean().default(false),
 });
 
 /** What a buyer reads when the plan starts later than they asked; the pages and the server's refusal share it. */
-export function planStartNotice(nextStartsAt: string, zone: string): string {
-  return `Your plan starts on ${formatInViewerZone(nextStartsAt, zone, "d MMMM")}. Your expert is full before that.`;
+export function planStartNotice(
+  nextStartsAt: string,
+  zone: string,
+  afterRenewedPlan = false,
+): string {
+  const day = formatInViewerZone(nextStartsAt, zone, "d MMMM");
+  return afterRenewedPlan
+    ? `Your plan starts on ${day}, when the plan you renew ends.`
+    : `Your plan starts on ${day}. Your expert is full before that.`;
 }
 
 /** No start in reach has free time: on none from today (`AT_ALL`), or on none from the start asked for (`FROM_START`). */

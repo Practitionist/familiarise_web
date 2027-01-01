@@ -27,14 +27,23 @@ export function droppedNoticeCopy(
   input: PlanSessionNoticeInput & {
     expertName: string;
     strike: DropStrike | null;
+    /** The plan's later end, in the recipient's zone, when its renewal moved there; null when none did. */
+    renewalStartsWhen: string | null;
   },
 ): NoticeCopy {
+  const renewal = (whose: string) =>
+    input.renewalStartsWhen
+      ? [
+          `${whose} renewal of this plan moves with it and now starts on ${input.renewalStartsWhen}.`,
+        ]
+      : [];
   if (input.side === "learner") {
     return {
       subject: "Your expert can't make a session",
       lines: [
         `${input.expertName} can't make your ${input.sessionWhen} session of ${input.planTitle}, so it went back to your plan.`,
         "Your plan runs 7 days longer, so the session can still be held.",
+        ...renewal("Your"),
       ],
       actionLabel: ACTION,
     };
@@ -43,6 +52,7 @@ export function droppedNoticeCopy(
     subject: "Session dropped",
     lines: [
       `Your ${input.sessionWhen} session of ${input.planTitle} went back to the learner's plan, and the plan runs 7 days longer.`,
+      ...renewal("The learner's"),
       ...(input.strike
         ? [`${DROP_REASON[input.strike]}, so it is added to ${RECORD}.`]
         : []),
@@ -58,7 +68,7 @@ export function droppedNoticeCopy(
  * refunded by the cancel or plan end that closed the plan; or left it to plan end, less what already went back.
  */
 export type MissedPlan =
-  | { state: "reopened"; newEndWhen: string }
+  | { state: "reopened"; newEndWhen: string; renewalMoved: boolean }
   | { state: "late-refund" }
   | { state: "late-review" }
   | { state: "rest-refund" }
@@ -107,8 +117,8 @@ function missedPlanLine(side: NoticeSide, plan: MissedPlan): string {
   switch (plan.state) {
     case "reopened":
       return side === "learner"
-        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.`
-        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.`;
+        ? `The session went back to your plan, and your plan now runs until ${plan.newEndWhen} so it can still be held.${plan.renewalMoved ? " Your renewal starts then." : ""}`
+        : `The session went back to the learner's plan, and the plan now runs until ${plan.newEndWhen}.${plan.renewalMoved ? " Its renewal starts then." : ""}`;
     case "late-refund":
       return LATE_REFUND[side];
     case "late-review":

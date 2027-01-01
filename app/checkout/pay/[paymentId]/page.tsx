@@ -93,6 +93,15 @@ export default async function PayExistingOrderPage({
           <CheckoutDetailRow label="You are paying for">
             {summary.title}
           </CheckoutDetailRow>
+          {summary.planStart && (
+            <CheckoutDetailRow label="Starts">
+              {formatInViewerZone(
+                summary.planStart.at,
+                summary.planStart.zone,
+                "d MMMM yyyy",
+              )}
+            </CheckoutDetailRow>
+          )}
           {summary.payBy && (
             <CheckoutDetailRow
               label={

@@ -63,6 +63,8 @@ export interface PayPageSummary {
   currency: string;
   /** What is bought, as the buyer knows it; never the row's own description. */
   title: string;
+  /** When a mentorship starts, in its own scheduling zone; null for anything else. */
+  planStart: { at: Date; zone: string } | null;
   /** A webinar or class seat, which is held, rather than a link that is open. */
   isSeat: boolean;
   /** The last moment to pay, as checkout gives it; a seat's comes before its hold ends. */
@@ -175,6 +177,8 @@ const PAY_PAGE_SELECT = {
           id: true,
           status: true,
           pendingPaymentUrl: true,
+          schedulingPeriodStartsAt: true,
+          schedulingTimezone: true,
           mentorshipPlan: PLAN_FACTS,
         },
       },
@@ -452,6 +456,7 @@ function openState(row: PayPageRow): PayPageState {
     ...row,
     hasDiscountCode: row.discountCode !== null,
   });
+  const plan = row.appointment?.mentorship;
   return {
     kind: "open",
     order: {
@@ -471,6 +476,9 @@ function openState(row: PayPageRow): PayPageState {
       credits: row.legs.reduce((sum, leg) => sum + leg.amountPaise, 0),
       currency: SETTLEMENT_CURRENCY,
       title: titleOf(row),
+      planStart: plan
+        ? { at: plan.schedulingPeriodStartsAt, zone: plan.schedulingTimezone }
+        : null,
       isSeat: seatOf(row) !== null,
       payBy: payByOf(row),
     },

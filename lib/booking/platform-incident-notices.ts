@@ -25,6 +25,7 @@ import {
   MAX_REMEDY_ATTEMPTS,
   isRebookableParent,
 } from "./incident-keys";
+import { isLiveRenewal } from "@/lib/payments/checkout/renewal";
 import { planIsExtendable } from "./platform-incidents";
 
 const DIGEST_LEARNERS_PER_RUN = 500;
@@ -62,6 +63,13 @@ const DIGEST_SELECT = {
               planEndsAt: true,
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
+              renewal: {
+                select: {
+                  status: true,
+                  deletedAt: true,
+                  schedulingPeriodStartsAt: true,
+                },
+              },
               mentorshipPlan: {
                 select: { title: true, durationInMonths: true },
               },
@@ -112,6 +120,10 @@ function digestItem(row: DigestRow): IncidentDigestItem {
     dueAt: row.dueAt,
     planEndsAt:
       sub && planEnd && planIsExtendable(sub, new Date()) ? planEnd : null,
+    renewalFollows:
+      !!sub?.renewal &&
+      isLiveRenewal(sub.renewal) &&
+      sub.renewal.schedulingPeriodStartsAt.getTime() === planEnd?.getTime(),
     oneSession: !!sub || !!appt.class,
   };
 }

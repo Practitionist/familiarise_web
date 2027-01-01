@@ -314,6 +314,38 @@ describe("a plan whose sessions don't all have an open time", () => {
     },
   );
 
+  it("a renewal sends the start it shows, and says so when the plan it renews ends later", async () => {
+    const shown = "2030-01-31T18:30:00.000Z";
+    const nextStartsAt = "2030-02-07T18:30:00.000Z";
+    reads = (url) => {
+      const asked = new URL(url, "http://x").searchParams.get("startsAt");
+      return {
+        ...room(4),
+        renewalStartsAt: asked === nextStartsAt ? nextStartsAt : shown,
+      };
+    };
+    const body = {
+      code: "PLAN_START_MOVED",
+      nextStartsAt,
+      zone: "Asia/Kolkata",
+      afterRenewedPlan: true,
+    };
+    render(<Page renews="sub-1" answer={{ error: "moved", body }} />, {
+      wrapper: Wrapper,
+    });
+    expect((await screen.findAllByText(/1 Feb 2030/))[0]).toBeInTheDocument();
+    await press("Pay");
+    expect(sentStart).toBe(shown);
+
+    await press("Refuse");
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Your plan starts on 8 February, when the plan you renew ends.This changed while you were on the page. You have not been charged.",
+    );
+    expect(screen.getAllByText(/8 Feb 2030/)[0]).toBeInTheDocument();
+    await press("Pay");
+    expect(sentStart).toBe(nextStartsAt);
+  });
+
   it("another start date takes the tick away, even with the same count", async () => {
     const { rerender } = render(<Page />, { wrapper: Wrapper });
     fireEvent.click(await tick());
