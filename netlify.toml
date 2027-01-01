@@ -91,3 +91,7 @@
   to = "https://familiarisenow.com/:splat"
   status = 301
   force = true
+
+# Throwaway branch only: this preview enforces the Content Security Policy.
+[context.deploy-preview.environment]
+  ENABLE_CSP_ENFORCE = "true"
