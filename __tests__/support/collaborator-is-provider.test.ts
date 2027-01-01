@@ -22,6 +22,7 @@ vi.mock("../../lib/prisma", () => ({
 }));
 
 import prisma from "@/lib/prisma";
+import { POLICY_TERMS_INCLUDE } from "@/lib/payments/operations/cancellation-policy-store";
 import { buildSupportContext } from "@/lib/support/context";
 import { flowsForContext } from "@/lib/support/flows";
 
@@ -304,6 +305,8 @@ it("offers a learner only the ended sessions their seat held, and a host every o
       holdStartedAt: true,
       sessionsSold: true,
       payment: { select: { createdAt: true } },
+      // A class seat's own refund ladder.
+      cancellationPolicy: POLICY_TERMS_INCLUDE,
     },
   });
 
