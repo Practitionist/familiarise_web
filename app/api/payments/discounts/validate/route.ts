@@ -21,6 +21,7 @@ import {
   EXPERT_VIA_COOKIE,
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 // The preview shares checkout's arithmetic, so it also refuses the inputs checkout
 // would: a non-integer or negative amount. Zero is allowed (a free plan previews a zero discount).
@@ -204,16 +205,18 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    return NextResponse.json<DiscountCodeResponse>({
-      valid: true,
-      code: discountCode.code,
-      discountType: discountCode.discountType,
-      percentBps: discountCode.percentBps,
-      amountPaise: discountCode.amountPaise,
-      discountAmount,
-      maxDiscountPaise: discountCode.maxDiscountPaise,
-      message: "Discount code applied successfully",
-    });
+    return NextResponse.json<DiscountCodeResponse>(
+      withAmountCurrency({
+        valid: true,
+        code: discountCode.code,
+        discountType: discountCode.discountType,
+        percentBps: discountCode.percentBps,
+        amountPaise: discountCode.amountPaise,
+        discountAmount,
+        maxDiscountPaise: discountCode.maxDiscountPaise,
+        message: "Discount code applied successfully",
+      }),
+    );
   } catch (error) {
     // A set but unusable PLATFORM_GSTIN is a typed 503 (GST_CONFIG_INVALID), not a fault.
     if (isRefusal(error)) {

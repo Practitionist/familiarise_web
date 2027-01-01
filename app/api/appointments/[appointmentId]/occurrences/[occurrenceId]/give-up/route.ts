@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 
 import { classSessionRoute } from "@/lib/booking/class-session-route";
 import { giveUpMovedSession } from "@/lib/booking/moved-session-share";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 import { GiveUpSessionSchema } from "@/schemas/seat-leave";
 
 /**
@@ -29,12 +30,14 @@ export async function POST(
         );
       }
       return NextResponse.json(
-        await giveUpMovedSession({
-          appointmentId,
-          occurrenceId,
-          userId: actor.userId,
-          shown: shown.data,
-        }),
+        withAmountCurrency(
+          await giveUpMovedSession({
+            appointmentId,
+            occurrenceId,
+            userId: actor.userId,
+            shown: shown.data,
+          }),
+        ),
       );
     },
   );

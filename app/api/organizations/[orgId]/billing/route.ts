@@ -86,6 +86,10 @@ import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
 } from "@/lib/payments/checkout/org-funding";
+import {
+  withAmountCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -271,77 +275,80 @@ export async function GET(
     billingAccount?.walletBalancePaise ?? 0,
   );
 
-  return NextResponse.json({
-    disputePause,
-    walletHeldPaise,
-    walletPracticePaise,
-    walletFrozen,
-    dunningSuspended: suspendingInvoice !== null,
-    dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
-    fundingSource: funding,
-    // null = unlimited (#777 §B credit-limit visibility).
-    creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
-    monthToDate: {
-      net:
-        sumPaise(monthAgg._sum.amountPaise) -
-        sumPaise(monthRefundAgg._sum.amountPaise),
-      paymentCount: monthAgg._count._all,
-    },
-    outstanding: {
-      amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
-      invoiceCount: unpaidInvoices.length,
-    },
-    unusedCreditPaise,
-    nextToPay: next
-      ? {
-          id: next.id,
-          invoiceNumber: next.invoiceNumber,
-          status: next.status,
-          dueDate: next.dueDate.toISOString(),
-          amountPaise: owed.get(next.id) ?? 0,
-        }
-      : null,
-    creditUsedPaise,
-    walletLeftPaise:
-      funding === "WALLET" ? 0 : (billingAccount?.walletBalancePaise ?? 0),
-    memberPaid,
-    pendingCharges: pendingAgg
-      ? {
-          amount: pendingAccruedPaise,
-          paymentCount: pendingAgg._count._all,
-        }
-      : null,
-    paymentTermsDays: org?.paymentTermsDays ?? 30,
-    // The copy the issue itself refuses with; null when the address can be printed.
-    invoiceAddressProblem: org
-      ? (buyerAddressProblem(invoiceParties(org, null), orgBuyerCountry(org))
-          ?.message ?? null)
-      : null,
-    licenseContract: licenseContract
-      ? {
-          id: licenseContract.id,
-          effectiveFrom: licenseContract.effectiveFrom.toISOString(),
-          effectiveTo: licenseContract.effectiveTo?.toISOString() ?? null,
-          autoRenew: licenseContract.autoRenew,
-          subscription: licenseContract.subscription
-            ? {
-                model: licenseContract.subscription.model,
-                cycle: licenseContract.subscription.cycle,
-                flatFeePaise: licenseContract.subscription.flatFeePaise,
-                ...(readsTerms && {
-                  ratePerSeatPaise:
-                    licenseContract.subscription.ratePerSeatPaise,
-                  activeSeatCount: licenseContract.subscription.activeSeatCount,
-                }),
-                currentCycleStart:
-                  licenseContract.subscription.currentCycleStart.toISOString(),
-                currentCycleEnd:
-                  licenseContract.subscription.currentCycleEnd.toISOString(),
-                nextInvoiceAt:
-                  licenseContract.subscription.nextInvoiceAt.toISOString(),
-              }
-            : null,
-        }
-      : null,
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      disputePause,
+      walletHeldPaise,
+      walletPracticePaise,
+      walletFrozen,
+      dunningSuspended: suspendingInvoice !== null,
+      dunningSuspendedInvoiceNumber: suspendingInvoice?.invoiceNumber ?? null,
+      fundingSource: funding,
+      // null = unlimited (#777 §B credit-limit visibility).
+      creditLimitPaise: billingAccount?.creditLimitPaise ?? null,
+      monthToDate: withSettlementCurrency({
+        net:
+          sumPaise(monthAgg._sum.amountPaise) -
+          sumPaise(monthRefundAgg._sum.amountPaise),
+        paymentCount: monthAgg._count._all,
+      }),
+      outstanding: withSettlementCurrency({
+        amount: [...owed.values()].reduce((sum, paise) => sum + paise, 0),
+        invoiceCount: unpaidInvoices.length,
+      }),
+      unusedCreditPaise,
+      nextToPay: next
+        ? {
+            id: next.id,
+            invoiceNumber: next.invoiceNumber,
+            status: next.status,
+            dueDate: next.dueDate.toISOString(),
+            amountPaise: owed.get(next.id) ?? 0,
+          }
+        : null,
+      creditUsedPaise,
+      walletLeftPaise:
+        funding === "WALLET" ? 0 : (billingAccount?.walletBalancePaise ?? 0),
+      memberPaid,
+      pendingCharges: pendingAgg
+        ? withSettlementCurrency({
+            amount: pendingAccruedPaise,
+            paymentCount: pendingAgg._count._all,
+          })
+        : null,
+      paymentTermsDays: org?.paymentTermsDays ?? 30,
+      // The copy the issue itself refuses with; null when the address can be printed.
+      invoiceAddressProblem: org
+        ? (buyerAddressProblem(invoiceParties(org, null), orgBuyerCountry(org))
+            ?.message ?? null)
+        : null,
+      licenseContract: licenseContract
+        ? {
+            id: licenseContract.id,
+            effectiveFrom: licenseContract.effectiveFrom.toISOString(),
+            effectiveTo: licenseContract.effectiveTo?.toISOString() ?? null,
+            autoRenew: licenseContract.autoRenew,
+            subscription: licenseContract.subscription
+              ? {
+                  model: licenseContract.subscription.model,
+                  cycle: licenseContract.subscription.cycle,
+                  flatFeePaise: licenseContract.subscription.flatFeePaise,
+                  ...(readsTerms && {
+                    ratePerSeatPaise:
+                      licenseContract.subscription.ratePerSeatPaise,
+                    activeSeatCount:
+                      licenseContract.subscription.activeSeatCount,
+                  }),
+                  currentCycleStart:
+                    licenseContract.subscription.currentCycleStart.toISOString(),
+                  currentCycleEnd:
+                    licenseContract.subscription.currentCycleEnd.toISOString(),
+                  nextInvoiceAt:
+                    licenseContract.subscription.nextInvoiceAt.toISOString(),
+                }
+              : null,
+          }
+        : null,
+    }),
+  );
 }

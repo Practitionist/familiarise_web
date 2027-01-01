@@ -23,7 +23,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -115,9 +118,11 @@ export async function GET(
       { status: 404 },
     );
   }
-  return NextResponse.json({
-    billingAccount: withSettlementCurrency(org.billingAccount),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      billingAccount: withSettlementCurrency(org.billingAccount),
+    }),
+  );
 }
 
 export async function PATCH(
