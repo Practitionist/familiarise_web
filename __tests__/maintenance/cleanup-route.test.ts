@@ -91,6 +91,10 @@ import {
 import * as Sentry from "@sentry/core";
 
 import {
+  InvalidResumeParamError,
+  parseResumeParam,
+} from "../../lib/cron/date-param";
+import {
   cleanupRoute,
   InvalidLimitError,
   parseLimitParam,
@@ -181,6 +185,39 @@ describe("parseLimitParam", () => {
 
   it("treats an absent limit as the unbounded GitHub Actions run", () => {
     expect(parseLimitParam(withLimit(null))).toBeUndefined();
+  });
+});
+
+describe("parseResumeParam", () => {
+  const withQuery = (query: Record<string, string>): NextRequest =>
+    ({
+      nextUrl: { searchParams: new URLSearchParams(query) },
+    }) as unknown as NextRequest;
+
+  it("reads the place a manual run goes on from", () => {
+    expect(parseResumeParam(withQuery({}))).toBeUndefined();
+    expect(parseResumeParam(withQuery({ skip: "20000" }))).toEqual({
+      skip: 20_000,
+    });
+    expect(parseResumeParam(withQuery({ after: "setl_m49" }))).toEqual({
+      after: "setl_m49",
+    });
+    expect(parseResumeParam(withQuery({ after: "" }))).toEqual({ after: "" });
+  });
+
+  it("refuses a junk place, or both at once", () => {
+    const junk: Record<string, string>[] = [
+      { skip: "" },
+      { skip: "-1" },
+      { skip: "2.5" },
+      { after: "setl m49" },
+      { skip: "0", after: "setl_m49" },
+    ];
+    for (const query of junk) {
+      expect(() => parseResumeParam(withQuery(query))).toThrow(
+        InvalidResumeParamError,
+      );
+    }
   });
 });
 

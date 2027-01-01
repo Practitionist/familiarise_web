@@ -79,7 +79,7 @@ sequenceDiagram
 - The walk goes one IST day at a time, from the day after the last day read in full to yesterday. A missed day is caught up, and `daysBehind` counts what is left.
 - A day is read in pages until a short page. One cut by a bound or the deadline resumes at the same page.
 - Once nothing older is unread, the last two days are read again for late rows.
-- A date that cannot be read does not end the run. The first one is passed over, kept in `failedDays` and retried first on a later run. A second failing date, or a full list, stops the walk there; the later steps still run.
+- A date that cannot be read does not end the run. The first one is passed over, kept in `failedDays` and retried first on a later run. A retry cut short keeps its page in `failedSkips` and the next retry goes on from there, so the date leaves the list only once it is read to its end. A second failing date, or a full list, stops the walk there; the later steps still run.
 - A row that fails validation is counted and not stored. A line is stored once per `[provider, entityId, type]`.
 - A row that is **not in INR** books no fee and is not stored. Its settlement is held on every later run until an operator posts the `settlement:<setl_id>` journal by hand. The hold is saved before any INR row of the same page is stored, so a run that fails or is killed afterwards, one started by hand for an old date included, still leaves it held.
 
@@ -103,7 +103,7 @@ A posted journal is never edited. If the lines later differ from it, the run rep
 
 A bound is never silent: `stoppedShort` in the result names it, and every bound but the deadline also raises a finding.
 
-**By hand.** `/api/cleanup/reconcile-gateway-settlements?date=YYYY-MM-DD` reads one past IST day from its first page and keeps no position. A failed read fails the run and is not retried. A day of 20,000 rows or more, or one whose first 50 unposted settlements stay held, therefore never completes by hand. The scheduled walk can complete it only while the date is still ahead of it or among the last two days.
+**By hand.** `/api/cleanup/reconcile-gateway-settlements?date=YYYY-MM-DD` reads one past IST day from its first page and keeps no position. A failed read fails the run and is not retried. A run cut short answers `resume`: send it as `&skip=N` (the report row to read from) or `&after=<settlement id>` (the report was read in full; examine the settlements after that one, or from the first when empty), and the next run goes on from there.
 
 ## Settlement lines
 

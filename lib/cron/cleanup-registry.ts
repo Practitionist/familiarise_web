@@ -9,7 +9,7 @@ import {
   statusFor,
   type CleanupRouteHandlers,
 } from "@/lib/cron/cleanup-route";
-import { parseDateParam } from "@/lib/cron/date-param";
+import { parseDateParam, parseResumeParam } from "@/lib/cron/date-param";
 import { adminActorId } from "@/lib/cron/run-context";
 import { reportConfigSkip, type ConfigSkip } from "@/lib/cron/config-skip";
 import type { JobCategory } from "@/lib/cron/job-categories";
@@ -1819,13 +1819,14 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         run: async (req, { startedAt }) => {
           const { runReconcileGatewaySettlements } =
             await import("@/jobs/reconcile/reconcile-gateway-settlements");
-          // A manual caller may name one IST day (?date=YYYY-MM-DD) to read again.
+          // A manual caller may name one IST day (?date=YYYY-MM-DD) to read again, and go on
+          // where its last run stopped with that run's `resume` (?skip=N or ?after=<settlement>).
           const date = parseDateParam(req);
-          return runReconcileGatewaySettlements(
-            startedAt,
-            undefined,
-            date === undefined ? {} : { date },
-          );
+          const from = parseResumeParam(req);
+          return runReconcileGatewaySettlements(startedAt, undefined, {
+            ...(date === undefined ? {} : { date }),
+            ...(from === undefined ? {} : { from }),
+          });
         },
         needsAttention: (r) =>
           r.byStatus.AMOUNT_MISMATCH +
