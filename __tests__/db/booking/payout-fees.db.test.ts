@@ -186,6 +186,39 @@ describe.each(Object.entries(RAILS))("an %s payout", (_rail, seed) => {
     expect(await feeJournals(free)).toEqual([]);
   });
 
+  it("books nothing while it is being sent, and the first fee reported after it is paid stands", async () => {
+    const payout = await seed();
+    await deliver("payout.updated", payout, { ...FEE, status: "processing" });
+    expect(await feeJournals(payout)).toEqual([]);
+
+    await deliver("payout.processed", payout, FEE);
+    await deliver("payout.updated", payout, {
+      fees: 600,
+      tax: 100,
+      status: "processed",
+    });
+    expect(await feeJournals(payout)).toEqual([FEE_JOURNAL]);
+  });
+
+  it("books no fee that is first reported after the bank returned the payout: the money is already back", async () => {
+    const payout = await seed();
+    await deliver("payout.processed", payout);
+    await deliver("payout.reversed", payout);
+    await deliver("payout.processed", payout, FEE);
+
+    expect(await payout.status()).toBe("REVERSED");
+    expect(
+      await prisma.ledgerTransaction.count({
+        where: {
+          idempotencyKey: {
+            startsWith: "payoutfee",
+            contains: payout.providerPayoutId,
+          },
+        },
+      }),
+    ).toBe(0);
+  });
+
   it("the status job books a fee the completing report did not carry", async () => {
     const payout = await seed();
     await deliver("payout.processed", payout);
