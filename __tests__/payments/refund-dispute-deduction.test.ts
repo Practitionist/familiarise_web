@@ -189,6 +189,9 @@ const mockDb = vi.hoisted(() => ({
   ledgerTransaction: { findUnique: vi.fn(async () => null) },
   // The raise notice reads the operators; none here.
   user: { findMany: vi.fn(async () => []) },
+  // The refund's bell and receipt are staged in its transaction.
+  notificationOutbox: { upsert: vi.fn(async () => ({ id: "bell-1" })) },
+  emailOutbox: { create: vi.fn(async () => ({ id: "mail-1" })) },
   $transaction: vi.fn(async (fn: (tx: unknown) => unknown): Promise<unknown> =>
     fn(mockDb),
   ),

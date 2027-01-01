@@ -157,7 +157,6 @@ export interface PreplannedEarningsContext {
   resolvedPayment: ResolvedEarningsPayment;
   lastOccurrenceEndsAt: Date | null;
   orgSplit: OrgEarningsSplit | null;
-  parkForTrust: boolean;
   splits: RevenueSplit[];
   partySettlements: PartySettlement[];
   collabSettlements: Map<
@@ -847,23 +846,6 @@ async function checkSponsorTrustPark(
   return !(await hasPaidAnInvoice(db, sponsorOrgId));
 }
 
-async function resolveInTxTrustPark(
-  tx: Tx,
-  payment: {
-    organizationId?: string | null;
-    billingAccountId?: string | null;
-  },
-  preplanned?: PreplannedEarningsContext | null,
-): Promise<boolean> {
-  if (
-    typeof tx.billingAccount?.findUnique === "function" &&
-    typeof tx.organization?.findUnique === "function"
-  ) {
-    return checkSponsorTrustPark(tx, payment);
-  }
-  return preplanned?.parkForTrust ?? false;
-}
-
 async function settleOwnerlessOrgParty(
   db: Tx | typeof prisma,
   params: {
@@ -1253,8 +1235,6 @@ export async function planEarningsForPayment(
     ? await lastLiveOccurrenceEnd(db, payment.appointmentId)
     : null;
 
-  const parkForTrust = await checkSponsorTrustPark(db, payment);
-
   const { splits } = await resolveEffectiveSplits(db, {
     payment,
     planType,
@@ -1315,7 +1295,6 @@ export async function planEarningsForPayment(
     resolvedPayment,
     lastOccurrenceEndsAt,
     orgSplit,
-    parkForTrust,
     splits,
     partySettlements,
     collabSettlements,
@@ -2132,7 +2111,7 @@ async function executeEarningsCreationInTx(
     return existing.id;
   }
 
-  const parkForTrust = await resolveInTxTrustPark(tx, payment, preplanned);
+  const parkForTrust = await checkSponsorTrustPark(tx, payment);
   const initialEarningStatus: EarningStatus = parkForTrust
     ? EarningStatus.PENDING_TRUST
     : EarningStatus.PENDING;
