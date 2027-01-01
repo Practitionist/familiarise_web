@@ -8,7 +8,9 @@ import { z } from "zod";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
 import {
   type BookingRefundQuoteInput,
+  type LateShare,
   lateShares,
+  type ScheduledStart,
   sessionsRefundedShort,
 } from "@/lib/payments/operations/cancellation-policy";
 import { planPayersSchema } from "@/lib/payments/operations/plan-payers";
@@ -49,7 +51,11 @@ const planCancelQuoteSchema = z.object({
     sessionsRefunded: count,
     sessionsCompleted: count,
     scheduledStarts: z.array(
-      z.object({ startsAt: z.number(), noticeAt: z.number() }),
+      z.object({
+        sessionId: z.string().optional(),
+        startsAt: z.number(),
+        noticeAt: z.number(),
+      }),
     ),
     alreadyRefundedPaise: paise,
     outageVoids: count,
@@ -103,18 +109,18 @@ export const isRuledOwedInFull = (o: PricedSession): boolean =>
 
 /**
  * Those of `unheld`, a cancelled plan's counted sessions that were not held, which the learner cancelled too late for a
- * full refund: for each, the share it got back, in basis points. None for a plan closed any other way. A session ruled
+ * full refund, with the share each got back, in basis points. None for a plan closed any other way. A session ruled
  * since then as owed in full is not one of them.
  */
 export async function sessionsCancelledLate(
   tx: Pick<Tx, "systemEvent">,
   appointmentId: string,
-  sessions: readonly PricedSession[],
+  sessions: readonly TimedSession[],
   unheld: readonly string[],
   readAs?: ReadonlyMap<string, SessionReading>,
-): Promise<number[]> {
+): Promise<ReadonlyMap<string, number>> {
   const cancel = await readPlanCancelQuote(tx, appointmentId);
-  if (!cancel) return [];
+  if (!cancel) return new Map();
   const { quote } = cancel;
   const close = { at: new Date(quote.nowMs), cancel };
   const owedInFull = sessions.filter((o) =>
@@ -126,7 +132,7 @@ export async function sessionsCancelledLate(
       quote.outageVoids +
       owedInFull.filter((o) => pricedAs(o, close) === "void").length,
   });
-  return lateShares(
+  const late = lateShares(
     {
       unheld: unheld.length,
       owedInFull: owedInFull.filter((o) => unheld.includes(o.id)).length,
@@ -134,6 +140,62 @@ export async function sessionsCancelledLate(
     },
     refundedShort,
   );
+  return namedShares(late, {
+    sessions,
+    unheld,
+    priced: quote.scheduledStarts,
+    owedInFull: new Set(owedInFull.map((o) => o.id)),
+  });
+}
+
+/** The session a stored start priced; an older quote kept only its start, which a cancel leaves as it was. */
+const sessionPriced = (
+  start: ScheduledStart,
+  sessions: readonly TimedSession[],
+): string | undefined =>
+  start.sessionId ??
+  sessions.find((o) => o.startsAt.getTime() === start.startsAt)?.id;
+
+/**
+ * Gives each share to the session it was quoted for. One that had no time, or is not counted, names none of `unheld`:
+ * it goes to the nearest session the quote did not price, and last to one owed in full.
+ */
+function namedShares(
+  late: readonly LateShare[],
+  plan: {
+    sessions: readonly TimedSession[];
+    unheld: readonly string[];
+    priced: readonly ScheduledStart[];
+    owedInFull: ReadonlySet<string>;
+  },
+): ReadonlyMap<string, number> {
+  const left = new Set(plan.unheld);
+  const shares = new Map<string, number>();
+  const unnamed: number[] = [];
+  for (const { session, bps } of late) {
+    const id = session && sessionPriced(session, plan.sessions);
+    if (id && left.delete(id)) shares.set(id, bps);
+    else unnamed.push(bps);
+  }
+  const priced = new Set(
+    plan.priced.map((start) => sessionPriced(start, plan.sessions)),
+  );
+  const startOf = new Map(
+    plan.sessions.map((o) => [o.id, o.startsAt.getTime()]),
+  );
+  const rank = (id: string) => {
+    if (plan.owedInFull.has(id)) return 3;
+    if (priced.has(id)) return 2;
+    return startOf.has(id) ? 0 : 1;
+  };
+  const rest = [...left].sort(
+    (a, b) =>
+      rank(a) - rank(b) || (startOf.get(a) ?? 0) - (startOf.get(b) ?? 0),
+  );
+  unnamed.forEach((bps, i) => {
+    if (rest[i]) shares.set(rest[i], bps);
+  });
+  return shares;
 }
 
 export const RUINED_SELECT = {
@@ -154,6 +216,8 @@ export type PricedSession = Pick<
   RuinedSession,
   "id" | "completionStatus" | "voidedAt" | "outcome" | "outcomeConfirmedAt"
 >;
+
+type TimedSession = PricedSession & Pick<RuinedSession, "startsAt">;
 
 /** When the plan closed, and the learner's cancel quote when that is what closed it. */
 export interface PlanClose {

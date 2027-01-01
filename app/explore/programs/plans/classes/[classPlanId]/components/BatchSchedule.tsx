@@ -32,6 +32,8 @@ import {
   buildSessionsFromAppointment,
   type SessionInfo,
 } from "@/app/explore/programs/plans/schedule-utils";
+import { UnfinishedSeatNotice } from "@/app/explore/programs/plans/components/UnfinishedSeatNotice";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 import type { TClassPlanDetailsData } from "../types";
 import { timeRange } from "@/lib/time/time-range";
 
@@ -209,6 +211,7 @@ function BatchPanel({
   zone,
   userId,
   enrolledAppointmentIds,
+  unfinishedSeats,
   waitingAppointmentIds,
   selected = false,
   onSelect,
@@ -219,6 +222,7 @@ function BatchPanel({
   zone: string;
   userId: string | undefined;
   enrolledAppointmentIds: readonly string[];
+  unfinishedSeats?: readonly UnfinishedSeat[];
   waitingAppointmentIds: readonly string[];
   /** The schedule beside the list shows this batch. */
   selected?: boolean;
@@ -230,11 +234,16 @@ function BatchPanel({
     !!userId &&
     !!batch.appointment &&
     enrolledAppointmentIds.includes(batch.appointment.id);
+  const unfinished =
+    userId && !enrolled
+      ? unfinishedSeats?.find((s) => s.appointmentId === batch.appointment?.id)
+      : undefined;
   const waiting =
     !!batch.appointment && waitingAppointmentIds.includes(batch.appointment.id);
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
   const canWait =
     !enrolled &&
+    !unfinished &&
     !!batch.appointment &&
     (waiting ||
       card.awaitsDates ||
@@ -254,7 +263,12 @@ function BatchPanel({
     if (returned) panelRef.current?.scrollIntoView({ block: "center" });
   }, [returned]);
   const seatOpened =
-    returned && !!userId && !enrolled && !waiting && card.canEnrol;
+    returned &&
+    !!userId &&
+    !enrolled &&
+    !unfinished &&
+    !waiting &&
+    card.canEnrol;
   const past = card.phase === "completed";
   const day = (at: Date) => formatInViewerZone(at, zone, "d MMM");
   return (
@@ -301,6 +315,13 @@ function BatchPanel({
         </p>
         {!past && <p className="text-sm">{seatsLine(card)}</p>}
         {enrolled && <p className="font-bold">You are enrolled</p>}
+        {unfinished && (
+          <UnfinishedSeatNotice
+            seat={unfinished}
+            zone={zone}
+            className={TEXT_LINK}
+          />
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1.5">
           {onSelect &&
             (selected ? (
@@ -324,11 +345,12 @@ function BatchPanel({
                 waiting={waiting}
                 until={card.awaitsDates ? "dates" : "seat"}
                 signedIn={!!userId}
+                isFree={plan.pricePaise === 0}
                 compact
               />
             </div>
           )}
-          {!enrolled && card.canEnrol && (
+          {!enrolled && !unfinished && card.canEnrol && (
             <Link
               href={href}
               className={onSelect ? TEXT_LINK : cn(PRIMARY, "min-h-11 px-4")}
@@ -407,6 +429,7 @@ export function BatchSchedule({
   cards,
   zone,
   enrolledAppointmentIds,
+  unfinishedSeats,
   waitingAppointmentIds,
   viewerUserId,
   selectedId,
@@ -416,6 +439,7 @@ export function BatchSchedule({
   cards: BatchCard[];
   zone: string;
   enrolledAppointmentIds: readonly string[];
+  unfinishedSeats?: readonly UnfinishedSeat[];
   waitingAppointmentIds: readonly string[];
   viewerUserId: string | null;
   /** The batch whose sessions show; the first current one when the page names none. */
@@ -442,6 +466,7 @@ export function BatchSchedule({
         zone={zone}
         userId={userId}
         enrolledAppointmentIds={enrolledAppointmentIds}
+        unfinishedSeats={unfinishedSeats}
         waitingAppointmentIds={waitingAppointmentIds}
         selected={choosable && card.classId === chosenId}
         onSelect={choosable ? onSelect : undefined}

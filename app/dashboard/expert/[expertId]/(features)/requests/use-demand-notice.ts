@@ -9,6 +9,7 @@ import { useNowTick } from "@/hooks/use-now-tick";
 import {
   demandSignals,
   dismissalHolds,
+  sessionsShortOf,
   type DemandSignal,
 } from "@/lib/booking/demand-signals";
 import { useZonedFormat } from "@/lib/time/zoned-format";
@@ -24,6 +25,7 @@ const dismissalSchema = z.object({
   at: z.number(),
   signals: z.array(
     z.enum([
+      "SESSIONS_SHORT",
       "OPEN_REQUESTS",
       "REQUEST_EXPIRING",
       "PLANS_UNPLACED",
@@ -31,6 +33,8 @@ const dismissalSchema = z.object({
       "LEARNERS_WAITING",
     ]),
   ),
+  // A dismissal stored before this was kept counts as none short, so the notice returns once.
+  sessionsShort: z.number().default(0),
 });
 type Dismissal = z.infer<typeof dismissalSchema>;
 
@@ -59,6 +63,8 @@ function signalLines(
     `${n} ${n === 1 ? one : many}`;
   return signals.map((s) => {
     switch (s) {
+      case "SESSIONS_SHORT":
+        return `${plural(d.owedSessions, "paid mentorship session needs", "paid mentorship sessions need")} a time in the coming weeks, but only ${plural(d.owedSessionsThatFit, "fits", "fit")} in your open hours. Open more hours: sessions that never get a time are refunded when the plan ends.`;
       case "OPEN_REQUESTS":
         return d.maxOpenRequests === null
           ? `${plural(d.openRequests, "request is", "requests are")} waiting for your answer.`
@@ -85,8 +91,8 @@ function signalLines(
 
 /**
  * The demand notice's facts and actions, shared by the Requests banner and the
- * Home panel. Null unless a load signal fires; a dismissal holds for 7 days or
- * until a new kind of signal.
+ * Home panel. Null unless a load signal fires; a paused expert gets only the
+ * sessions-short line. A dismissal holds for 7 days, or until a new kind of signal or more sessions short.
  */
 export function useDemandNotice(expertId: string) {
   const format = useZonedFormat();
@@ -108,12 +114,16 @@ export function useDemandNotice(expertId: string) {
 
   if (!data || dismissal === undefined) return null;
   const signals = demandSignals(data, now);
-  if (signals.length === 0 || dismissalHolds(dismissal, signals, now)) {
+  const sessionsShort = sessionsShortOf(data);
+  if (
+    signals.length === 0 ||
+    dismissalHolds(dismissal, { signals, sessionsShort }, now)
+  ) {
     return null;
   }
 
   const dismiss = () => {
-    const next: Dismissal = { at: Date.now(), signals };
+    const next: Dismissal = { at: Date.now(), signals, sessionsShort };
     window.localStorage.setItem(dismissKey(expertId), JSON.stringify(next));
     setDismissal(next);
   };
@@ -125,9 +135,12 @@ export function useDemandNotice(expertId: string) {
     router.refresh();
   };
   const settingsHref = `/dashboard/expert/${expertId}/settings/booking`;
-  const loadSignals = signals.some((s) => s !== "LEARNERS_WAITING");
+  const short = signals.includes("SESSIONS_SHORT");
+  const loadSignals =
+    data.isAcceptingRequests && signals.some((s) => s !== "LEARNERS_WAITING");
 
   return {
+    title: short ? "You need more open hours" : "You're in demand",
     lines: signalLines(data, signals, format, now),
     dismiss,
     pending: save.isPending,
@@ -156,8 +169,9 @@ export function useDemandNotice(expertId: string) {
       signals.includes("PLANS_UNPLACED") || signals.includes("WEEKS_FULL")
         ? `${settingsHref}#max-active-plan-clients`
         : null,
-    addHoursHref: signals.includes("LEARNERS_WAITING")
-      ? `/dashboard/expert/${expertId}/availability`
-      : null,
+    addHoursHref:
+      short || signals.includes("LEARNERS_WAITING")
+        ? `/dashboard/expert/${expertId}/availability`
+        : null,
   };
 }

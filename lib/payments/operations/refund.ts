@@ -37,8 +37,10 @@
  * the paise.
  */
 
-import { isGoodwillOwedKey } from "@/lib/payments/billing/member-paid-record";
-import { askedRefundPaise } from "@/lib/payments/billing/member-paid-record";
+import {
+  askedRefundPaise,
+  isGoodwillOwedKey,
+} from "@/lib/payments/billing/member-paid-record";
 import { answeredRefund } from "@/lib/payments/billing/paid-by-member";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import {
@@ -144,6 +146,10 @@ import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-o
 import { invoiceVoidedKey } from "@/lib/payments/billing/org-invoice-journal";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
 import {
+  GST_CUTOFF_SELECT,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
+import {
   COMMERCIAL_CREDIT_NOTE_REASON_PREFIX,
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -154,6 +160,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   RETURNED_DISPUTE_WHERE,
 } from "@/lib/payments/refundable-balance";
 import {
@@ -1359,6 +1366,7 @@ const cascadePaymentInclude = () =>
     legs: { orderBy: { createdAt: "asc" } },
     ...PAYMENT_SHARES_INCLUDE,
     bookingUtilization: true,
+    consumerInvoice: GST_CUTOFF_SELECT.consumerInvoice,
     appointment: {
       select: {
         mentorship: { select: { status: true } },
@@ -1929,8 +1937,12 @@ async function reverseSettledRefund(
         overageBehavior: true,
         paymentId: true,
         invoiceLineItemId: true,
+        payment: {
+          select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+        },
       },
       orderBy: { createdAt: "asc" },
+      relationLoadStrategy: "join",
     });
     for (const charged of chargedEvents) {
       // The wallet rail collected a CHARGE_ORG marginal inside this payment's
@@ -1956,6 +1968,18 @@ async function reverseSettledRefund(
         charged.overageBehavior === "CHARGE_MEMBER" &&
         charged.paymentId
       ) {
+        // The bank already took all of it back, so no refund is left to flip it.
+        const own = charged.payment;
+        if (own && owedBalancePaise(own.amountPaise, own) <= 0) {
+          await transitionOverage(
+            tx,
+            { id: charged.id },
+            "REVERSED",
+            { reversedAt: new Date() },
+            { fromIn: ["CHARGED"] },
+          );
+          continue;
+        }
         await oweCreditBack(
           tx,
           overageCreditBackOwed(
@@ -2124,13 +2148,13 @@ async function reverseSettledRefund(
       // and (now that the ledger blocks) roll the whole refund back. taxAmountPaise
       // defaults to 0 in the schema, but legacy/imported rows may lack it.
       // Past the s.34(2) cutoff the GST stays with the government and the platform bears it.
-      const cutoffSourceDate = linkedOrgInvoice?.issuedAt ?? payment.createdAt;
-      const gstRev =
-        forgivenInvoice ||
-        (taxPaise > 0 &&
-          isPastGstCreditNoteCutoff(cutoffSourceDate, cascadeNow))
-          ? 0
-          : gstShare;
+      const isPastCutoff = () =>
+        linkedOrgInvoice?.issuedAt
+          ? isPastGstCreditNoteCutoff(linkedOrgInvoice.issuedAt, cascadeNow)
+          : isPastConsumerGstCutoff(tx, payment, cascadeNow);
+      const gstStays =
+        forgivenInvoice || (taxPaise > 0 && (await isPastCutoff()));
+      const gstRev = gstStays ? 0 : gstShare;
       // A member overage side-payment refund reverses the accounts its capture credited.
       const overageCapture = payment.parentPaymentId
         ? await overageCaptureCredits(tx, payment.id)

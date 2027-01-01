@@ -31,19 +31,22 @@ import type { BatchCard } from "@/lib/booking/batch-cards";
 
 const startsAt = new Date(Date.now() + 48 * 3_600_000);
 
-function webinar(isWaiting: boolean) {
+function webinar(
+  isWaiting: boolean,
+  { pricePaise = 50_000, seatsTaken = 1 } = {},
+) {
   return (
     <ClientWebinarRegistration
       webinarPlanId="plan-1"
       webinarId="web-1"
-      pricePaise={50_000}
+      pricePaise={pricePaise}
       nextSessionDate={startsAt}
       sessionStatus="Upcoming"
       isRegistered={false}
       isWaiting={isWaiting}
       viewerUserId="u-1"
       waitlistEnabled
-      seatsTaken={1}
+      seatsTaken={seatsTaken}
       maxParticipants={2}
     />
   );
@@ -62,32 +65,33 @@ it.each([
   },
 );
 
-it("keeps the leave control on a class batch that has a seat again", () => {
+/** A class batch of two places with `taken` of them sold. */
+function classBatch(taken: number, pricePaise = 50_000) {
   const batch = {
     classId: "cls-1",
     phase: "upcoming",
     startsAt,
     endsAt: null,
     label: "Starts soon",
-    seatsLeft: 1,
-    isFull: false,
-    enrolment: { state: "open", basePaise: 50_000 },
+    seatsLeft: 2 - taken,
+    isFull: taken === 2,
+    enrolment: { state: "open", basePaise: pricePaise },
     freeCancellationUntil: null,
-    canEnrol: true,
+    canEnrol: taken < 2,
     nextBatchStartsAt: null,
   } as unknown as BatchCard;
-  render(
+  return (
     <ClientClassRegistration
       plan={
         {
           id: "plan-1",
-          pricePaise: 50_000,
+          pricePaise,
           maxParticipants: 2,
           classes: [
             {
               id: "cls-1",
               maxParticipants: null,
-              appointment: { id: "appt-1", _count: { participants: 1 } },
+              appointment: { id: "appt-1", _count: { participants: taken } },
             },
           ],
         } as never
@@ -98,8 +102,23 @@ it("keeps the leave control on a class batch that has a seat again", () => {
       waitlistEnabled
       batch={batch}
       zone="UTC"
-    />,
+    />
   );
+}
+
+it("keeps the leave control on a class batch that has a seat again", () => {
+  render(classBatch(1));
   expect(screen.getByText(/Register Now/)).toBeTruthy();
   expect(screen.getByText("leave-list")).toBeTruthy();
+});
+
+it.each([
+  [0, "the first to register gets it."],
+  [50_000, "the first to pay gets it."],
+])("sold out at %i paise, a freed seat goes to: %s", (pricePaise, words) => {
+  const full = render(webinar(false, { pricePaise, seatsTaken: 2 }));
+  expect(screen.getByText(/Ask to be notified/)).toHaveTextContent(words);
+  full.unmount();
+  render(classBatch(2, pricePaise));
+  expect(screen.getByText(/Ask to be notified/)).toHaveTextContent(words);
 });

@@ -194,7 +194,7 @@ describe("a mentorship", () => {
     const other = await seedBuyer();
     await expect(
       ownPlansAtCheckout(prisma, { userId: other.userId, planId }),
-    ).resolves.toEqual({ mentorshipIds: [], alreadyHeld: null });
+    ).resolves.toEqual({ mentorshipIds: [], unpaidIds: [], alreadyHeld: null });
   });
 
   it("whose expert is full without this buyer refuses the second tab and keeps the open order", async () => {
