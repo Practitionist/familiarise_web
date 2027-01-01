@@ -382,29 +382,24 @@ async function resolveOrgSplit(
   const orgId = membership.organization.id;
   const payoutRecipient = membership.payoutRecipient;
 
-  const { resolveEffectiveRateCard, isScopedRateCardResolutionEnabled } =
+  const { resolveEffectiveRateCard } =
     await import("@/lib/api/organizations/rate-card");
 
-  // #1335 — the resolver has always ranked contract- and plan-scoped cards
-  // above the org default, but settlement only ever handed it the org, so
-  // those tiers were unreachable and a scoped card could be created and never
-  // chosen. Forwarding the scope changes which card settles live money, so it
-  // is gated: off, this is the pre-#1335 call verbatim.
-  const scoped =
-    booking && isScopedRateCardResolutionEnabled()
-      ? {
-          contractId: await resolveSettlementContractId(
-            tx,
-            booking.paymentId,
-            orgId,
-          ),
-          planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
-          // Only Webinar and Class carry a plan id into settlement. A
-          // consultation- or subscription-plan-scoped card therefore still
-          // resolves at planType granularity, not plan granularity.
-          planId: plan?.id ?? null,
-        }
-      : {};
+  // The booking's contract and plan reach the resolver, so a scoped card outranks the org default.
+  const scoped = booking
+    ? {
+        contractId: await resolveSettlementContractId(
+          tx,
+          booking.paymentId,
+          orgId,
+        ),
+        planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
+        // Only Webinar and Class carry a plan id into settlement. A
+        // consultation- or subscription-plan-scoped card therefore still
+        // resolves at planType granularity, not plan granularity.
+        planId: plan?.id ?? null,
+      }
+    : {};
 
   const resolved = await resolveEffectiveRateCard(tx, {
     orgId,
@@ -615,21 +610,20 @@ async function resolveOwnerlessOrgSplit(
     );
   }
 
-  const { resolveEffectiveRateCard, isScopedRateCardResolutionEnabled } =
+  const { resolveEffectiveRateCard } =
     await import("@/lib/api/organizations/rate-card");
 
-  const scoped =
-    booking && isScopedRateCardResolutionEnabled()
-      ? {
-          contractId: await resolveSettlementContractId(
-            tx,
-            booking.paymentId,
-            orgId,
-          ),
-          planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
-          planId: plan?.id ?? null,
-        }
-      : {};
+  const scoped = booking
+    ? {
+        contractId: await resolveSettlementContractId(
+          tx,
+          booking.paymentId,
+          orgId,
+        ),
+        planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
+        planId: plan?.id ?? null,
+      }
+    : {};
 
   const resolved = await resolveEffectiveRateCard(tx, {
     orgId,

@@ -13,7 +13,7 @@ This page follows money through four organisation-sponsored flows with every jou
 
 The cast is seeded (`prisma/seedFiles/14a-create-organizations.ts`). Rachel is a learner at IIT Madras, which pays from a wallet and also hosts experts; Charlotte owns it and Benjamin and Andrew are its experts. Olivia is a learner at Wipro, which is billed by invoice. Aarav is an expert at LearnPro Academy, a host with a 10 / 10 / 80 rate card. All surnames are Anderson.
 
-All four assume `PLATFORM_GSTIN` is set (otherwise organisation billing is refused) and `ENABLE_HOST_ORGS` is on (otherwise there is no host share). IIT Madras has no rate card, so the default 10 / 10 / 80 applies, and `RATE_CARD_SCOPED_RESOLUTION` is off. Times are IST unless a zone is given.
+All four assume `PLATFORM_GSTIN` is set (otherwise organisation billing is refused) and `ENABLE_HOST_ORGS` is on (otherwise there is no host share). IIT Madras has no rate card, scoped or not, so the default 10 / 10 / 80 applies. Times are IST unless a zone is given.
 
 ## Example 1: IIT Madras tops up and a student books (wallet rail)
 

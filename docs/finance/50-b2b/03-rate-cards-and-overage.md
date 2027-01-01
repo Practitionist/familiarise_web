@@ -56,7 +56,7 @@ flowchart TD
 
 The built-in card has no id, which is how the code knows a default was used. The override is `OrgMembership.rateCardOverride`, and it counts only if it belongs to the resolving organisation or contract.
 
-**Settlement usually sees less than the order above.** It always passes the organisation and the member override, but passes the contract, plan type and plan only when `RATE_CARD_SCOPED_RESOLUTION` is `on`. Unset, blank or `off` read as off silently; any other value reads as off and is reported to Sentry once. Turning it on changes which card pays live money, so audit scoped cards first. With it off, a plan-scoped or contract-scoped card can exist and never be chosen. With it on, a contract is used only when its organisation is the host being settled, so one tenant's negotiated split never reaches another. A collaborator's share never sees the seller's contract or plan. When the buying organisation is not the host, the buyer's funding pays and the host's card sets the split.
+**Settlement follows the order above.** It passes the organisation, the member override and the booking's contract, plan type and plan, so a scoped card outranks the organisation default. A contract is used only when its organisation is the host being settled, so one tenant's negotiated split never reaches another. A collaborator's share never sees the seller's contract or plan. When the buying organisation is not the host, the buyer's funding pays and the host's card sets the split.
 
 ## The split arithmetic
 

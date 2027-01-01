@@ -33,8 +33,6 @@ const bps = { platformBps: 1000, orgBps: 1000, expertBps: 8000 };
 
 beforeEach(() => {
   vi.clearAllMocks();
-  // Scoped cards settle bookings only with this on; off, none are listed.
-  vi.stubEnv("RATE_CARD_SCOPED_RESOLUTION", "on");
   m.rateCard.findFirst.mockResolvedValue(null);
   m.rateCard.findUnique.mockResolvedValue(null);
   m.organizationEarnings.findMany.mockResolvedValue([]);
@@ -109,13 +107,6 @@ it("reads only this org's live narrower cards, never the applied or override car
     '"ownerContract":{"organizationId":"org-1","status":"ACTIVE"}',
   );
   expect(m.consultationPlan.findMany).not.toHaveBeenCalled();
-});
-
-it("lists no scoped card while settlement ignores them", async () => {
-  vi.stubEnv("RATE_CARD_SCOPED_RESOLUTION", "off");
-  const { scopedRateCards } = await read();
-  expect(scopedRateCards).toEqual([]);
-  expect(m.rateCard.findMany).not.toHaveBeenCalled();
 });
 
 it("lists no scoped card while the expert's membership override wins, and skips the read", async () => {

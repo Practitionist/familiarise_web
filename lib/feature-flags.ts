@@ -33,7 +33,6 @@ export function logMoneyFlags(job: string): void {
     `[${job}] money flags: ENABLE_LIVE_PAYOUTS=${process.env.ENABLE_LIVE_PAYOUTS || "unset"} ` +
       `PAYMENTS_LIVE_FROM=${process.env.PAYMENTS_LIVE_FROM || "unset"} ` +
       `ENABLE_DUNNING_SUSPEND=${process.env.ENABLE_DUNNING_SUSPEND || "unset"} ` +
-      `RATE_CARD_SCOPED_RESOLUTION=${process.env.RATE_CARD_SCOPED_RESOLUTION || "unset"} ` +
       `TDS_ENGINE=${process.env.TDS_ENGINE || "unset"}`,
   );
 }

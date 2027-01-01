@@ -241,7 +241,7 @@ Production has its own database; deploy previews, the `dev` branch deploy, local
 - **`MAINTENANCE_BYPASS_SECRET`:** optional secret that lets an operator through maintenance mode when none is stored in Redis.
 - **The scheduled fleet switch** is not an environment variable but the Upstash key `ops:active_cron_platform`; see the [pause decision](docs/jobs/08-monitoring-and-tracing-failures.md#why-the-production-job-fleet-was-paused-before-launch).
 
-The feature flags (`ENABLE_*`, `TDS_ENGINE`, `RATE_CARD_SCOPED_RESOLUTION`), the seed variables and the build-only variables are self-explanatory from their comments in `.env.sample`. `NEXT_PUBLIC_ENABLE_DEV_TOOLS` must never be `true` in production.
+The feature flags (`ENABLE_*`, `TDS_ENGINE`), the seed variables and the build-only variables are self-explanatory from their comments in `.env.sample`. `NEXT_PUBLIC_ENABLE_DEV_TOOLS` must never be `true` in production.
 
 ### Payment rails
 

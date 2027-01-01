@@ -29,6 +29,8 @@ export function earningsTxBase() {
     },
     organizationInvoice: { count: vi.fn().mockResolvedValue(1) },
     orgMembership: { findFirst: vi.fn() },
+    // No program funded the booking, so settlement forwards no contract.
+    bookingUtilization: { findUnique: vi.fn().mockResolvedValue(null) },
     // Plan ownership is read in the transaction so an org-published plan settles to the org that sold it; these are personal plans.
     webinarPlan: {
       findUnique: vi.fn().mockResolvedValue({ organizationId: null }),

@@ -47,7 +47,6 @@ type Card = z.output<typeof card>;
 const sharesSchema = z.object({
   data: z.array(card),
   standard: split,
-  scopedInUse: z.boolean(),
 });
 
 const EVERY = "ALL";
@@ -106,14 +105,12 @@ function ChangeShares({
   orgName,
   current,
   leastPlatformBps,
-  offersKinds,
   onClose,
 }: Readonly<{
   orgId: string;
   orgName: string;
   current: Split;
   leastPlatformBps: number;
-  offersKinds: boolean;
   onClose: () => void;
 }>) {
   const queryClient = useQueryClient();
@@ -198,20 +195,18 @@ function ChangeShares({
         />
       </div>
       {complete && <SplitBar shares={next} orgName={orgName} />}
-      {offersKinds && (
-        <SelectField
-          label="For"
-          value={form.kind}
-          onChange={set("kind")}
-          options={[
-            { value: EVERY, label: "Every booking" },
-            ...Object.entries(KINDS).map(([value, label]) => ({
-              value,
-              label: `${label} only`,
-            })),
-          ]}
-        />
-      )}
+      <SelectField
+        label="For"
+        value={form.kind}
+        onChange={set("kind")}
+        options={[
+          { value: EVERY, label: "Every booking" },
+          ...Object.entries(KINDS).map(([value, label]) => ({
+            value,
+            label: `${label} only`,
+          })),
+        ]}
+      />
       <TextField
         label="Why"
         optional
@@ -255,7 +250,7 @@ export function RateCardsPanel({
   }
   if (!read.data) return <PanelRowsSkeleton rows={2} />;
 
-  const { data: cards, standard, scopedInUse } = read.data;
+  const { data: cards, standard } = read.data;
   const now = Date.now();
   const inUse = (c: Card) =>
     Date.parse(c.effectiveFrom) <= now &&
@@ -266,9 +261,9 @@ export function RateCardsPanel({
   const earlier = general.filter(
     (c) => c.effectiveTo !== null && Date.parse(c.effectiveTo) <= now,
   );
-  const byKind = scopedInUse
-    ? cards.filter((c) => c.planType !== null && c.planId === null && inUse(c))
-    : [];
+  const byKind = cards.filter(
+    (c) => c.planType !== null && c.planId === null && inUse(c),
+  );
 
   return (
     <>
@@ -342,7 +337,6 @@ export function RateCardsPanel({
           orgName={orgName}
           current={current ?? standard}
           leastPlatformBps={standard.platformBps}
-          offersKinds={scopedInUse}
           onClose={() => setChanging(false)}
         />
       )}
