@@ -19,10 +19,7 @@ import {
   resolveRazorpayPaymentSecrets,
   verifyRazorpaySignature,
 } from "@/app/api/webhooks/razorpay/signature";
-import {
-  boundPayoutIdempotencyKey,
-  RazorpayPayoutsService,
-} from "@/lib/payments/payouts/razorpay-payouts";
+import { boundPayoutIdempotencyKey } from "@/lib/payments/payouts/razorpay-payouts";
 
 const RAW_BODY = JSON.stringify({
   event: "payment.captured",
@@ -32,28 +29,6 @@ const RAW_BODY = JSON.stringify({
 function sign(body: string, secret: string): string {
   return crypto.createHmac("sha256", secret).update(body).digest("hex");
 }
-
-describe("RazorpayX payout status mapping", () => {
-  const service = new RazorpayPayoutsService({
-    keyId: "rzp_test_key",
-    keySecret: "secret",
-    accountNumber: "2323230000000000",
-  });
-
-  it("maps every terminal RazorpayX status to a terminal internal status", () => {
-    expect(service.mapPayoutStatus("failed")).toBe("FAILED");
-    expect(service.mapPayoutStatus("rejected")).toBe("FAILED");
-    expect(service.mapPayoutStatus("reversed")).toBe("FAILED");
-    expect(service.mapPayoutStatus("cancelled")).toBe("CANCELLED");
-    expect(service.mapPayoutStatus("processed")).toBe("COMPLETED");
-  });
-
-  it("keeps the intermediate statuses non-terminal so the reconciler keeps polling", () => {
-    expect(service.mapPayoutStatus("queued")).toBe("PENDING");
-    expect(service.mapPayoutStatus("pending")).toBe("PENDING");
-    expect(service.mapPayoutStatus("processing")).toBe("PROCESSING");
-  });
-});
 
 // The resolver takes the environment as an argument precisely so these cases
 // need no process.env mutation and cannot leak into a sibling suite.

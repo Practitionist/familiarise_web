@@ -289,6 +289,7 @@ export function classifyPayoutStatusRead(read: PayoutLookup): PayoutStatusRead {
       return { kind: "COMPLETED", gatewayStatus, utr: read.utr };
     case "queued":
     case "pending":
+    case "scheduled":
     case "processing":
       return { kind: "IN_FLIGHT", gatewayStatus };
     case "failed":
