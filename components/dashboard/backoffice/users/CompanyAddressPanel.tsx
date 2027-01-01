@@ -16,8 +16,10 @@ import { OperatorTime } from "@/lib/time/operator-time";
 
 import { postDoor } from "./post-door";
 import {
+  canNameFacts,
   Check,
   FactChecks,
+  type UsableFacts,
   type addressCheckSchema,
 } from "./PrivacyRequestPanel";
 
@@ -81,14 +83,14 @@ const NOTHING_CHECKED: Checked = { email: "", facts: [], videoCallMade: false };
 function SendCode({
   url,
   name,
-  ownFacts,
+  usable,
   asks,
   openFor,
   onSent,
 }: Readonly<{
   url: string;
   name: string;
-  ownFacts: IdentityFact[];
+  usable: UsableFacts;
   /** The account already moved once, so this only asks for the move. */
   asks: boolean;
   /** The masked address of an open request. */
@@ -159,7 +161,7 @@ function SendCode({
         <div className="space-y-3">
           <FactChecks
             idPrefix="move-fact"
-            own={ownFacts}
+            usable={usable}
             facts={facts}
             onChange={(next) =>
               setChecked((held) => ({ ...held, facts: next }))
@@ -246,7 +248,7 @@ export function CompanyAddressPanel({
     request?.state !== "unreachable" &&
     (check.onCompanyAddress || moves.length > 0);
   const movedBefore = moves[0]?.kind === "away" || moves[0]?.kind === "onward";
-  const nothingToAsk = check.ownFacts.length < 2;
+  const nothingToAsk = !canNameFacts(check.facts);
   if (!movable && moves.length === 0 && !check.moveObjectedAt && !request)
     return null;
 
@@ -275,7 +277,7 @@ export function CompanyAddressPanel({
                 <SendCode
                   url={url}
                   name={name}
-                  ownFacts={check.ownFacts}
+                  usable={check.facts}
                   asks={movedBefore && request?.state !== "ready"}
                   openFor={request?.to ?? null}
                   onSent={async (checked) => {

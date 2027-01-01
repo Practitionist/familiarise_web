@@ -67,6 +67,7 @@ const ERASURE = {
   processAfter: null as string | null,
   openedFor: null as "locked-out" | "unused" | null,
   warning: null as object | null,
+  staffOpened: null as object | null,
   notes: null as string | null,
   owedSteps: [],
   selfService: false,
@@ -236,19 +237,51 @@ it("a request its owner took back says when and offers no decision", async () =>
   expect(row.queryByRole("button")).toBeNull();
 });
 
-it.each([
-  [{ state: "undelivered", why: "it bounced" }, /Warning not delivered/],
-  [{ state: "waiting" }, /Warning not sent yet/],
-])("says on the request and before erasing that %o", async (warning, words) => {
+const STAFF_OPENED = {
+  requestId: ERASURE.id,
+  userId: "u-1",
+  openedAt: "2026-12-01T08:40:00.000Z",
+  openedBy: "Meera Iyer",
+  openedByYou: true,
+  reason: "Lost the phone and the mailbox",
+  byCallAlone: false,
+  mail: "sent",
+  startsAt: "2026-12-08T08:40:00.000Z",
+  needsAgreement: false,
+  agreedAt: null,
+};
+
+it("says on the request and before erasing that the holder could not be told", async () => {
   renderPage("", {
     ...ERASURE,
     processAfter: "2026-12-08T08:40:00.000Z",
     openedFor: "locked-out",
-    warning,
+    staffOpened: {
+      ...STAFF_OPENED,
+      mail: "unreachable",
+      needsAgreement: true,
+      agreedAt: "2026-12-09T08:40:00.000Z",
+    },
   });
-  expect(await screen.findByText(words)).toBeTruthy();
+  expect(await screen.findByText(/could not be told/)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Erase" }));
-  expect(await screen.findByRole("dialog")).toHaveTextContent(words);
+  expect(await screen.findByRole("dialog")).toHaveTextContent(
+    /could not be told/,
+  );
+});
+
+it.each([
+  ["our mail has not left us", { mail: "unsent", startsAt: null }],
+  ["a colleague has not agreed", { needsAgreement: true }],
+])("offers no erasure while %s", async (_why, over) => {
+  renderPage("", {
+    ...ERASURE,
+    processAfter: "2026-12-08T08:40:00.000Z",
+    openedFor: "locked-out",
+    staffOpened: { ...STAFF_OPENED, ...over },
+  });
+  expect(await screen.findByRole("button", { name: "Refuse" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
 });
 
 it("says why the clean-up closed a request", async () => {
@@ -270,6 +303,7 @@ it("a request support opened can be refused, and erased only once its waiting da
     ...ERASURE,
     processAfter: at(3),
     openedFor: "locked-out",
+    staffOpened: { ...STAFF_OPENED, startsAt: at(3) },
   });
   await screen.findByText(/Opened by support; can start after/);
   // The waiting days are part of the 30, which count from the opening day.
@@ -284,6 +318,7 @@ it("a request support opened can be refused, and erased only once its waiting da
     ...ERASURE,
     processAfter: at(-1),
     openedFor: "locked-out",
+    staffOpened: { ...STAFF_OPENED, startsAt: at(-1) },
   });
   expect(await screen.findByRole("button", { name: "Erase" })).toBeTruthy();
   cleanup();

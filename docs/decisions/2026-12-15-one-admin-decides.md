@@ -29,6 +29,8 @@ The team is one ADMIN, the owner, and a few STAFF, with escalation from STAFF to
 10. **The schema stays.** `OpsActionProposal` and its one-open-row sidecar index stay, marked deprecated, until the next schema reset drops them: the schema is changed only additively between resets.
 11. **No proposal is left waiting.** This build has no route that approves, rejects or runs a stored proposal. Before it ships to a database, run `SELECT status, count(*) FROM "OpsActionProposal" GROUP BY status` there; if any row is `PROPOSED`, approve or reject it on the build still serving, and reissue a rejected action through its door once this build is live. A `PROPOSED` row found after the deploy moved no money: its action is reissued through the door.
 
+One exception: a deletion opened [with a video call alone](../compliance/08-requests-from-locked-out-people.md#when-there-is-nothing-to-name) needs a second person.
+
 ## Deferred alternative
 
 A multi-admin model (owner and admin bundles, policy-based dual control, break-glass) is the alternative, tracked in issue #2573 ("multi-admin design"). Revisit it when a second person holds the ADMIN role for day-to-day work, when operations staff reach three or more, or when a single money action above the typed-confirm line becomes routine rather than rare.

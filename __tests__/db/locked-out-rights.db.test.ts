@@ -49,17 +49,19 @@ import { POST as process } from "../../app/api/admin/erasure-requests/[id]/proce
 import { POST as reject } from "../../app/api/admin/erasure-requests/[id]/reject/route";
 import { GET as listErasures } from "../../app/api/admin/erasure-requests/route";
 import { eraseDueDormantAccount } from "../../lib/auth/dormant-accounts";
-import {
-  ERASURE_WAIT_MS,
-  openErasureForPerson,
-} from "../../lib/compliance/locked-out-rights";
+import { POST as decide } from "../../app/api/admin/users/[userId]/privacy/erasure-agreement/route";
+import { POST as warnAgain } from "../../app/api/admin/users/[userId]/privacy/erasure-warning/route";
+import { ErasureRequestClosedError } from "../../lib/compliance/erasure/request-completion";
+import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
+import { ERASURE_WAIT_MS } from "../../lib/compliance/erasure/second-check";
+import { openErasureForPerson } from "../../lib/compliance/locked-out-rights";
 import { ADDRESS_MOVE_ACTION } from "../../lib/auth/company-address-record";
 import prisma from "../../lib/prisma";
 import { eraseRequest } from "../fixtures/erasure-door";
 import { signInAs } from "./harness-operator";
 import { seedUser } from "./seed";
 
-const FACTS = ["last-booking-date", "invoice-number"];
+const FACTS = ["last-payment-date", "last-payment-amount"];
 const REASON = "Asked by phone, case FAM-1";
 const post = (body: object) =>
   new NextRequest("http://localhost/api", {
@@ -77,12 +79,70 @@ const codeSent = () =>
 const requestsOf = (userId: string) =>
   prisma.erasureRequest.findMany({ where: { userId } });
 
+/** A payment of the person, which gives them two facts to name. */
+const pay = (tag: { organizationId?: string } = {}) =>
+  prisma.payment.create({
+    data: {
+      userId,
+      ...tag,
+      amountPaise: BigInt(50_000),
+      originalAmountPaise: BigInt(50_000),
+      paymentMethod: "CARD",
+      paymentIntent: `order_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      legs: { create: { source: "CARD", amountPaise: BigInt(50_000) } },
+    },
+  });
+const DAY = 86_400_000;
+/** What became of the newest mail about the request: sent 8 days ago, returned, or stuck on our side. */
+async function mailed(
+  requestId: string,
+  outcome: "sent" | "returned" | "failed",
+) {
+  const row = await prisma.emailOutbox.findFirstOrThrow({
+    where: {
+      entityRef: `erasure:${requestId}`,
+      emailType: "ERASURE_REQUEST_RECEIVED",
+    },
+    orderBy: { createdAt: "desc" },
+  });
+  const sent = outcome === "sent";
+  await prisma.emailOutbox.update({
+    where: { id: row.id },
+    data: {
+      status: sent ? "SENT" : "FAILED",
+      sentAt: sent ? new Date(Date.now() - 8 * DAY) : null,
+      resendId: sent ? `re_${row.id}` : null,
+      lastError: outcome === "returned" ? "suppressed:BOUNCE" : "timeout",
+    },
+  });
+}
+/** The 7 days are over and the mail had this outcome. */
+async function afterWait(
+  requestId: string,
+  outcome: "sent" | "returned" | "failed" = "sent",
+) {
+  await prisma.erasureRequest.update({
+    where: { id: requestId },
+    data: { processAfter: new Date(Date.now() - 1) },
+  });
+  await mailed(requestId, outcome);
+}
+const erase = async (id: string) => {
+  const res = await process(eraseRequest(id), {
+    params: Promise.resolve({ id }),
+  });
+  return res.ok ? "erased" : (await res.json()).code;
+};
+
 let adminId: string;
 let userId: string;
 beforeEach(async () => {
   mail.length = 0;
   adminId = await signInAs("ADMIN");
   ({ userId } = await seedUser());
+  await pay();
 });
 
 describe("opening an erasure", () => {
@@ -136,10 +196,7 @@ describe("opening an erasure", () => {
     expect(await early.json()).toMatchObject({ code: "ERASURE_WAITING" });
     expect((await requestsOf(userId))[0].status).toBe("PENDING");
 
-    await prisma.erasureRequest.update({
-      where: { id },
-      data: { processAfter: new Date(Date.now() - 1) },
-    });
+    await afterWait(id);
     expect((await process(eraseRequest(id), params)).ok).toBe(true);
     expect(
       (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).erasedAt,
@@ -193,20 +250,6 @@ describe("opening an erasure", () => {
       where: { id: userId },
       data: { email: `priya@${domain}` },
     });
-    const pay = (tag: { organizationId?: string }) =>
-      prisma.payment.create({
-        data: {
-          userId,
-          ...tag,
-          amountPaise: BigInt(50_000),
-          originalAmountPaise: BigInt(50_000),
-          paymentMethod: "CARD",
-          paymentIntent: `order_${randomUUID()}`,
-          paymentGateway: "RAZORPAY",
-          paymentStatus: "SUCCEEDED",
-          legs: { create: { source: "CARD", amountPaise: BigInt(50_000) } },
-        },
-      });
     const open = () =>
       call(openErasure, userId, {
         identity: "FACTS_AND_CALL",
@@ -214,11 +257,14 @@ describe("opening an erasure", () => {
         videoCallMade: true,
       });
 
-    await pay({ organizationId });
+    await prisma.payment.updateMany({
+      where: { userId },
+      data: { organizationId },
+    });
     const refused = await open();
     expect(refused.status).toBe(409);
     expect(await refused.json()).toMatchObject({
-      code: "NO_FACTS_OF_THEIR_OWN",
+      code: "NO_USABLE_FACTS",
     });
     // Moved off that address, the account is still held to them.
     await prisma.opsActionLog.create({
@@ -258,7 +304,11 @@ describe("opening an erasure", () => {
   it("stays the person's own request when the row of the admin who opened it is removed", async () => {
     const { userId: opener } = await seedUser("ADMIN");
     const { id } = await prisma.$transaction((tx) =>
-      openErasureForPerson(tx, { userId, openedById: opener }),
+      openErasureForPerson(tx, {
+        userId,
+        openedById: opener,
+        identity: { by: "code" },
+      }),
     );
     await prisma.user.delete({ where: { id: opener } });
     const due = new Date(Date.now() - 1);
@@ -278,10 +328,8 @@ describe("opening an erasure", () => {
     expect(
       (await list.json()).data.find((r: { id: string }) => r.id === id),
     ).toMatchObject({ openedFor: "locked-out" });
-    const res = await process(eraseRequest(id), {
-      params: Promise.resolve({ id }),
-    });
-    expect(res.ok).toBe(true);
+    await mailed(id, "sent");
+    expect(await erase(id)).toBe("erased");
   });
 
   it("leaves the clean-up's request to the clean-up, until an erasure has started", async () => {
@@ -322,6 +370,192 @@ describe("opening an erasure", () => {
       expect((await call(door, other, checked)).status).toBe(403);
     }
     expect(await requestsOf(other)).toEqual([]);
+  });
+});
+
+describe("a staff-opened deletion the holder could not be told about", () => {
+  const open = async () => {
+    await call(openErasure, userId, {
+      identity: "FACTS_AND_CALL",
+      facts: FACTS,
+      videoCallMade: true,
+    });
+    const [{ id }] = await requestsOf(userId);
+    return id;
+  };
+
+  it("does not start while our mail has not left us, and waits again once it is sent once more", async () => {
+    const id = await open();
+    await afterWait(id, "failed");
+    expect(await erase(id)).toBe("ERASURE_NOT_WARNED");
+
+    const again = () => call(warnAgain, userId, { requestId: id });
+    mail.length = 0;
+    expect((await again()).status).toBe(200);
+    expect(mail).toHaveLength(1);
+    expect((await again()).status).toBe(409);
+    expect(mail).toHaveLength(1);
+    const [{ processAfter }] = await requestsOf(userId);
+    expect(processAfter!.getTime()).toBeGreaterThan(
+      Date.now() + ERASURE_WAIT_MS - 60_000,
+    );
+    await mailed(id, "sent");
+    expect(await erase(id)).toBe("ERASURE_WAITING");
+  });
+
+  it("counts the 7 days from the mail, not from the request", async () => {
+    const id = await open();
+    await afterWait(id);
+    await prisma.emailOutbox.updateMany({
+      where: { entityRef: `erasure:${id}` },
+      data: { sentAt: new Date(Date.now() - 6 * DAY) },
+    });
+    expect(await erase(id)).toBe("ERASURE_WAITING");
+  });
+
+  it("needs a colleague who knows it when the mail came back, also when it came back later", async () => {
+    const id = await open();
+    await afterWait(id, "returned");
+    expect(await erase(id)).toBe("ERASURE_NEEDS_SECOND_CHECK");
+
+    const agree = (holderUnreachable: boolean) =>
+      call(decide, userId, { requestId: id, agrees: true, holderUnreachable });
+    await signInAs("STAFF");
+    expect(await (await agree(false)).json()).toMatchObject({
+      code: "ERASURE_CHANGED",
+    });
+    // Agreed while the mail still counted as sent.
+    await prisma.erasureRequest.update({
+      where: { id },
+      data: { secondCheckedAt: new Date() },
+    });
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("ERASURE_NEEDS_SECOND_CHECK");
+    await signInAs("STAFF");
+    expect((await agree(true)).status).toBe(200);
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("erased");
+  });
+});
+
+describe("a deletion opened with a video call alone", () => {
+  const byCall = (reason = "Same face as on the profile photo") =>
+    call(openErasure, userId, {
+      identity: "CALL_ONLY",
+      videoCallMade: true,
+      reason,
+    });
+  const decision = (requestId: string, agrees = true) =>
+    call(decide, userId, { requestId, agrees, holderUnreachable: false });
+  /** Opened by this admin for an account that holds nothing to name. */
+  const open = async () => {
+    ({ userId } = await seedUser());
+    expect((await byCall()).status).toBe(200);
+    const [{ id }] = await requestsOf(userId);
+    return id;
+  };
+
+  it("needs a call and a fuller reason, and is closed while the account holds facts", async () => {
+    expect(await (await byCall()).json()).toMatchObject({
+      code: "ERASURE_FACTS_AVAILABLE",
+    });
+    ({ userId } = await seedUser());
+    expect((await byCall("It is them")).status).toBe(400);
+    expect(
+      (
+        await call(openErasure, userId, {
+          identity: "CALL_ONLY",
+          reason: "Same face as on the profile photo",
+        })
+      ).status,
+    ).toBe(400);
+    expect(await requestsOf(userId)).toEqual([]);
+  });
+
+  it("starts only after a colleague agreed, never the admin who opened it", async () => {
+    const id = await open();
+    await afterWait(id);
+    expect(await erase(id)).toBe("ERASURE_NEEDS_SECOND_CHECK");
+    expect((await decision(id)).status).toBe(403);
+
+    const colleague = await signInAs("STAFF");
+    expect((await decision(id)).status).toBe(200);
+    expect(await requestsOf(userId)).toMatchObject([
+      { status: "PENDING", secondCheckedById: colleague },
+    ]);
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("erased");
+  });
+
+  it("still waits its 7 days after a colleague agreed", async () => {
+    const id = await open();
+    await mailed(id, "sent");
+    await signInAs("STAFF");
+    expect((await decision(id)).status).toBe(200);
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("ERASURE_WAITING");
+  });
+
+  it("is decided once when two colleagues answer at the same moment", async () => {
+    const id = await open();
+    await mailed(id, "sent");
+    await signInAs("STAFF");
+    const answers = await Promise.all([decision(id), decision(id, false)]);
+    expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
+  });
+
+  it("ends when the colleague refuses", async () => {
+    const id = await open();
+    await signInAs("STAFF");
+    expect((await decision(id, false)).status).toBe(200);
+    expect(await requestsOf(userId)).toMatchObject([{ status: "REJECTED" }]);
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("ERASURE_REQUEST_CLOSED");
+  });
+
+  it("stops when the account shows new life, at the agreement and at the erasure", async () => {
+    const id = await open();
+    await afterWait(id);
+    await signInAs("STAFF");
+    expect((await decision(id)).status).toBe(200);
+    await pay();
+    await signInAs("ADMIN");
+    expect(await erase(id)).toBe("ERASURE_ACCOUNT_ACTIVE");
+
+    await prisma.erasureRequest.update({
+      where: { id },
+      data: { secondCheckedAt: null },
+    });
+    await signInAs("STAFF");
+    expect(await (await decision(id)).json()).toMatchObject({
+      code: "ERASURE_ACCOUNT_ACTIVE",
+    });
+  });
+
+  it("still needs a colleague when the opener's row is gone", async () => {
+    const id = await open();
+    await afterWait(id);
+    await prisma.erasureRequest.update({
+      where: { id },
+      data: { openedById: null },
+    });
+    expect(await erase(id)).toBe("ERASURE_NEEDS_SECOND_CHECK");
+  });
+
+  it("is not erased by any other way in, except the person's own deletion", async () => {
+    const id = await open();
+    await afterWait(id);
+    await expect(
+      scrubUser(prisma, userId, { requestId: id }),
+    ).rejects.toBeInstanceOf(ErasureRequestClosedError);
+    // The clean-up of unused accounts carries out only its own requests.
+    await eraseDueDormantAccount(new Date());
+    expect(await requestsOf(userId)).toMatchObject([{ status: "PENDING" }]);
+
+    await scrubUser(prisma, userId, { selfService: true });
+    expect(
+      (await prisma.user.findUniqueOrThrow({ where: { id: userId } })).erasedAt,
+    ).not.toBeNull();
   });
 });
 
@@ -384,10 +618,7 @@ describe("keeping the account by the mailed link", () => {
         expect((await reject(post({ reason: REASON }), params)).ok).toBe(true);
       }
       if (end === "erased") {
-        await prisma.erasureRequest.update({
-          where: { id },
-          data: { processAfter: new Date(Date.now() - 1) },
-        });
+        await afterWait(id);
         expect((await process(eraseRequest(id), params)).ok).toBe(true);
       }
 
@@ -397,7 +628,7 @@ describe("keeping the account by the mailed link", () => {
     },
   );
 
-  it("changes nothing once the 7 days are over", async () => {
+  it("changes nothing once the link has expired", async () => {
     await open();
     await prisma.verification.updateMany({
       where: { value: { startsWith: `${userId}:` } },

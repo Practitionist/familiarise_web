@@ -19,8 +19,12 @@ import { getAppUrl } from "@/lib/url";
 
 const DAY_MS = 24 * 3_600_000;
 export const MOVE_WAIT_MS = 7 * DAY_MS;
-/** A request lasts this long; then the move has to be asked for again. */
-const REQUEST_TTL_MS = 21 * DAY_MS;
+/** How long after the wait the move can still be made; then it has to be asked for again. */
+const LAPSE_MS = 14 * DAY_MS;
+/** A request whose mail never leaves us is forgotten after this. */
+const REQUEST_TTL_MS = 60 * DAY_MS;
+/** Our own send takes this long at most; a second click within it must not mail twice. */
+const SENDING_MS = 5 * 60_000;
 
 // Every value starts with `<user id>:`, so an erasure and a completed move find the rows.
 export const moveCodeIdentifier = (userId: string) =>
@@ -51,9 +55,13 @@ export interface MoveRequest {
   target: string;
   /** The new address, masked. */
   to: string;
+  askedAt: Date;
   lapsesAt: Date;
   wait: MoveWait;
 }
+
+export const justAsked = ({ askedAt }: MoveRequest): boolean =>
+  Date.now() - askedAt.getTime() < SENDING_MS;
 
 /** The account's request that has not lapsed; null when there is none. */
 export async function moveRequestOf(
@@ -70,13 +78,20 @@ export async function moveRequestOf(
   const [, basis, target, ...to] = row.value.split(":");
   const ref = moveNoticeRef(row.id);
   const mail = (await readMailStates(db, [ref], MOVE_ASKED_EMAIL)).get(ref);
+  const wait = waitOf(mail);
+  const lapsesAt =
+    "readyAt" in wait
+      ? new Date(wait.readyAt.getTime() + LAPSE_MS)
+      : row.expiresAt;
+  if (lapsesAt <= new Date()) return null;
   return {
     id: row.id,
     basis,
     target,
     to: to.join(":"),
-    lapsesAt: row.expiresAt,
-    wait: waitOf(mail),
+    askedAt: row.createdAt,
+    lapsesAt,
+    wait,
   };
 }
 

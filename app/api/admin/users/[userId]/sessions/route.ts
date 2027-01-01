@@ -1,10 +1,9 @@
 import { NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import { companySignInOf } from "@/lib/sso/company-sign-in";
-import {
-  addressCheckOf,
-  addressMovesOf,
-} from "@/lib/auth/company-address-record";
+import { addressMovesOf } from "@/lib/auth/company-address-record";
+import { addressCheckOf } from "@/lib/backoffice/identity-check";
+import { erasureToAgreeOn } from "@/lib/compliance/erasure/second-check";
 import { moveRequestShown } from "@/lib/auth/company-address-wait";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { applyRateLimit, adminSessionAccessLimiter } from "@/lib/rate-limit";
@@ -94,6 +93,7 @@ export async function GET(_req: Request, { params }: RouteParams) {
         addressMoves: await addressMovesOf(userId),
         addressCheck: await addressCheckOf(userId),
         addressMoveRequest: await moveRequestShown(userId),
+        erasureToAgree: await erasureToAgreeOn(userId, auth.session.user.id),
       },
       { status: 200 },
     );

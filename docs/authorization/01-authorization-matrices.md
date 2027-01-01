@@ -75,7 +75,7 @@ A surface is a key. A route that needs a role distinction adds a key. A bare `is
 | People and mail  | `users.moderate`, `recordings.play`, `leads.manage`, `newsletter.manage`, `newsletter.send`, `engineering.escalate`, `lists.export`                                                                  |
 | Platform control | `organizations.manage`, `announcements.manage`, `trialPricing.manage`, `discounts.manage`, `systemJobs.manage`, `maintenance.manage`, `videoConfig.manage`, `compliance.manage`, `incidents.declare` |
 
-`users.unlinkSso` is held by both operator roles: support does it, and the door also needs [an owner's own support case](../authentication/sso-identity-removal.md).
+`erasures.secondCheck` is held by both operator roles, because with one admin somebody else has to give [the second say on a deletion](../compliance/08-requests-from-locked-out-people.md#when-there-is-nothing-to-name). `users.unlinkSso` is too: support does it, and the door also needs [an owner's own support case](../authentication/sso-identity-removal.md).
 
 `team.read` is split from `users.read` because a roster with every operator's 2FA state and last activity is reconnaissance for the door that suspends them. Its changes reuse `users.moderate`, because a second key for "change someone's access" is a second place to get the policy wrong. No route asks `approvalPayments.manage` today.
 

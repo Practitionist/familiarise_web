@@ -120,11 +120,11 @@ const SESSIONS = {
   addressMoves: [],
   addressCheck: {
     onCompanyAddress: false,
-    needsOwnFacts: false,
-    ownFacts: [],
+    facts: { ownOnly: false, kinds: [] },
     moveObjectedAt: null,
   },
   addressMoveRequest: null,
+  erasureToAgree: null,
 };
 
 interface Write {

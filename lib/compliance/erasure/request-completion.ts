@@ -110,7 +110,8 @@ export async function claimOpenRequestTx(
     where: {
       userId,
       status: { in: OPEN_ERASURE_STATUSES },
-      ...(requestId ? { id: requestId } : {}),
+      // Without an id the account holder deletes their own account, which nobody has to agree to.
+      ...(requestId ? { id: requestId, ...AGREED_ERASURE_WHERE } : {}),
     },
     data: { status: "IN_PROGRESS" },
     select: { id: true },
@@ -118,6 +119,11 @@ export async function claimOpenRequestTx(
   if (!claimed && requestId) throw new ErasureRequestClosedError();
   return claimed ?? null;
 }
+
+/** Nobody has to agree first, or somebody has. Part of every write that starts an erasure staff opened. */
+export const AGREED_ERASURE_WHERE = {
+  OR: [{ needsSecondCheck: false }, { secondCheckedAt: { not: null } }],
+} satisfies Prisma.ErasureRequestWhereInput;
 
 /**
  * Puts a request back to PENDING after a run that scrubbed nothing; false when it must stay as it is.

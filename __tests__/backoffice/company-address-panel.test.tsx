@@ -32,9 +32,11 @@ const panel = (props: {
       moves={props.moves ?? [MOVED_AWAY]}
       check={{
         onCompanyAddress: true,
-        needsOwnFacts: true,
         moveObjectedAt: props.objectedAt ?? null,
-        ownFacts: props.ownFacts ?? ["last-payment-date", "invoice-number"],
+        facts: {
+          ownOnly: true,
+          kinds: props.ownFacts ?? ["last-payment-date", "invoice-number"],
+        },
       }}
       canMove={props.canMove}
       onChanged={onChanged}

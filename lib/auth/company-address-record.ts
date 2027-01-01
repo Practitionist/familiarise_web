@@ -1,6 +1,5 @@
 /** The staff log's rows about accounts moved off a company address: docs/authentication/leaving-a-company-address.md. */
 import { Prisma } from "@prisma/client";
-import { ownFactsOf } from "@/lib/backoffice/identity-check";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { emailDomain } from "@/lib/sso/domains";
 
@@ -75,24 +74,6 @@ export const needsOwnFacts = async (
 ) =>
   (await companyOf(db, account.email)) !== null ||
   (await movesOf(db, account.id)).length > 0;
-
-/** What the person's page needs to check who is asking. */
-export async function addressCheckOf(userId: string) {
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { email: true },
-  });
-  return {
-    onCompanyAddress: user
-      ? (await companyOf(prisma, user.email)) !== null
-      : false,
-    needsOwnFacts: user
-      ? await needsOwnFacts(prisma, { id: userId, email: user.email })
-      : false,
-    ownFacts: await ownFactsOf(prisma, userId),
-    moveObjectedAt: await moveObjectedAt(prisma, userId),
-  };
-}
 
 /** At erasure: the log rows stay, but nothing in them leads to the address any more. */
 export async function forgetMovedAddressTx(

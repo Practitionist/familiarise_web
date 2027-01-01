@@ -23,7 +23,6 @@ import { LastAdminError } from "@/lib/auth/operator-role";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { requiredConfirmShape } from "@/lib/backoffice/typed-confirm-door";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
-import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { isId } from "@/schemas/common/id";
 import {
   describeLiveBookings,
@@ -37,7 +36,9 @@ import {
   type SoleOwnerOrganization,
   type ErasureBookingBlock,
 } from "@/lib/compliance/erasure/scrub-user";
+import { assertStaffRequestMayStart } from "@/lib/compliance/erasure/second-check";
 import {
+  AGREED_ERASURE_WHERE,
   completeErasureRequestIfSettled,
   ErasureRequestClosedError,
   OPEN_ERASURE_STATUSES as OPEN_STATUSES,
@@ -92,15 +93,20 @@ const soleOwnerRefusal = (organizations: SoleOwnerOrganization[]) =>
   );
 
 /** The account an open request is about; a missing or closed request, or one whose account is gone, is refused. */
-async function openRequestUserId(id: string): Promise<string> {
+async function openRequest(
+  id: string,
+): Promise<{ userId: string; agreed: boolean }> {
   const request = isId(id)
     ? await prisma.erasureRequest.findUnique({
         where: { id },
         select: {
+          id: true,
           status: true,
           userId: true,
           processAfter: true,
           openedByCleanUp: true,
+          needsSecondCheck: true,
+          secondCheckedAt: true,
         },
       })
     : null;
@@ -117,20 +123,18 @@ async function openRequestUserId(id: string): Promise<string> {
     );
   }
   // Once started, whoever opened it, an admin may retry the steps still owed.
-  if (request.status !== "PENDING") return request.userId;
+  const { userId } = request;
+  if (request.status !== "PENDING") return { userId, agreed: false };
   if (request.openedByCleanUp) {
     throw new OpsRefusal(
       "ERASURE_BY_CLEAN_UP",
       "The daily clean-up opened this request for an unused account. It checks the account again and erases it by itself.",
     );
   }
-  if (request.processAfter && request.processAfter > new Date()) {
-    throw new OpsRefusal(
-      "ERASURE_WAITING",
-      `Support opened this request, so it can start only after ${formatOperatorInstant(request.processAfter)}. Until then the account's owner can still stop it.`,
-    );
-  }
-  return request.userId;
+  const agreed =
+    !!request.processAfter &&
+    (await assertStaffRequestMayStart({ ...request, userId }));
+  return { userId, agreed };
 }
 
 /** Money still moving, an organisation left without an owner, or a live booking each refuse the scrub. */
@@ -282,14 +286,19 @@ export const POST = withOpsAction(
     target: ({ params }) => ({ kind: "ErasureRequest", id: params.id }),
     run: async ({ actor, params }, recordIntent): Promise<OpsDoorResult> => {
       const { id } = params;
-      const userId = await openRequestUserId(id);
+      const { userId, agreed } = await openRequest(id);
       await assertErasable(userId);
       // No step runs unless the row that names the operator is written.
       await recordIntent({ accountId: userId });
 
       // Claimed under its open status, so a second admin on the same button does not run it twice.
       const started = await prisma.erasureRequest.updateMany({
-        where: { id, status: { in: OPEN_STATUSES } },
+        where: {
+          id,
+          status: { in: OPEN_STATUSES },
+          ...AGREED_ERASURE_WHERE,
+          ...(agreed ? { secondCheckedAt: { not: null } } : {}),
+        },
         data: { status: "IN_PROGRESS", processedByAdminId: actor.userId },
       });
       if (started.count === 0) throw await settledElsewhere(id);

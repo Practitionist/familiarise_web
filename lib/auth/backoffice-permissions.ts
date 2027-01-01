@@ -111,6 +111,8 @@ export type BackofficeSurface =
   | "videoConfig.manage"
   // Erasure requests, data breaches and failed emails.
   | "compliance.manage"
+  // The second say on a deletion a colleague opened.
+  | "erasures.secondCheck"
   // The newsletter mass send, split from triaging the list.
   | "newsletter.send";
 
@@ -220,6 +222,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   // Personal-data obligations (DPDP erasure, breach notices) and
   // the failed-email retry queue are admin's; staff read none of it.
   "compliance.manage": ADMIN_ONLY,
+  // The door keeps out whoever opened the request, so with one admin a staff member decides.
+  "erasures.secondCheck": OPERATORS,
   // A mass send is an audited action with a reason.
   "newsletter.send": ADMIN_ONLY,
 };

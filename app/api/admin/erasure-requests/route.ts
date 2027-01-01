@@ -18,6 +18,7 @@ import {
   OWED_STEPS_INCLUDE,
 } from "@/lib/compliance/erasure/request-completion";
 import { readOpeningWarnings } from "@/lib/compliance/erasure/opening-warning";
+import { staffRequestsShown } from "@/lib/compliance/erasure/second-check";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 
 const statusFilterSchema = z.nativeEnum(ErasureStatus).nullable();
@@ -63,6 +64,11 @@ export async function GET(req: NextRequest) {
     prisma,
     requests.flatMap(({ id, processAfter }) => (processAfter ? id : [])),
   );
+  const staffOpened = await staffRequestsShown(
+    prisma,
+    requests.map(({ id }) => id),
+    auth.session.user.id,
+  );
   const data = requests.map(
     ({
       vendorErasureRetries,
@@ -80,6 +86,8 @@ export async function GET(req: NextRequest) {
         : null,
       // Whether the mail that tells the account's owner arrived; null when nobody else opened it.
       warning: warnings.get(request.id) ?? null,
+      // When it may start and who still has to agree; null unless staff opened it and it waits.
+      staffOpened: staffOpened.get(request.id) ?? null,
       // Only a deletion the account holder made stages the removal of the account row.
       selfService: _count.vendorErasureRetries > 0,
       // Why an open request is still open.

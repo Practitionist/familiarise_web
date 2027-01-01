@@ -100,6 +100,7 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "maintenance.manage": "other",
   "videoConfig.manage": "other",
   "compliance.manage": "other",
+  "erasures.secondCheck": "other",
   "newsletter.send": "other",
 };
 

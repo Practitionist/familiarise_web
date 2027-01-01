@@ -239,6 +239,7 @@ describe("the erasure list", () => {
   });
 
   it("says why an open request is still open, and sends no raw outbox rows", async () => {
+    mockErasure.findMany.mockResolvedValue([]);
     mockErasure.findMany.mockResolvedValueOnce([
       {
         id: "er-1",
@@ -264,6 +265,7 @@ describe("the erasure list", () => {
         status: "IN_PROGRESS",
         openedFor: null,
         warning: null,
+        staffOpened: null,
         selfService: false,
         owedSteps: [
           "NOVU (DEAD_LETTER)",

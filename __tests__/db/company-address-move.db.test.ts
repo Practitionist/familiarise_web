@@ -73,10 +73,12 @@ import { POST as move } from "../../app/api/admin/users/[userId]/company-address
 import {
   ADDRESS_MOVE_ACTION,
   MOVE_OBJECTED_ACTION,
-  addressCheckOf,
   addressMovesOf,
 } from "../../lib/auth/company-address-record";
-import { ownFactsOf } from "../../lib/backoffice/identity-check";
+import {
+  addressCheckOf,
+  usableFactsOf,
+} from "../../lib/backoffice/identity-check";
 import { POST as keepAddress } from "../../app/api/privacy/keep-address/route";
 import { moveRequestShown } from "../../lib/auth/company-address-wait";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
@@ -94,6 +96,16 @@ const CHECKED = {
   facts: ["last-payment-date", "last-payment-amount"],
   videoCallMade: true,
 };
+const factsOf = async (id: string) =>
+  (
+    await usableFactsOf(
+      prisma,
+      await prisma.user.findUniqueOrThrow({
+        where: { id },
+        select: { id: true, email: true },
+      }),
+    )
+  ).kinds;
 const call = (door: typeof sendCode, userId: string, body: object) =>
   door(
     new NextRequest("http://localhost/api", {
@@ -380,7 +392,7 @@ describe("moving away", () => {
       await answer(await call(sendCode, userId, { email: next, facts })),
       await answer(await call(move, userId, { email: next, code, facts })),
     ];
-    const shared = { status: 400, code: "FACTS_NOT_THEIR_OWN" };
+    const shared = { status: 400, code: "FACTS_DO_NOT_COUNT" };
     expect(await answers(["last-payment-date", "booked-with"])).toEqual([
       shared,
       shared,
@@ -391,7 +403,7 @@ describe("moving away", () => {
       data: { organizationId },
     });
     await pay({ hostOrganizationId: organizationId });
-    const none = { status: 409, code: "NO_FACTS_OF_THEIR_OWN" };
+    const none = { status: 409, code: "NO_USABLE_FACTS" };
     expect(await answers(CHECKED.facts)).toEqual([none, none]);
     expect(await emailOf(userId)).toBe(oldEmail);
   });
@@ -403,8 +415,7 @@ describe("moving away", () => {
       delivered: 2,
     });
     const { seatId } = await paidSeat(cls, UNIT, [3], 1, { userId });
-    const booked = async () =>
-      (await ownFactsOf(prisma, userId)).includes("booked-with");
+    const booked = async () => (await factsOf(userId)).includes("booked-with");
     expect(await booked()).toBe(true);
 
     const seat = { where: { id: seatId } };
@@ -426,6 +437,10 @@ describe("moving away", () => {
 
   it("counts an expert's sales and payouts without an organisation", async () => {
     const { userId: hostId, expertProfileId } = await seedHost();
+    await prisma.user.update({
+      where: { id: hostId },
+      data: { email: oldEmail.replace("priya", "host") },
+    });
     const sell = async (tag: { hostOrganizationId?: string } = {}) => {
       const { id: paymentId } = await pay(tag);
       await prisma.expertPayout.create({
@@ -450,9 +465,9 @@ describe("moving away", () => {
       });
     };
     await sell({ hostOrganizationId: organizationId });
-    expect(await ownFactsOf(prisma, hostId)).toEqual([]);
+    expect(await factsOf(hostId)).toEqual([]);
     await sell();
-    expect(await ownFactsOf(prisma, hostId)).toEqual([
+    expect(await factsOf(hostId)).toEqual([
       "last-sale-date",
       "last-sale-amount",
       "last-payout-date",

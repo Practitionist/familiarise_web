@@ -508,7 +508,11 @@ describe("links mailed for a privacy request", () => {
     for (const undone of [false, true]) {
       const { id, email } = await account();
       const { notice } = await prisma.$transaction((tx) =>
-        openErasureForPerson(tx, { userId: id, openedById }),
+        openErasureForPerson(tx, {
+          userId: id,
+          openedById,
+          identity: { by: "code" },
+        }),
       );
       await change(id, address("new"));
       if (undone) expect(await undoAt(email)).toBeNull();
@@ -526,7 +530,11 @@ describe("an erasure request when the change is undone", () => {
   const open = async (id: string) => {
     const { id: openedById } = await account({ role: "ADMIN" });
     return prisma.$transaction((tx) =>
-      openErasureForPerson(tx, { userId: id, openedById }),
+      openErasureForPerson(tx, {
+        userId: id,
+        openedById,
+        identity: { by: "code" },
+      }),
     );
   };
   const requests = (id: string) =>
