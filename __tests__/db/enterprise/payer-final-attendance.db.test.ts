@@ -578,6 +578,15 @@ async function supportCases(query = "") {
     total: pagination.total as number,
   };
 }
+/** Our team has it and has not answered yet. */
+const WITH_STAFF = {
+  status: "ESCALATED",
+  activeChannel: "HUMAN",
+} satisfies Partial<Prisma.SupportCaseUncheckedCreateInput>;
+const SETTLED_CASE = {
+  status: "RESOLVED",
+  resolvedAt: ago(0.5),
+} satisfies Partial<Prisma.SupportCaseUncheckedCreateInput>;
 const NOTHING = { rows: [], withheld: 0, total: 0 };
 
 describe("a member's complaint about whether the session took place", () => {
@@ -629,9 +638,10 @@ describe("a member's complaint about whether the session took place", () => {
     async (name, outcome) => {
       const booking = await paidSession(FINAL[name]);
       const filed = await fileCase(booking, {
+        ...SETTLED_CASE,
         appointmentOccurrenceId: booking.occurrenceId,
       });
-      await fileCase(booking, { category: "EXPERT_NO_SHOW" });
+      await fileCase(booking, { ...SETTLED_CASE, category: "EXPERT_NO_SHOW" });
       const answer = await supportCases();
       expect(answer).toMatchObject({
         rows: [{ id: filed.id, category: "NO_SHOW", outcome }],
@@ -657,11 +667,17 @@ describe("a member's complaint about whether the session took place", () => {
           expertProfileId: booking.expertProfileId,
         },
       });
-    const earlier = await fileCase(booking, { createdAt: ago(2.5) });
+    const earlier = await fileCase(booking, {
+      ...SETTLED_CASE,
+      createdAt: ago(2.5),
+    });
     await session(2, ago(2), ago(1));
     const running = await session(3, ago(0.5), ago(-0.5));
-    await fileCase(booking, { appointmentOccurrenceId: running.id });
-    await fileCase(booking, { category: "EXPERT_NO_SHOW" });
+    await fileCase(booking, {
+      ...SETTLED_CASE,
+      appointmentOccurrenceId: running.id,
+    });
+    await fileCase(booking, { ...SETTLED_CASE, category: "EXPERT_NO_SHOW" });
     expect(await supportCases()).toMatchObject({
       rows: [{ id: earlier.id }],
       withheld: 0,
@@ -694,5 +710,153 @@ describe("a member's complaint about whether the session took place", () => {
     );
     expect(answer.rows.some((r) => "outcome" in r)).toBe(false);
     expect(answer.withheld).toBe(2);
+  });
+});
+
+describe("a complaint our team has not settled when the 48 hours end", () => {
+  // FINAL.held was recorded 49 hours ago, so a report sent 2 hours ago was in time and one sent now is late.
+  const IN_TIME = { createdAt: ago(3), receivedAt: ago(2) };
+  const LATE = { createdAt: ago(3), receivedAt: ago(0.5) };
+  const payerReads = async (appointmentId: string) =>
+    (await readAll(appointmentId)).shape;
+  const label = async () => rowStatus((await rows(sponsor.orgId))[0]).label;
+
+  it.each(["linked to the session", "on the booking as a whole"])(
+    "keeps every answer as if nothing was recorded, until it is settled: %s",
+    async (how) => {
+      const unjudged = await payerReads(
+        (await paidSession({ session: {} })).appointmentId,
+      );
+      sponsor = await seedSponsorOrg();
+      const booking = await paidSession(FINAL.held);
+      const filed = await fileCase(booking, {
+        ...WITH_STAFF,
+        ...IN_TIME,
+        ...(how.startsWith("linked") && {
+          appointmentOccurrenceId: booking.occurrenceId,
+        }),
+      });
+      expect.soft(await payerReads(booking.appointmentId)).toBe(unjudged);
+      expect.soft(await rows(sponsor.orgId, "completed")).toEqual([]);
+      expect.soft(await cancelPreview(booking.appointmentId)).toMatchObject({
+        body: { code: "SESSION_AWAITS_CONFIRMATION" },
+      });
+      expect.soft(await supportCases()).toEqual(NOTHING);
+
+      await prisma.supportCase.update({
+        where: { id: filed.id },
+        data: SETTLED_CASE,
+      });
+      expect(await label()).toBe("Attended");
+      expect((await supportCases()).rows).toMatchObject([
+        { id: filed.id, outcome: "Attended" },
+      ]);
+    },
+  );
+
+  it("a staff ruling, or the confirmed result, settles both while the case is still open", async () => {
+    const booking = await paidSession(FINAL.held);
+    await fileCase(booking, {
+      ...WITH_STAFF,
+      ...IN_TIME,
+      appointmentOccurrenceId: booking.occurrenceId,
+    });
+    expect(await label()).toBe("Waiting for confirmation");
+    await prisma.opsActionLog.create({
+      data: {
+        actorRole: "ADMIN",
+        surface: "classSeries.support",
+        action: "session.set-outcome",
+        targetKind: "AppointmentOccurrence",
+        targetId: booking.occurrenceId,
+        reason: "Both were there",
+        after: { status: "SUCCEEDED" },
+      },
+    });
+    expect(await label()).toBe("Attended");
+    expect((await supportCases()).total).toBe(1);
+
+    sponsor = await seedSponsorOrg();
+    const missed = await paidSession(FINAL["learner absent, confirmed"]);
+    await fileCase(missed, {
+      ...WITH_STAFF,
+      ...IN_TIME,
+      appointmentOccurrenceId: missed.occurrenceId,
+    });
+    expect(await label()).toBe("Missed");
+    expect((await supportCases()).total).toBe(1);
+  });
+
+  it.each([
+    ["sent after the result was final", { ...WITH_STAFF, ...LATE }],
+    [
+      "settled, then reopened after the result was final",
+      { ...WITH_STAFF, ...IN_TIME, reopenedAt: ago(0.5) },
+    ],
+    ["begun but never sent to us", { createdAt: ago(3) }],
+  ])(
+    "one %s stays hidden and changes nothing else",
+    async (_how, filed: Partial<Prisma.SupportCaseUncheckedCreateInput>) => {
+      const booking = await paidSession(FINAL.held);
+      const before = await payerReads(booking.appointmentId);
+      const { id } = await fileCase(booking, {
+        ...filed,
+        appointmentOccurrenceId: booking.occurrenceId,
+      });
+      expect(await payerReads(booking.appointmentId)).toBe(before);
+      expect(await label()).toBe("Attended");
+      expect(await supportCases()).toEqual(NOTHING);
+      await prisma.supportCase.update({ where: { id }, data: SETTLED_CASE });
+      expect((await supportCases()).total).toBe(1);
+    },
+  );
+
+  it("a complaint of another kind holds nothing, and the host's view never waits", async () => {
+    const other = await paidSession(FINAL.held);
+    await fileCase(other, {
+      ...WITH_STAFF,
+      ...IN_TIME,
+      category: "TECHNICAL",
+      appointmentOccurrenceId: other.occurrenceId,
+    });
+    expect(await label()).toBe("Attended");
+
+    sponsor = await seedSponsorOrg();
+    const hosted = await paidSession(FINAL.held, { hostOrgId: sponsor.orgId });
+    await fileCase(hosted, {
+      ...WITH_STAFF,
+      ...IN_TIME,
+      appointmentOccurrenceId: hosted.occurrenceId,
+    });
+    expect(await label()).toBe("Completed");
+    expect((await supportCases()).total).toBe(1);
+  });
+
+  it("on a plan it holds only the session it is about", async () => {
+    const booking = await paidSession(
+      { session: FINAL.held.session },
+      { kind: "mentorship" },
+    );
+    const earlier = await prisma.appointmentOccurrence.create({
+      data: {
+        appointmentId: booking.appointmentId,
+        ordinal: 2,
+        startsAt: ago(200),
+        endsAt: ago(199),
+        completionStatus: "COMPLETED",
+        outcome: "HELD",
+        outcomeAt: ago(198),
+        expertProfileId: booking.expertProfileId,
+      },
+    });
+    await fileCase(booking, { ...WITH_STAFF, ...IN_TIME });
+    const words = (await page(booking.appointmentId)).meta.sessions.map((s) => [
+      s.id,
+      s.attendance,
+    ]);
+    expect(Object.fromEntries(words)).toEqual({
+      [earlier.id]: "ATTENDED",
+      [booking.occurrenceId]: "WAITING",
+    });
   });
 });

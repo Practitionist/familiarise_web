@@ -87,7 +87,7 @@ For its own members' seats in sessions hosted elsewhere, Appointments › Everyo
 
 ## When a paying organisation learns the attendance
 
-An organisation that **pays for a session and does not host it** learns whether its member came only when nobody can report the result any more: 48 hours after it is recorded, or as soon as a report is settled. Until then it reads "Waiting for confirmation". The host of the session keeps its own view, also when it pays as well.
+An organisation that **pays for a session and does not host it** learns whether its member came only when nobody can report the result any more: 48 hours after it is recorded, and later if a complaint sent to our team in that time is not settled yet. Until then it reads "Waiting for confirmation". The host of the session keeps its own view, also when it pays as well.
 
 ```mermaid
 flowchart TD
@@ -107,8 +107,9 @@ flowchart TD
 | Parked for a person, or not judged       | A person decides                                             |
 | Any result staff set                     | At once                                                      |
 | A platform outage                        | At once: it blames nobody, and says nothing about the member |
+| Any of these, with a complaint in time   | Our team closes the complaint, or settles the result         |
 
-**Example.** A sponsor pays ₹800 of a ₹1,000 session, Monday 10:00 to 11:00. At 17:30 it is recorded as held. The sponsor reads "Waiting for confirmation" until Wednesday 17:30, then "Attended".
+**Example.** A sponsor pays ₹800 of a ₹1,000 session, Monday 10:00 to 11:00. At 17:30 it is recorded as held. The sponsor reads "Waiting for confirmation" until Wednesday 17:30, then "Attended". If the member writes to our team on Tuesday that the expert never came, it keeps waiting until our team has answered.
 
 `lib/booking/payer-attendance.ts` holds the one rule, and the server applies it before an answer leaves. While a result is open, every answer is the same whatever was recorded:
 
@@ -120,13 +121,15 @@ flowchart TD
 
 ### A "No show" complaint
 
-A member (or the expert) who reports that somebody did not come opens a support case. The paying organisation learns nothing of it until every session the case is about has a final result. Then Support lists it with the member's name and the outcome, for example "No Show", "outcome: Expert never joined"; what came back is on Billing. Nobody at an organisation reads its words.
+A member (or the expert) who reports that somebody did not come opens a support case. The paying organisation learns nothing of it until the result is final **and** the case is settled: our team resolved or closed it, or settled the result after it came in. Then Support lists it with the member's name and the outcome, for example "No Show", "outcome: Expert never joined"; what came back is on Billing. Nobody at an organisation reads its words.
 
 `lib/support/payer-no-show-cases.ts` decides which cases these are and asks `payer-attendance.ts` whether they are settled:
 
 - **Counted as one:** a personal case filed as `NO_SHOW` or `EXPERT_NO_SHOW`, or whose answer said that somebody came or did not (`flowReason`), even when its subject changed later. A request from the general help form stays anonymous afterwards too: it joins the withheld count.
 - **Not counted as one:** billing, technical, conduct, quality, a late start and an early end. They show or stay withheld as before.
 - **The session it is about** is the one it names, else those that had begun when it was filed, so a later session of a plan does not hide an earlier case again.
+- **It also holds the attendance** when our team got it before the result was final and still has it open. The payer keeps reading "Waiting for confirmation" everywhere, after the 48 hours too. A conversation with the help guide that the person never sent to us holds nothing, and neither does a case reopened after the payer was told.
+- **Sent after the result was final**, it changes nothing in what the payer already reads. Only the case stays hidden until it is settled.
 - **The host** of the session lists the case at once, because its side has to answer.
 
 Money is not held back: an invoice line, a programme's use and a refund say what was charged or returned.
