@@ -229,7 +229,7 @@ Reading the grid with the DevTools MCP:
 - Page 1: the pick paints "Just taken" (red, strike-through) for one render, then is removed; a toast "One of your chosen times was just taken" / "That time is no longer free, so it has been removed — pick another time."; the tray count drops; the screen-reader line announces it.
 - R-05 for H1: zero rows.
 
-**Probe further:** if you save before the poll lands, the server refuses with 409 `TIMES_TAKEN` or `SLOT_TAKEN` and the "That time was just taken — pick another" toast (deep race in 09). Keep B2's booking as a second busy block (ledger "HM-27") or cancel it through the product at the end.
+**Probe further:** if you save before the poll lands, the server refuses with 409 `TIMES_TAKEN` or `SLOT_TAKEN` and the "That time is taken — pick another" toast (deep race in 09). Keep B2's booking as a second busy block (ledger "HM-27") or cancel it through the product at the end.
 
 ## HM-28 — Zone labels and the zone switch
 

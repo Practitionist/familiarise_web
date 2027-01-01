@@ -28,6 +28,7 @@ const preview = {
   paid: true,
   creditRestoresInFull: false,
   supportDecides: false,
+  leaveRule: null,
 };
 
 /** Exits the class through the callout's confirm; the DELETE answers `answer`. */

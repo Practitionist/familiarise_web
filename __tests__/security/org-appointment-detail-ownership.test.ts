@@ -170,7 +170,9 @@ describe("org appointment detail binds both ids", () => {
     });
 
     it("is what the page asks, with ownership read for this organisation", () => {
-      expect(src).toMatch(/canCancel=\{mayCancelForOrg\(access\.member, \{/);
+      expect(src).toMatch(
+        /canCancel=\{\s*!over &&\s*mayCancelForOrg\(access\.member, \{/,
+      );
       expect(src).toContain("...onOrgPlanWhere(orgId)");
     });
   });
@@ -183,7 +185,7 @@ describe("org appointment detail binds both ids", () => {
     );
     expect(src).toContain("appointment.consultation ?? appointment.mentorship");
     expect(src).toMatch(
-      /reschedule=\{\s*mayReschedule &&\s*status !== null &&\s*fundedByOrg &&/,
+      /reschedule=\{\s*!over &&\s*mayReschedule &&\s*status !== null &&\s*fundedByOrg &&/,
     );
   });
 

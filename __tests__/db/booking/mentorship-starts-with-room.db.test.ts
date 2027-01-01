@@ -54,6 +54,7 @@ const buy = (
     acceptedUnplacedSessions?: number;
     organizationId?: string;
     renewsMentorshipId?: string;
+    planTermsShown?: typeof SHOWN;
   } = {},
 ) =>
   handleCheckout(
@@ -285,6 +286,39 @@ describe("an expert with no free time on any start in reach", () => {
     ).toMatchObject({ code: "EXPERT_NO_FREE_TIME" });
   }, 30_000);
 });
+
+/** The terms a checkout page shows of the plan in the harness. */
+const SHOWN = {
+  sessionsPerWeek: 5,
+  sessionDurationInHours: 1,
+  durationInMonths: 1,
+  durationInWeeks: 4,
+};
+
+it("a page that shows other terms than the plan has now sells nothing, whoever pays and for a renewal", async () => {
+  const { planId, edit } = await plan(range(1, 60));
+  const buyer = await seedBuyer();
+  const organizationId = await orgPaying(buyer);
+  const renewsMentorshipId = await endedPlan(buyer, planId);
+  // Half the sessions, at the same price.
+  await edit({ durationInWeeks: 2, totalSessions: 10 });
+  const start = { schedulingPeriodStartsAt: dayStart(3) };
+  for (const over of [{}, { organizationId }, { renewsMentorshipId }]) {
+    expect(
+      await refusal(
+        buy(buyer, planId, { ...start, ...over, planTermsShown: SHOWN }),
+      ),
+    ).toMatchObject({ httpStatus: 409, code: "PLAN_TERMS_CHANGED" });
+  }
+  expect(createPaymentIntent).not.toHaveBeenCalled();
+  expect((await plansOf(buyer)).map((p) => p.status)).toEqual(["COMPLETED"]);
+
+  await buy(buyer, planId, {
+    ...start,
+    planTermsShown: { ...SHOWN, durationInWeeks: 2 },
+  });
+  expect((await plansOf(buyer)).at(-1)).toMatchObject({ sessionsTotal: 10 });
+}, 60_000);
 
 describe("the buyer's own unpaid order for the plan", () => {
   it("gives way to another start, and money taken on the old order later is refunded in full", async () => {
