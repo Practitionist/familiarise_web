@@ -28,14 +28,14 @@ Both features are read-only. They add no table, no column and no write path.
 
 ### Opening a trace
 
-The trace page sits at `/dashboard/<tree>/trace`. It requires the `payments.read` surface, which is the same gate as the Payments money tab, so both admins and staff can open it. There are four ways in:
+The trace page sits at `/dashboard/<tree>/trace`. It requires the `payments.read` surface, as the Payments money tab does, so admins and staff can open it. There are four ways in:
 
 - Use the **Trace** action on a payment or booking row in User 360.
 - Use the **Trace** action on a row in the Payments or Refunds money tab.
 - Use the **Trace** button on the payment detail page.
-- Paste an id into the lookup form at the top of the trace page. The form takes an email, a phone number, a `pay_…`, `order_…` or `rfnd_…` id, a case reference, a name or an internal id. A person does not open a trace directly. They open a picker that lists their twenty most recent payments and bookings, and from there you choose which one to trace.
+- Type into the lookup form at the top of the trace page: an email, phone number, name, `pay_…`, `order_…` or `rfnd_…` id, case reference or internal id. A person opens a picker of their twenty most recent payments and bookings.
 
-Every trace is a plain URL of the form `?kind=payment&id=<id>`, so you can paste the link into a support case. For a payment the id can also be the gateway order id (`order_…`) that a buyer reads as "Payment ID" on the confirming page; the trace then names the payment by its own id. A `pay_…` id in the link opens a parked capture; find an ordinary payment by its `pay_…` id with the lookup form.
+Every trace is a plain URL of the form `?kind=payment&id=<id>`, so you can paste the link into a support case. A payment's id there can also be its gateway order id (`order_…`), which the checkout page prints as "Order ID". A `pay_…` id there opens only a parked capture.
 
 ### What a trace reads
 
