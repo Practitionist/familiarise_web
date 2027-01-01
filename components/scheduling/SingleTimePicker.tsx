@@ -109,6 +109,9 @@ export interface SingleTimePickerProps {
 export const TIME_JUST_TAKEN_MESSAGE =
   "That time was just taken — pick another.";
 
+const TIME_VIEWER_BUSY_MESSAGE =
+  "You are already busy at that time — pick another.";
+
 const TIME_COHOST_CLOSED_MESSAGE =
   "That time is now outside a co-host's hours — pick another.";
 
@@ -446,13 +449,14 @@ export function SingleTimePicker({
     !valueLive &&
     (audience === "buyer" || valueStartMs === seenLiveStart);
   const closedByCoHost = valueOption?.state === "outside-cohost-hours";
+  const viewerBusyThen = valueOption?.viewerBusy === true;
   const dropTaken = useCallback(() => {
     onChange(null);
-    setNotice(
-      closedByCoHost ? TIME_COHOST_CLOSED_MESSAGE : TIME_JUST_TAKEN_MESSAGE,
-    );
+    if (viewerBusyThen) setNotice(TIME_VIEWER_BUSY_MESSAGE);
+    else if (closedByCoHost) setNotice(TIME_COHOST_CLOSED_MESSAGE);
+    else setNotice(TIME_JUST_TAKEN_MESSAGE);
     setTakenOpen(true);
-  }, [onChange, closedByCoHost]);
+  }, [onChange, closedByCoHost, viewerBusyThen]);
   const justTaken = useJustTaken(
     stale && value ? [value.startsAt] : [],
     dropTaken,
@@ -841,7 +845,12 @@ export function SingleTimePicker({
                                 , {STATE_WORDS.buyer[option.state]}
                               </span>
                             </span>
-                            {notifyPlan && (
+                            {option.viewerBusy && (
+                              <span className={cn("text-xs", tokens.muted)}>
+                                You are already busy then
+                              </span>
+                            )}
+                            {notifyPlan && !option.viewerBusy && (
                               <NotifyWhenFreeButton
                                 window={{
                                   expertProfileId: expertId,
