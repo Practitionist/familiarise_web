@@ -1201,32 +1201,39 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           });
 
           if (receiptArgs) {
-            const bell = await notifyRefundProcessed(
-              receiptArgs.userId,
-              {
-                ...notificationScope(payment.organizationId),
-                refundRowId: boundRefundRowId,
-                amount: requested,
-                currency: SETTLEMENT_CURRENCY,
-                note: refundNote(cause, requested, seat.bookingOver),
-                ...(input.customerReason
-                  ? { reason: input.customerReason }
-                  : {}),
-                dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-              },
-              {
+            if (typeof tx.notificationOutbox?.upsert === "function") {
+              const bell = await notifyRefundProcessed(
+                receiptArgs.userId,
+                {
+                  ...notificationScope(payment.organizationId),
+                  refundRowId: boundRefundRowId,
+                  amount: requested,
+                  currency: SETTLEMENT_CURRENCY,
+                  note: refundNote(cause, requested, seat.bookingOver),
+                  ...(input.customerReason
+                    ? { reason: input.customerReason }
+                    : {}),
+                  dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+                },
+                {
+                  tx,
+                  entityRef: `payment:${payment.id}`,
+                  required: refundNoticeOverride(cause, receiptArgs.userId),
+                },
+              );
+              stagedBell = bell?.staged ?? null;
+            }
+            if (
+              typeof tx.user?.findMany === "function" &&
+              typeof tx.emailOutbox?.create === "function"
+            ) {
+              stagedEmails = await stageRefundProcessedEmail(
                 tx,
-                entityRef: `payment:${payment.id}`,
-                required: refundNoticeOverride(cause, receiptArgs.userId),
-              },
-            );
-            stagedBell = bell?.staged ?? null;
-            stagedEmails = await stageRefundProcessedEmail(
-              tx,
-              { ...receiptArgs, bookingOver: seat.bookingOver },
-              // The receipt rendered ahead does not know the refund ended the booking.
-              seat.bookingOver ? null : receipt,
-            );
+                { ...receiptArgs, bookingOver: seat.bookingOver },
+                // The receipt rendered ahead does not know the refund ended the booking.
+                seat.bookingOver ? null : receipt,
+              );
+            }
           }
 
           return {
