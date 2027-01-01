@@ -18,6 +18,7 @@ import { PaymentGateway } from "@prisma/client";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { checkoutSuccessPath } from "@/lib/payments/pay-link-href";
 import { sessionNumberSet } from "@/lib/booking/class-enrolment";
+import { planTermsKey } from "@/lib/booking/entitlement";
 
 // #1396 — every checkout page and both gateway components caught an
 // unexpected error the same way; centralising it removed the repeated
@@ -198,6 +199,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
           ? sessionNumberSet(input.classSessionsShown)
           : null,
         input.acceptedUnplacedSessions ?? null,
+        input.planTermsShown ? planTermsKey(input.planTermsShown) : null,
       ]);
       if (last.current?.priced !== priced) {
         last.current = { priced, key: mintClientIdempotencyKey() };

@@ -373,28 +373,46 @@ export function purchaseTermsOf(
   };
 }
 
+/** One spelling of a plan's terms, for telling one attempt from another. */
+export function planTermsKey(plan: PurchasePlanShape): string {
+  return [
+    plan.sessionsPerWeek,
+    plan.sessionDurationInHours,
+    plan.durationInMonths,
+    plan.durationInWeeks,
+  ].join("/");
+}
+
+/** The terms a purchase freezes, as a plan already held stores them. */
+type HeldTerms = {
+  [K in keyof ReturnType<typeof purchaseTermsOf>]:
+    ReturnType<typeof purchaseTermsOf>[K] | null;
+};
+
+export function sameTerms(a: HeldTerms, b: HeldTerms): boolean {
+  return (
+    a.sessionsPerWeek === b.sessionsPerWeek &&
+    a.sessionMinutes === b.sessionMinutes &&
+    a.sessionsTotal === b.sessionsTotal &&
+    a.planEndsAt?.getTime() === b.planEndsAt?.getTime()
+  );
+}
+
 /** Whether a plan held since `schedulingPeriodStartsAt` was frozen on the terms its offering has now. */
 export function heldOnCurrentTerms(
-  held: {
-    sessionsPerWeek: number | null;
-    sessionMinutes: number | null;
-    sessionsTotal: number | null;
-    planEndsAt: Date | null;
+  held: HeldTerms & {
     schedulingPeriodStartsAt: Date;
     schedulingTimezone: string;
   },
   plan: PurchasePlanShape,
 ): boolean {
-  const now = purchaseTermsOf(
-    plan,
-    held.schedulingPeriodStartsAt,
-    held.schedulingTimezone,
-  );
-  return (
-    held.sessionsPerWeek === now.sessionsPerWeek &&
-    held.sessionMinutes === now.sessionMinutes &&
-    held.sessionsTotal === now.sessionsTotal &&
-    held.planEndsAt?.getTime() === now.planEndsAt.getTime()
+  return sameTerms(
+    held,
+    purchaseTermsOf(
+      plan,
+      held.schedulingPeriodStartsAt,
+      held.schedulingTimezone,
+    ),
   );
 }
 

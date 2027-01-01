@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
   useEffect,
@@ -31,6 +31,7 @@ import {
   planRoomWarning,
   planStartMovedSchema,
   planStartNotice,
+  planTermsChangedSchema,
   roomUnconfirmedSchema,
   unplacedSessions,
   type PlanRoom,
@@ -109,6 +110,8 @@ function confirmationText(data: {
 const ASK_TO_TICK = "Tick this box before you pay.";
 const ASK_AFTER_REFUSAL =
   "These are the latest numbers. Tick this box before you pay. You have not been charged.";
+const PLAN_CHANGED =
+  "The expert changed this plan, so this page now shows what it includes today. You have not been charged.";
 const START_MOVED_AT_PAY =
   "This changed while you were on the page. You have not been charged.";
 
@@ -257,12 +260,8 @@ export function useMentorshipCheckout(
     saleKey: string;
     room: PlanRoom;
   } | null>(null);
-  const room: PlanRoom | null =
-    refused?.saleKey === saleKey
-      ? refused.room
-      : unjudgedRenewal
-        ? null
-        : feasibility;
+  const pageRoom: PlanRoom | null = unjudgedRenewal ? null : feasibility;
+  const room = refused?.saleKey === saleKey ? refused.room : pageRoom;
   const unplaced = room && !blockedMessage ? unplacedSessions(room) : 0;
   // A tick stands only for the start and the count it was given for.
   const tickKey = room
@@ -277,8 +276,13 @@ export function useMentorshipCheckout(
   useEffect(() => {
     if (ask) tickRef.current?.focus();
   }, [ask]);
+  const queryClient = useQueryClient();
+  const [planChanged, setPlanChanged] = useState(false);
   const beforePay = useCallback(() => {
-    if (unplaced === 0 || roomAccepted) return true;
+    if (unplaced === 0 || roomAccepted) {
+      setPlanChanged(false);
+      return true;
+    }
     setAsk({ saleKey, text: ASK_TO_TICK });
     return false;
   }, [unplaced, roomAccepted, saleKey]);
@@ -291,6 +295,15 @@ export function useMentorshipCheckout(
         setMovedAtPay({ requestedStart, startsAt: nextStartsAt, zone });
         return true;
       }
+      if (planTermsChangedSchema.safeParse(body).success) {
+        setPlanChanged(true);
+        setRefused(null);
+        setTickedFor(null);
+        for (const key of ["checkout-plan", "plan-feasibility"]) {
+          void queryClient.invalidateQueries({ queryKey: [key, planId] });
+        }
+        return true;
+      }
       const answer = roomUnconfirmedSchema.safeParse(body);
       if (!answer.success) return false;
       const { fits, needed, weeks } = answer.data;
@@ -299,7 +312,7 @@ export function useMentorshipCheckout(
       setAsk({ saleKey, text: ASK_AFTER_REFUSAL });
       return true;
     },
-    [saleKey, requestedStart],
+    [saleKey, requestedStart, queryClient, planId],
   );
 
   // The first cycle in `cycleZone`, so the buyer reads the dates the server stores.
@@ -372,6 +385,16 @@ export function useMentorshipCheckout(
   // No item until the plan has loaded: the shell's reads about it need its id.
   const loadedPlanId = plan?.id;
   const renewsMentorshipId = effectiveSearchParams?.renewsMentorshipId;
+  const planTermsShown = useMemo(
+    () =>
+      plan && {
+        sessionsPerWeek: plan.sessionsPerWeek,
+        sessionDurationInHours: plan.sessionDurationInHours,
+        durationInMonths: plan.durationInMonths,
+        durationInWeeks: plan.durationInWeeks ?? null,
+      },
+    [plan],
+  );
   const checkoutPlanFields = useMemo(
     () =>
       startIso && loadedPlanId
@@ -380,9 +403,10 @@ export function useMentorshipCheckout(
             planId: loadedPlanId,
             schedulingPeriodStartsAt: startIso,
             renewsMentorshipId,
+            planTermsShown,
           }
         : null,
-    [startIso, renewsMentorshipId, loadedPlanId],
+    [startIso, renewsMentorshipId, loadedPlanId, planTermsShown],
   );
 
   const sessionsPerWeek = plan?.sessionsPerWeek || 1;
@@ -542,9 +566,14 @@ export function useMentorshipCheckout(
         laterStart && cycleZone && !blockedMessage
           ? planStartNotice(laterStart, cycleZone)
           : null;
-      if (!startNotice && !warning) return null;
+      if (!planChanged && !startNotice && !warning) return null;
       return (
         <>
+          {planChanged && (
+            <CheckoutNotice tone="warn">
+              <p>{PLAN_CHANGED}</p>
+            </CheckoutNotice>
+          )}
           {startNotice && (
             <CheckoutNotice tone="warn" role={moved ? "alert" : "status"}>
               <p>{startNotice}</p>

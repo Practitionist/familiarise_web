@@ -21,6 +21,7 @@ import {
 import {
   firstCycleWindow,
   heldOnCurrentTerms,
+  sameTerms,
   purchaseTermsOf,
   soldTermsOf,
   mentorshipEntitlement,
@@ -34,6 +35,12 @@ import {
   resolvePlanStart,
   resolvePriorMentorshipForRenewal,
 } from "@/lib/payments/checkout/renewal";
+
+const planTermsChangedError = () =>
+  new BookingRuleError(
+    "PLAN_TERMS_CHANGED",
+    "The expert changed this plan. Refresh the page to see what it includes now. You have not been charged.",
+  );
 
 export type MentorshipPurchase = Awaited<
   ReturnType<typeof resolveMentorshipPurchase>
@@ -96,6 +103,15 @@ export async function resolveMentorshipPurchase(
         );
   // The plan's terms are frozen here once; plan edits apply to new buyers only.
   const terms = purchaseTermsOf(plan, startDate, schedulingTimezone);
+  // The buyer gets what their page showed, or is asked to look again.
+  if (data.planTermsShown) {
+    const shown = purchaseTermsOf(
+      data.planTermsShown,
+      startDate,
+      schedulingTimezone,
+    );
+    if (!sameTerms(shown, terms)) throw planTermsChangedError();
+  }
   return {
     plan,
     priorMentorship,
@@ -350,12 +366,7 @@ export async function acceptRoomOnResume(
     },
     [mentorshipId],
   );
-  if (!heldOnCurrentTerms(held, purchase.plan)) {
-    throw new BookingRuleError(
-      "PLAN_TERMS_CHANGED",
-      "The expert changed this plan. Refresh the page to see what it includes now. You have not been charged.",
-    );
-  }
+  if (!heldOnCurrentTerms(held, purchase.plan)) throw planTermsChangedError();
   const room = await assertPlanStartAndRoom(db, purchase);
   const reason = acceptedRoomReason(room, purchase.acceptedUnplacedSessions);
   if (!reason) return;

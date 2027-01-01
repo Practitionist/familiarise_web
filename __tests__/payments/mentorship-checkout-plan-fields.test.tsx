@@ -23,6 +23,7 @@ vi.mock("../../lib/auth-client", () => ({
 
 import { useCheckoutAttemptKey } from "@/app/checkout/plans/utils";
 import type { FooterContext } from "@/app/checkout/plans/components/PlanCheckoutShell";
+import { checkoutSchema } from "@/schemas/checkout";
 import { useMentorshipCheckout } from "@/app/checkout/plans/adapters/use-mentorship-checkout";
 
 const PLAN_ID = "0196f0a0-0000-7000-8000-000000000001";
@@ -35,6 +36,7 @@ const plan = {
     pricePaise: 400_000,
     sessionsPerWeek: 1,
     durationInMonths: 1,
+    durationInWeeks: null,
     sessionDurationInHours: 1,
     totalSessions: 4,
     expertProfile: { id: "cp-1", user: { id: "u-e", name: "Hannah" } },
@@ -81,8 +83,22 @@ it("names no item while the plan loads, then the loaded plan's id", async () => 
       planId: PLAN_ID,
       schedulingPeriodStartsAt: START,
       renewsMentorshipId: undefined,
+      // What the page shows is what is sold, or the sale is refused.
+      planTermsShown: {
+        sessionsPerWeek: 1,
+        sessionDurationInHours: 1,
+        durationInMonths: 1,
+        durationInWeeks: null,
+      },
     }),
   );
+  // As the browser sends it, the route's own schema reads it.
+  expect(
+    checkoutSchema.shape.planTermsShown.parse(
+      JSON.parse(JSON.stringify(result.current.checkoutPlanFields))
+        .planTermsShown,
+    ),
+  ).toEqual(result.current.checkoutPlanFields?.planTermsShown);
 });
 
 it.each([
@@ -154,6 +170,7 @@ describe("a plan whose sessions don't all have an open time", () => {
   const pressed: { go: boolean; accepted: number | undefined }[] = [];
   let handled: boolean | undefined;
   let sentStart: string | undefined;
+  let sentTerms: object | undefined;
   const refusal = (fits: number) => ({
     error: "Some sessions have no time.",
     body: { code: "ROOM_UNCONFIRMED", fits, needed: 4, weeks: 4 },
@@ -185,6 +202,7 @@ describe("a plan whose sessions don't all have an open time", () => {
           disabled={adapter.soldOut}
           onClick={async () => {
             sentStart = adapter.checkoutPlanFields?.schedulingPeriodStartsAt;
+            sentTerms = adapter.checkoutPlanFields?.planTermsShown;
             pressed.push({
               go: (await adapter.beforePay?.()) ?? true,
               accepted: adapter.acceptedUnplacedSessions,
@@ -244,6 +262,24 @@ describe("a plan whose sessions don't all have an open time", () => {
     fireEvent.click(box);
     expect(screen.queryByRole("alert")).toBeNull();
     expect(await press("Pay")).toEqual({ go: true, accepted: 2 });
+  });
+
+  it("starts a new attempt once the page shows other terms", () => {
+    const { result } = renderHook(() => useCheckoutAttemptKey());
+    const keys = [1, 2].map((sessionsPerWeek) =>
+      result.current({
+        appointmentType: "MENTORSHIP",
+        planId: PLAN_ID,
+        paymentGateway: "RAZORPAY",
+        planTermsShown: {
+          sessionsPerWeek,
+          sessionDurationInHours: 1,
+          durationInMonths: 1,
+          durationInWeeks: null,
+        },
+      }),
+    );
+    expect(new Set(keys).size).toBe(2);
   });
 
   it("starts a new attempt when another count is accepted", () => {
@@ -352,6 +388,37 @@ describe("a plan whose sessions don't all have an open time", () => {
       expect(await press("Pay")).toEqual({ go: true, accepted: 3 });
     },
   );
+
+  it("shows the changed plan by itself, keeps the start and takes the tick away", async () => {
+    let served: object = plan;
+    const byRoom = global.fetch;
+    global.fetch = vi.fn(async (...args: Parameters<typeof fetch>) =>
+      String(args[0]).includes("/feasibility")
+        ? byRoom(...args)
+        : ({ ok: true, status: 200, json: async () => served } as Response),
+    );
+    const answer = {
+      error: "The expert changed this plan. Refresh the page.",
+      body: { code: "PLAN_TERMS_CHANGED" },
+    };
+    render(<Page answer={answer} />, { wrapper: Wrapper });
+    fireEvent.click(await tick());
+    await press("Pay");
+    expect(sentTerms).toMatchObject({ sessionsPerWeek: 1 });
+
+    served = { data: { ...plan.data, sessionsPerWeek: 2, totalSessions: 8 } };
+    await press("Refuse");
+    expect(handled).toBe(true);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The expert changed this plan, so this page now shows what it includes today. You have not been charged.",
+    );
+    expect(await screen.findByText("8 sessions")).toBeInTheDocument();
+    expect(await tick()).not.toBeChecked();
+    fireEvent.click(await tick());
+    await press("Pay");
+    expect(sentTerms).toMatchObject({ sessionsPerWeek: 2 });
+    expect(sentStart).toBe(START);
+  });
 
   it("leaves any other refusal to the page", async () => {
     render(<Page answer={{ error: "x", code: "PLAN_CLIENTS_FULL" }} />, {
