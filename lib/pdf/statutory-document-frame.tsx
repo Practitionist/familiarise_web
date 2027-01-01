@@ -226,6 +226,8 @@ export interface StatutoryDocumentFrameProps {
   totals: StatutoryTotalLine[];
   grandTotalLabel: string;
   grandTotalPaise: number;
+  /** How the total was met, under it, when more than one source paid. */
+  settlement?: StatutoryTotalLine[];
   /** Rendered small and grey under the totals; the s.12(2)(b) note uses it. */
   footnote?: string | null;
   footer: string;
@@ -245,6 +247,7 @@ export function StatutoryDocumentFrame({
   totals,
   grandTotalLabel,
   grandTotalPaise,
+  settlement = [],
   footnote,
   footer,
 }: Readonly<StatutoryDocumentFrameProps>) {
@@ -325,6 +328,14 @@ export function StatutoryDocumentFrame({
             {formatStatutoryMoney(grandTotalPaise)}
           </Text>
         </View>
+        {settlement.map((line) => (
+          <View key={line.label} style={statutoryStyles.totalRow}>
+            <Text style={statutoryStyles.totalLabel}>{line.label}</Text>
+            <Text style={statutoryStyles.totalValue}>
+              {formatStatutoryMoney(line.paise)}
+            </Text>
+          </View>
+        ))}
       </View>
 
       {footnote ? (

@@ -2,6 +2,8 @@ import type { OrgRole, Persona } from "@prisma/client";
 import { z } from "zod";
 import type { Tx } from "@/lib/prisma";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { auditAddress, auditAddressHash } from "@/lib/enterprise/audit-address";
+import { maskAddress } from "@/lib/enterprise/mask-address";
 import { memberRoleLabel } from "@/lib/labels/org-labels";
 import {
   DomainVerificationRequiredError,
@@ -202,7 +204,7 @@ async function refuseRepeatedImport(
       createdAt: { gte: new Date(Date.now() - IMPORT_REPEAT_MS) },
       AND: [
         { details: { path: ["importId"], equals: importId } },
-        { details: { path: ["email"], equals: email } },
+        { details: { path: ["emailHash"], equals: auditAddressHash(email) } },
       ],
     },
     select: { details: true },
@@ -337,10 +339,10 @@ export async function issueInvitation(tx: Tx, input: IssueInvitationInput) {
       action: existing
         ? AUDIT_ACTIONS.MEMBER.INVITE_RESENT
         : AUDIT_ACTIONS.MEMBER.INVITE_SENT,
-      description: `${existing ? "Re-sent" : "Sent"} invite to ${email} as ${memberRoleLabel(role, persona)}${linkNote(existing !== null, lapsed)}`,
+      description: `${existing ? "Re-sent" : "Sent"} invite to ${maskAddress(email)} as ${memberRoleLabel(role, persona)}${linkNote(existing !== null, lapsed)}`,
       details: {
         invitationId: record.id,
-        email,
+        ...auditAddress(email),
         role,
         persona,
         expiresAt: expiresAt.toISOString(),

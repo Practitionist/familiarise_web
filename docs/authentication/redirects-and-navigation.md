@@ -74,7 +74,7 @@ A signed-in visitor is sent on with `router.replace`, and so is a successful cod
 
 All of it lives in `lib/auth/sign-out.ts`. The rule is to leave with `location.replace`, so Back cannot restore a signed-in page.
 
-- `signOutEverywhere` disconnects the Stream sockets, calls sign-out, posts **one** `BroadcastChannel("auth")` message and replaces the location.
+- `signOutEverywhere` disconnects the Stream sockets, calls sign-out, posts a `BroadcastChannel("auth")` message once the server confirms, or just before leaving when no answer came in time, and replaces the location. It decides where the tab goes: while it runs (`isSigningOut`), `AuthSyncProvider` does not send the tab to sign-in for the session it sees end. It waits at most 3 seconds for the sockets and 5 for the answer, then leaves anyway. A page that Back restores from the browser's cache checks its session again. Deleting an account uses it with `/`.
 - A tab that receives it clears local state and replaces to sign-in (protected page) or reloads (public page). It never calls sign-out again.
 - A confirmed revocation leaves with `signInHref("session-revoked")`, which carries the current page as `callbackUrl`.
 - A password change in Settings that answers `SESSION_EXPIRED` or `SESSION_NOT_FRESH` signs out and keeps the return path, because retrying in place cannot succeed.

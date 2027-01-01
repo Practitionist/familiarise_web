@@ -340,7 +340,7 @@ describe("the referral programme", () => {
     isActive: true,
     isPaused: false,
     monthlyBudgetPaise: 500_000,
-    currentPeriod: "2026-12",
+    currentPeriod: new Date().toISOString().slice(0, 7),
     currentMonthSpentPaise: 400_000,
     referrerRewardPaise: 30_000,
     discountBps: 1000,

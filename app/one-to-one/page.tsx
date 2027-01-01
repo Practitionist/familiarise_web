@@ -19,6 +19,7 @@ import { BRING, CTA, FAQS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/one-to-one" },
   title: "One-to-One Video Calls with Experts in India | Familiarise",
   description:
     "One private video call with an expert you choose. See the price in rupees before you book, and get a full refund if you cancel 24 hours ahead.",

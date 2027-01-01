@@ -55,3 +55,5 @@ npx vitest run __tests__/auth __tests__/sso __tests__/mobile
 ```
 
 `email-otp-verification.real-instance.test.ts` and `oidc-round-trip.test.ts` run a real Better Auth instance, and `__tests__/db/mobile-auth-doors.db.test.ts` runs the site's own configuration behind the middleware, and `__tests__/db/enterprise/sso-sign-in.db.test.ts` through an organisation's provider (`__tests__/db/sso-harness.ts`); extend those instead of mocking the library. On a preview, Turnstile uses Cloudflare's always-pass test keys and Google returns through the dev site.
+
+A new page under `app/auth/` needs its own `title` (`__tests__/seo/page-metadata.test.ts`); the layout keeps it out of search. The browser journeys run axe on these pages.

@@ -86,7 +86,7 @@ Standard cross-check for a consultation (do all unless a case narrows it):
 2. In the second page, B2 books the same time with Mock Pay.
 3. B1 clicks Mock Pay.
 
-**Expect:** B1 gets 409 `SLOT_TAKEN` and "That time was just taken — pick another." and is returned to a refetched list without 09:00. No `Payment` for B1 (or one marked failed/expired; record). R-05 zero rows.
+**Expect:** B1 gets 409 `SLOT_TAKEN` and "That time was just taken — pick another." and is returned to a refetched list without 09:00, on the refused day (not the first free one), with the taken list open. No `Payment` for B1 (or one marked failed/expired; record). R-05 zero rows.
 
 **Probe further:** truly parallel submits are 09's. Does B1's chosen plan and date survive the bounce, or does B1 start over?
 

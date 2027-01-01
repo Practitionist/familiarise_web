@@ -141,7 +141,9 @@ Every door still sizes its refund, on the price of ₹1,180.00 (`atSessionPrice`
 - The booking's refund row is ₹0.00 and records the part of the price (`memberPaid`), so the next refund starts from what is left. The money goes back on the member's own payment.
 - A booking whose payment is above ₹0.00 never takes this way: the settlement reads the amount again under the row's lock. If the member's charge lapsed first, the price is back on the booking, and its ordinary refund returns it to the sponsor.
 - A person refunds an amount of what the member paid; the same share of the price follows ([limits](../70-operations/08-staff-refund-limits.md#a-members-own-payment-for-a-session-past-the-limit)). Refunding the member's own payment by itself moves only their money: the session still counts, and the expert keeps their pay.
-- The daily check names a cancelled one whose charge still stands (`MEMBER_CHARGE_AFTER_CANCEL`).
+- **Everyone is told the member's money**, never the ₹0.00 or the ₹1,180.00 (`answeredRefund`, `inPayersMoney`). One who has not paid gets no refund notice: "You no longer need to pay your extra charge of ₹1,319.24.", or what is cancelled and what is left.
+- **An admin's refund of a whole event sends no more than was cleared.** If the member pays in between, their seat waits for a person (`cleared-member-cash.ts`). Any other cancel returns the ₹1,319.24 by itself.
+- The daily check names a cancelled one whose charge still stands ([`MEMBER_CHARGE_AFTER_CANCEL`](../70-operations/06-ledger-drift-runbook.md)).
 
 ## A session never held when its mentorship closes
 

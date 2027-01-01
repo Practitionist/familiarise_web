@@ -110,7 +110,7 @@ export async function refundSeatSession(args: {
       return {
         refundId: inFlight.refundId,
         amountRefundedPaise: inFlight.amountRefundedPaise,
-        rail: fundingRailForIntent(payment.paymentIntent),
+        rail: inFlight.rail ?? fundingRailForIntent(payment.paymentIntent),
         status: inFlight.status,
       };
     }

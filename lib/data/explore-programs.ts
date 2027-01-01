@@ -4,6 +4,7 @@ import { readByIds } from "@/lib/data/read-by-ids";
 import { toPlain } from "@/lib/data/serialize";
 import type { Prisma } from "@prisma/client";
 import { eventPlanDiscoverableWhere } from "@/lib/api/plans/visibility";
+import { recentSessionWhere } from "@/lib/data/recent-sessions";
 import { publicExpertProfileWhere } from "@/lib/profiles/public-profile";
 import { generateProgramImageUrl } from "@/lib/explore/programs";
 import type {
@@ -107,13 +108,6 @@ export function listedProgramWhere() {
  * would key separate entries). Staleness is harmless: trending order changing
  * 60s late is invisible.
  */
-/** Slot window shared by both plan families. */
-const recentSlotWindow = () => {
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  return { deletedAt: null, createdAt: { gte: thirtyDaysAgo } } as const;
-};
-
 /**
  * Tally plan ids, then order plans by that count. Plans absent from the tally
  * score 0 and keep their place — dropping them empties the Trending row.
@@ -145,7 +139,7 @@ const getTrendingClassPlanIds = unstable_cache(
       prisma.appointmentOccurrence.findMany({
         relationLoadStrategy: "join",
         where: {
-          ...recentSlotWindow(),
+          ...recentSessionWhere(),
           appointment: { deletedAt: null, classId: { not: null } },
         },
         select: {
@@ -172,7 +166,7 @@ const getTrendingWebinarPlanIds = unstable_cache(
       prisma.appointmentOccurrence.findMany({
         relationLoadStrategy: "join",
         where: {
-          ...recentSlotWindow(),
+          ...recentSessionWhere(),
           appointment: { deletedAt: null, webinarId: { not: null } },
         },
         select: {

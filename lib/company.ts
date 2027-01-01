@@ -16,6 +16,38 @@ export const REGISTERED_OFFICE = {
 export const SUPPORT_EMAIL = "connect@practitionist.com";
 
 /**
+ * One published contact point. The e-commerce rules require an email, a landline
+ * and a mobile number for customer care and for the grievance officer; an empty
+ * value is omitted from every page that prints it.
+ */
+export interface ContactPoint {
+  email: string;
+  landline: string;
+  mobile: string;
+}
+
+export interface GrievanceOfficerContact extends ContactPoint {
+  name: string;
+  designation: string;
+}
+
+/** Customer care's published contact point. Landline and mobile are empty until supplied. */
+export const CUSTOMER_CARE: ContactPoint = {
+  email: SUPPORT_EMAIL,
+  landline: "",
+  mobile: "",
+};
+
+/** The named grievance officer. Name, landline and mobile are empty until the officer is appointed. */
+export const GRIEVANCE_OFFICER_CONTACT: GrievanceOfficerContact = {
+  name: "",
+  designation: "Grievance & Nodal Compliance Officer",
+  email: SUPPORT_EMAIL,
+  landline: "",
+  mobile: "",
+};
+
+/**
  * The legal entity behind Familiarise: the public pages, the footer, and the
  * supplier on tax invoices, credit notes and IRP payloads all read it here.
  */
@@ -23,12 +55,9 @@ export const COMPANY_INFO = {
   name: "Practitionist (OPC) Private Limited",
   cin: "U62012HR2026OPC146217",
   registeredAddress: `${REGISTERED_OFFICE.line1}, ${REGISTERED_OFFICE.city}, ${REGISTERED_OFFICE.district} - ${REGISTERED_OFFICE.pincode}, ${REGISTERED_OFFICE.state}, India`,
+  website: "https://familiarisenow.com",
   email: SUPPORT_EMAIL,
-  // Empty until a support line exists; every row that prints it is omitted.
-  phone: "",
   jurisdiction: "Haryana, India",
-  // Empty until a named officer is appointed; /grievance omits the row.
-  grievanceOfficerName: "",
 } as const;
 
 /** The signed record behind /compliance-certificate. Dates are ISO `YYYY-MM-DD`. */
@@ -45,8 +74,8 @@ export interface DarkPatternAudit {
 
 /**
  * Empty until the director signs the annual dark-pattern self-audit
- * (docs/compliance/06-dark-pattern-self-audit.md). Filling the signatory, the date, the
- * period, the next due date and the outcome publishes the certificate page.
+ * (docs/compliance/06-dark-pattern-self-audit.md). Filling every field publishes the
+ * certificate page and its links.
  */
 export const DARK_PATTERN_AUDIT: DarkPatternAudit = {
   signatoryName: "",
@@ -58,16 +87,20 @@ export const DARK_PATTERN_AUDIT: DarkPatternAudit = {
   outcomeSummary: "",
 };
 
-/** The certificate is public only once a named signatory has signed on a date and the audit period, due date and outcome are filled. */
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The certificate is public only once a named signatory with a designation has signed, and every date and the outcome are filled. */
 export function isDarkPatternAuditSigned(audit: DarkPatternAudit): boolean {
-  return [
-    audit.signatoryName,
-    audit.signedOn,
-    audit.periodFrom,
-    audit.periodTo,
-    audit.nextDueOn,
-    audit.outcomeSummary,
-  ].every((field) => field.trim() !== "");
+  return (
+    [
+      audit.signatoryName,
+      audit.signatoryDesignation,
+      audit.outcomeSummary,
+    ].every((field) => field.trim() !== "") &&
+    [audit.signedOn, audit.periodFrom, audit.periodTo, audit.nextDueOn].every(
+      (field) => ISO_DATE.test(field),
+    )
+  );
 }
 
 /** Where /contactus inquiries are delivered. */

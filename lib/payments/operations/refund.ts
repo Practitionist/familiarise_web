@@ -37,10 +37,9 @@
  * the paise.
  */
 
-import {
-  askedRefundPaise,
-  sentRefundPaise,
-} from "@/lib/payments/billing/member-paid-record";
+import { isGoodwillOwedKey } from "@/lib/payments/billing/member-paid-record";
+import { askedRefundPaise } from "@/lib/payments/billing/member-paid-record";
+import { answeredRefund } from "@/lib/payments/billing/paid-by-member";
 import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import {
   oweCreditBack,
@@ -128,11 +127,7 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
-import {
-  GOODWILL_OWED_FIRST,
-  isGoodwillOwedKey,
-  rupees,
-} from "./owed-refund-failure";
+import { GOODWILL_OWED_FIRST, rupees } from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -247,6 +242,8 @@ export type RefundResult = {
   /** The payment the persisted Refund row belongs to. */
   paymentId: string;
   amountRefundedPaise: number;
+  /** Set where the money goes back another way than the payment came in: to the card of the member who paid the booking. */
+  rail?: "GATEWAY";
   legsReversed: number;
   expertEarningsReversed: number;
   organizationEarningsReversed: number;
@@ -322,6 +319,7 @@ export async function findDedupedRefund(
     return null;
   }
   assertRefundReplayMatches(row, request);
+  const answer = await answeredRefund(prisma, row);
   const endsSeat = row.endsSeat ?? undefined;
   const legacySeat =
     row.status === RefundStatus.SUCCEEDED &&
@@ -330,12 +328,13 @@ export async function findDedupedRefund(
   return {
     refundId: row.id,
     paymentId: row.paymentId,
-    amountRefundedPaise: sentRefundPaise(row),
+    amountRefundedPaise: answer.amountPaise,
+    ...(answer.toMember && { rail: "GATEWAY" as const }),
     legsReversed: 0,
     expertEarningsReversed: 0,
     organizationEarningsReversed: 0,
     clawbackInitiated: false,
-    status: row.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
+    status: answer.status === RefundStatus.SUCCEEDED ? "SUCCEEDED" : "PENDING",
     ...(endsSeat === undefined ? {} : { endsSeat }),
     ...(legacySeat ? { legacySeat: true as const } : {}),
   };

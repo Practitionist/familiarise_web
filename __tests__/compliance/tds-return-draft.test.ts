@@ -449,6 +449,73 @@ describe("buildTdsReturnDraft", () => {
     expect(credited("194J")).toBe("1500");
   });
 
+  it("credits nothing on a line whose only record reverses a filed deduction of an earlier year, whatever running total the reversal copies", () => {
+    // ₹10 given back in FY 2026-27 on a payout filed in FY 2025-26, whose running total stood at ₹8,00,000.
+    const byDeductee = accumulateByDeductee([
+      {
+        expertProfileId: "c1",
+        organizationId: null,
+        tdsSection: "194O",
+        tdsRateBps: 10,
+        cumulativeAmountCreditedPaise: 80_000_000,
+        tdsAmountPaise: -1_000,
+        isReversal: true,
+        isReportedInForm26Q: false,
+        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        orgPayout: null,
+      },
+    ]);
+    const rows = buildSourceRows(
+      byDeductee,
+      new Map(),
+      new Map(),
+      new Map([["194O", "1035"]]),
+    );
+    expect(buildTdsReturnDraft(rows, "2026-27", 1).deductees).toEqual([
+      expect.objectContaining({
+        tdsSection: "194O",
+        paymentCode: "1035",
+        amountCreditedPaise: 0,
+        deductionsPaise: 0,
+        reversalsPaise: -1_000,
+      }),
+    ]);
+  });
+
+  it("leaves a filed credit out of a later export of the quarter, linked to a payout or not", () => {
+    const record = (
+      expertProfileId: string,
+      cum: number,
+      over: { filed: boolean; payoutId?: string },
+    ) => ({
+      expertProfileId,
+      organizationId: null,
+      tdsSection: "194O",
+      tdsRateBps: 10,
+      cumulativeAmountCreditedPaise: cum,
+      tdsAmountPaise: 1_000,
+      isReversal: false,
+      isReportedInForm26Q: over.filed,
+      payout: over.payoutId
+        ? { id: over.payoutId, amountPaise: 1_000_000, status: "COMPLETED" }
+        : null,
+      orgPayout: null,
+    });
+    const rows = buildSourceRows(
+      accumulateByDeductee([
+        record("filed", 1_000_000, { filed: true, payoutId: "po_1" }),
+        record("late", 1_000_000, { filed: true }),
+        record("late", 2_000_000, { filed: false }),
+      ]),
+      new Map(),
+      new Map(),
+      new Map([["194O", "1035"]]),
+    );
+    expect(rows.map((r) => [r.deducteeId, r.amountCreditedPaise])).toEqual([
+      ["late", 1_000_000],
+    ]);
+  });
+
   it("clamps negative rawCreditedPaise to 0 when reversal base exceeds quarter payouts", () => {
     const byDeductee = accumulateByDeductee([
       {

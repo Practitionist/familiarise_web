@@ -10,6 +10,7 @@ import { StillStuck } from "../_components/StillStuck";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/support" },
   title: "Help Center | Familiarise",
   description:
     "Find answers about booking, payments, refunds, video sessions, payouts, and organisations on Familiarise.",

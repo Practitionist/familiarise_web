@@ -123,6 +123,22 @@ describe("a first sign-in", () => {
     });
   });
 
+  it("records when the person signed in, the first time and later", async () => {
+    const { domain, providerId } = await sso.organisation();
+    const { email } = sso.identify(`asha@${domain}`);
+    for (const _time of ["first", "later"]) {
+      await sso.signIn(providerId);
+      const { lastSignInAt } = await prisma.user.findUniqueOrThrow({
+        where: { email },
+      });
+      expect(lastSignInAt).toBeInstanceOf(Date);
+      await prisma.user.update({
+        where: { email },
+        data: { lastSignInAt: null },
+      });
+    }
+  });
+
   it("gives the role of a waiting invitation to that address, and accepts it", async () => {
     const { organizationId, domain, providerId } = await sso.organisation();
     const { email } = sso.identify(`asha@${domain}`);
@@ -329,7 +345,10 @@ describe("the email the provider names", () => {
       await prisma.orgAuditLog.findFirst({ where: { organizationId } }),
     ).toMatchObject({
       action: "SSO_SIGN_IN_REFUSED",
-      details: { email, code: "SSO_EMAIL_DOMAIN_MISMATCH" },
+      details: {
+        email: `v***@${theirs.domain}`,
+        code: "SSO_EMAIL_DOMAIN_MISMATCH",
+      },
     });
   });
 
@@ -420,6 +439,30 @@ describe("an address that already has a password account", () => {
     );
   });
 
+  it("is told once that it joined", async () => {
+    const { domain, providerId } = await sso.organisation();
+    const { email } = sso.identify(`asha@${domain}`);
+    const userId = await accountAt(email);
+
+    await sso.signIn(providerId);
+    await sso.signIn(providerId);
+
+    expect(
+      await prisma.emailOutbox.count({
+        where: { emailType: "ORG_WELCOME", recipient: email },
+      }),
+    ).toBe(1);
+    const bells = await prisma.notificationOutbox.findMany({
+      where: { recipients: { has: userId } },
+      select: { payload: true },
+    });
+    expect(
+      bells.filter((bell) =>
+        JSON.stringify(bell.payload).includes("ORGANIZATION_JOINED"),
+      ),
+    ).toHaveLength(1);
+  });
+
   it("is refused while that account's address was never confirmed", async () => {
     const { domain, providerId } = await sso.organisation();
     const { email } = sso.identify(`asha@${domain}`);
@@ -453,6 +496,25 @@ describe("an address that already has a password account", () => {
       sessions: [{ id: expect.any(String) }],
     });
   });
+});
+
+it("keeps no ID token, at the first sign-in or a later one", async () => {
+  const { domain, providerId } = await sso.organisation();
+  const { email } = sso.identify(`asha@${domain}`);
+  for (let i = 0; i < 2; i++) {
+    expect(signedIn(await sso.signIn(providerId))).toBe(true);
+    expect(
+      await prisma.account.findMany({
+        where: { user: { email } },
+        select: { idToken: true },
+      }),
+    ).toEqual([{ idToken: null }]);
+    // What the code before this left behind goes at the next sign-in.
+    await prisma.account.updateMany({
+      where: { user: { email } },
+      data: { idToken: "left-behind" },
+    });
+  }
 });
 
 describe("removing a stale identity", () => {

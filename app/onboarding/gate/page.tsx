@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import prisma from "@/lib/prisma";
 import { requireAuth } from "@/lib/auth-guard";
@@ -7,6 +8,11 @@ import { OnboardingGateForm } from "@/components/onboarding/OnboardingGateForm";
 import { PAGE_TITLE } from "@/components/onboarding/parts";
 import { cn } from "@/utils/tailwind";
 import { canUseOnboardingGate } from "@/utils/onboarding-completion";
+
+export const metadata: Metadata = {
+  title: "One last step | Familiarise",
+  robots: { index: false, follow: false },
+};
 
 /**
  * The one onboarding gate for invitees and org members (invite accept, SSO

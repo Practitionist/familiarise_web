@@ -632,7 +632,7 @@ async function stepMemberChargeAfterCancel(ctx: StepCtx): Promise<void> {
         chargeStatus: charge.chargeStatus,
         bookingPaymentId: payment.id,
         memberPaymentId: charge.paymentId,
-        note: "The booking was cancelled, its own payment is ₹0 because its member pays for it, and no refund was made or is owed. Refund the booking's payment: the member gets their money back, or no longer owes it.",
+        note: "The booking was cancelled, its own payment is ₹0 because its member pays for it, and no refund was made or is owed. Once the member has paid, refund the booking's payment and their money goes back. While they have not, wait: the charge lapses after 14 days, and the booking's payment is refunded then.",
       },
     });
   }

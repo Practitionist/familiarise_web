@@ -1,3 +1,5 @@
+import { MEMBER_PAID_SINCE_CLEARED } from "./cleared-member-cash";
+import { isGoodwillOwedKey } from "@/lib/payments/billing/member-paid-record";
 import { oneAtSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   PaymentStatus,
@@ -56,7 +58,6 @@ import {
   countOwedDriveFailure,
   reportFailedSessionRefund,
   FAILED_HAND_REFUND,
-  isGoodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   nextAttempt,
   restoreOwedOnFailedRefund,
@@ -1116,6 +1117,7 @@ export async function driveRefundOwed(
       refund: {
         refundId: prior.refundId,
         amountRefundedPaise: prior.amountRefundedPaise,
+        ...(prior.rail && { rail: prior.rail }),
         status: prior.status,
       },
     };
@@ -1164,10 +1166,12 @@ export async function driveRefundOwed(
     // lookup, so the drive spends no attempt on it.
     const inFlight = await pendingReservation(marker);
     if (inFlight) return { kind: "refunded", refund: inFlight };
-    // The gateway has no such payment: retrying only adds FAILED refund rows.
+    // The gateway has no such payment, or more would go out than was cleared: no retry can succeed.
     const permanent =
-      error instanceof RefundGatewayError &&
-      error.gatewayCode === GATEWAY_NOT_FOUND;
+      (error instanceof RefundGatewayError &&
+        error.gatewayCode === GATEWAY_NOT_FOUND) ||
+      (error instanceof RefundValidationError &&
+        error.code === MEMBER_PAID_SINCE_CLEARED);
     // The transaction that failed the drive's own refund may have counted it.
     const now = await readOrNull(() =>
       prisma.payment.findUnique({
@@ -1413,12 +1417,14 @@ async function countFailedAttempt(
     permanent,
   }).catch(() => ({ counted: false, ...nextAttempt(attempts, permanent) }));
   if (counted && stuck) {
+    let why = `failed ${attempts + 1} times`;
+    if (error instanceof RefundGatewayError && permanent) {
+      why = "names a payment the gateway does not know";
+    } else if (permanent) why = "would send more than was cleared";
     await recordSystemErrorSafe({
       organizationId: null,
       category: "PAYMENT",
-      summary: permanent
-        ? `Refund owed on payment ${marker.paymentId} names a payment the gateway does not know — refund by hand`
-        : `Refund owed on payment ${marker.paymentId} failed ${attempts + 1} times — refund by hand`,
+      summary: `Refund owed on payment ${marker.paymentId} ${why} — refund by hand`,
       err: error,
       context: {
         paymentId: marker.paymentId,
