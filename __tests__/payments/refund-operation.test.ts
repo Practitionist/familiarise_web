@@ -115,6 +115,7 @@ function txStub() {
     // No session a key names is a class session here, so the session-number check passes.
     appointmentOccurrence: { findUnique: vi.fn(async () => null) },
     payment: {
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async ({ where, select, include }: any) => {
         const p = state.payments.get(where.id);
         if (!p) return null;

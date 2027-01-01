@@ -6,7 +6,7 @@
 
 ## SU-78 — Plan end with sessions never held: pro-rata refund [sweep] [local]
 
-**Why it matters:** the checkout notice promised "Sessions that can't be scheduled before the plan ends are refunded."
+**Why it matters:** the checkout notice promised "If some do, the rest is refunded when the plan ends."
 
 **Setup:** B2's `qa-SU-14` plan (SU-45: 2 or 3 sessions placed, the rest never). Owner-approved: move every placed session into the past and mark it `COMPLETED`, then set `planEndsAt` to 1 hour ago (and `schedulingPeriodStartsAt` back by the same shift). Record D = delivered sessions, T = `sessionsTotal` (12), P = `Payment.amount`, R = refunds already on the payment.
 
@@ -121,7 +121,7 @@
 
 - Three spellings of one action: "Renew now", "Renew Mentorship", "Renew mentorship". **COPY** (P3).
 - The nudge says "You've completed all sessions" for a plan that ended with sessions **not held** (SU-78)? That would be **FALSE-INFO** (P2); check the detail page of SU-78's plan.
-- Does the renewal checkout run the room hint (SU-27) for its own first week, which is in the future?
+- The room warning (SU-27) on a renewal counts the renewal's own first weeks, from the prior plan's end, with the renewed plan left out. Renew `qa-SU-14` on H2: the numbers match the GET with `renewsMentorshipId`, and the tick is asked. When the first week after the prior plan's end has no room, the renewal starts in the first later week that has some, and the page says so. An unpaid renewal of B2's own never adds to the count.
 
 ## SU-84 — The expert has no time left for the remaining weeks
 
@@ -142,7 +142,7 @@
 - Step 1: warnings "No availability is published, so no session can be placed." and "Sessions that never get a time are refunded to the client when the plan ends." Grid cells closed.
 - Step 2: 400 `SLOT_SHORTAGE` with `placeableSessions: 0`; no partial dialog (nothing fits).
 - Step 3: B3 sees the plan as active, with weeks 1–2 delivered or upcoming. Record whether anything tells B3 that the expert has no hours, that unheld sessions are refunded at plan end, or that cancelling now refunds the never-scheduled sessions at 100%.
-- Step 4: red alert and 409 `NOT_PLACEABLE` (week 1 holds nothing).
+- Step 4: "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." Pay is off, and `POST /api/checkout` → 409 `EXPERT_NO_FREE_TIME`, tick or no tick.
 
 **Probe further:**
 

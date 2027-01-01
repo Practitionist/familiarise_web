@@ -340,7 +340,8 @@ export const timingsSaved = (
 export const autoScheduled = (): AllocationToast => ({
   variant: "default",
   title: "Sessions scheduled",
-  description: "All sessions were placed automatically.",
+  description:
+    "The sessions were placed automatically. Open the booking to see their times.",
 });
 
 export const timesConfirmed = (): AllocationToast => ({
@@ -350,22 +351,30 @@ export const timesConfirmed = (): AllocationToast => ({
 });
 
 /**
- * the expert asked for a partial placement and got one. Says how
- * many sessions are still unscheduled, because "scheduled" on its own would
- * read as the whole plan.
+ * A save that placed only some sessions. `required` is what the server could
+ * place now: a mentorship's held sessions plus its open week, so its own total
+ * comes in `planTotal`. Only an auto-schedule proves that no free time is left;
+ * by hand, the expert may simply have picked fewer.
  */
 export const partiallyScheduled = (
   placed: number,
   required: number,
+  by: "auto" | "manual",
+  planTotal?: number,
 ): AllocationToast => {
-  // The remainder needs its own noun and its own agreement: a shortfall of one
-  // is the common near-complete case, and "The remaining 1 stay unscheduled"
-  // is what the expert read there.
-  const remaining = Math.max(0, required - placed);
+  const total = Math.max(required, planTotal ?? 0);
+  const remaining = Math.max(0, total - placed);
+  const missing = Math.max(0, required - placed);
+  const now = total > required ? " you can schedule now" : "";
+  const need = remaining === 1 ? "needs a time" : "need times";
+  const rest =
+    by === "auto"
+      ? `No free time in your published hours fits the other ${missing} session${plural(missing)}${now}. Open more availability or pick the times yourself.`
+      : `The remaining ${remaining} session${plural(remaining)} still ${need}.`;
   return {
     variant: "default",
     title: "Some sessions scheduled",
-    description: `${placed} of ${required} session${plural(required)} now have times. The remaining ${remaining} session${plural(remaining)} ${remaining === 1 ? "stays" : "stay"} unscheduled until more availability opens.`,
+    description: `${placed} of ${total} session${plural(total)} now have times. ${rest}`,
   };
 };
 
@@ -410,12 +419,16 @@ export const autoScheduleOutcome = (
     requiredSessions?: number;
     unplacedSessions?: number;
   },
+  /** The sessions a mentorship was sold; a class's `requiredSessions` is its whole plan. */
+  planTotal?: number,
 ): AllocationToast => {
   if (response.noChange) return nothingScheduled(eventType, response);
   return response.partial
     ? partiallyScheduled(
         response.placedSessions ?? 0,
         response.requiredSessions ?? 0,
+        "auto",
+        planTotal,
       )
     : autoScheduled();
 };

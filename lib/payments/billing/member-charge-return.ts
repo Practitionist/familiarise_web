@@ -6,6 +6,7 @@ import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
+import { CREDIT_BACK_PREFIX } from "@/lib/payments/billing/member-paid-record";
 import { warnChargesStillBilled } from "@/lib/payments/billing/overage-accrual-void";
 import {
   type RemovedPart,
@@ -42,8 +43,6 @@ import {
 import type { Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { formatCurrencyAmount } from "@/utils/formatting";
-
-export const CREDIT_BACK_PREFIX = "overage-credit-back:";
 
 /** The refund owed on a member's extra payment: all that is left of it, or only the `part` of sessions never held. */
 export function overageCreditBackOwed(

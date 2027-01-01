@@ -11,5 +11,11 @@ export const opsReasonSchema = z
   .min(5, REASON_MESSAGE)
   .max(1000);
 
+/** For doors about a person whose address must not stay in the staff log. */
+export const opsReasonWithoutEmailSchema = opsReasonSchema.refine(
+  (reason) => !/[@\uFE6B\uFF20]/.test(reason),
+  "Write the reason without an email address or an @ sign.",
+);
+
 /** The audit row's reason when a door did not require one and none was sent. */
 export const NO_REASON_GIVEN = "No reason given";

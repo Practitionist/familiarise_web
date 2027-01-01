@@ -13,8 +13,13 @@ import { Button } from "@/components/ui/button";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import { OperatorTime } from "@/lib/time/operator-time";
 
-import { PrivacyRequestPanel } from "./PrivacyRequestPanel";
+import { addressCheckSchema, PrivacyRequestPanel } from "./PrivacyRequestPanel";
 import { postDoor } from "./post-door";
+import {
+  addressMoveRequestSchema,
+  addressMovesSchema,
+  CompanyAddressPanel,
+} from "./CompanyAddressPanel";
 import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
 const sessionsSchema = z.object({
@@ -28,6 +33,9 @@ const sessionsSchema = z.object({
     }),
   ),
   companySignIn: companySignInSchema.nullable(),
+  addressMoves: addressMovesSchema,
+  addressCheck: addressCheckSchema,
+  addressMoveRequest: addressMoveRequestSchema.nullable(),
 });
 
 /**
@@ -113,8 +121,23 @@ export function SignInsTab({
           onDone={() => queryClient.invalidateQueries({ queryKey })}
         />
       )}
-      {can("compliance.manage") && (
-        <PrivacyRequestPanel userId={userId} name={name} />
+      {sessions.data && (
+        <CompanyAddressPanel
+          userId={userId}
+          name={name}
+          moves={sessions.data.addressMoves}
+          check={sessions.data.addressCheck}
+          request={sessions.data.addressMoveRequest}
+          canMove={can("compliance.manage")}
+          onChanged={() => queryClient.invalidateQueries({ queryKey })}
+        />
+      )}
+      {sessions.data && can("compliance.manage") && (
+        <PrivacyRequestPanel
+          userId={userId}
+          name={name}
+          check={sessions.data.addressCheck}
+        />
       )}
       <p className="text-[13px] text-muted-foreground">
         Looking at this list is logged.

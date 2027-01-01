@@ -27,7 +27,10 @@ import {
   readCreditUses,
   invoiceOutstandingPaise,
 } from "@/lib/payments/billing/invoice-balance";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 
 const PatchBodySchema = z.object({ status: z.literal("CANCELLED") }).strict();
 
@@ -109,27 +112,30 @@ export async function GET(
         })
       : null,
   ]);
-  return NextResponse.json({
-    invoice: {
-      ...withSettlementCurrency(invoice),
-      purchaseOrder:
-        invoice.purchaseOrder && withSettlementCurrency(invoice.purchaseOrder),
-      lineItems: invoice.lineItems.map(withSettlementCurrency),
-      creditNotes: invoice.creditNotes.map(withSettlementCurrency),
-      billedPayments: invoice.billedPayments.map(withSettlementCurrency),
-      payment: invoice.payment && withSettlementCurrency(invoice.payment),
-      outstandingPaise,
-      settledByCreditNote: settled?.byCreditNote ?? false,
-      // The money that came for it, once it is settled with a credit note on it.
-      receivedPaise: settled?.receivedPaise ?? null,
-      // Earlier invoices' credit that paid part of it, its own credit that paid later ones, and what of it was sent back.
-      creditTaken: credit.taken,
-      creditGiven: credit.given,
-      creditSent: credit.sent,
-      lineGroups,
-      contractTerm: term,
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      invoice: {
+        ...withSettlementCurrency(invoice),
+        purchaseOrder:
+          invoice.purchaseOrder &&
+          withSettlementCurrency(invoice.purchaseOrder),
+        lineItems: invoice.lineItems.map(withSettlementCurrency),
+        creditNotes: invoice.creditNotes.map(withSettlementCurrency),
+        billedPayments: invoice.billedPayments.map(withSettlementCurrency),
+        payment: invoice.payment && withSettlementCurrency(invoice.payment),
+        outstandingPaise,
+        settledByCreditNote: settled?.byCreditNote ?? false,
+        // The money that came for it, once it is settled with a credit note on it.
+        receivedPaise: settled?.receivedPaise ?? null,
+        // Earlier invoices' credit that paid part of it, its own credit that paid later ones, and what of it was sent back.
+        creditTaken: credit.taken,
+        creditGiven: credit.given,
+        creditSent: credit.sent,
+        lineGroups,
+        contractTerm: term,
+      },
+    }),
+  );
 }
 
 export async function PATCH(

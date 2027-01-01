@@ -43,7 +43,7 @@ const goLiveAt = (): Date | null => {
 };
 
 /** Dated by its capture, or by its creation for a payment that has no capture time. */
-function dated(range: Prisma.DateTimeFilter): Prisma.PaymentWhereInput {
+export function dated(range: Prisma.DateTimeFilter): Prisma.PaymentWhereInput {
   return {
     OR: [{ capturedAt: range }, { capturedAt: null, createdAt: range }],
   };

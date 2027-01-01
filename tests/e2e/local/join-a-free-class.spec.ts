@@ -73,7 +73,7 @@ test("a learner joins a free class and finds its sessions in their bookings", as
   await mine.open();
   await mine.showTab("Upcoming");
   await expect(mine.booking(FREE_CLASS.title)).toBeVisible();
-  await expect(mine.listed("0/4 sessions")).toBeVisible();
+  await expect(mine.listed("0 of 4 sessions done")).toBeVisible();
   await mine.openDetails(FREE_CLASS.title);
 
   const detail = appointmentDetailScreen(page);

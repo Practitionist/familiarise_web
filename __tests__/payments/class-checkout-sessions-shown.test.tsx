@@ -3,6 +3,9 @@
  * offer again when checkout answers that they changed.
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+}));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 
 import * as React from "react";

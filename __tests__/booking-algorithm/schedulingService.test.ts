@@ -1873,7 +1873,7 @@ describe("fetchEventData - config extraction", () => {
   it("ignores a reversed stored period: the window is derived (#1766)", async () => {
     mockTx.mentorship.findUnique.mockResolvedValue(
       makeMentorshipEvent({
-        schedulingPeriodStartsAt: new Date("2025-02-01T00:00:00Z"),
+        schedulingPeriodStartsAt: new Date("2025-01-05T00:00:00Z"),
         schedulingPeriodEndsAt: new Date("2025-01-01T00:00:00Z"), // before start!
       }),
     );

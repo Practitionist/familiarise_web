@@ -26,6 +26,11 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
+import {
+  UnfinishedSeatNotice,
+  unfinishedSeatBar,
+} from "../../../components/UnfinishedSeatNotice";
+import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 /** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
 function saleLine({ enrolment, seatsLeft }: BatchCard): string {
@@ -41,8 +46,10 @@ function saleLine({ enrolment, seatsLeft }: BatchCard): string {
 type ClientClassRegistrationProps = {
   readonly plan: ClassPlanProgram;
   maxParticipants?: number;
-  /** Batches' appointments the signed-in viewer holds a seat on; read by the server. */
+  /** Batches' appointments the signed-in viewer is enrolled in; read by the server. */
   enrolledAppointmentIds: readonly string[];
+  /** The viewer's seats whose payment is still open; read by the server. */
+  unfinishedSeats?: readonly UnfinishedSeat[];
   /** Batches' appointments the viewer is on the notify-me list of; read by the server. */
   waitingAppointmentIds: readonly string[];
   /** Who the server rendered for. */
@@ -120,6 +127,7 @@ export function ClientClassRegistration({
   plan,
   maxParticipants,
   enrolledAppointmentIds,
+  unfinishedSeats,
   waitingAppointmentIds,
   viewerUserId,
   waitlistEnabled,
@@ -161,6 +169,9 @@ export function ClientClassRegistration({
   });
   const isFull = capacity.isFull;
   const batchAppointmentId = batchClass?.appointment?.id;
+  const unfinishedSeat = isLoggedIn
+    ? unfinishedSeats?.find((seat) => seat.appointmentId === batchAppointmentId)
+    : undefined;
   const isWaiting =
     !!batchAppointmentId && waitingAppointmentIds.includes(batchAppointmentId);
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
@@ -171,6 +182,7 @@ export function ClientClassRegistration({
       isFull &&
       batch?.enrolment.state === "open" &&
       batch.phase !== "completed");
+  const firstTo = pricePaise > 0 ? "pay" : "register";
   const notifyMe =
     batchClass && batchAppointmentId && (canJoin || isWaiting) ? (
       <NotifyMeButton
@@ -179,6 +191,7 @@ export function ClientClassRegistration({
         waiting={isWaiting}
         until={awaitsDates ? "dates" : "seat"}
         signedIn={isLoggedIn}
+        isFree={pricePaise === 0}
       />
     ) : null;
   // #1819 — a batch past its host's cutoff, or finished, is not for sale.
@@ -291,6 +304,20 @@ export function ClientClassRegistration({
     </p>
   );
 
+  // Before "sold out" and "closed": the viewer's own held seat counts as taken.
+  if (unfinishedSeat && !isAlreadyEnrolled) {
+    return shell(
+      <>
+        <p className="font-bold">{dateLine}</p>
+        {price}
+        <UnfinishedSeatNotice seat={unfinishedSeat} zone={zone} />
+        {choice}
+        {leaveRule}
+      </>,
+      unfinishedSeatBar(unfinishedSeat),
+    );
+  }
+
   if (awaitsDates && !isAlreadyEnrolled) {
     return shell(
       <>
@@ -395,7 +422,7 @@ export function ClientClassRegistration({
         {notifyButton || soldOutButton}
         <p className={PANEL_FINE}>
           {notifyMe
-            ? "Enrolment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            ? `Enrolment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to ${firstTo} gets it.`
             : "Enrolment for this class is closed. Check back in case the instructor opens more seats."}
         </p>
         {seeDates}
