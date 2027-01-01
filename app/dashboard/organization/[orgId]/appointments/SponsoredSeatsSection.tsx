@@ -1,14 +1,24 @@
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 import { zoneClock } from "@/lib/time/zone-clock";
 import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
-import { getOrgSponsoredGroupSeats } from "@/lib/data/org-sponsored-seats";
+import {
+  getOrgSponsoredGroupSeats,
+  type SeatAttendance,
+} from "@/lib/data/org-sponsored-seats";
 
 const SHOWN = 20;
+
+const ATTENDANCE_WORDS: Record<SeatAttendance, string> = {
+  WAITING: "waiting for confirmation",
+  ATTENDED: "attended",
+  ABSENT: "missed",
+  NOT_HELD: "not held",
+};
 
 /**
  * #1852 decision 3 — the group sessions this org's members attend elsewhere
  * on this org's money. One row per seat: the member, the session title, the
- * date and whether they attended. Other attendees and the host stay out of
+ * date and, once it is final, whether they attended. Other attendees and the host stay out of
  * view by construction (the read selects nothing else).
  */
 export async function SponsoredSeatsSection({
@@ -32,8 +42,10 @@ export async function SponsoredSeatsSection({
                 ? `${seat.member.name} (${seat.member.email})`
                 : seat.member.email,
               seat.startsAt ? date(seat.startsAt) : "not scheduled",
-              seat.attended ? "attended" : "not attended",
-            ].join(" · ")}
+              seat.attendance && ATTENDANCE_WORDS[seat.attendance],
+            ]
+              .filter(Boolean)
+              .join(" · ")}
           />
         ))}
       </PanelRows>

@@ -162,6 +162,9 @@ vi.mock("../../lib/prisma", () => ({
     consultation: {
       findUnique: (...a: unknown[]) => mockConsultationFindUnique(...a),
     },
+    // No ended session waits for its verdict.
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
+    supportCase: { findMany: vi.fn(async () => []) },
     // #1166 — what `isOrgAdminOfAppointment` reads.
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
