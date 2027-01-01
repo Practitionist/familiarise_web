@@ -36,7 +36,7 @@ export const REQUIRED_NOTICE_LABEL: Record<RequiredNoticeKind, string> = {
   REFUND_FROM_STAFF_CANCEL: "the refunds those cause",
   REQUEST_DECLINED: "declined requests",
   RESCHEDULE_PROPOSED: "proposed new times",
-  PROPOSAL_LAPSED: "original times restored when a proposal lapses",
+  PROPOSAL_LAPSED: "proposals that lapse unanswered",
   PROPOSAL_WITHDRAWN: "withdrawn proposals",
   MOVE_AUTO_CONFIRMED: "moves that confirmed automatically",
   SERIES_MOVED: "class and webinar time changes",
