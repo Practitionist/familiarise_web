@@ -26,7 +26,11 @@ import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal, refusalCode } from "./ops-refusal-error";
-import { NO_REASON_GIVEN, opsReasonSchema } from "./ops-reason";
+import {
+  NO_REASON_GIVEN,
+  opsReasonSchema,
+  opsReasonWithoutEmailSchema,
+} from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
@@ -213,6 +217,8 @@ interface OpsActionOptions<B> {
   }) => Promise<void>;
   /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
   reasonRequired?: (body: B) => boolean;
+  /** Refuses a reason that holds an email address. */
+  reasonWithoutEmail?: boolean;
 }
 
 const SERIALIZABLE_TX = {
@@ -237,7 +243,11 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler {
-  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({
+    reason: options.reasonWithoutEmail
+      ? opsReasonWithoutEmailSchema
+      : opsReasonSchema,
+  });
   const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>

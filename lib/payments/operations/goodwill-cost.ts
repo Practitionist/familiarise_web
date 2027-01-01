@@ -13,7 +13,11 @@ import { KEPT_PAY_FAMILY } from "@/lib/payments/payouts/kept-pay";
 import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
 import { takenOffPaise } from "@/lib/payments/dispute-taken-twice";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  GST_CUTOFF_SELECT,
+  type InvoicedSale,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import { newId } from "@/lib/ids/new-id";
 import type { Tx } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -88,12 +92,11 @@ export function sharesAfterRefund(
  * credit-note cutoff as it stands now.
  */
 export async function goodwillCostPaise(
-  tx: Pick<Tx, "ledgerEntry" | "refund">,
-  payment: {
+  tx: Pick<Tx, "ledgerEntry" | "refund" | "webhookEvent">,
+  payment: InvoicedSale & {
     id: string;
     amountPaise: number;
     taxAmountPaise: number | null;
-    createdAt: Date;
   },
   coveredPaise: number,
 ): Promise<number> {
@@ -122,7 +125,7 @@ export async function goodwillCostPaise(
     });
     return prorate(sumPaise(booked._sum.amountPaise), coveredPaise, givenPaise);
   }
-  return isPastGstCreditNoteCutoff(payment.createdAt)
+  return (await isPastConsumerGstCutoff(tx, payment))
     ? coveredPaise
     : coveredPaise -
         prorate(payment.taxAmountPaise ?? 0, coveredPaise, payment.amountPaise);
@@ -171,6 +174,7 @@ export function undeliveredDuePaise(
 
 export const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
+  consumerInvoice: GST_CUTOFF_SELECT.consumerInvoice,
   appointment: { select: { mentorshipId: true } },
   refunds: {
     select: {
@@ -370,7 +374,7 @@ export async function takeSharesPaidByMember(
     (paise) => paise,
     false,
   );
-  const gst = isPastGstCreditNoteCutoff(payment.createdAt, new Date())
+  const gst = (await isPastConsumerGstCutoff(tx, payment))
     ? 0
     : Math.max(
         0,

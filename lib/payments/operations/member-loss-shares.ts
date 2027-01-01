@@ -9,7 +9,10 @@ import {
 import { hasBookingJournal } from "@/lib/payments/billing/overage-base-carve";
 import { readPaidByMember } from "@/lib/payments/billing/paid-by-member";
 import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  type InvoicedSale,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
@@ -80,11 +83,8 @@ export async function takePayOfMemberLoss(
   return paidShareDebt(booking, taken, key);
 }
 
-type Booking = Parameters<typeof shareDebits>[0] & {
-  id: string;
-  taxAmountPaise: number | null;
-  createdAt: Date;
-};
+type Booking = Parameters<typeof shareDebits>[0] &
+  InvoicedSale & { id: string; taxAmountPaise: number | null };
 type Taken = Awaited<ReturnType<typeof reverseShares>>;
 
 /** The shares, our fee and the GST in the price go back against the discount that stood in for the member's money. */
@@ -106,7 +106,7 @@ async function journalLoss(
   const shares = shareDebits(booking, appliedByEarning, appliedByOrgEarning);
   if (!(await hasBookingJournal(tx, booking.id))) return;
   let gst = 0;
-  if (by.wholePrice && !isPastGstCreditNoteCutoff(booking.createdAt)) {
+  if (by.wholePrice && !(await isPastConsumerGstCutoff(tx, booking))) {
     const { pricePaise, reversedPaise, after } = by.wholePrice;
     const { gstReversedPaise } = await refundReversalBasis(
       tx,

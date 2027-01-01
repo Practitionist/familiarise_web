@@ -196,7 +196,7 @@ it("searches around a time another writer holds, then places the free one", asyn
   expect(result.success).toBe(true);
   expect(search).toHaveBeenCalledTimes(2);
   // The re-search treats the held interval as booked.
-  const heldArg = search.mock.calls[1][search.mock.calls[1].length - 3];
+  const heldArg = search.mock.calls[1].at(-4);
   expect(heldArg).toEqual([T1.toISOString()]);
   expect(tryLock.mock.calls[1][0][0]).toMatchObject({ startsAt: T2 });
 });
@@ -235,9 +235,13 @@ it("shares one search budget across the first search and every re-search", async
 
   await autoAllocate("consultation", "cons-1");
 
-  const budgetOf = (call: unknown[]) => call[call.length - 2];
+  const budgetOf = (call: unknown[]) => call.at(-3);
   expect(budgetOf(search.mock.calls[0])).toBeDefined();
   expect(budgetOf(search.mock.calls[1])).toBe(budgetOf(search.mock.calls[0]));
+  // The re-search judges the notice by the first search's clock too.
+  const clockOf = (call: unknown[]) => call.at(-1);
+  expect(clockOf(search.mock.calls[0])).toBeInstanceOf(Date);
+  expect(clockOf(search.mock.calls[1])).toBe(clockOf(search.mock.calls[0]));
 });
 
 it("answers ALLOCATION_RACE without re-searching once the shared budget is spent", async () => {
@@ -325,7 +329,7 @@ describe("under the request budget", () => {
 
     await allocateUnderBudget();
 
-    const budget = search.mock.calls[0][search.mock.calls[0].length - 2];
+    const budget = search.mock.calls[0].at(-3);
     expect(budget.limitMs).toBe(6_000);
   });
 

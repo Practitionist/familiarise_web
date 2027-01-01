@@ -242,3 +242,47 @@ it("the expert's page keeps what each seat paid, removes without a reason, and l
   await waitFor(() => expect(sent).toHaveLength(1));
   expect(sent[0].body).toBeUndefined();
 });
+
+it.each([
+  [
+    "the expert",
+    undefined,
+    {
+      seatPayments: [
+        {
+          userId: "u-asha",
+          paymentStatus: "SUCCEEDED",
+          amountPaise: "0",
+          currency: "INR",
+          priceFree: true,
+        },
+      ],
+    },
+    "Their seat was free, so there is nothing to refund.",
+  ],
+  [
+    "a manager",
+    MANAGER,
+    { refundPlaces: [{ userId: "u-asha", returnedTo: null }] },
+    "There is nothing to refund on this seat.",
+  ],
+])(
+  "removing a free seat speaks of no refund and no earnings: %s",
+  async (_who, organisation, seat, sentence) => {
+    answer = () => Response.json({ ...PEOPLE, ...seat });
+    show(organisation);
+    await openRemoval();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveTextContent(sentence);
+    const money = () =>
+      (dialog.textContent ?? "")
+        .replace(sentence, "")
+        .match(/refund|earnings|paid|₹/gi);
+    expect(money()).toBeNull();
+    expect(screen.getByRole("button", { name: "Remove" })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Remove for conduct/ }));
+    expect(dialog).toHaveTextContent("decides within 72 hours");
+    expect(money()).toBeNull();
+  },
+);
