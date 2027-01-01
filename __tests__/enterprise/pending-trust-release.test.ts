@@ -47,6 +47,7 @@ const tx = vi.hoisted(() => ({
     aggregate: vi.fn(async function () {
       return { _sum: { amountPaise: BigInt(50_000) } };
     }),
+    findMany: vi.fn(async () => [{ amountPaise: 50_000, returnedPaise: 0 }]),
   },
   creditNote: {
     groupBy: vi.fn(async () => []),
@@ -230,6 +231,7 @@ describe("Inline PENDING_TRUST -> PENDING earnings promotion (#1915 P3)", () => 
         OR: [
           { billableToOrgInvoiceId: "inv_1" },
           { billableToOrgInvoiceId: null },
+          { billableToOrgInvoice: { status: "PAID" } },
         ],
       },
       status: "PENDING_TRUST",
