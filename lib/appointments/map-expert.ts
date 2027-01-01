@@ -27,7 +27,7 @@ import {
   isOccurrenceOver,
   liveOccurrences,
 } from "./occurrences";
-import { bookingEntitlement } from "./presentation-input";
+import { bookingEntitlement, planStandingOf } from "./presentation-input";
 import { normalizeStatus } from "./status";
 import { awaitsFirstTimes, planProgressOf } from "./mentorship-progress";
 import { trialMeta } from "./trial-labels";
@@ -432,7 +432,22 @@ function mapGroup(
       {
         status,
         occurrences,
-        ...bucketFactsOf({ kind: first.appointmentType, source }, facts, now),
+        ...bucketFactsOf(
+          {
+            kind: first.appointmentType,
+            source,
+            plan: planStandingOf(
+              {
+                appointmentType: first.appointmentType,
+                mentorship: first.mentorship,
+                occurrences: children.flatMap((c) => c.occurrences ?? []),
+              },
+              now,
+            ),
+          },
+          facts,
+          now,
+        ),
       },
       "expert",
     ),

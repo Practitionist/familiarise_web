@@ -21,6 +21,7 @@ import {
 } from "@/lib/payments/webhooks/auto-refund-marker";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { sessionNumberSet } from "@/lib/booking/class-enrolment";
+import { planTermsKey } from "@/lib/booking/entitlement";
 
 type CheckoutInput = z.infer<typeof checkoutSchema>;
 
@@ -296,6 +297,9 @@ export function checkoutRequestFingerprint(input: CheckoutInput): string {
   if (input.acceptSeatClash) priced.push("over-own-seat");
   if (input.acceptedUnplacedSessions) {
     priced.push(`unplaced:${input.acceptedUnplacedSessions}`);
+  }
+  if (input.planTermsShown) {
+    priced.push(`terms:${planTermsKey(input.planTermsShown)}`);
   }
   return createHash("sha256").update(JSON.stringify(priced)).digest("hex");
 }
