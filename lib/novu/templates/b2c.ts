@@ -423,7 +423,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject: "Your bank's decision",
-      body: "{{payload.outcome}}",
+      body: "{% if payload.outcome %}{{payload.outcome}}{% else %}The dispute of {{payload.amount}} has been decided.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

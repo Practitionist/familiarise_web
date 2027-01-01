@@ -285,22 +285,37 @@ describe("the bank takes back a whole seat its member paid", () => {
     ).toMatchObject(owed);
   });
 
-  it("waits for another writer of the seat without holding the booking's payment, the order a ban takes them in", async () => {
-    const c = await KINDS.webinar(true);
-    const dispute = await disputed(c.sideId, CHARGE);
-    const verdict = await prisma.$transaction(
-      async (tx) => {
-        await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "paymentId" = ${c.parentId} FOR UPDATE`;
-        const losing = dispute.lose();
-        await new Promise((resolve) => setTimeout(resolve, 2_000));
-        await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${c.parentId} FOR UPDATE NOWAIT`;
-        return { losing };
+  it.each([
+    [
+      "on a dispute known before",
+      async (c: PaidWhole) => {
+        const dispute = await disputed(c.sideId, CHARGE);
+        return () => dispute.lose();
       },
-      { timeout: 30_000 },
-    );
-    await verdict.losing;
-    expect(await seatOf(c)).toMatchObject({ ends: ["CANCELLED"] });
-  });
+    ],
+    [
+      "on one first seen already lost",
+      async (c: PaidWhole) => () => disputed(c.sideId, CHARGE, "lost", CHARGE),
+    ],
+  ])(
+    "%s, waits for another writer of the seat without holding the booking's payment, the order a ban takes them in",
+    async (_, ready) => {
+      const c = await KINDS.webinar(true);
+      const lose = await ready(c);
+      const verdict = await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "paymentId" = ${c.parentId} FOR UPDATE`;
+          const losing = lose();
+          await new Promise((resolve) => setTimeout(resolve, 2_000));
+          await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ${c.parentId} FOR UPDATE NOWAIT`;
+          return { losing };
+        },
+        { timeout: 30_000 },
+      );
+      await verdict.losing;
+      expect(await seatOf(c)).toMatchObject({ ends: ["CANCELLED"] });
+    },
+  );
 
   it("taken back in two halves: the first ends the seat and the rest is refunded, so the second takes nothing more from the expert", async () => {
     const c = await KINDS.webinar(true);

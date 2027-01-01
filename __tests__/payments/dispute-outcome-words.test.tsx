@@ -1,5 +1,6 @@
 /** @vitest-environment node */
 /** What the buyer reads once their bank has decided a dispute: the same sentence in the app and by email, from their side. */
+import { Liquid } from "liquidjs";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
@@ -69,7 +70,14 @@ describe("the buyer's words for a decided dispute", () => {
     const bell = NOVU_WORKFLOW_TEMPLATES.find(
       (t) => t.workflowId === NOVU_WORKFLOWS.DISPUTE_RESOLVED,
     )!;
-    expect(bell.inApp.body).toContain("{{payload.outcome}}");
-    expect(bell.inApp.body).not.toContain("payload.status");
+    const read = (payload: Record<string, string>) =>
+      new Liquid().parseAndRenderSync(bell.inApp.body, { payload });
+    expect(read({ amount: "₹1,319.24", outcome: WORDS[0][2] })).toBe(
+      WORDS[0][2],
+    );
+    // A bell staged by the build before this one carries a status and no outcome.
+    expect(read({ amount: "₹1,319.24", status: "lost" })).toBe(
+      "The dispute of ₹1,319.24 has been decided.",
+    );
   });
 });

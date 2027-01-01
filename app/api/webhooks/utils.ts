@@ -1797,12 +1797,14 @@ export async function handleDisputeCreated(
         const deducted = options?.amountDeductedPaise ?? null;
         if (
           createdStatus !== null &&
-          mayTakeMoneyBack(createdStatus, deducted) &&
-          (await lacksJournalToReverse(tx, payment))
+          mayTakeMoneyBack(createdStatus, deducted)
         ) {
-          return new DeferSignal(
-            `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
-          );
+          if (await lacksJournalToReverse(tx, payment)) {
+            return new DeferSignal(
+              `${DISPUTE_BEFORE_JOURNAL}:${disputeId}:${payment.id}`,
+            );
+          }
+          await lockDisputedSeatTx(tx, payment.id);
         }
         // The payment before its payouts and earnings, as every door that moves them locks it.
         await lockPaymentsTx(tx, paymentsBehindPay(payment));
