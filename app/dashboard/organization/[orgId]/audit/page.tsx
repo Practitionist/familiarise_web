@@ -5,7 +5,7 @@
  * server scopes the rows, the filter values and the download the same way.
  */
 import { use, useState } from "react";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
 import type { OrgAuditCategory } from "@prisma/client";
 
 import {
@@ -24,6 +24,8 @@ import {
 import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { PanelSkeleton } from "@/components/dashboard/PanelSkeleton";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/hooks/use-toast";
+import { downloadCsv } from "@/lib/csv/download-csv";
 import { visibleAuditCategories } from "@/lib/enterprise/audit-visibility";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
@@ -70,6 +72,7 @@ export default function AuditLogPage({
   const { zone } = useViewerZone();
   const { allowed } = useRequireOrgAccess(orgId, { permission: "audit.read" });
   const { can, role } = useOrgRole(orgId);
+  const { toast } = useToast();
 
   const [search, setSearch] = useState("");
   const [about, setAbout] = useState(ANY);
@@ -116,6 +119,17 @@ export default function AuditLogPage({
       read<FilterOptions>(`/api/organizations/${orgId}/audit?options=1`),
     enabled: allowed,
     staleTime: 60_000,
+  });
+
+  const download = useMutation({
+    mutationFn: () =>
+      downloadCsv(`/api/organizations/${orgId}/audit/export?${filters}`),
+    onError: () =>
+      toast({
+        title: "Not downloaded",
+        description: "Try again.",
+        variant: "destructive",
+      }),
   });
 
   if (!allowed) return null;
@@ -192,12 +206,13 @@ export default function AuditLogPage({
         actions={
           // The download is part of the people export; other roles only read.
           can("dataExports.people") && (
-            <Button asChild variant="outline" className="min-h-10">
-              <a
-                href={`/api/organizations/${orgId}/audit/export?${filters.toString()}`}
-              >
-                Download CSV
-              </a>
+            <Button
+              variant="outline"
+              className="min-h-10"
+              disabled={download.isPending}
+              onClick={() => download.mutate()}
+            >
+              Download CSV
             </Button>
           )
         }

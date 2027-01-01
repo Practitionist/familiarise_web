@@ -12,6 +12,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { canHandleExportKind } from "@/lib/enterprise/data-export-kinds";
 import { adminStorage } from "@/lib/supabase-storage-core";
@@ -53,6 +54,8 @@ export async function GET(
     permission: ["dataExports.people", "dataExports.finance"],
   });
   if (access.error) return privateResponse(access.error);
+  const stale = requireFreshSession(access.session);
+  if (stale) return privateResponse(stale);
 
   const job = await prisma.orgDataExportJob.findFirst({
     where: { id: exportId, organizationId: orgId },
