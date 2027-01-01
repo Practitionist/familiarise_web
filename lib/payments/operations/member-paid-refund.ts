@@ -17,6 +17,7 @@ import {
   type PaidByMember,
   readPaidByMember,
 } from "@/lib/payments/billing/paid-by-member";
+import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import { prorate } from "@/lib/payments/utils/money";
@@ -346,5 +347,6 @@ async function settlePaidByMember(
     reason,
     initiatedByUserId: args.initiatedByUserId ?? null,
   });
+  await settleInvoicesCreditedFor(tx, paymentId);
   return paise;
 }

@@ -90,6 +90,54 @@ export async function invoiceOutstandingPaise(
   return owed.get(invoiceId) ?? 0;
 }
 
+export interface CreditedSettlement {
+  /** The money that came for the invoice and stayed. */
+  receivedPaise: number;
+  /** No money came and earlier credit did not cover it, so its credit notes settled it. */
+  byCreditNote: boolean;
+}
+
+/** How each PAID invoice with a credit note was settled, so no page says "Paid" of one that no money came for. */
+export async function readCreditedSettlements(
+  db: PrismaLike,
+  invoiceIds: string[],
+): Promise<Map<string, CreditedSettlement>> {
+  if (invoiceIds.length === 0) return new Map();
+  const paid = await db.organizationInvoice.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      id: { in: invoiceIds },
+      status: "PAID",
+      creditNotes: { some: { status: "ISSUED" } },
+    },
+    select: {
+      id: true,
+      totalPaise: true,
+      receipts: { select: { amountPaise: true, returnedPaise: true } },
+      creditTaken: {
+        where: { releasedAt: null },
+        select: { amountPaise: true },
+      },
+    },
+  });
+  return new Map(
+    paid.map(({ id, totalPaise, receipts, creditTaken }) => {
+      const receivedPaise = receipts.reduce(
+        (sum, r) => sum + r.amountPaise - r.returnedPaise,
+        0,
+      );
+      const takenPaise = creditTaken.reduce((sum, u) => sum + u.amountPaise, 0);
+      return [
+        id,
+        {
+          receivedPaise,
+          byCreditNote: receivedPaise === 0 && takenPaise < totalPaise,
+        },
+      ];
+    }),
+  );
+}
+
 export interface UnusedCredit {
   invoiceId: string;
   invoiceNumber: string;

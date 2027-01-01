@@ -4,7 +4,7 @@ type: explanation
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # Funding rails and permutations
@@ -49,19 +49,19 @@ flowchart TD
   F -->|yes| S["Booked, paid by<br/>the organisation"]
 ```
 
-| Gate, in order                                                                                                                                      | Refusal                                                                                |
-| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| The organisation is `ACTIVE` or `PENDING_VERIFICATION`, on every rail                                                                               | 403 `ORG_NOT_OPERATIONAL`                                                              |
-| `canSponsor` is true                                                                                                                                | 403 `ORG_CANNOT_SPONSOR`                                                               |
-| With `ENABLE_DUNNING_SUSPEND` on, no `OVERDUE` invoice carries `dunningSuspendedAt`                                                                 | 402 `BILLING_SUSPENDED_DUNNING`                                                        |
-| The caller holds an `ACTIVE` `OrgMembership` there                                                                                                  | 403 `ORG_MEMBERSHIP_REQUIRED`                                                          |
-| The caller has a live `SESSION_BOOKING` consent (DPDP)                                                                                              | 403 `CONSENT_REQUIRED`                                                                 |
-| Sponsored rails: the membership's persona is `LEARNER`                                                                                              | 409 `SPONSOR_SEAT_ROLE`                                                                |
-| `INVOICE`: the organisation has a verified domain                                                                                                   | 403 `DOMAIN_VERIFICATION_REQUIRED`                                                     |
-| Sponsored rails: an `ACTIVE` seat on an `ACTIVE` programme that covers this kind of booking, under an in-term contract                              | 409 `PROGRAM_ASSIGNMENT_INACTIVE`                                                      |
-| Sponsored rails: the platform is GST-registered (`assertOrgBillingAvailable`)                                                                       | 403 `GST_REGISTRATION_REQUIRED`                                                        |
-| Under the lock, again: organisation, rail, membership, consent, seat; also the expert panel and exclusivity                                         | as above, or 409 `EXPERT_NOT_ON_PANEL`, `EXPERT_EXCLUSIVE_ENGAGEMENT`                  |
-| In the transaction: the wallet not frozen, the programme cap and overage rules, then the credit limit or the wallet for the organisation's own part | 402 `ORG_CREDIT_LIMIT_REACHED`, `WALLET_INSUFFICIENT_FUNDS` or `PROGRAM_*`; 409 frozen |
+| Gate, in order                                                                                                                                      | Refusal                                                                                              |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| The organisation is `ACTIVE` or `PENDING_VERIFICATION`, on every rail                                                                               | 403 `ORG_NOT_OPERATIONAL`                                                                            |
+| `canSponsor` is true                                                                                                                                | 403 `ORG_CANNOT_SPONSOR`                                                                             |
+| With `ENABLE_DUNNING_SUSPEND` on, no `OVERDUE` invoice carries `dunningSuspendedAt`                                                                 | 402 `BILLING_SUSPENDED_DUNNING`                                                                      |
+| The caller holds an `ACTIVE` `OrgMembership` there                                                                                                  | 403 `ORG_MEMBERSHIP_REQUIRED`                                                                        |
+| The caller has a live `SESSION_BOOKING` consent (DPDP)                                                                                              | 403 `CONSENT_REQUIRED`                                                                               |
+| Sponsored rails: the membership's persona is `LEARNER`                                                                                              | 409 `SPONSOR_SEAT_ROLE`                                                                              |
+| `INVOICE`: the organisation has a verified domain                                                                                                   | 403 `DOMAIN_VERIFICATION_REQUIRED`                                                                   |
+| Sponsored rails: an `ACTIVE` seat on an `ACTIVE` programme that covers this kind of booking, under an in-term contract                              | 409 `PROGRAM_ASSIGNMENT_INACTIVE`, or `PROGRAM_COVER_NOT_STARTED` with the day when one starts later |
+| Sponsored rails: the platform is GST-registered (`assertOrgBillingAvailable`)                                                                       | 403 `GST_REGISTRATION_REQUIRED`                                                                      |
+| Under the lock, again: organisation, rail, membership, consent, seat; also the expert panel and exclusivity                                         | as above, or 409 `EXPERT_NOT_ON_PANEL`, `EXPERT_EXCLUSIVE_ENGAGEMENT`                                |
+| In the transaction: the wallet not frozen, the programme cap and overage rules, then the credit limit or the wallet for the organisation's own part | 402 `ORG_CREDIT_LIMIT_REACHED`, `WALLET_INSUFFICIENT_FUNDS` or `PROGRAM_*`; 409 frozen               |
 
 A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` instead of billing the wrong party. The cap refusals are on [rate cards and overage](03-rate-cards-and-overage.md), and the wallet ones on [wallet and top-ups](02-wallet-and-top-ups.md).
 
@@ -81,6 +81,17 @@ A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` inst
 - A frozen wallet sells nothing, even at ₹0.00.
 
 **The payer picker** asks three of these questions before Pay. `orgFundingRefusal` runs the seat lookup, the GST check and a mentorship's [room under the limit](03-rate-cards-and-overage.md#mentorships), and `GET /api/organizations/[orgId]/checkout/overage-preview` returns its answer as `fundingRefusal`, so an organisation that cannot fund this booking type is shown disabled. The other gates answer only at Pay.
+
+### The sponsor hears of a refusal
+
+**Decided** 31 December 2026 by the owner. **Enforced by** `tellSponsorLimitRefused` (`lib/payments/checkout/limit-refused-notice.ts`).
+
+When the limit, the budget or the ceiling refuses a member's booking, the sponsor's owners, maintainers and managers get one bell and one email. They say who was refused, what is used up ("4 of 4 sessions", "₹9,500.00 of their ₹10,000.00 budget") and to raise the limit, never the price, the topic or the expert.
+
+- **Once per programme and period**, whoever is refused next. Places that start on different days are different periods.
+- **After the rollback.** The refusal undoes its own transaction, so the notice has its own. An `IdempotencyRecord` for each recipient commits with it, so two refusals at once tell once. A notice that fails is reported, changes nothing for the member, and the next refusal tries again.
+- **A mentorship with no session that fits** is refused in the payer picker, where its organisation can't be chosen, so the member's own look there counts. An admin's look does not.
+- **Not told:** a member who can pay the rest, a session dearer than the price cap while the limit has room, and an expert who sets a time past the limit.
 
 ## What a `Payment` records about the organisation
 

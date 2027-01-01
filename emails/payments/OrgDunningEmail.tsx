@@ -35,6 +35,9 @@ export interface OrgDunningEmailProps {
   engagementsUsed?: number;
   cap?: number;
   usedPct?: number;
+  /** What a refused member had used of their limit, and the day the period ends. */
+  used?: string;
+  periodEnd?: string;
   actionUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -75,7 +78,7 @@ export function orgOperationalEmailSubject(
     case "PROGRAM_CAP_NEAR":
       return `Programme allowance nearly used up: ${args.programName ?? args.orgName}`;
     case "PROGRAM_EXHAUSTED":
-      return `Programme allowance reached: ${args.programName ?? args.orgName}`;
+      return `A member’s booking was refused: ${args.programName ?? args.orgName}`;
     case "DATA_EXPORT_READY":
       return `Your data export for ${args.orgName} is ready`;
   }
@@ -86,7 +89,7 @@ const DUNNING_BUTTON_LABEL: Record<OrgOperationalEmailKind, string> = {
   MEMBER_OVERAGE_TIMED_OUT: "Open billing",
   LICENSE_RENEWAL_UPCOMING: "Open workspace",
   PROGRAM_CAP_NEAR: "Open workspace",
-  PROGRAM_EXHAUSTED: "Open workspace",
+  PROGRAM_EXHAUSTED: "Open the programme",
   DATA_EXPORT_READY: "Download export",
 };
 
@@ -107,6 +110,8 @@ function renderOrgDunningBody(args: {
   engagementsUsed?: number;
   cap?: number;
   usedPct?: number;
+  used?: string;
+  periodEnd?: string;
 }): React.ReactNode {
   const {
     kind,
@@ -124,6 +129,8 @@ function renderOrgDunningBody(args: {
     engagementsUsed,
     cap,
     usedPct,
+    used,
+    periodEnd,
   } = args;
 
   if (reminderStage && reminderStage > 3) {
@@ -217,12 +224,19 @@ function renderOrgDunningBody(args: {
       );
     case "PROGRAM_EXHAUSTED":
       return (
-        <Text style={paragraph}>
-          <strong>{assigneeName ?? "A member"}</strong> has used their full
-          allowance in <strong>{programName ?? "your programme"}</strong> at{" "}
-          <strong>{orgName}</strong>. Additional bookings will require raising
-          the programme cap or member co-pay.
-        </Text>
+        <>
+          <Text style={paragraph}>
+            <strong>{assigneeName ?? "A member"}</strong> could not book under{" "}
+            <strong>{programName ?? "your programme"}</strong> at{" "}
+            <strong>{orgName}</strong>. They have used <strong>{used}</strong>,
+            and too little is left for this booking.
+          </Text>
+          <Text style={paragraph}>
+            To let them book, raise the programme’s limit. Until then they can
+            pay for sessions themselves. We tell you this once until {periodEnd}
+            , when the period ends, even if other bookings are refused.
+          </Text>
+        </>
       );
     case "DATA_EXPORT_READY":
       return (
@@ -259,6 +273,8 @@ export function OrgDunningEmail({
   engagementsUsed,
   cap,
   usedPct,
+  used,
+  periodEnd,
   actionUrl,
   unsubscribeUrl,
 }: Readonly<OrgDunningEmailProps>) {
@@ -296,6 +312,8 @@ export function OrgDunningEmail({
         engagementsUsed,
         cap,
         usedPct,
+        used,
+        periodEnd,
       })}
 
       <Section style={buttonContainer}>

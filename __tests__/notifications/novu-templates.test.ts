@@ -304,6 +304,34 @@ describe("Novu workflow templates", () => {
       "Your refund of ₹1,500.00 has been processed. Banks usually post it within 5–7 working days.",
     ],
     [
+      "org-invoice-paid",
+      {
+        invoiceNumber: "ACME-7",
+        total: "₹11,800.00",
+        byCreditNote: true,
+        received: "₹0.00",
+      },
+      "Invoice settled by credit note",
+      "Invoice ACME-7 for ₹11,800.00 is settled by credit note, so nothing is left to pay. Money received for it: ₹0.00.",
+    ],
+    [
+      "org-invoice-paid",
+      { invoiceNumber: "ACME-7", total: "₹11,800.00", paidAt: "1 Jan 2027" },
+      "Invoice paid",
+      "Invoice ACME-7 for ₹11,800.00 was paid on 1 Jan 2027.",
+    ],
+    [
+      "org-program-exhausted",
+      {
+        assigneeName: "Priya Nair",
+        programName: "Coaching",
+        used: "4 of 4 sessions",
+        periodEnd: "1 February 2027",
+      },
+      "A member’s booking was refused",
+      "Priya Nair could not book under Coaching. They have used 4 of 4 sessions, and too little is left. Raise the limit to let them book. We tell you once until 1 February 2027.",
+    ],
+    [
       "class-session-refunded",
       { planTitle: "Systems", amount: "₹500.00", returnedTo: "ORGANISATION" },
       "Session refunded",

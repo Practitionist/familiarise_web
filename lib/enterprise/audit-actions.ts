@@ -115,6 +115,8 @@ export const AUDIT_ACTIONS = {
     INVOICE_PAYMENT_INITIATED: "INVOICE_PAYMENT_INITIATED",
     INVOICE_PAYMENT_ORDER_RETIRED: "INVOICE_PAYMENT_ORDER_RETIRED",
     INVOICE_PAID: "INVOICE_PAID",
+    // Its credit notes took off the last of it, so no money arrived for that part.
+    INVOICE_SETTLED_BY_CREDIT_NOTE: "INVOICE_SETTLED_BY_CREDIT_NOTE",
     // A platform admin recorded a bank transfer (UTR) against an invoice.
     INVOICE_RECEIPT_RECORDED: "INVOICE_RECEIPT_RECORDED",
     // Unused credit of earlier invoices paid part or all of a new one.

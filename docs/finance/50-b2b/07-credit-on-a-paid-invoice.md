@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Credit on a paid invoice
@@ -27,6 +27,24 @@ A credit note on an invoice that is already paid leaves the organisation in cred
 - **Paying an invoice posts no journal.** `ORG_RECEIVABLE` is one account for the organisation, and the credit note already lowered it.
 
 The organisation's invoice page, the PDF and the emails say "Credit from earlier invoices", the amount and the invoice it came from. Billing and our own page of the organisation say how much is left for the next invoice.
+
+## An unpaid invoice credited in full
+
+**Decided** 31 December 2026 by the owner. **Enforced by** `settleCreditedInvoices` (`lib/payments/billing/org-invoice-settlement.ts`), the last step of every transaction that can credit an issued invoice: a booking's refund, a plan's close, goodwill that covers money owed, a member's late payment and a lost chargeback.
+
+When credit notes leave ₹0.00 to pay on an `ISSUED` or `OVERDUE` invoice, it becomes `PAID` in the same transaction, by the same settlement as a payment: its extra charges, the pay held until the organisation pays, and its dunning all end as they do then.
+
+| A ₹11,800.00 invoice                              | Left to pay | It is                          | Credit for the next invoice |
+| ------------------------------------------------- | ----------- | ------------------------------ | --------------------------- |
+| ₹11,800.00 is credited                            | ₹0.00       | Settled by credit note         | none                        |
+| ₹5,900.00 was paid, ₹5,900.00 is credited         | ₹0.00       | `PAID`                         | none                        |
+| ₹5,000.00 was paid, ₹11,800.00 is credited        | ₹0.00       | `PAID`                         | ₹5,000.00                   |
+| The bank took the payment back, all is credited   | ₹0.00       | Settled by credit note         | none                        |
+| A note past the GST cut-off leaves its GST unpaid | ₹1,800.00   | Still due: the GST is not back | none                        |
+
+- **No page says "Paid" when no money came.** The status stays `PAID` in the database. Both sides' pages, the PDF and the CSV files read `readCreditedSettlements` and say "Settled by credit note" and "Received ₹0.00". The owners' bell and email say the same, and no payment receipt goes out.
+- **An open order is left as it is.** A payment that lands on it afterwards is [parked](04-invoices-purchase-orders-and-dunning.md#paying-void-and-receipts) and an admin sends it back.
+- **It can't be voided.** Its notes already cancelled all of it, and its bookings were refunded, so there is nothing to bill again. A credit note is never edited or cancelled, so none can make it due again.
 
 ## When one of the two invoices changes
 

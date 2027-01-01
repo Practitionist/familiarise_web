@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Rate cards and overage
@@ -83,7 +83,7 @@ A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`co
 1. **Covered and over-cap.** A credit pool covers the smaller of the price, the remaining budget and any price cap per engagement. A seat programme covers the booking while seats remain; past that, the over-cap engagements are priced at the booking's price per engagement, capped by `priceCapPerEngagementPaise`. The over-cap part is never more than the price, which at checkout includes GST.
 2. **Surcharge.** `basePaise` is the over-cap part. `surchargePaise = floor(basePaise x overageSurchargeBps / 10000)`. GST is added on the surcharge only, by the payer's country, because the base is a slice of a price that already includes it. A licensed booking posts no GST, so its `CHARGE_ORG` child books the GST inside the base instead. Whether that split suits a member's document is an [open accountant question](../60-tax/06-open-gst-questions-for-the-accountant.md).
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
-4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
+4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout), and [the sponsor is told](01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal). `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
 
 A charging behaviour needs a positive ceiling, checked when the programme is saved.
 
@@ -162,11 +162,11 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 
-| Sessions that fit | What happens                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold, wallet debit or bell. The page shows it before Pay         |
-| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." |
-| All, or no limit  | Sold with no warning                                                                                                         |
+| Sessions that fit | What happens                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold or wallet debit. The page shows it before Pay, and the sponsor is told |
+| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised."            |
+| All, or no limit  | Sold with no warning                                                                                                                    |
 
 **Example.** Eight sessions for ₹12,000.00 are ₹1,500.00 each. A credit pool with ₹7,000.00 left takes four; with ₹1,499.99 left it takes none. A pool whose price cap per session is ₹1,400.00 takes none either.
 

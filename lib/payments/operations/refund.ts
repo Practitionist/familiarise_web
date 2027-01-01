@@ -117,6 +117,7 @@ import {
   warnChargesStillBilled,
 } from "@/lib/payments/billing/overage-accrual-void";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
+import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
@@ -1349,6 +1350,7 @@ export async function applyRefundCascade(
     payment.id,
     refundRow?.dedupeKey ?? null,
   );
+  await settleCreditedInvoices(tx, payment.organizationId);
   return reversed;
 }
 

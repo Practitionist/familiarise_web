@@ -36,7 +36,6 @@ import {
   type OrgPayoutFailedInput,
   type OrgPayoutFailedPayload,
   type OrgProgramCapNearPayload,
-  type OrgProgramExhaustedPayload,
   type OrgProgramOverageDueInput,
   type OrgProgramOverageDuePayload,
   type OrgRoleChangedPayload,
@@ -312,6 +311,9 @@ export const notifyOrgInvoicePaid =
     OWNER_ONLY,
     (p, tz): Partial<OrgInvoicePaidPayload> => ({
       total: formatNotificationMoney(p.totalPaise, p.currency),
+      ...(p.byCreditNote && {
+        received: formatNotificationMoney(p.receivedPaise ?? 0, p.currency),
+      }),
       paidAt: zonedDate(p.paidAt, tz),
       paidAtIso: p.paidAt,
     }),
@@ -400,12 +402,6 @@ export const notifyOrgPayoutFailed =
       amount: formatNotificationMoney(p.amountPaise, p.currency),
       withheld: withheldMoney(p.tdsAmountPaise, p.currency),
     }),
-  );
-
-export const notifyOrgProgramExhausted =
-  defineOrgAssigneeRosterNotifier<OrgProgramExhaustedPayload>(
-    W.ORG_PROGRAM_EXHAUSTED,
-    OPERATOR_ROLES,
   );
 
 export const notifyOrgProgramCapNear =

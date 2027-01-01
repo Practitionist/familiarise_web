@@ -53,6 +53,8 @@ export class ProgramAssignmentLimitError extends Error {
   constructor(
     public programId: string,
     public orgMembershipId: string,
+    /** False when only the price of one session is over the programme's cap, with enough of the limit left. */
+    public limitUsedUp = true,
   ) {
     super(
       `Program assignment at overage cap for program=${programId} membership=${orgMembershipId}`,
@@ -451,6 +453,7 @@ export async function recordBookingUtilization(
         throw new ProgramAssignmentLimitError(
           assignment.programId,
           assignment.orgMembershipId,
+          consumedPaiseAfter > budget,
         );
       }
       const res = await tx.programAssignment.updateMany({

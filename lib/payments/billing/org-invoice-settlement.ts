@@ -25,6 +25,7 @@ import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
 import {
   invoiceOutstandingPaise,
+  outstandingPaiseByInvoice,
   readCreditUses,
 } from "@/lib/payments/billing/invoice-balance";
 import type { Tx } from "@/lib/prisma";
@@ -81,14 +82,19 @@ export async function settleOrgInvoicePaid(
     providerPaymentId: string | null;
     /** What the invoice.paid webhook names as the payment. */
     paymentRef: string;
+    /** Its credit notes took off the last of it, so no notice says that money arrived. */
+    byCreditNote?: boolean;
   },
 ): Promise<SettledOrgInvoice | null> {
-  const { invoiceId, paidAt } = args;
+  const { invoiceId, paidAt, byCreditNote = false } = args;
   const claimed = await tx.organizationInvoice.updateMany({
     where: { id: invoiceId, status: { in: [...PAYABLE_STATUSES] } },
     data: {
       status: "PAID",
       paidAt,
+      // The next GET …/pdf regenerates, so it no longer reads as unpaid.
+      pdfStoragePath: null,
+      pdfGeneratedAt: null,
       ...(args.providerPaymentId
         ? {
             providerPaymentId: args.providerPaymentId,
@@ -119,6 +125,10 @@ export async function settleOrgInvoicePaid(
   const { taken: creditTaken } = (await readCreditUses(tx, [invoiceId]))(
     invoiceId,
   );
+  const credited = await tx.creditNote.aggregate({
+    where: { invoiceId, status: "ISSUED" },
+    _sum: { totalPaise: true },
+  });
 
   await dispatchWebhookEvent({
     prisma: tx,
@@ -129,6 +139,7 @@ export async function settleOrgInvoicePaid(
       invoiceNumber: invoice.invoiceNumber,
       paidPaise: receivedPaise,
       creditPaise: creditTaken.reduce((sum, use) => sum + use.amountPaise, 0),
+      creditNotePaise: sumPaise(credited._sum.totalPaise),
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
@@ -150,6 +161,7 @@ export async function settleOrgInvoicePaid(
         totalPaise: invoice.totalPaise,
         currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
+        ...(byCreditNote && { byCreditNote, receivedPaise }),
         dashboardUrl,
       },
       { tx, entityRef: `orgInvoice:${invoiceId}` },
@@ -168,6 +180,7 @@ export async function settleOrgInvoicePaid(
           amountPaise: invoice.totalPaise,
           receivedPaise,
           creditTaken,
+          settledByCreditNote: byCreditNote,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
@@ -208,6 +221,69 @@ export async function settleOrgInvoicePaid(
     bells,
     emails,
   };
+}
+
+/**
+ * Settles every unpaid invoice of the organisation whose credit notes leave nothing to pay. The last step of a
+ * transaction that can credit an issued invoice, once its charges and journals are written. The outbox relays send
+ * the notices.
+ */
+export async function settleCreditedInvoices(
+  tx: Tx,
+  organizationId: string | null,
+): Promise<void> {
+  if (!organizationId) return;
+  const credited = await tx.organizationInvoice.findMany({
+    where: {
+      organizationId,
+      status: { in: [...PAYABLE_STATUSES] },
+      creditNotes: { some: { status: "ISSUED" } },
+    },
+    orderBy: { id: "asc" },
+    select: { id: true, totalPaise: true },
+  });
+  const owed = await outstandingPaiseByInvoice(tx, credited);
+  for (const { id: invoiceId } of credited) {
+    // Read again once held: a payment or a bank's loss may have moved it meanwhile.
+    if (
+      owed.get(invoiceId) !== 0 ||
+      !(await lockPayableInvoice(tx, invoiceId)) ||
+      (await invoiceOutstandingPaise(tx, invoiceId)) > 0
+    ) {
+      continue;
+    }
+    const settled = await settleOrgInvoicePaid(tx, {
+      invoiceId,
+      paidAt: new Date(),
+      providerPaymentId: null,
+      paymentRef: `credit-note:${invoiceId}`,
+      byCreditNote: true,
+    });
+    if (!settled)
+      throw new Error(`Invoice ${invoiceId} left PAYABLE under lock`);
+    await tx.orgAuditLog.create({
+      data: {
+        organizationId,
+        actorOrgMembershipId: null,
+        category: "INVOICE",
+        action: AUDIT_ACTIONS.INVOICE.INVOICE_SETTLED_BY_CREDIT_NOTE,
+        description: `Invoice ${settled.invoiceNumber} settled by credit note: nothing is left to pay`,
+        details: { invoiceId },
+      },
+    });
+  }
+}
+
+/** The same for the organisation a booking's payment names. */
+export async function settleInvoicesCreditedFor(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  const { organizationId } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { organizationId: true },
+  });
+  await settleCreditedInvoices(tx, organizationId);
 }
 
 /**
@@ -547,7 +623,7 @@ export async function recordBankTransferReceipt(
   if (invoice.status === "PAID" || invoice.status === "REFUNDED") {
     throw new OpsRefusal(
       "INVOICE_ALREADY_PAID",
-      "This invoice is already paid.",
+      "Nothing is left to pay on this invoice.",
     );
   }
   const duplicate = await tx.organizationInvoiceReceipt.findUnique({
