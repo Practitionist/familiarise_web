@@ -8,6 +8,7 @@ const viewer = { userId: "", role: "ADMIN", seesSystemEvents: true };
 let orderId: string;
 let paymentId: string;
 let sideChargeId: string;
+const freeIntent = `free_${randomUUID()}`;
 
 beforeAll(async () => {
   const { userId } = await seedUser();
@@ -35,32 +36,29 @@ beforeAll(async () => {
     data: row(`order_dbtier_${randomUUID()}`, paymentId),
     select: { id: true },
   }));
+  await prisma.payment.create({ data: row(freeIntent) });
 });
 
+const traceOf = (id: string) =>
+  readEntityTrace({ kind: "payment", id, viewer });
+
 it("a trace opened by the gateway order id is the trace of its payment, side charge included", async () => {
-  const byOrder = await readEntityTrace({
-    kind: "payment",
-    id: orderId,
-    viewer,
-  });
-  const byId = await readEntityTrace({
-    kind: "payment",
-    id: paymentId,
-    viewer,
-  });
+  const byOrder = await traceOf(orderId);
 
   expect(byOrder).not.toBeNull();
   expect(byOrder?.id).toBe(paymentId);
   expect(byOrder?.paymentIds).toEqual([paymentId, sideChargeId]);
-  expect(byOrder).toEqual(byId);
+  expect(byOrder).toEqual(await traceOf(paymentId));
 });
 
-it("an order id no payment names opens no trace", async () => {
-  expect(
-    await readEntityTrace({
-      kind: "payment",
-      id: `order_dbtier_${randomUUID()}`,
-      viewer,
-    }),
-  ).toBeNull();
+it("takes the order prefix in any case and the rest as typed", async () => {
+  const typed = orderId.slice("order_".length);
+
+  expect((await traceOf(`ORDER_${typed}`))?.id).toBe(paymentId);
+  expect(await traceOf(`order_${typed.toUpperCase()}`)).toBeNull();
+});
+
+it("an unknown order id, and a stored intent that is no gateway order, open no trace", async () => {
+  expect(await traceOf(`order_dbtier_${randomUUID()}`)).toBeNull();
+  expect(await traceOf(freeIntent)).toBeNull();
 });

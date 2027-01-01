@@ -33,9 +33,9 @@ The trace page sits at `/dashboard/<tree>/trace`. It requires the `payments.read
 - Use the **Trace** action on a payment or booking row in User 360.
 - Use the **Trace** action on a row in the Payments or Refunds money tab.
 - Use the **Trace** button on the payment detail page.
-- Paste an id into the lookup form at the top of the trace page. The form accepts a payment id, a booking (appointment) id or a user id. A user id does not open a trace directly. It opens a picker that lists the user's twenty most recent payments and bookings, and from there you choose which one to trace.
+- Paste an id into the lookup form at the top of the trace page. The form takes an email, a phone number, a `pay_…`, `order_…` or `rfnd_…` id, a case reference, a name or an internal id. A person does not open a trace directly. They open a picker that lists their twenty most recent payments and bookings, and from there you choose which one to trace.
 
-Every trace is a plain URL of the form `?kind=payment&id=<id>`, so you can paste the link into a support case.
+Every trace is a plain URL of the form `?kind=payment&id=<id>`, so you can paste the link into a support case. For a payment the id can also be the gateway order id (`order_…`) that a buyer reads as "Payment ID" on the confirming page; the trace then names the payment by its own id. A `pay_…` id in the link opens a parked capture; find an ordinary payment by its `pay_…` id with the lookup form.
 
 ### What a trace reads
 
@@ -126,16 +126,16 @@ The console is partly built (issue #2424, ADR-13 and its 2026-10-28 amendment). 
 
 ## Where in code
 
-| Concern                          | File                                                                                                                                          |
-| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| Trace reader and `mergeTimeline` | `lib/backoffice/entity-trace.ts`                                                                                                              |
-| Trace types and `traceHref`      | `lib/backoffice/entity-trace-types.ts`                                                                                                        |
-| Trace page and view              | `app/dashboard/(backoffice)/[tree]/trace/page.tsx`, `components/dashboard/backoffice/EntityTraceView.tsx`                                     |
-| Sentry search link               | `sentrySearchHref` in `lib/observability/sentry-issues.ts`                                                                                    |
-| Job metrics reader               | `lib/backoffice/job-run-metrics.ts`                                                                                                           |
-| Run record and outcomes          | `lib/cron/run-record.ts`, `lib/cron/run-outcome.ts`, `lib/cron/run-context.ts`                                                                |
-| Job tables and runs drawer       | `components/dashboard/SystemJobsPanel.tsx`, `components/dashboard/backoffice/system-health/JobRunsDrawer.tsx`, `lib/backoffice/job-health.ts` |
-| Tests                            | `__tests__/backoffice/entity-trace.test.ts`, `__tests__/backoffice/job-run-metrics.test.ts`                                                   |
+| Concern                          | File                                                                                                                                                    |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Trace reader and `mergeTimeline` | `lib/backoffice/entity-trace.ts`                                                                                                                        |
+| Trace types and `traceHref`      | `lib/backoffice/entity-trace-types.ts`                                                                                                                  |
+| Trace page and view              | `app/dashboard/(backoffice)/[tree]/trace/page.tsx`, `components/dashboard/backoffice/EntityTraceView.tsx`                                               |
+| Sentry search link               | `sentrySearchHref` in `lib/observability/sentry-issues.ts`                                                                                              |
+| Job metrics reader               | `lib/backoffice/job-run-metrics.ts`                                                                                                                     |
+| Run record and outcomes          | `lib/cron/run-record.ts`, `lib/cron/run-outcome.ts`, `lib/cron/run-context.ts`                                                                          |
+| Job tables and runs drawer       | `components/dashboard/SystemJobsPanel.tsx`, `components/dashboard/backoffice/system-health/JobRunsDrawer.tsx`, `lib/backoffice/job-health.ts`           |
+| Tests                            | `__tests__/backoffice/entity-trace.test.ts`, `__tests__/db/backoffice/entity-trace-order-id.db.test.ts`, `__tests__/backoffice/job-run-metrics.test.ts` |
 
 ## Deprecated & Superseded Approaches
 
