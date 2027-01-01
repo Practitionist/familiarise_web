@@ -372,6 +372,7 @@ describe("a booking its member paid whole", () => {
         applyCaseHoldsToNewEarnings(tx, {
           id: c.parentId,
           appointmentId: c.appointmentId,
+          organizationId: c.orgId,
         }),
       );
       expect(await payOf(c)).toMatchObject({ statuses: ["HELD"] });

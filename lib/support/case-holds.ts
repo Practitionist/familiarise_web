@@ -271,12 +271,19 @@ export async function releaseAllCaseHolds(
  */
 export async function applyCaseHoldsToNewEarnings(
   tx: Tx,
-  payment: { id: string; appointmentId: string | null },
+  payment: {
+    id: string;
+    appointmentId: string | null;
+    organizationId?: string | null;
+  },
 ): Promise<void> {
-  const beside = await tx.payment.findMany({
-    where: { parentPaymentId: payment.id },
-    select: { id: true },
-  });
+  // Only a booking an organisation pays for has a payment of its member's beside it.
+  const beside = payment.organizationId
+    ? await tx.payment.findMany({
+        where: { parentPaymentId: payment.id },
+        select: { id: true },
+      })
+    : [];
   const paymentIds = [payment.id, ...beside.map((p) => p.id)];
   const cases = await tx.supportCase.findMany({
     where: {
