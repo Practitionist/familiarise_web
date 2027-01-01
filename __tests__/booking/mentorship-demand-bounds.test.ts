@@ -256,6 +256,7 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
           },
           startMs: MONDAY,
           excludeMentorshipIds: [],
+          isRenewal: false,
         },
         NOW,
       );
