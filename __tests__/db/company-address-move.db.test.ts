@@ -346,9 +346,10 @@ describe("moving away", () => {
       shared,
     ]);
 
-    await prisma.paymentLeg.deleteMany({ where: { payment: { userId } } });
-    await prisma.payment.deleteMany({ where: { userId } });
-    await pay({ organizationId });
+    await prisma.payment.updateMany({
+      where: { userId },
+      data: { organizationId },
+    });
     await pay({ hostOrganizationId: organizationId });
     const none = { status: 409, code: "NO_FACTS_OF_THEIR_OWN" };
     expect(await answers(CHECKED.facts)).toEqual([none, none]);
@@ -381,6 +382,42 @@ describe("moving away", () => {
       data: { organizationId },
     });
     expect(await booked()).toBe(false);
+  });
+
+  it("counts an expert's sales and payouts without an organisation", async () => {
+    const { userId: hostId, expertProfileId } = await seedHost();
+    const sell = async (tag: { hostOrganizationId?: string } = {}) => {
+      const { id: paymentId } = await pay(tag);
+      await prisma.expertPayout.create({
+        data: {
+          expertProfileId,
+          provider: "RAZORPAY",
+          amountPaise: BigInt(40_000),
+          status: "COMPLETED",
+          method: "BANK_TRANSFER",
+          idempotencyKey: `payout_${randomUUID()}`,
+          earnings: {
+            create: {
+              expertProfileId,
+              paymentId,
+              grossAmountPaise: BigInt(50_000),
+              platformFeePaise: BigInt(10_000),
+              expertSharePaise: BigInt(40_000),
+              status: "PAID",
+            },
+          },
+        },
+      });
+    };
+    await sell({ hostOrganizationId: organizationId });
+    expect(await ownFactsOf(prisma, hostId)).toEqual([]);
+    await sell();
+    expect(await ownFactsOf(prisma, hostId)).toEqual([
+      "last-sale-date",
+      "last-sale-amount",
+      "last-payout-date",
+      "last-payout-amount",
+    ]);
   });
 
   it("takes no reason with an email address in it, at either door", async () => {
@@ -481,7 +518,7 @@ describe("moving back", () => {
     const colleague = oldEmail.replace("priya", "ravi");
     expect(
       await answer(await call(sendCode, userId, { email: colleague })),
-    ).toMatchObject({ code: "NOT_A_COMPANY_ADDRESS" });
+    ).toMatchObject({ code: "NEW_ADDRESS_IS_COMPANY" });
 
     expect((await moveTo(oldEmail)).status).toBe(200);
 

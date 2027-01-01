@@ -29,6 +29,8 @@ vi.mock("../../lib/prisma", () => ({
     appointmentParticipant: { findFirst: async () => null },
     payment: { findFirst: async () => null },
     consumerInvoice: { findFirst: async () => null },
+    expertEarnings: { findFirst: async () => null },
+    expertPayout: { findFirst: async () => null },
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       deleteMany: (...a: unknown[]) => sessionDeleteMany(...a),

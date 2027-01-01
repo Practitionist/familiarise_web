@@ -51,7 +51,7 @@ Every open erasure request in Compliance › Erasure shows a target 30 days afte
 
 The admin asks for two things only the person would know, such as the date of the last booking or the amount of the last payment, and then sees them on a call. The staff log keeps which kinds of fact were checked, never the answers.
 
-If the account is on a company's address, only facts about bookings and payments [without an organisation](../authentication/leaving-a-company-address.md#which-facts-count) count. The company reads the warning we send, and it can look up the other facts. Somebody who has none of these can only use the code.
+If the account is on a company's address, only facts about bookings, payments, sales and payouts [without an organisation](../authentication/leaving-a-company-address.md#which-facts-count) count. The company reads the warning we send, and it can look up the other facts. Somebody who has none of these can only use the code.
 
 A person who has lost the mailbox cannot get an export. We cannot prove that a new address is theirs, and the file holds everything we know about them.
 

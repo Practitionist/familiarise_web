@@ -190,7 +190,7 @@ export function CompanyAddressPanel({
           title="Move the account to another address"
           detail={
             nothingToAsk
-              ? "Not possible: they have no booking or payment without an organisation, so there is nothing of their own to carry over. They start a new account."
+              ? "Not possible: they have no booking, payment or sale without an organisation, so there is nothing of their own to carry over. They start a new account."
               : sent
                 ? `We sent a code to ${sent.email}.`
                 : "For somebody who left the organisation. An account moved to the wrong person can go to another address, or back, here."

@@ -77,8 +77,9 @@ export function FactChecks({
       </p>
       {own && (
         <p className="text-sm">
-          Ask only about bookings and payments without an organisation. Their
-          company can look up the others.
+          On the call, ask for things their company can&apos;t look up: only
+          bookings, payments, sales and payouts without an organisation. Check
+          the answers against the experts or sessions they name.
         </p>
       )}
       {(own ?? FACT_KINDS).map((kind) => (
@@ -158,7 +159,7 @@ function OpenErasure({
             />
             <Label htmlFor="identity-call">
               {nothingToAsk
-                ? "They lost that mailbox: not possible, they have no booking or payment without an organisation"
+                ? "They lost that mailbox: not possible, they have no booking, payment or sale without an organisation"
                 : "They lost that mailbox"}
             </Label>
           </div>

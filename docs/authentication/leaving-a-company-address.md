@@ -45,7 +45,7 @@ sequenceDiagram
 | An erasure request is open                                         | Refused, `ERASURE_ALREADY_OPEN`                              |
 | Fewer than two facts, or no video call                             | Refused, `IDENTITY_NOT_CHECKED`, at both steps               |
 | A fact an organisation can know                                    | Refused, `FACTS_NOT_THEIR_OWN`                               |
-| No booking or payment without an organisation                      | Refused, `NO_FACTS_OF_THEIR_OWN`: they start a new account   |
+| No booking, payment or sale without an organisation                | Refused, `NO_FACTS_OF_THEIR_OWN`: they start a new account   |
 | Five wrong codes, 30 minutes, or a change of address or membership | The code stops working                                       |
 
 The password, passkeys and every connected sign-in are removed, Google and LinkedIn included, because a Google account on a company address belongs to the company as well. Every device is signed out, a sign-in that is [under way at that moment](ending-sign-ins.md) ends too, and every older link into the account stops working. A calendar link in an old email still works, but it only gives the times of that one booking. Bookings and payments stay with the person. The organisation keeps its own records.
@@ -54,7 +54,7 @@ The password, passkeys and every connected sign-in are removed, Google and Linke
 
 ### Which facts count
 
-An organisation can look up the bookings and payments it is part of: those it paid for, and those for an offer of its own. So its former staff could answer questions about them for somebody else. Only facts about bookings and payments **without** an organisation count, and the screen offers no others. We ask for no identity documents.
+An organisation can look up the bookings and payments it is part of: those it paid for, and those for an offer of its own. So its former staff could answer questions about them for somebody else. Only facts about bookings, payments, sales and payouts **without** an organisation count, and the screen offers no others. An expert can name the date and amount of a sale or payout. A payout counts only when no sale in it went through an organisation. On the call, the admin compares the answers with the experts or sessions the person names. We ask for no identity documents.
 
 Somebody who has none of these has nothing of their own in the account. They start a new one.
 

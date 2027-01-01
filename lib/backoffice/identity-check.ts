@@ -15,6 +15,10 @@ const FACT_KINDS = [
   "last-payment-date",
   "last-payment-amount",
   "invoice-number",
+  "last-sale-date",
+  "last-sale-amount",
+  "last-payout-date",
+  "last-payout-amount",
 ] as const satisfies readonly IdentityFact[];
 
 /** The kinds of fact the person got right, never what they said, and whether a video call was made. */
@@ -40,14 +44,14 @@ const PAID_WITHOUT_ORGANISATION = {
 };
 
 /**
- * The kinds of fact about bookings and payments no organisation is part of. An organisation lists
+ * The kinds of fact about bookings, payments, sales and payouts no organisation is part of. An organisation lists
  * the others, so they don't tell a person from their former company.
  */
 export async function ownFactsOf(
   db: PrismaLike,
   userId: string,
 ): Promise<IdentityFact[]> {
-  const [booking, payment, invoice] = await Promise.all([
+  const [booking, payment, invoice, sale, payout] = await Promise.all([
     db.appointmentParticipant.findFirst({
       where: {
         userId,
@@ -90,6 +94,24 @@ export async function ownFactsOf(
       where: { userId, payment: PAID_WITHOUT_ORGANISATION },
       select: { id: true },
     }),
+    db.expertEarnings.findFirst({
+      where: {
+        expertProfile: { userId },
+        payment: { ...PAID_WITHOUT_ORGANISATION, paymentStatus: "SUCCEEDED" },
+      },
+      select: { id: true },
+    }),
+    db.expertPayout.findFirst({
+      where: {
+        expertProfile: { userId },
+        status: "COMPLETED",
+        earnings: {
+          some: {},
+          every: { payment: PAID_WITHOUT_ORGANISATION },
+        },
+      },
+      select: { id: true },
+    }),
   ]);
   return [
     ...(booking
@@ -97,6 +119,8 @@ export async function ownFactsOf(
       : []),
     ...(payment ? (["last-payment-date", "last-payment-amount"] as const) : []),
     ...(invoice ? (["invoice-number"] as const) : []),
+    ...(sale ? (["last-sale-date", "last-sale-amount"] as const) : []),
+    ...(payout ? (["last-payout-date", "last-payout-amount"] as const) : []),
   ];
 }
 
@@ -111,14 +135,14 @@ export async function assertOwnFacts(
   if (own.length < 2) {
     throw new OpsRefusal(
       "NO_FACTS_OF_THEIR_OWN",
-      `This person has no booking or payment without an organisation. ${otherwise}`,
+      `This person has no booking, payment or sale without an organisation. ${otherwise}`,
     );
   }
   const shared = facts.filter((fact) => !own.includes(fact));
   if (shared.length > 0) {
     throw new OpsRefusal(
       "FACTS_NOT_THEIR_OWN",
-      `An organisation can know this too: ${shared.map((fact) => IDENTITY_FACTS[fact]).join(", ")}. Ask about a booking or payment without one.`,
+      `An organisation can know this too: ${shared.map((fact) => IDENTITY_FACTS[fact]).join(", ")}. Ask about a booking, payment or sale without one.`,
       400,
     );
   }
