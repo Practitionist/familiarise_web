@@ -277,6 +277,32 @@ it("a hold paid in USD still lapses on its own clock: the seat goes back on sale
   ).toEqual([{ status: "HELD" }]);
 });
 
+it("a buyer who checks out again before that hold lapses gets an order they can pay, and the capture stays parked", async () => {
+  const seat = await heldSeatPaidInUsd();
+  await webhookDoor(seat);
+  const parked = { status: "OPEN", currency: "USD" };
+  const parkedRow = () =>
+    prisma.parkedCapture.findUnique({
+      where: { gatewayPaymentId: seat.paymentId },
+      select: { status: true, currency: true },
+    });
+  expect(await parkedRow()).toEqual(parked);
+
+  const again = await handleCheckout(
+    seatCheckoutInput(seat.webinar, `again-${seat.order.id}`),
+    seat.buyer.userId,
+  );
+
+  expect(again.orderId).not.toBe(seat.order.paymentIntent);
+  const order = await prisma.payment.findFirstOrThrow({
+    where: { userId: seat.buyer.userId, paymentIntent: again.orderId },
+    select: { paymentStatus: true, description: true, expiresAt: true },
+  });
+  expect(order).toMatchObject({ paymentStatus: "PENDING", description: null });
+  expect(order.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 10 * MIN);
+  expect(await parkedRow()).toEqual(parked);
+});
+
 it("a capture reported in lower-case inr is an INR capture and confirms the seat", async () => {
   const seat = await heldSeatCapturedIn("inr");
 

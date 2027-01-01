@@ -136,6 +136,10 @@ A dead request stops holding its time by the clock, before any job runs. The swe
 | `APPROVED` plan that never had a session   | 30 days unchanged               | `EXPIRED`, refunded in full               |
 | Unpaid sale, expert rejected by moderation | At once                         | See below                                 |
 
+**Answering in the gap.** A 1:1 request stops holding its time 48 hours after it was made, but its row stays `PENDING` until `expire-stale-requests` ends it, every 15 minutes. In that gap the expert can still approve it if the time is still free: every approving door re-checks it (`assertHeldTimesStillFree` in `lib/booking/approve-recheck.ts`, on the paid and the unpaid branch of the consultation route; "Use requested times" re-validates its conflicts). If another booking has taken the time, the approval is refused: "Another booking now holds this time. Decline this request or propose a new time." The owner chose this on 20 November 2026 over refusing every approval once the 48 hours are up.
+
+**Example.** Priya asks on Monday at 10:00 for Thursday at 18:00. On Wednesday at 10:05 her request no longer holds Thursday 18:00, and the job has not run yet. Hannah presses Approve. If the time is still free, the approval goes through and the pay window starts. If Meera booked it at 10:02, Hannah is refused.
+
 A moderation reject ends only unpaid sales: an approved link goes `EXPIRED`, a pending request `REJECTED`, a trial hold `CANCELLED` and a held seat is released. Paid sales are kept (`endUnpaidSalesInTx()`). A request with a live reschedule proposal, or with a released session not yet placed, is left to the move's own rules. A lapse expires the open order and releases the tentative times; a capture that still lands is refunded.
 
 A paid plan's expert is nudged 12, 24 and 36 hours after the capture while no session is placed, so the refund at 48 hours is not a surprise.

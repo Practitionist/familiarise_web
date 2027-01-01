@@ -23,6 +23,7 @@ import {
 import prisma from "@/lib/prisma";
 import { NextRequest, NextResponse } from "next/server";
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { platformRescheduleGrant } from "@/lib/booking/platform-reschedule";
 import type {
   RescheduleInitiatorRole,
@@ -239,6 +240,14 @@ async function requestReschedule(
     if (apptLimited) return apptLimited;
     const { searchParams } = new URL(request.url);
     const appointmentType = searchParams.get("type");
+
+    // Before any other read answers: a stranger learns nothing of the booking, and never waits on its lock.
+    if (
+      !isPrivileged(session.user.role) &&
+      !(await knowsBooking(prisma, session.user.id, appointmentId))
+    ) {
+      throw new AppointmentNotFoundError("appointment", appointmentId);
+    }
 
     // #1008 — an appointment with a live payment dispute is frozen: its state is
     // evidence and must not move while the dispute is contested.

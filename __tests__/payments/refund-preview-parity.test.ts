@@ -133,6 +133,11 @@ const txStub = await vi.hoisted(async () => {
   };
 });
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is unless a case says not.
+let mockTied = true;
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => mockTied),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -1089,17 +1094,26 @@ describe("preview and POST share one cancel actor", () => {
     );
   });
 
-  it("a stranger is refused by both", async () => {
-    const { previewRes, cancelRes } = await quoteThenCancel({
-      name: "no relation to the booking",
-      kind: "consultation",
-      policy: DEFAULT_POLICY,
-      liveSlotHours: [48],
-      grossPaise: 500_000,
-      actor: "operator",
+  it("a stranger is answered by both as if the booking did not exist", async () => {
+    mockTied = false;
+    const { previewRes, preview, cancelRes, cancelled } = await quoteThenCancel(
+      {
+        name: "no relation to the booking",
+        kind: "consultation",
+        policy: DEFAULT_POLICY,
+        liveSlotHours: [48],
+        grossPaise: 500_000,
+        actor: "operator",
+      },
+    );
+    mockTied = true;
+    expect(previewRes.status).toBe(404);
+    expect(cancelRes.status).toBe(404);
+    expect(preview).toEqual({
+      error: "Appointment not found",
+      code: "NOT_FOUND",
     });
-    expect(previewRes.status).toBe(403);
-    expect(cancelRes.status).toBe(403);
+    expect(cancelled).toEqual(preview);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 });
