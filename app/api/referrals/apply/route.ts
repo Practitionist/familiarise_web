@@ -5,6 +5,7 @@ import { applyReferralCode } from "@/lib/referrals/service";
 import { referralApplyLimiter, applyRateLimit } from "@/lib/rate-limit";
 import { referralRequestSignals } from "@/lib/referrals/signal-hash";
 import { z } from "zod";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const applyBodySchema = z.object({ code: z.string().trim().min(1).max(64) });
 
@@ -43,11 +44,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({
-      data: referral,
-      message:
-        "Referral code applied. Your welcome discount is taken off your first booking at checkout.",
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        data: referral,
+        message:
+          "Referral code applied. Your welcome discount is taken off your first booking at checkout.",
+      }),
+    );
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

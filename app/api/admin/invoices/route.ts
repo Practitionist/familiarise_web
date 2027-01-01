@@ -40,7 +40,10 @@ import {
   type CreditOfInvoice,
   outstandingPaiseByInvoice,
 } from "@/lib/payments/billing/invoice-balance";
-import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import {
+  SETTLEMENT_CURRENCY,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { httpsHref } from "@/schemas/url";
 
 /** Allowlist: the supplier and buyer address snapshots stay on the server. */
@@ -363,10 +366,12 @@ async function orgInvoices(sp: URLSearchParams, session: Session) {
     // Counted across every month and search, by the predicate the overdue filter lists.
     prisma.organizationInvoice.count({ where: OVERDUE_ORG_INVOICE_WHERE }),
   ]);
-  return NextResponse.json({
-    ...pageBody(await toOrgInvoiceItems(rows), total, page),
-    overdueCount,
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      ...pageBody(await toOrgInvoiceItems(rows), total, page),
+      overdueCount,
+    }),
+  );
 }
 
 /** Old names of `scope` and `q`; a request that sends one is refused, not answered with the default tab or unsearched. */

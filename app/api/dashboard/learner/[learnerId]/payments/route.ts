@@ -10,6 +10,7 @@ import {
   readLearnerPayments,
 } from "@/lib/data/learner-payments";
 import { z } from "zod";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const HistoryFiltersSchema = z.object({
   status: z.enum(PAYMENT_HISTORY_FILTERS).optional(),
@@ -47,7 +48,7 @@ export async function GET(
         userId: access.userId,
       });
       return NextResponse.json(
-        { data: summary, success: true },
+        withAmountCurrency({ data: summary, success: true }),
         { headers: { "Cache-Control": "private, no-store" } },
       );
     }
@@ -86,10 +87,9 @@ export async function GET(
 
     // Money truth is never cached (finance doctrine); PR #1755 swaps this
     // inline header for the shared constant.
-    return NextResponse.json(
-      { data, success: true },
-      { headers: { "Cache-Control": "no-store" } },
-    );
+    return NextResponse.json(withAmountCurrency({ data, success: true }), {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

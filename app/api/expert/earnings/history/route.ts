@@ -3,6 +3,7 @@ import { getSession } from "@/lib/auth-server";
 import { readPersonalEarningsPage } from "@/lib/data/expert-earnings-history";
 import { reportSentryError } from "@/lib/observability/report";
 import { earningsHistoryQuerySchema } from "@/schemas/expert-earnings";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** GET /api/expert/earnings/history — the signed-in expert's own earnings in one bucket, older than a cursor. */
 export async function GET(req: NextRequest) {
@@ -29,11 +30,13 @@ export async function GET(req: NextRequest) {
     }
     const { bucket, createdAt, id, limit } = query.data;
     return NextResponse.json(
-      await readPersonalEarningsPage(
-        expertProfileId,
-        { bucket },
-        { createdAt, id },
-        limit,
+      withAmountCurrency(
+        await readPersonalEarningsPage(
+          expertProfileId,
+          { bucket },
+          { createdAt, id },
+          limit,
+        ),
       ),
       { headers: { "Cache-Control": "no-store" } },
     );

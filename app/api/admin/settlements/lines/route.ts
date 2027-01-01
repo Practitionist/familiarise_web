@@ -4,6 +4,7 @@ import { GatewaySettlementLineStatus } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { reportSentryError } from "@/lib/observability/report";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const querySchema = z.object({
   status: z.nativeEnum(GatewaySettlementLineStatus).optional(),
@@ -41,7 +42,7 @@ export async function GET(req: NextRequest) {
         take: limit,
       }),
     ]);
-    return NextResponse.json({ lines, total, page, limit });
+    return NextResponse.json(withAmountCurrency({ lines, total, page, limit }));
   } catch (error) {
     reportSentryError(error, { subsystem: "payments", op: "settlement-lines" });
     return NextResponse.json(
