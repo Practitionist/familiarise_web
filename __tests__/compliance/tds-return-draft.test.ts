@@ -334,7 +334,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -200,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_failed", amountPaise: 200_000, status: "FAILED" },
+        payout: {
+          id: "po_failed",
+          amountPaise: 200_000,
+          tdsCreditPaise: 0,
+          status: "FAILED",
+        },
         orgPayout: null,
       },
     ]);
@@ -367,6 +372,7 @@ describe("buildTdsReturnDraft", () => {
       payout: {
         id: payoutId,
         amountPaise: tdsSection === "194J" ? 1_000 : 100_000,
+        tdsCreditPaise: 0,
         status: "COMPLETED",
       },
       orgPayout: null,
