@@ -29,9 +29,10 @@ import {
 } from "./harness-mentorship-limit";
 import { lookAsPayer } from "./harness-payer-picker";
 import { addMember } from "./harness-sponsor";
+import { allocate } from "../../../lib/booking/allocation";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
-import { futureAt, seedHost } from "../booking/harness";
+import { futureAt, HOUR_MS, seedHost } from "../booking/harness";
 import {
   consultationCheckout,
   publishEveryHour,
@@ -254,6 +255,100 @@ it("a notice that fails changes nothing for the member, and the next refusal tel
   expect(await countsOf(owner)).toEqual([0, 0]);
   await refused(member, await consultation(), "PROGRAM_SESSION_CAP_REACHED");
   expect(await countsOf(owner)).toEqual([1, 1]);
+});
+
+describe("an expert sets a mentorship's sessions past the limit", () => {
+  const at = (day: number) => {
+    const start = futureAt(day, 10).getTime();
+    return [0, HOUR_MS / 2].map((ms) => new Date(start + ms).toISOString());
+  };
+  /** A mentorship of 4 sessions, one a week, sold while it fit; then the limit is used up. */
+  async function sold(terms: Parameters<typeof seatMember>[1], used = 4) {
+    const member = await seatMember(4, terms);
+    await book(member, await fourSessions());
+    await setSeats(member, { engagementsUsed: used });
+    const { id: eventId } = await prisma.mentorship.findFirstOrThrow({
+      where: { requestedById: member.learnerProfileId },
+      select: { id: true },
+    });
+    const save = (how: object = {}) =>
+      allocate({
+        eventType: "mentorship",
+        eventId,
+        mode: "manual",
+        slots: at(3),
+        ...how,
+      });
+    return { member, save, owner: await ownerOf(member) };
+  }
+  const BLOCK = { overageBehavior: "BLOCK" } as const;
+  const REFUSED = { success: false, errorCode: "PROGRAM_CAP_EXHAUSTED" };
+
+  it.each([
+    ["the limit", BLOCK, "4 of 4 sessions"],
+    [
+      "the ceiling on extra charges",
+      { overageBehavior: "CHARGE_ORG", maxOveragePerCyclePaise: 100 },
+      "₹0.00 of the ₹1.00 allowed past their limit",
+    ],
+  ] as const)(
+    "%s refuses: the sponsor is told whose mentorship it is, once",
+    async (_, terms, used) => {
+      const { member, save, owner } = await sold(terms);
+      expect(await save()).toMatchObject(REFUSED);
+      expect(await save({ mode: "auto", slots: undefined })).toMatchObject(
+        REFUSED,
+      );
+      const { name } = await prisma.user.findUniqueOrThrow({
+        where: { id: member.userId },
+        select: { name: true },
+      });
+      const { bells, emails } = await toldTo(owner);
+      expect(bells).toMatchObject([
+        { assigneeName: name, used, mentorship: true },
+      ]);
+      expect(emails).toEqual([
+        expect.stringMatching(/^A mentorship needs more than your limit: /),
+      ]);
+    },
+  );
+
+  it("one claim with a member's own refusal in the same period", async () => {
+    const { member, save, owner } = await sold(BLOCK);
+    await refused(member, await consultation(), "PROGRAM_SESSION_CAP_REACHED");
+    expect(await save()).toMatchObject(REFUSED);
+    expect(await countsOf(owner)).toEqual([1, 1]);
+  });
+
+  it("a notice that fails leaves the expert's answer as it is", async () => {
+    const { save, owner } = await sold(BLOCK);
+    const answer = await save();
+    await prisma.idempotencyRecord.deleteMany({
+      where: { scope: "program.limit-refused", userId: owner },
+    });
+    outbox.down = true;
+    try {
+      expect(await save()).toEqual(answer);
+    } finally {
+      outbox.down = false;
+    }
+    expect(await countsOf(owner)).toEqual([1, 1]);
+  });
+
+  it.each([
+    ["a check that saves nothing", BLOCK, { checkOnly: true }],
+    ["an automatic run", BLOCK, { automatic: true }],
+  ])("%s tells nobody", async (_, terms, how) => {
+    const { save, owner } = await sold(terms);
+    await save(how);
+    expect(await countsOf(owner)).toEqual([0, 0]);
+  });
+
+  it("a session the programme lets through as an extra tells nobody", async () => {
+    const { save, owner } = await sold({ overageBehavior: "CHARGE_ORG" });
+    expect(await save()).toMatchObject({ success: true });
+    expect(await countsOf(owner)).toEqual([0, 0]);
+  });
 });
 
 describe("the payer picker", () => {

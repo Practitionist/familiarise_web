@@ -38,6 +38,8 @@ export interface OrgDunningEmailProps {
   /** What a refused member had used of their limit, and the day the period ends. */
   used?: string;
   periodEnd?: string;
+  /** Their expert set a session of a mentorship they already have, and it was refused. */
+  mentorship?: boolean;
   actionUrl: string;
   unsubscribeUrl?: string | null;
 }
@@ -52,6 +54,7 @@ export function orgOperationalEmailSubject(
     | "invoiceNumber"
     | "daysLate"
     | "reminderStage"
+    | "mentorship"
   >,
 ): string {
   if (args.reminderStage && args.reminderStage > 3 && args.invoiceNumber) {
@@ -78,7 +81,7 @@ export function orgOperationalEmailSubject(
     case "PROGRAM_CAP_NEAR":
       return `Programme allowance nearly used up: ${args.programName ?? args.orgName}`;
     case "PROGRAM_EXHAUSTED":
-      return `A member’s booking was refused: ${args.programName ?? args.orgName}`;
+      return `${args.mentorship ? "A mentorship needs more than your limit" : "A member’s booking was refused"}: ${args.programName ?? args.orgName}`;
     case "DATA_EXPORT_READY":
       return `Your data export for ${args.orgName} is ready`;
   }
@@ -112,6 +115,7 @@ function renderOrgDunningBody(args: {
   usedPct?: number;
   used?: string;
   periodEnd?: string;
+  mentorship?: boolean;
 }): React.ReactNode {
   const {
     kind,
@@ -131,6 +135,7 @@ function renderOrgDunningBody(args: {
     usedPct,
     used,
     periodEnd,
+    mentorship,
   } = args;
 
   if (reminderStage && reminderStage > 3) {
@@ -223,6 +228,24 @@ function renderOrgDunningBody(args: {
         </Text>
       );
     case "PROGRAM_EXHAUSTED":
+      if (mentorship) {
+        return (
+          <>
+            <Text style={paragraph}>
+              <strong>{assigneeName ?? "A member"}</strong>’s mentorship needs
+              more sessions than your limit allows under{" "}
+              <strong>{programName ?? "your programme"}</strong> at{" "}
+              <strong>{orgName}</strong>. They have used <strong>{used}</strong>
+              , so the next session could not be set.
+            </Text>
+            <Text style={paragraph}>
+              Raise the programme’s limit to continue. We tell you this once
+              until {periodEnd}, when the period ends, even if other bookings
+              are refused.
+            </Text>
+          </>
+        );
+      }
       return (
         <>
           <Text style={paragraph}>
@@ -275,6 +298,7 @@ export function OrgDunningEmail({
   usedPct,
   used,
   periodEnd,
+  mentorship,
   actionUrl,
   unsubscribeUrl,
 }: Readonly<OrgDunningEmailProps>) {
@@ -286,6 +310,7 @@ export function OrgDunningEmail({
     invoiceNumber,
     daysLate,
     reminderStage,
+    mentorship,
   });
 
   const buttonLabel = DUNNING_BUTTON_LABEL[kind];
@@ -314,6 +339,7 @@ export function OrgDunningEmail({
         usedPct,
         used,
         periodEnd,
+        mentorship,
       })}
 
       <Section style={buttonContainer}>

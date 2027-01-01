@@ -196,6 +196,28 @@ it("a refused member: the sponsor reads who, what is used up and what to do", as
   expect(words).toContain("once until 1 February 2027");
 });
 
+it("a mentorship past the limit: the sponsor reads whose, and to raise the limit", async () => {
+  const { text } = await renderEmail(
+    <OrgDunningEmail
+      kind="PROGRAM_EXHAUSTED"
+      mentorship
+      orgName="Acme"
+      programName="Coaching"
+      assigneeName="Priya Nair"
+      used="4 of 4 sessions"
+      periodEnd="1 February 2027"
+      actionUrl="https://app.test/p"
+    />,
+  );
+  const words = text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  expect(words).toContain("A mentorship needs more than your limit: Coaching");
+  expect(words).toContain(
+    "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching at Acme. They have used 4 of 4 sessions, so the next session could not be set.",
+  );
+  expect(words).toContain("Raise the programme’s limit to continue.");
+  expect(words).not.toContain("could not book");
+});
+
 it("org money refunded twice, and credit sent back: why, how much, and no word of a pause", async () => {
   const twice = {
     kind: "INVOICE_REFUNDED_TWICE",

@@ -870,6 +870,7 @@ export interface OrgOperationalEmailArgs {
   /** What a refused member had used of their limit, and the day the period ends. */
   used?: string;
   periodEnd?: string;
+  mentorship?: boolean;
   actionUrl: string;
   entityRef?: string;
 }
@@ -905,6 +906,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           orgName: args.orgName,
           programName: args.programName,
           daysUntilRenewal: args.daysUntilRenewal,
+          mentorship: args.mentorship,
         }),
       render: (r: EmailRecipient): ReactElement =>
         OrgDunningEmail({
@@ -928,6 +930,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           usedPct: args.usedPct,
           used: args.used,
           periodEnd: args.periodEnd,
+          mentorship: args.mentorship,
           actionUrl: absolute(args.actionUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

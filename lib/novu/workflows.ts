@@ -992,6 +992,8 @@ export type OrgProgramExhaustedPayload = OrgNotificationScope & {
   /** What the refused member had used of their limit, and the day the period ends. */
   used: string;
   periodEnd: string;
+  /** Their expert set a session of a mentorship they already have, and it was refused. */
+  mentorship?: boolean;
   dashboardUrl: string;
 };
 

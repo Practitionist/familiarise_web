@@ -301,8 +301,8 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     category: "ORG_PROGRAM",
     inApp: {
       subject:
-        "{% if payload.used %}A member’s booking was refused{% else %}Programme cap reached{% endif %}",
-      body: "{% if payload.used %}{{payload.assigneeName}} could not book under {{payload.programName}}. They have used {{payload.used}}, and too little is left. Raise the limit to let them book. We tell you once until {{payload.periodEnd}}.{% else %}{{payload.assigneeName}} has used every engagement in {{payload.programName}} at {{payload.orgName}}. Further bookings will be refused until the cap is raised.{% endif %}",
+        "{% if payload.mentorship %}A mentorship needs more than your limit{% elsif payload.used %}A member’s booking was refused{% else %}Programme cap reached{% endif %}",
+      body: "{% if payload.used %}{% if payload.mentorship %}{{payload.assigneeName}}’s mentorship needs more sessions than your limit allows under {{payload.programName}}. They have used {{payload.used}}. Raise the limit to continue. We tell you once until {{payload.periodEnd}}.{% else %}{{payload.assigneeName}} could not book under {{payload.programName}}. They have used {{payload.used}}, and too little is left. Raise the limit to let them book. We tell you once until {{payload.periodEnd}}.{% endif %}{% else %}{{payload.assigneeName}} has used every engagement in {{payload.programName}} at {{payload.orgName}}. Further bookings will be refused until the cap is raised.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

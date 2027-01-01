@@ -70,7 +70,7 @@ export interface SettledOrgInvoice {
 /**
  * ISSUED/OVERDUE → PAID with its downstream: the invoice.paid webhook, the
  * owners' bell and email (staged on `tx`), CHARGE_ORG overages → CHARGED and
- * the PENDING_TRUST release. Leaving OVERDUE lifts the dunning gate. Null when
+ * the PENDING_TRUST release, which without money stops at this invoice's own bookings. Leaving OVERDUE lifts the dunning gate. Null when
  * another writer already moved the invoice.
  */
 export async function settleOrgInvoicePaid(
@@ -196,12 +196,15 @@ export async function settleOrgInvoicePaid(
     },
     data: { chargeStatus: "CHARGED" },
   });
+  // Money that came, here or on the invoice that lent the credit, releases the pay not billed yet too. Credit never
+  // comes from notes alone: an invoice's notes stop at its total.
+  const moneyCame = receivedPaise > 0 || creditTaken.length > 0;
   const trustReleaseWhere = {
     payment: {
       organizationId,
       OR: [
         { billableToOrgInvoiceId: invoiceId },
-        { billableToOrgInvoiceId: null },
+        ...(moneyCame ? [{ billableToOrgInvoiceId: null }] : []),
       ],
     },
     status: "PENDING_TRUST" as const,

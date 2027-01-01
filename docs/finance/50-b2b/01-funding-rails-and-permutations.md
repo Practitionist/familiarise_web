@@ -91,7 +91,8 @@ When the limit, the budget or the ceiling refuses a member's booking, the sponso
 - **Once per programme and period**, whoever is refused next. Places that start on different days are different periods.
 - **After the rollback.** The refusal undoes its own transaction, so the notice has its own. An `IdempotencyRecord` for each recipient commits with it, so two refusals at once tell once. A notice that fails is reported, changes nothing for the member, and the next refusal tries again.
 - **A mentorship with no session that fits** is refused in the payer picker, where its organisation can't be chosen, so the member's own look there counts. An admin's look does not.
-- **Not told:** a member who can pay the rest, a session dearer than the price cap while the limit has room, and an expert who sets a time past the limit.
+- **A mentorship session the expert can't set** counts too, by hand or by auto-schedule (1 January 2027). The same claim covers it, in words of its own: "Priya Nair's mentorship needs more sessions than your limit allows. Raise the limit to continue." A check that saves nothing, or a proposal that confirms itself, does not count.
+- **Not told:** a member who can pay the rest, a session the programme lets through as an extra, and a session dearer than the price cap while the limit has room.
 
 ## What a `Payment` records about the organisation
 

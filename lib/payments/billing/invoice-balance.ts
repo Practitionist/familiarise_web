@@ -90,6 +90,21 @@ export async function invoiceOutstandingPaise(
   return owed.get(invoiceId) ?? 0;
 }
 
+/**
+ * Whether real money has settled an invoice of the organisation and stayed, which is what its experts' held pay waits
+ * for. One that its credit notes settled brought none; one that earlier credit paid rests on the money of that one.
+ */
+export async function hasPaidAnInvoice(
+  db: Pick<PrismaLike, "organizationInvoiceReceipt">,
+  organizationId: string,
+): Promise<boolean> {
+  const receipts = await db.organizationInvoiceReceipt.findMany({
+    where: { organizationId, invoice: { status: "PAID" } },
+    select: { amountPaise: true, returnedPaise: true },
+  });
+  return receipts.some((r) => r.amountPaise > r.returnedPaise);
+}
+
 export interface CreditedSettlement {
   /** The money that came for the invoice and stayed. */
   receivedPaise: number;

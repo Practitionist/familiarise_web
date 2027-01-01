@@ -332,6 +332,18 @@ describe("Novu workflow templates", () => {
       "Priya Nair could not book under Coaching. They have used 4 of 4 sessions, and too little is left. Raise the limit to let them book. We tell you once until 1 February 2027.",
     ],
     [
+      "org-program-exhausted",
+      {
+        assigneeName: "Priya Nair",
+        programName: "Coaching",
+        used: "4 of 4 sessions",
+        periodEnd: "1 February 2027",
+        mentorship: true,
+      },
+      "A mentorship needs more than your limit",
+      "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching. They have used 4 of 4 sessions. Raise the limit to continue. We tell you once until 1 February 2027.",
+    ],
+    [
       "class-session-refunded",
       { planTitle: "Systems", amount: "₹500.00", returnedTo: "ORGANISATION" },
       "Session refunded",

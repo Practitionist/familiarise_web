@@ -28,6 +28,7 @@ import {
   isLearnerCalendarBusy,
   isModeledOutcome,
 } from "@/lib/booking/allocation/classify";
+import { SponsorLimitError } from "@/lib/booking/booking-rule-error";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
@@ -96,6 +97,9 @@ export async function allocate(
           : {}),
       },
     });
+    if (error instanceof SponsorLimitError) {
+      await tellSponsor(request, error);
+    }
     return {
       success: false,
       error: allocationFailureCopy(error, errorCode, httpStatus),
@@ -179,6 +183,20 @@ export async function allocate(
     }
   }
   return result;
+}
+
+/** The sponsor hears that its used-up limit stopped a save someone asked for. It never changes the answer. */
+async function tellSponsor(
+  request: Pick<AllocationRequest, "checkOnly" | "automatic">,
+  { limitUsedUp, programAssignmentId }: SponsorLimitError,
+): Promise<void> {
+  if (!limitUsedUp || request.checkOnly || request.automatic) return;
+  await scheduleAfter(async () => {
+    // Loaded on demand, so the email stack stays out of the allocator's graph.
+    const { tellSponsorLimitRefused } =
+      await import("@/lib/payments/checkout/limit-refused-notice");
+    await tellSponsorLimitRefused(programAssignmentId, "MENTORSHIP_SESSION");
+  }, "scheduling.allocate.limit-refused");
 }
 
 /**

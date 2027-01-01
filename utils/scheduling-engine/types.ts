@@ -145,6 +145,8 @@ export interface AllocationRequest {
   actorUserId?: string | null;
   /** Manual mode: run every check before the locks' write and stop; nothing is written. */
   checkOnly?: boolean;
+  /** Nobody pressed save: a proposal that confirms itself. Its refusal is told to no sponsor. */
+  automatic?: boolean;
   /**
    * The caller's request deadline: every lock wait, the search and the write
    * end by it. Absent, the budget runs from the allocator's own entry.

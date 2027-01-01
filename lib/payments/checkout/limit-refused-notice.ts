@@ -1,6 +1,6 @@
 /**
- * The first booking in a programme's period that the sponsor's used-up limit refuses is told to its owners and
- * managers, by one bell and one email; the later ones are not. The refusal rolled its own transaction back, so this
+ * The first booking, or mentorship session its expert sets, that the sponsor's used-up limit refuses in a programme's
+ * period is told to its owners and managers, by one bell and one email; the later ones are not. The refusal rolled its own transaction back, so this
  * is written after it, and nothing here reaches the member's answer.
  */
 import type { OrgRole } from "@prisma/client";
@@ -25,6 +25,9 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 const TOLD: OrgRole[] = ["OWNER", "MAINTAINER", "MANAGER"];
 const CLAIM_SCOPE = "program.limit-refused";
 
+/** The member's own booking, or a session their expert set for a mentorship they already have. */
+type Refused = "BOOKING" | "MENTORSHIP_SESSION";
+
 const inr = (paise: number) => formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
 
 /** What the member has used of what refused them, after "have used". */
@@ -40,14 +43,18 @@ function usedOf(limit: OverageContext): string {
 /** Tells the sponsor that this seat's limit refused its member, unless it was told in this period. Never throws. */
 export function tellSponsorLimitRefused(
   programAssignmentId: string,
+  refused: Refused = "BOOKING",
 ): Promise<void> {
   return scheduleAfter(
-    () => stageOnce(programAssignmentId),
+    () => stageOnce(programAssignmentId, refused),
     "checkout.limit-refused",
   );
 }
 
-async function stageOnce(programAssignmentId: string): Promise<void> {
+async function stageOnce(
+  programAssignmentId: string,
+  refused: Refused,
+): Promise<void> {
   const seat = await prisma.programAssignment.findUnique({
     relationLoadStrategy: "join",
     where: { id: programAssignmentId },
@@ -91,6 +98,7 @@ async function stageOnce(programAssignmentId: string): Promise<void> {
       orgMembership.user.name ?? orgMembership.user.email ?? "A member",
     used: usedOf(overageContextOf(seat, soFarPaise)),
     periodEnd: longDay(periodEnd.toISOString()),
+    ...(refused === "MENTORSHIP_SESSION" && { mentorship: true }),
   };
   const page = `${getAppUrl()}/dashboard/organization/${organizationId}/programs/${program.id}`;
 
