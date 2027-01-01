@@ -108,6 +108,7 @@ export async function readLearnerPaymentDetail(args: {
     relationLoadStrategy: "join",
     select: {
       ...paymentRowSelect(userId),
+      capturedAt: true,
       creditUsages: { select: { amountPaise: true } },
     },
   });

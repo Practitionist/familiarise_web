@@ -192,9 +192,13 @@ it.each([
 
 it.each([
   ["a test", BEFORE, true],
-  ["a real sale", AFTER, false],
+  ["a real sale, ordered before the moment too", AFTER, false],
 ])("the buyer's page marks %s", async (_, paidAt, testPayment) => {
   const { paymentId, learner } = await sale(paidAt);
+  await prisma.payment.update({
+    where: { id: paymentId },
+    data: { createdAt: BEFORE },
+  });
   const detail = await readLearnerPaymentDetail({
     paymentId,
     learnerId: learner.learnerProfileId,
