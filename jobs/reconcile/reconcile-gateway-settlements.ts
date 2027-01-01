@@ -24,7 +24,10 @@ import {
   type CronLease,
 } from "@/lib/cron/with-cron-lock";
 import type { ConfigSkip } from "@/lib/cron/config-skip";
-import { InvalidDateParamError } from "@/lib/cron/date-param";
+import {
+  InvalidDateParamError,
+  InvalidResumeParamError,
+} from "@/lib/cron/date-param";
 import { startDeadline, untilAborted } from "@/lib/cron/run-deadline";
 import {
   getRazorpayClient,
@@ -191,6 +194,12 @@ interface StoppedShort {
   after?: string | null;
 }
 
+/**
+ * Where a manual run of one date goes on: `skip` reads the report from that row, `after` leaves the
+ * report, which was read in full, and examines the settlements after that id ("" for the first).
+ */
+export type ManualResume = { skip: number } | { after: string };
+
 interface SettlementReconResult {
   success: true;
   skipped?: ConfigSkip;
@@ -216,6 +225,8 @@ interface SettlementReconResult {
   stoppedShort: StoppedShort[];
   /** True when every day up to yesterday is read and no settlement was left unexamined. */
   done: boolean;
+  /** A manual run of one date cut short: the query that goes on from where it stopped. */
+  resume?: ManualResume;
   /** The continuation record as JSON; a manual run of one date gives it only to record a new `settle.foreign` id. */
   checkpoint?: string;
   byStatus: Record<GatewaySettlementLineStatus, number>;
@@ -1323,30 +1334,36 @@ interface RunOutput {
 }
 
 /**
- * A manual run of one IST day: reads it from its first page and examines its
- * settlements from the first. It keeps no position, so a day past the page
- * bound or the settlement-read bound answers `done: false` with the bound and
- * how far it got, and repeating the run does not get further. It writes the
+ * A manual run of one IST day: reads it from the report row `from.skip` and examines its settlements
+ * after `from.after`, both from the start by default. It keeps no position of its own: a run cut by a
+ * bound answers `done: false` with `resume`, the query that goes on from there. It writes the
  * continuation record only to add a settlement it found with a line not in INR.
  */
 async function reconcileOneDay(
   client: RazorpayClient,
   day: IstDay,
+  from: ManualResume | undefined,
   isPastDeadline: () => boolean,
   saveCheckpoint: CronLease["saveCheckpoint"],
 ): Promise<RunOutput> {
   const result = emptyResult();
   const findings = noFindings();
   const state = await readContinuation();
-  const read = await readDay(
-    client,
-    day,
-    0,
-    isPastDeadline,
-    result,
-    findings,
-    foreignHold(state, saveCheckpoint),
-  );
+  const after = from && "after" in from ? from.after : null;
+  // Going on after a settlement means the report was read in full by the run that stopped.
+  const read =
+    after === null
+      ? await readDay(
+          client,
+          day,
+          from && "skip" in from ? from.skip : 0,
+          isPastDeadline,
+          result,
+          findings,
+          foreignHold(state, saveCheckpoint),
+        )
+      : { complete: true, nextSkip: 0 };
+  if (!read.complete) result.resume = { skip: read.nextSkip };
   result.foreignLines = foreignEntityIds(findings).length;
   const foreign = foreignSettlementIds(state, findings);
   if (foreign.length > state.settle.foreign.length) {
@@ -1360,6 +1377,7 @@ async function reconcileOneDay(
       date: dayKey(day),
       reached: 0,
     });
+    result.resume = { after: after ?? "" };
   }
   if (isPastDeadline()) return { result, findings };
   await rematchUnresolved(null, result);
@@ -1367,13 +1385,14 @@ async function reconcileOneDay(
     const examined = await postSettlementJournals(
       client,
       { gte: day.start, lt: day.end },
-      null,
+      after,
       isPastDeadline,
       result,
       findings,
       { date: dayKey(day), foreignIds: foreign },
     );
     result.done = examined.finished;
+    if (!examined.finished) result.resume = { after: examined.after ?? "" };
   }
   result.settlementsHeld = findings.held.length;
   result.postedMismatches = findings.postedMismatches.length;
@@ -1599,7 +1618,7 @@ async function reconcileFromContinuation(
 async function reconcileGatewaySettlements(
   now: Date,
   startedAt: number,
-  manualDay: IstDay | null,
+  manual: { day: IstDay; from?: ManualResume } | null,
   { signal, saveCheckpoint }: CronLease,
 ): Promise<RunOutput> {
   const client = getRazorpayClient();
@@ -1614,8 +1633,14 @@ async function reconcileGatewaySettlements(
     };
   }
   const isPastDeadline = untilAborted(startDeadline(startedAt), signal);
-  return manualDay
-    ? reconcileOneDay(client, manualDay, isPastDeadline, saveCheckpoint)
+  return manual
+    ? reconcileOneDay(
+        client,
+        manual.day,
+        manual.from,
+        isPastDeadline,
+        saveCheckpoint,
+      )
     : reconcileFromContinuation(client, now, isPastDeadline, saveCheckpoint);
 }
 
@@ -1754,14 +1779,18 @@ async function reportSettlementFindings(
 export async function runReconcileGatewaySettlements(
   startedAt: number = Date.now(),
   now: Date = new Date(startedAt),
-  options: { date?: string } = {},
+  options: { date?: string; from?: ManualResume } = {},
 ): Promise<SettlementReconResult> {
-  let manualDay: IstDay | null = null;
+  let manual: { day: IstDay; from?: ManualResume } | null = null;
   if (options.date !== undefined) {
-    manualDay = dayFromKey(options.date);
-    if (!manualDay || manualDay.end.getTime() > istDayOf(now).start.getTime()) {
+    const day = dayFromKey(options.date);
+    if (!day || day.end.getTime() > istDayOf(now).start.getTime()) {
       throw new InvalidDateParamError();
     }
+    manual = { day, from: options.from };
+  } else if (options.from !== undefined) {
+    // A resume names a place in one date's run; the scheduled walk keeps its own.
+    throw new InvalidResumeParamError();
   }
   // The lock records the checkpoint from the result it is handed. The run reports inside it: a run that
   // loses its lease still stored its lines, and later runs skip stored lines, so only this run can report them.
@@ -1772,7 +1801,7 @@ export async function runReconcileGatewaySettlements(
       const run = await reconcileGatewaySettlements(
         now,
         startedAt,
-        manualDay,
+        manual,
         lease,
       );
       reportMismatches(run.result);

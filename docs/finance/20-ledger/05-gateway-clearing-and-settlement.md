@@ -103,7 +103,7 @@ A posted journal is never edited. If the lines later differ from it, the run rep
 
 A bound is never silent: `stoppedShort` in the result names it, and every bound but the deadline also raises a finding.
 
-**By hand.** `/api/cleanup/reconcile-gateway-settlements?date=YYYY-MM-DD` reads one past IST day from its first page and keeps no position. A failed read fails the run and is not retried. A day of 20,000 rows or more, or one whose first 50 unposted settlements stay held, therefore never completes by hand. The scheduled walk can complete it only while the date is still ahead of it or among the last two days.
+**By hand.** `/api/cleanup/reconcile-gateway-settlements?date=YYYY-MM-DD` reads one past IST day from its first page and keeps no position. A failed read fails the run and is not retried. A run cut short answers `resume`: send it as `&skip=N` (the report row to read from) or `&after=<settlement id>` (the report was read in full; examine the settlements after that one, or from the first when empty), and the next run goes on from there.
 
 ## Settlement lines
 

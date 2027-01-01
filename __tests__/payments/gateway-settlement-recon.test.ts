@@ -472,8 +472,14 @@ vi.mock("../../lib/observability/standing-finding", () => ({
 }));
 
 import prisma from "../../lib/prisma";
-import { InvalidDateParamError } from "../../lib/cron/date-param";
-import { runReconcileGatewaySettlements } from "../../jobs/reconcile/reconcile-gateway-settlements";
+import {
+  InvalidDateParamError,
+  InvalidResumeParamError,
+} from "../../lib/cron/date-param";
+import {
+  runReconcileGatewaySettlements,
+  type ManualResume,
+} from "../../jobs/reconcile/reconcile-gateway-settlements";
 
 type RunResult = Awaited<ReturnType<typeof runReconcileGatewaySettlements>>;
 /** The continuation record a run leaves as its checkpoint. */
@@ -1814,8 +1820,8 @@ describe("bounded work resumes from the job's one continuation record", () => {
 describe("a bound that stops a run is never silent", () => {
   // 2026-10-20 08:00 IST.
   const now = new Date("2026-10-20T02:30:00Z");
-  const manual = (date: string) =>
-    runReconcileGatewaySettlements(Date.now(), now, { date });
+  const manual = (date: string, from?: ManualResume) =>
+    runReconcileGatewaySettlements(Date.now(), now, { date, from });
 
   it("a manual run of a day past the page bound answers incomplete with the date and the rows reached", async () => {
     mockPagesByDay.set(
@@ -1857,6 +1863,21 @@ describe("a bound that stops a run is never silent", () => {
         ),
       }),
     );
+    expect(result.resume).toEqual({ skip: 20_000 });
+
+    // The day's last page is short; the run given `resume` reads only it, then posts the settlement.
+    mockPagesByDay.get("2026-10-5")!.push([]);
+    mockReportCalls.length = 0;
+    const resumed = await manual("2026-10-05", result.resume);
+
+    expect(mockReportCalls).toEqual([{ day: "2026-10-5", skip: 20_000 }]);
+    expect(resumed).toMatchObject({
+      settlementsPosted: 1,
+      done: true,
+      stoppedShort: [],
+    });
+    expect(resumed.resume).toBeUndefined();
+    expect(mockJournals.get("settlement:setl_big")).toBe(20_000);
   });
 
   it("a manual run that spends its settlement reads answers incomplete with the last settlement examined", async () => {
@@ -1892,6 +1913,29 @@ describe("a bound that stops a run is never silent", () => {
         ids: ["settlement-reads:2026-10-05"],
       }),
     );
+    expect(result.resume).toEqual({ after: "setl_m49" });
+
+    // Going on after a settlement reads no report: the last ten settlements are examined.
+    mockReportCalls.length = 0;
+    const resumed = await manual("2026-10-05", result.resume);
+
+    expect(mockReportCalls).toEqual([]);
+    expect(resumed).toMatchObject({
+      settlementsHeld: 10,
+      done: true,
+      stoppedShort: [],
+    });
+  });
+
+  it("a resume is refused without a date, and a run with no resume starts the date over", async () => {
+    await expect(
+      runReconcileGatewaySettlements(Date.now(), now, {
+        from: { after: "" },
+      }),
+    ).rejects.toBeInstanceOf(InvalidResumeParamError);
+    mockPagesByDay.set("2026-10-5", [[]]);
+    await manual("2026-10-05");
+    expect(mockReportCalls).toEqual([{ day: "2026-10-5", skip: 0 }]);
   });
 });
 
