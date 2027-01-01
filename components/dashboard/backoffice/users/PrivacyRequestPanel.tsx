@@ -29,6 +29,7 @@ export const addressCheckSchema = z.object({
   onCompanyAddress: z.boolean(),
   needsOwnFacts: z.boolean(),
   ownFacts: z.array(z.enum(FACT_KINDS)),
+  moveObjectedAt: z.string().nullable(),
 });
 type AddressCheck = z.infer<typeof addressCheckSchema>;
 

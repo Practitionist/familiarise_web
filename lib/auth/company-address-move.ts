@@ -10,6 +10,7 @@ import {
 } from "@/lib/auth/company-address-wait";
 import {
   companyOf,
+  moveObjectedAt,
   movesOf,
   recordOf,
   type MoveKind,
@@ -98,6 +99,12 @@ async function assertMovable(
       "EMAIL_UNCHANGED",
       "That is already the email of this account.",
       400,
+    );
+  }
+  if (await moveObjectedAt(tx, account.id)) {
+    throw new OpsRefusal(
+      "MOVE_OBJECTED",
+      "Somebody with access to this account's mailbox stopped an earlier move. Two people claim the account, so no further move goes through here. Take it to the owner.",
     );
   }
   const erasure = await tx.erasureRequest.findFirst({
@@ -223,7 +230,7 @@ const stillWaiting = (request: MoveRequest) =>
 
 /**
  * The request for exactly this move as things stand now, its wait over or not; null when there is
- * none or its holder objected.
+ * none.
  */
 async function openRequest(
   tx: Tx,
@@ -232,9 +239,7 @@ async function openRequest(
   basis: string,
 ): Promise<MoveRequest | null> {
   const request = await moveRequestOf(tx, account.id);
-  return request &&
-    !request.objected &&
-    request.binding === bindingOf(account, to, basis)
+  return request && request.binding === bindingOf(account, to, basis)
     ? request
     : null;
 }

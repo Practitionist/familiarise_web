@@ -37,7 +37,7 @@ const MOVED: Record<AddressMoves[number]["kind"], string> = {
 
 /** A move that waits, because the account already moved once. */
 export const addressMoveRequestSchema = z.object({
-  state: z.enum(["waiting", "ready", "objected"]),
+  state: z.enum(["waiting", "ready"]),
   to: z.string(),
   readyAt: z.string(),
   lapsesAt: z.string(),
@@ -56,14 +56,6 @@ const MAIL: Record<MoveRequest["mail"], string> = {
 
 function RequestRow({ request }: Readonly<{ request: MoveRequest }>) {
   const { state, to, readyAt, lapsesAt, mail } = request;
-  if (state === "objected") {
-    return (
-      <ListRow
-        title={`The move to ${to} was stopped`}
-        detail="Somebody used the link we mailed to the account's current address. Find out why before you ask again."
-      />
-    );
-  }
   return (
     <ListRow
       title={`A move to ${to} was asked for`}
@@ -127,7 +119,7 @@ function SendCode({
       }
       description={
         asks
-          ? "We tell the current address now, and its holder can stop the move for 7 days. After that you send the code. Another address starts the 7 days again. Nothing locks the account meanwhile without cancelling its bookings."
+          ? "We tell the current address now, and its holder can stop the move for 7 days. After that you send the code. Another address starts the 7 days again. If they stop it, no further move is possible here. Nothing locks the account meanwhile without cancelling its bookings."
           : "Stay on the call: they read the code to you. It works for 30 minutes and replaces an earlier one."
       }
       confirmLabel={asks ? "Ask for the move" : "Send the code"}
@@ -241,10 +233,13 @@ export function CompanyAddressPanel({
 }>) {
   const [sent, setSent] = useState<Checked | null>(null);
   const url = `/api/admin/users/${encodeURIComponent(userId)}/company-address`;
-  const movable = canMove && (check.onCompanyAddress || moves.length > 0);
+  const movable =
+    canMove &&
+    !check.moveObjectedAt &&
+    (check.onCompanyAddress || moves.length > 0);
   const movedBefore = moves[0]?.kind === "away" || moves[0]?.kind === "onward";
   const nothingToAsk = check.ownFacts.length < 2;
-  if (!movable && moves.length === 0) return null;
+  if (!movable && moves.length === 0 && !check.moveObjectedAt) return null;
 
   return (
     <ListPanel
@@ -291,6 +286,18 @@ export function CompanyAddressPanel({
                 )}
               </>
             )
+          }
+        />
+      )}
+      {check.moveObjectedAt && (
+        <ListRow
+          title="A move was stopped from the account's mailbox"
+          detail={
+            <>
+              On <OperatorTime value={check.moveObjectedAt} />. Two people claim
+              this account, so no further move goes through here. Take it to the
+              owner.
+            </>
           }
         />
       )}

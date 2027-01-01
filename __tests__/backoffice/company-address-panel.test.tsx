@@ -22,6 +22,7 @@ const panel = (props: {
   canMove: boolean;
   moves?: Props["moves"];
   request?: Props["request"];
+  objectedAt?: string;
   ownFacts?: IdentityFact[];
 }) =>
   render(
@@ -32,6 +33,7 @@ const panel = (props: {
       check={{
         onCompanyAddress: true,
         needsOwnFacts: true,
+        moveObjectedAt: props.objectedAt ?? null,
         ownFacts: props.ownFacts ?? ["last-payment-date", "invoice-number"],
       }}
       canMove={props.canMove}
@@ -114,7 +116,6 @@ it("asks for a second move first, and offers no code to enter", async () => {
 it.each([
   ["waiting", /can happen from/, "Ask for another move"],
   ["ready", /7 days are over/, "Send a code"],
-  ["objected", /was stopped/, "Ask for another move"],
 ] as const)("shows a %s request", (state, text, button) => {
   panel({
     canMove: true,
@@ -128,6 +129,12 @@ it.each([
   });
   expect(screen.getByText(text)).toBeTruthy();
   expect(screen.getByRole("button", { name: button })).toBeTruthy();
+});
+
+it("offers no move after the holder stopped one, and sends the admin to the owner", () => {
+  panel({ canMove: true, objectedAt: "2027-02-05T05:50:00.000Z" });
+  expect(screen.getByText(/Take it to the owner/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("says why an account with nothing of the person's own stays", () => {

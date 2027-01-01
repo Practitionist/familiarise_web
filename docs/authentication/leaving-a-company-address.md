@@ -42,6 +42,7 @@ sequenceDiagram
 | The account is not on an organisation's address                    | Refused, `NOT_A_COMPANY_ADDRESS`: they change it in Settings |
 | The new address belongs to an organisation too                     | Refused, `NEW_ADDRESS_IS_COMPANY`                            |
 | The account already moved once, and its 7 days are not over        | Refused, `MOVE_WAITING`                                      |
+| Somebody stopped an earlier move of this account                   | Refused, `MOVE_OBJECTED`: the owner decides                  |
 | Another account has verified the new address                       | Refused, `EMAIL_TAKEN`                                       |
 | An erasure request is open                                         | Refused, `ERASURE_ALREADY_OPEN`                              |
 | Fewer than two facts, or no video call                             | Refused, `IDENTITY_NOT_CHECKED`, at both steps               |
@@ -81,13 +82,19 @@ The address the account leaves is told each time.
 Without a wait, somebody at the company could use our old emails to answer the questions and win back an account that is already safe. So the first step only records the move:
 
 1. The admin does the checks and types the new address. We email the account's **current** address at once: that a move was asked for, when it can happen, and a link to stop it. It shows the new address only in part, as `p***@home.example`.
-2. Whoever reads that mailbox can press **Stop the move** for as long as the request stands, without signing in. Opening the page changes nothing. The link works once, and a code already sent ends with it. The person's page shows that the move was stopped, and the staff log keeps it.
+2. Whoever reads that mailbox can press **Stop the move** for as long as the request stands, without signing in. Opening the page changes nothing. The link works once, and a code already sent ends with it.
 3. After 7 days the admin does the checks again and sends the code. The server refuses it earlier, and it refuses the move too.
 4. The request lapses 14 days after that. It also ends when the account moves, changes its email or is erased, and it no longer counts when the address, the last move or the membership changes.
 
 **Example.** On 3 February the account went to the wrong person. On 4 February the admin asks for the move to `priya@right.example`. The code can go out from 11 February until 25 February.
 
 **What we cannot do.** During these 7 days the wrong person keeps the account. Suspending it would lock it, but it also cancels and refunds every booking, so it does not fit here. No other control locks an account.
+
+### When somebody stops the move
+
+Then two people claim the account, and we cannot tell from here who is right. **No further move of that account goes through this screen.** The admin takes the case to the owner. The person's page keeps showing when the move was stopped, and every later attempt is refused with `MOVE_OBJECTED`.
+
+The block has no end. It also stops a later move that nobody disputes, until there is a way to overrule an objection. The wrong person can use it as well, so a stopped move does not prove who owns the account.
 
 ### Somebody who joined the organisation again
 
@@ -98,7 +105,7 @@ They are refused like above, because a move would take away every way in to an a
 
 ## What is recorded
 
-One row per step in `OpsActionLog`, and one in the organisation's audit log for a move off or back to its address. No row holds an address, and a reason that contains one is refused. The move's row holds a keyed hash of the old address, so that the way back can be checked; staff never see it. How long the row stays is in [contacts, invitations and sign-in data](../compliance/07-contacts-invitations-and-sign-in-data.md).
+One row per step in `OpsActionLog`, and one in the organisation's audit log for a move off or back to its address. No row holds an address, and a reason that contains one is refused. The move's row holds a keyed hash of the old address, so that the way back can be checked; staff never see it. The row of a stopped move holds no personal data besides the account's id, and it stays as long as the account, because it is the block. How long the row stays is in [contacts, invitations and sign-in data](../compliance/07-contacts-invitations-and-sign-in-data.md).
 
 ## Where in code
 

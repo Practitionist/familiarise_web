@@ -122,6 +122,7 @@ const SESSIONS = {
     onCompanyAddress: false,
     needsOwnFacts: false,
     ownFacts: [],
+    moveObjectedAt: null,
   },
   addressMoveRequest: null,
 };

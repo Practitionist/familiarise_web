@@ -39,6 +39,7 @@ vi.mock("../../lib/prisma", () => ({
     opsActionLog: {
       create: (...a: unknown[]) => opsActionLogCreate(...a),
       findMany: async () => [],
+      findFirst: async () => null,
     },
   },
 }));
@@ -115,6 +116,7 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
         onCompanyAddress: false,
         needsOwnFacts: false,
         ownFacts: [],
+        moveObjectedAt: null,
       },
       addressMoveRequest: null,
     });

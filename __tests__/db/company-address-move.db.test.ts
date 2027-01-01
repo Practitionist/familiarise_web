@@ -72,6 +72,8 @@ import { POST as sendCode } from "../../app/api/admin/users/[userId]/company-add
 import { POST as move } from "../../app/api/admin/users/[userId]/company-address/move/route";
 import {
   ADDRESS_MOVE_ACTION,
+  MOVE_OBJECTED_ACTION,
+  addressCheckOf,
   addressMovesOf,
 } from "../../lib/auth/company-address-record";
 import { ownFactsOf } from "../../lib/backoffice/identity-check";
@@ -170,10 +172,10 @@ async function endWait(readyAt = Date.now() - 1000) {
   const row = await prisma.verification.findFirstOrThrow({
     where: { identifier: moveRequestIdentifier(userId) },
   });
-  const [id, state, , ...rest] = row.value.split(":");
+  const [id, , ...rest] = row.value.split(":");
   await prisma.verification.update({
     where: { id: row.id },
-    data: { value: [id, state, readyAt, ...rest].join(":") },
+    data: { value: [id, readyAt, ...rest].join(":") },
   });
 }
 /** Moves an account that already moved once: asks, waits and then moves. */
@@ -686,18 +688,35 @@ describe("the 7 days before a second move", () => {
 
     expect((await object(token)).status).toBe(200);
     expect((await object(token)).status).toBe(400);
-    expect(await moveRequestShown(userId)).toMatchObject({
-      state: "objected",
-    });
+    expect(await moveRequestShown(userId)).toBeNull();
+    const objected = { status: 409, code: "MOVE_OBJECTED" };
     expect(
       await answer(await call(move, userId, { email: oldEmail, code })),
-    ).toMatchObject({ code: "MOVE_CODE_WRONG" });
-    expect(
-      await prisma.opsActionLog.count({
-        where: { targetId: userId, action: "user.object-address-move" },
-      }),
-    ).toBe(1);
+    ).toEqual(objected);
+
+    // For good: nothing of the request is left, and the log's retention keeps the row.
+    await prisma.verification.deleteMany({
+      where: { value: { startsWith: `${userId}:` } },
+    });
+    const row = { targetId: userId, action: MOVE_OBJECTED_ACTION };
+    await prisma.opsActionLog.updateMany({
+      where: row,
+      data: { createdAt: new Date(Date.now() - 3 * 365 * DAY) },
+    });
+    await pruneAuditLogs({ limit: 500 });
+    for (const to of [oldEmail, personal()]) {
+      expect(await answer(await call(sendCode, userId, { email: to }))).toEqual(
+        objected,
+      );
+    }
+    expect((await addressCheckOf(userId)).moveObjectedAt).toBeInstanceOf(Date);
     expect(await emailOf(userId)).toBe(next);
+
+    const left = await prisma.opsActionLog.findFirstOrThrow({ where: row });
+    expect(JSON.stringify(left)).not.toContain("@");
+    await scrubUser(prisma, userId);
+    await pruneAuditLogs({ limit: 500 });
+    expect(await prisma.opsActionLog.count({ where: row })).toBe(0);
   });
 
   it.each<[string, () => Promise<unknown>]>([

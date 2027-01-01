@@ -1,5 +1,6 @@
 /** The wait before an account moves again after it left a company address: docs/authentication/leaving-a-company-address.md. */
 import { randomBytes } from "node:crypto";
+import { MOVE_OBJECTED_ACTION } from "@/lib/auth/company-address-record";
 import { storedVerificationIdentifier } from "@/lib/auth/verification-rows";
 import {
   clearMoveNoticeTx,
@@ -32,16 +33,12 @@ const objectionIdentifier = (token: string) =>
 /** A move somebody asked for. `binding` covers the account, the address and what allows the move. */
 export interface MoveRequest {
   id: string;
-  objected: boolean;
   readyAt: Date;
   lapsesAt: Date;
   binding: string;
   /** The new address, masked. */
   to: string;
 }
-
-const OPEN = "open";
-const OBJECTED = "objected";
 
 /** The account's request that has not lapsed; null when there is none. */
 export async function moveRequestOf(
@@ -55,10 +52,9 @@ export async function moveRequestOf(
     },
   });
   if (!row) return null;
-  const [, state, readyAt, binding, ...to] = row.value.split(":");
+  const [, readyAt, binding, ...to] = row.value.split(":");
   return {
     id: row.id,
-    objected: state !== OPEN,
     readyAt: new Date(Number(readyAt)),
     lapsesAt: row.expiresAt,
     binding,
@@ -79,7 +75,7 @@ export async function askForMoveTx(
   const request = await tx.verification.create({
     data: {
       identifier: moveRequestIdentifier(account.id),
-      value: [account.id, OPEN, readyAt.getTime(), binding, masked].join(":"),
+      value: [account.id, readyAt.getTime(), binding, masked].join(":"),
       expiresAt,
     },
     select: { id: true },
@@ -123,7 +119,10 @@ export async function clearMoveRequestTx(
   }
 }
 
-/** Ends the request the mailed link belongs to, without a sign-in; false when it can no longer be stopped. */
+/**
+ * Ends the request the mailed link belongs to, without a sign-in; false when it can no longer be
+ * stopped. Two people then claim the account, so its log row blocks every further move.
+ */
 export async function objectToMove(token: string): Promise<boolean> {
   // Loaded on use: the ops log reaches the route helpers and with them the auth config.
   const { recordOpsAction } = await import("@/lib/backoffice/ops-action-log");
@@ -139,29 +138,22 @@ export async function objectToMove(token: string): Promise<boolean> {
     await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
     const { count } = await tx.verification.deleteMany({ where: live });
     const request = await moveRequestOf(tx, userId);
-    if (count === 0 || request?.id !== requestId || request.objected) {
-      return false;
-    }
-    const { readyAt, binding, to } = request;
-    await tx.verification.update({
-      where: { id: requestId },
-      data: {
-        value: [userId, OBJECTED, readyAt.getTime(), binding, to].join(":"),
-      },
-    });
+    if (count === 0 || request?.id !== requestId) return false;
+    await clearMoveRequestTx(tx, userId);
     // A code already sent for it ends too.
     await tx.verification.deleteMany({
       where: { identifier: moveCodeIdentifier(userId) },
     });
-    await clearMoveNoticeTx(tx, requestId);
     await recordOpsAction(tx, {
       actorUserId: null,
       actorRole: "SYSTEM",
       surface: "compliance.manage",
-      action: "user.object-address-move",
+      action: MOVE_OBJECTED_ACTION,
       targetKind: "User",
       targetId: userId,
       reason: "Stopped with the link we mailed to the account's address",
+      // Keeps the row until an erasure clears it: lib/auth/company-address-record.ts.
+      after: { standing: true },
       correlationId: `user:${userId}`,
     });
     return true;
@@ -170,7 +162,7 @@ export async function objectToMove(token: string): Promise<boolean> {
 
 /** What the person's page shows of the request; null when there is none. */
 export async function moveRequestShown(userId: string): Promise<{
-  state: "waiting" | "ready" | "objected";
+  state: "waiting" | "ready";
   to: string;
   readyAt: Date;
   lapsesAt: Date;
@@ -178,11 +170,14 @@ export async function moveRequestShown(userId: string): Promise<{
 } | null> {
   const request = await moveRequestOf(prisma, userId);
   if (!request) return null;
-  const { id, objected, to, readyAt, lapsesAt } = request;
+  const { id, to, readyAt, lapsesAt } = request;
   const ref = moveNoticeRef(id);
   const mail = (await readMailStates(prisma, [ref], MOVE_ASKED_EMAIL)).get(ref);
-  let state: "waiting" | "ready" | "objected" = "waiting";
-  if (objected) state = "objected";
-  else if (readyAt <= new Date()) state = "ready";
-  return { state, to, readyAt, lapsesAt, mail: mail?.state ?? "unrecorded" };
+  return {
+    state: readyAt <= new Date() ? "ready" : "waiting",
+    to,
+    readyAt,
+    lapsesAt,
+    mail: mail?.state ?? "unrecorded",
+  };
 }

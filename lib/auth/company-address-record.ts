@@ -5,6 +5,24 @@ import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { emailDomain } from "@/lib/sso/domains";
 
 export const ADDRESS_MOVE_ACTION = "user.move-company-address";
+export const MOVE_OBJECTED_ACTION = "user.object-address-move";
+
+/** When the account's holder last stopped a move; null when never. After that no move goes through. */
+export const moveObjectedAt = async (
+  db: Pick<Tx, "opsActionLog">,
+  userId: string,
+): Promise<Date | null> =>
+  (
+    await db.opsActionLog.findFirst({
+      where: {
+        targetKind: "User",
+        targetId: userId,
+        action: MOVE_OBJECTED_ACTION,
+      },
+      orderBy: { createdAt: "desc" },
+      select: { createdAt: true },
+    })
+  )?.createdAt ?? null;
 
 const moveRecordSelect = {
   id: true,
@@ -72,6 +90,7 @@ export async function addressCheckOf(userId: string) {
       ? await needsOwnFacts(prisma, { id: userId, email: user.email })
       : false,
     ownFacts: await ownFactsOf(prisma, userId),
+    moveObjectedAt: await moveObjectedAt(prisma, userId),
   };
 }
 
@@ -85,6 +104,11 @@ export async function forgetMovedAddressTx(
     SET "after" = jsonb_set("after", '{oldAddressHash}', 'null')
     WHERE "targetKind" = 'User' AND "targetId" = ${userId}
       AND "action" = ${ADDRESS_MOVE_ACTION}`;
+  await tx.$executeRaw`
+    UPDATE "OpsActionLog"
+    SET "after" = jsonb_set("after", '{standing}', 'null')
+    WHERE "targetKind" = 'User' AND "targetId" = ${userId}
+      AND "action" = ${MOVE_OBJECTED_ACTION}`;
 }
 
 /** What a log row shows its readers: the keyed hash only serves the way back. */
@@ -94,10 +118,17 @@ export function withoutOldAddress(after: Prisma.JsonValue): Prisma.JsonValue {
   return shown;
 }
 
-/** Rows the log's retention may take: a move's row stays until the account's erasure cleared its hash. */
+/** Rows the log's retention may take: a move's and an objection's row stay until the account's erasure. */
 export const MOVE_ROW_MAY_GO: Prisma.OpsActionLogWhereInput = {
   OR: [
-    { action: { not: ADDRESS_MOVE_ACTION } },
-    { after: { path: ["oldAddressHash"], equals: Prisma.AnyNull } },
+    { action: { notIn: [ADDRESS_MOVE_ACTION, MOVE_OBJECTED_ACTION] } },
+    {
+      action: ADDRESS_MOVE_ACTION,
+      after: { path: ["oldAddressHash"], equals: Prisma.AnyNull },
+    },
+    {
+      action: MOVE_OBJECTED_ACTION,
+      after: { path: ["standing"], equals: Prisma.AnyNull },
+    },
   ],
 };
