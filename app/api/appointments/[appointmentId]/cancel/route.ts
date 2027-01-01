@@ -905,6 +905,13 @@ export async function POST(
     });
     if (doorRefusal) return doorRefusal;
 
+    // A stranger gets the unknown id's answer, so a status never says an id exists.
+    if (!actor.knowsBooking) {
+      return NextResponse.json(
+        { error: "Appointment not found", code: "NOT_FOUND" },
+        { status: 404 },
+      );
+    }
     if (!actor.authorized) {
       return NextResponse.json(
         {

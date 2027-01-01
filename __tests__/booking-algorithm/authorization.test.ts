@@ -43,14 +43,22 @@ vi.mock("../../lib/prisma", () => ({
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     // #1780 R-3 — free seats are read off the participant rows as well.
-    appointmentParticipant: { findMany: vi.fn().mockResolvedValue([]) },
+    appointmentParticipant: {
+      findMany: vi.fn().mockResolvedValue([]),
+      // No seat of the viewer's on the booking unless a case says so.
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     // #1580 C-P1-5 — group-event cancel and reschedule read the ACCEPTED
     // collaborators for the recipient list. Default to none.
     collaborator: {
       findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn().mockResolvedValue(null),
     },
-    orgMembership: { count: vi.fn(), findUnique: vi.fn() },
+    orgMembership: {
+      count: vi.fn(),
+      findUnique: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+    },
     appointmentOccurrence: { findMany: vi.fn(), deleteMany: vi.fn() },
     // #1008 — reschedule/cancel routes read prisma.dispute.findFirst.
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
@@ -1134,7 +1142,7 @@ describe("Cancel Route — Authorization", () => {
     expect(res.status).toBe(401);
   });
 
-  it("should return 403 when stranger cancels consultation", async () => {
+  it("should answer a stranger cancelling a consultation as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeConsultationAppointment(),
@@ -1143,12 +1151,12 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
     const body = await res.json();
-    expect(body.error).toContain("not authorized");
+    expect(body.code).toBe("NOT_FOUND");
   });
 
-  it("should return 403 when stranger cancels mentorship", async () => {
+  it("should answer a stranger cancelling a mentorship as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeMentorshipAppointment(),
@@ -1157,10 +1165,10 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger cancels webinar", async () => {
+  it("should answer a stranger cancelling a webinar as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
@@ -1169,10 +1177,10 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
-  it("should return 403 when stranger cancels class", async () => {
+  it("should answer a stranger cancelling a class as an unknown id", async () => {
     (getSession as Mock).mockResolvedValue(strangerSession());
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeClassAppointment(),
@@ -1181,7 +1189,7 @@ describe("Cancel Route — Authorization", () => {
     const req = makeCancelRequest("apt-1");
     const res = await cancelHandler(req, makeParams("apt-1"));
 
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
   });
 
   it("should allow expert to cancel own consultation", async () => {
@@ -1296,6 +1304,10 @@ describe("Cancel Route — Authorization", () => {
 
   it("should reject learner from cancelling webinar (expert-only)", async () => {
     (getSession as Mock).mockResolvedValue(learnerSession());
+    // A seat holder knows the booking, so the refusal is a 403, not an unknown id.
+    (prisma.appointmentParticipant.findFirst as Mock).mockResolvedValueOnce({
+      id: "seat-1",
+    });
     (prisma.appointment.findUnique as Mock).mockResolvedValue(
       makeWebinarAppointment(),
     );

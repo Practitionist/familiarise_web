@@ -54,7 +54,9 @@ flowchart TD
     J --> K{Appointment found?}
     K -->|No| L[404 Appointment not found]
     K -->|Yes| AUTH{"Participant, privileged,\nor org admin of the funder?"}
-    AUTH -->|No| AUTH403[403 Not authorized]
+    AUTH -->|No| KNOWS{"Tied to it?"}
+    KNOWS -->|No| L
+    KNOWS -->|Yes| AUTH403[403 Not authorized]
     AUTH -->|Yes| DISP{"1:1 booking with an\nactive payment dispute?"}
     DISP -->|Yes| DISP409["409 DISPUTE_ACTIVE"]
     DISP -->|No| M["Extract notification data\n(user IDs, names, plan title, dateTime)"]
@@ -247,8 +249,8 @@ A credit-funded booking reports `REFUNDED` with an `amountRefundedPaise` of zero
 | ------ | ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | 401    | No session / expired session              | `{ "error": "Unauthorized" }`                                      | `getSession()` returns null or no user                                     |
 | 400    | Zod validation fails on a valid JSON body | `{ "error": "Validation failed", "details": [<ZodIssue[]>] }`      | Body is valid JSON but fails schema validation                             |
-| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | Not a participant, not privileged, not an org admin of the funder          |
-| 404    | Appointment not found in database         | `{ "error": "Appointment not found" }`                             | ID does not match any appointment row                                      |
+| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | A refused caller named on the booking, on a seat, or in its organisations  |
+| 404    | Appointment not found                     | `{ "error": "Appointment not found" }`                             | No such row, or a caller with no tie to it (preview too)                   |
 | 409    | Open payment dispute                      | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                             |
 | 409    | Booking is no longer cancellable          | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired |
 | 423    | Lock held, or out of the request budget   | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s   |

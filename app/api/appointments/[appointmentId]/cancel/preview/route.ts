@@ -359,6 +359,13 @@ export async function GET(
     // One actor derivation with the POST, so the preview neither refuses a
     // viewer the cancel admits nor quotes a tier the cancel would not charge.
     const actor = await resolveCancelActor(appointment, session.user);
+    // A stranger gets the unknown id's answer, so a status never says an id exists.
+    if (!actor.knowsBooking) {
+      return NextResponse.json(
+        { error: "Appointment not found", code: "NOT_FOUND" },
+        { status: 404 },
+      );
+    }
     if (!actor.authorized) {
       return NextResponse.json(
         {
