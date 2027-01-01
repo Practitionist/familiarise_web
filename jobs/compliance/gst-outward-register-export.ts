@@ -53,9 +53,9 @@ import {
   istMonthStart,
 } from "@/lib/compliance/ist-period";
 
-/** Statuses that mean the org invoice was never actually issued to a buyer, so
- *  it is not an outward supply for the period. */
-const UNISSUED_ORG_INVOICE_STATUSES = ["DRAFT", "VOID", "CANCELLED"] as const;
+/** Never issued to a buyer, so no outward supply. A VOID invoice was issued: it stays in its month, and the credit
+ *  note that cancelled it takes the tax back. */
+const UNISSUED_ORG_INVOICE_STATUSES = ["DRAFT", "CANCELLED"] as const;
 
 /** The requested `YYYY-MM` month, else the previous calendar month in IST. */
 function resolvePeriod(period?: string): {

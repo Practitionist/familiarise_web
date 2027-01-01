@@ -21,11 +21,14 @@ vi.mock("../../../lib/payments/billing/consumer-invoice", async () => ({
 }));
 
 import { routeCapturedPayment } from "../../../app/api/webhooks/razorpay-dispatch";
+import { financialYearPaymentWhere } from "../../../lib/compliance/gst-turnover";
 import { isPracticePayment } from "../../../lib/payments/go-live";
 import type { CaptureTimeEvidence } from "../../../lib/payments/webhooks/capture-time";
 import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
+import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, seedLearner, seedOneToOne } from "./harness";
+import { BASE, seedCarvedSeat } from "./harness-overage";
 
 const GO_LIVE = "2026-12-31T00:00:00+05:30";
 const BEFORE = new Date("2026-12-30T12:00:00+05:30");
@@ -199,4 +202,50 @@ it("an order from before the moment with no gateway time stays practice money, a
 it("an order from after the moment needs no gateway time", async () => {
   const payment = await productSale(new Date(), undefined);
   expect(isPracticePayment(payment)).toBe(false);
+});
+
+/** A member's extra charge opened before the moment, paid as `captureTime` says; `inTurnover` is whether GST counts it. */
+async function extraCharge(captureTime: CaptureTimeEvidence, paidPaise = BASE) {
+  const { sideId, sideOrder } = await seedCarvedSeat("WALLET");
+  await prisma.payment.update({
+    where: { id: sideId },
+    data: { createdAt: BEFORE },
+    select: { id: true },
+  });
+  await handleOverageMemberSuccess(
+    sideOrder,
+    paidPaise,
+    `pay_${randomUUID()}`,
+    "upi",
+    captureTime,
+  );
+  const counted = await prisma.payment.count({
+    where: {
+      AND: [
+        { id: sideId },
+        financialYearPaymentWhere(new Date("2026-04-01T00:00:00+05:30")),
+      ],
+    },
+  });
+  return { ...(await paymentOf(sideOrder)), inTurnover: counted === 1 };
+}
+
+it("a member's extra charge counts in the GST turnover by when it was paid, not by when it was asked for", async () => {
+  expect(await extraCharge(signed(AFTER))).toMatchObject({
+    paymentStatus: "SUCCEEDED",
+    inTurnover: true,
+  });
+  expect(await extraCharge(signed(BEFORE))).toMatchObject({
+    paymentStatus: "SUCCEEDED",
+    capturedAt: BEFORE,
+    inTurnover: false,
+  });
+});
+
+it("an extra charge paid with the wrong amount is dated by its payment too", async () => {
+  const payment = await extraCharge(signed(BEFORE), BASE - 100);
+  expect(payment).toMatchObject({
+    paymentStatus: "SUCCEEDED",
+    capturedAt: BEFORE,
+  });
 });

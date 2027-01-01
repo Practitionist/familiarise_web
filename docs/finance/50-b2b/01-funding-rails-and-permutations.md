@@ -88,7 +88,7 @@ A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` inst
 
 When the limit, the budget or the ceiling refuses a member's booking, the sponsor's owners, maintainers and managers get one bell and one email. They say who was refused, what is used up ("4 of 4 sessions", "₹9,500.00 of their ₹10,000.00 budget") and to raise the limit, never the price, the topic or the expert.
 
-- **Once per programme and period**, whoever is refused next. Places that start on different days are different periods.
+- **Once per programme and period**, whoever is refused next. Places that start on different days are different periods, and the notice names the one it is for. Raising the limit does not reset it: a second refusal in the same period, after the limit was raised and used up again, sends no new notice.
 - **After the rollback.** The refusal undoes its own transaction, so the notice has its own. An `IdempotencyRecord` for each recipient commits with it, so two refusals at once tell once. A notice that fails is reported, changes nothing for the member, and the next refusal tries again.
 - **A mentorship with no session that fits** is refused in the payer picker, where its organisation can't be chosen, so the member's own look there counts. An admin's look does not.
 - **A mentorship session the expert can't set** counts too, by hand or by auto-schedule (1 January 2027). The same claim covers it, in words of its own: "Priya Nair's mentorship needs more sessions than your limit allows. Raise the limit to continue." A check that saves nothing, or a proposal that confirms itself, does not count.

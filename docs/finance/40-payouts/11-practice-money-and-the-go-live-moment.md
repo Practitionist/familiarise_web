@@ -33,7 +33,9 @@ If that person finds in Razorpay's live dashboard that the money is real, an eng
 | Not set, live payouts on                                                                                                          | Nothing is sent; `RAZORPAYX_LIVE_SETTINGS_MISSING` names it, once per payout run | Counts every payment |
 | Wrong: no zone, another format, or before 31 December 2026, when the platform still ran on test keys, so the year was typed wrong | No earning can be batched, and nothing is sent                                   | Counts every payment |
 
-**Set it with the live keys, in the same change, to a time shortly after that deploy is up.** A payment taken on live keys before the moment would count as practice, and one taken on test keys after it would count as real. So nobody buys anything between the deploy and the moment. Once a real payment exists, never move the moment.
+**Set it with the live keys, in the same change, to a time shortly after that deploy is up.** A payment taken on live keys before the moment would count as practice, and one taken on test keys after it would count as real. So nobody buys anything between the deploy and the moment. It comes before `ENABLE_LIVE_PAYOUTS`. If payouts stop because the value is missing or wrong, put back the one written down with the live keys, never a new time.
+
+**Once a real payment exists there is no way back.** Never move the moment or delete it, and never publish a deploy from before the release that reads it: that code would pay practice money out.
 
 `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION` is the other side of the same switch. It lets production run on test keys before launch, and is deleted in the change that sets this one. The two are never set together: a test key after the moment makes test payments that count as real. If [test keys go back in](../70-operations/07-go-live-checklist.md#18-rollback-that-keeps-the-live-keys), which is allowed only while no live payment exists, delete `PAYMENTS_LIVE_FROM` with the live keys.
 
