@@ -66,12 +66,14 @@ export function incidentRemedyText(
     case "TRIAL_REOFFER":
       return "This trial did not count, so you can request a new trial with the same expert.";
     case "MENTORSHIP_EXTEND": {
+      if (!item.planEndsAt) {
+        return "This session is back in your plan; if your plan has ended, it is refunded at the per-session price.";
+      }
       const renewal = renewalLine("learner", item.renewal, (at) =>
         dateText(at, zone),
       );
-      return item.planEndsAt
-        ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.${renewal ? ` ${renewal}` : ""}`
-        : "This session is back in your plan; if your plan has ended, it is refunded at the per-session price.";
+      const plan = `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.`;
+      return renewal ? `${plan} ${renewal}` : plan;
     }
     case "CLASS_EXISTING":
       return "This session did not count. Your host has 14 days to schedule a make-up; if they do not, you get that session refunded.";
