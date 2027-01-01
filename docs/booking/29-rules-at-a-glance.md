@@ -101,7 +101,7 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 | M17 | Too few open hours never stop a sale: the buyer ticks that some first sessions have no time yet      | Counted over the first four weeks, or the whole of a shorter plan      | Code              | `assertMentorshipDemandRoom` (`lib/payments/checkout/mentorship-demand.ts`) | [Plans](./16-recurring-events-journey.md)               |
 | M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
 
-**M18, example** (owner, 1 January 2027). Full until 7 January: picked on 1 January, it starts on 8 January. Full until 1 April: not sold.
+**M18** (owner, 1 January 2027). Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert hears it, weekly at most.
 
 ## 4. Webinars
 

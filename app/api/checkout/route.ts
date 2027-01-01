@@ -44,12 +44,14 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 import {
   BookingRuleError,
+  NoFreeTimeError,
   PlanStartMovedError,
   RoomUnconfirmedError,
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import { tellExpertNoFreeTime } from "@/lib/booking/no-free-time-notice";
 import prisma from "@/lib/prisma";
 import { acceptRoomOnResume } from "@/lib/payments/checkout/mentorship-demand";
 import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
@@ -507,6 +509,13 @@ export async function POST(req: NextRequest) {
     } else {
       errorId =
         reportSentryError(error, { subsystem: "checkout" }) || undefined;
+    }
+    if (
+      error instanceof NoFreeTimeError &&
+      error.reach === "AT_ALL" &&
+      replayUserId
+    ) {
+      await tellExpertNoFreeTime(error.mentorshipPlanId, { id: replayUserId });
     }
     const classified = classifyError(error, "Checkout failed");
     logClassifiedError("Checkout", classified, error);

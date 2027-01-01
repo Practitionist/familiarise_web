@@ -6,7 +6,7 @@ import type {
 } from "@prisma/client";
 import { MARKETPLACE_VISIBILITY } from "@/lib/api/plans/visibility";
 import { Refusal } from "@/lib/errors/refusal";
-import type { PlanRoom } from "@/schemas/plan-feasibility";
+import type { NoFreeTime, PlanRoom } from "@/schemas/plan-feasibility";
 
 /**
  * #1775 / #1780 — the booking-money refusals this train adds. Each is a state
@@ -122,6 +122,17 @@ export class RoomUnconfirmedError extends BookingRuleError {
     message: string,
   ) {
     super("ROOM_UNCONFIRMED", message);
+  }
+}
+
+/** A plan sale refused because the expert has no free time on any start in reach. */
+export class NoFreeTimeError extends BookingRuleError {
+  constructor(
+    readonly mentorshipPlanId: string,
+    readonly reach: NoFreeTime,
+    message: string,
+  ) {
+    super("EXPERT_NO_FREE_TIME", message);
   }
 }
 

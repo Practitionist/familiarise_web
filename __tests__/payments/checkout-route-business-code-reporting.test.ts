@@ -37,6 +37,11 @@ vi.mock("../../lib/rate-limit", () => ({
   checkoutLimiter: { limit: vi.fn() },
 }));
 
+const tellExpert = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/no-free-time-notice", () => ({
+  tellExpertNoFreeTime: tellExpert,
+}));
+
 const handleCheckout = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/checkout", () => ({
   handleCheckout: (...args: unknown[]) => handleCheckout(...args),
@@ -94,6 +99,7 @@ import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map"
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
   BookingRuleError,
+  NoFreeTimeError,
   PlanStartMovedError,
   RoomUnconfirmedError,
   SlotTakenError,
@@ -229,6 +235,27 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       ...room,
     });
   });
+
+  it.each([
+    ["AT_ALL", 1],
+    ["FROM_START", 0],
+  ] as const)(
+    "tells the expert when none of their time is free (%s), and the buyer's answer stays",
+    async (reach, times) => {
+      handleCheckout.mockRejectedValue(
+        new NoFreeTimeError("plan-1", reach, "This expert has no free time."),
+      );
+      const res = await POST(checkoutRequest());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: "EXPERT_NO_FREE_TIME",
+        error: "This expert has no free time.",
+      });
+      expect(tellExpert.mock.calls).toEqual(
+        times > 0 ? [["plan-1", { id: "user_1" }]] : [],
+      );
+    },
+  );
 
   it("answers a full first week with the start the checkout page then shows", async () => {
     const later = {

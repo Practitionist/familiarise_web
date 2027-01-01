@@ -27,13 +27,13 @@ No certificate is issued for either.
 
 `purchaseTermsOf()` stamps the sessions sold (`sessionsTotal`, weeks times sessions a week, a month counting as four weeks), the weekly cap, the session length and the fixed plan end (`planEndsAt`) on the mentorship. A later plan edit applies to new buyers only. A weeks plan ends at the midnight closing its last week, so a 26-week plan of 3 sessions sells 78.
 
-The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`) and an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`). Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends.
+The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`) and an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`). A first publish or a new cadence checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends.
 
 **A renewal follows the plan it renews.** A dropped, returned or missed session, an outage or a won dispute can end that plan later. In the same transaction (`followPlanEnd()`, `lib/booking/renewal-window.ts`) a renewal with no session set then starts at the new end, unpaid or paid. One with sessions set keeps them, overlaps the old plan, and ends later by as much, so no week is lost. **Decided** 1 January 2027 by the owner. Example: the old plan ends on 8 instead of 1 February; sessions set from 1 February stay, and the renewal ends a week later. A page or order that showed the earlier start gets 409 `PLAN_START_MOVED`; a payment already on its way buys the later one.
 
-**A plan starts in the first week its expert has free time in.** Plan week 2 opens only once week 1 is full or over, so a plan with a full first week would be refunded after 48 hours. `judgePlanStart()` (`lib/booking/plan-start.ts`) looks from the picked start, one plan week at a time up to 90 days ahead, and the plan starts on the first day of the first week with room. Its weeks, its end and its count run from there. The review step and checkout say "Your plan starts on 8 January. Your expert is full before that." An earlier start can't be bought, whoever pays. Checkout decides it again before the gateway order and in the commit, and a changed start answers 409 `PLAN_START_MOVED` with `nextStartsAt`. A renewal follows the same rule from the end of the plan it renews; that can be past the 90 days, so its own first week decides.
+**A plan starts in the first week its expert has free time in.** Plan week 2 opens only once week 1 is full or over, so a plan with a full first week would be refunded after 48 hours. `judgePlanStart()` (`lib/booking/plan-start.ts`) looks from the picked start, one plan week at a time up to 90 days ahead, and the plan starts on the first day of the first week with room. Its weeks, its end and its count run from there. The review step and checkout say "Your plan starts on 8 January. Your expert is full before that." Checkout decides it again before the gateway order and in the commit, and a changed start answers 409 `PLAN_START_MOVED` with `nextStartsAt`. A renewal follows the same rule from the end of the plan it renews; that can be past the 90 days, so its own first week decides.
 
-**With no free time at all, a plan is not sold.** When no plan week has room by the end of the 90th day on the expert's calendar, it is refused for every payer and for a renewal (409 `EXPERT_NO_FREE_TIME`): "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." With only earlier weeks free, it asks for an earlier start. **Decided** 1 January 2027 by the owner. A ₹7,500 plan sold then would be refunded in 48 hours and lose about ₹265 in gateway fees.
+**With no free time at all, a plan is not sold.** When no plan week has room by the end of the 90th day on the expert's calendar, it is refused for every payer and for a renewal (409 `EXPERT_NO_FREE_TIME`): "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." With only earlier weeks free, it asks for one. **Decided** 1 January 2027 by the owner. A ₹7,500 plan sold then would be refunded in 48 hours and lose about ₹265 in gateway fees. When this turns a buyer away, the expert is told to add hours (`lib/booking/no-free-time-notice.ts`): once, then weekly at most for all their plans, never that somebody tried.
 
 **Example.** On 1 January Riya opens a ₹7,500.00 plan of 5 sessions a week, 20 in all. Her expert is full until 7 January. The plan starts on 8 January, all 20 sessions fit, and it ends at midnight after 4 February.
 
@@ -172,7 +172,7 @@ A class completes when every sold session is placed, counted by session number s
 
 ### Why nothing is placed on a calendar unless a person clicks
 
-The rule and its rejected options are in [the overview](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks). A job that placed weeks for plans once put a second session beside a make-up the host owed, and filled a class its host was scheduling by hand.
+The rule and its rejected options are in [the overview](./00-architecture-decisions.md#why-nothing-is-placed-on-a-calendar-unless-a-person-clicks). A job that placed weeks once put a session beside a make-up the host owed, and filled a class its host was scheduling by hand.
 
 ### Why a plan is an entitlement with a fixed end
 
@@ -194,7 +194,7 @@ A plan sells a number of sessions and a date, so a plan edit cannot change what 
 
 **Enforced by** the panel of the class and webinar pages (`components/explore/details/DetailsFrame.tsx`).
 
-The card sits under the title, beside the content on a wide screen and before it on a phone. A small second copy would need every state and offer two buttons for one decision.
+The card sits beside the content on a wide screen and before it on a phone. A small second copy would need every state and offer two buttons for one decision.
 
 ## Where in code
 
