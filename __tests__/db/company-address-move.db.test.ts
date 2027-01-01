@@ -694,16 +694,11 @@ describe("the 7 days before a second move", () => {
       await answer(await call(move, userId, { email: oldEmail, code })),
     ).toEqual(objected);
 
-    // For good: nothing of the request is left, and the log's retention keeps the row.
+    // For good, also when nothing of the request is left.
     await prisma.verification.deleteMany({
       where: { value: { startsWith: `${userId}:` } },
     });
     const row = { targetId: userId, action: MOVE_OBJECTED_ACTION };
-    await prisma.opsActionLog.updateMany({
-      where: row,
-      data: { createdAt: new Date(Date.now() - 3 * 365 * DAY) },
-    });
-    await pruneAuditLogs({ limit: 500 });
     for (const to of [oldEmail, personal()]) {
       expect(await answer(await call(sendCode, userId, { email: to }))).toEqual(
         objected,
@@ -714,9 +709,6 @@ describe("the 7 days before a second move", () => {
 
     const left = await prisma.opsActionLog.findFirstOrThrow({ where: row });
     expect(JSON.stringify(left)).not.toContain("@");
-    await scrubUser(prisma, userId);
-    await pruneAuditLogs({ limit: 500 });
-    expect(await prisma.opsActionLog.count({ where: row })).toBe(0);
   });
 
   it.each<[string, () => Promise<unknown>]>([
@@ -770,29 +762,49 @@ describe("the 7 days before a second move", () => {
   });
 });
 
-it("keeps the log row as long as the account, and forgets the address at erasure", async () => {
-  const long = new Date(Date.now() - 3 * 365 * DAY);
-  const { id } = await prisma.opsActionLog.create({
-    data: {
-      actorRole: "ADMIN",
-      surface: "compliance.manage",
-      action: ADDRESS_MOVE_ACTION,
-      targetKind: "User",
-      targetId: userId,
-      reason: "Moved long ago",
-      after: { kind: "away", organizationId, oldAddressHash: "abc" },
-      createdAt: long,
-    },
-  });
-  const pruned = async () => {
-    await pruneAuditLogs({ limit: 500 });
-    return (await prisma.opsActionLog.count({ where: { id } })) === 0;
-  };
-  expect(await pruned()).toBe(false);
+it.each([
+  [
+    "a move",
+    ADDRESS_MOVE_ACTION,
+    "oldAddressHash",
+    (organizationId: string) => ({
+      kind: "away",
+      organizationId,
+      oldAddressHash: "abc",
+    }),
+  ],
+  [
+    "a stopped move",
+    MOVE_OBJECTED_ACTION,
+    "standing",
+    () => ({ standing: true }),
+  ],
+])(
+  "keeps the log row of %s as long as the account, and clears it at erasure",
+  async (_what, action, cleared, after) => {
+    const long = new Date(Date.now() - 3 * 365 * DAY);
+    const { id } = await prisma.opsActionLog.create({
+      data: {
+        actorRole: "ADMIN",
+        surface: "compliance.manage",
+        action,
+        targetKind: "User",
+        targetId: userId,
+        reason: "Moved long ago",
+        after: after(organizationId),
+        createdAt: long,
+      },
+    });
+    const pruned = async () => {
+      await pruneAuditLogs({ limit: 500 });
+      return (await prisma.opsActionLog.count({ where: { id } })) === 0;
+    };
+    expect(await pruned()).toBe(false);
 
-  await scrubUser(prisma, userId);
-  expect(
-    (await prisma.opsActionLog.findUniqueOrThrow({ where: { id } })).after,
-  ).toMatchObject({ oldAddressHash: null });
-  expect(await pruned()).toBe(true);
-});
+    await scrubUser(prisma, userId);
+    expect(
+      (await prisma.opsActionLog.findUniqueOrThrow({ where: { id } })).after,
+    ).toMatchObject({ [cleared]: null });
+    expect(await pruned()).toBe(true);
+  },
+);
