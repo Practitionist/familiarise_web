@@ -113,6 +113,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
 
 import { POST } from "../../app/api/auth/[...all]/route";
 import { signInThrottle } from "../../lib/auth/account-throttle";
+import { createBackofficeUser } from "../../lib/auth/operators";
 import { undoEmailChange } from "../../lib/auth/email-change";
 import {
   revokeAllUserSessions,
@@ -534,6 +535,18 @@ describe("with a new password", () => {
     expect(await codes()).toBe(0);
     await ask();
     expect(await codes()).toBe(1);
+  });
+
+  it("leaves no password of a new colleague waiting for the check", async () => {
+    const colleague = await createBackofficeUser({
+      email: `${randomUUID()}@staff.example`,
+      name: "Ravi Menon",
+      role: "STAFF",
+    });
+    const { password } = await prisma.account.findFirstOrThrow({
+      where: { userId: colleague.userId, providerId: "credential" },
+    });
+    expect(password).toMatch(/^\$2/);
   });
 
   it("does not take a new password before its request has passed the check", async () => {

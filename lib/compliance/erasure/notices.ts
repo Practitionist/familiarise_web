@@ -57,12 +57,10 @@ async function stageAccountNoticeTx(
   request: OwnRequest,
   emailType: string,
   message: RenderedEmail,
+  entityRef = `erasure:${request.id}`,
 ): Promise<StagedNotice> {
   message.deliveryPolicy = { userId: request.userId, category: null };
-  const staged = await stage(message, emailType, {
-    tx,
-    entityRef: `erasure:${request.id}`,
-  });
+  const staged = await stage(message, emailType, { tx, entityRef });
   return { staged, message, emailType };
 }
 
@@ -109,6 +107,30 @@ export function stageStaffOpenedNoticeTx(
   });
 }
 
+export const MOVE_ASKED_EMAIL = "ADDRESS_MOVE_ASKED";
+export const moveNoticeRef = (requestId: string) => `address-move:${requestId}`;
+
+/** In the transaction in which staff record a move that has to wait. `to` is masked. */
+export function stageMoveAskedNoticeTx(
+  tx: NoticeTx,
+  request: OwnRequest,
+  { to, readyAt, objectUrl }: { to: string; readyAt: Date; objectUrl: string },
+): Promise<StagedNotice> {
+  // Stored whole, as the mail about an erasure request: all the link can do is stop the move.
+  return stageAccountNoticeTx(
+    tx,
+    request,
+    MOVE_ASKED_EMAIL,
+    notice(request.email, "Support was asked to move your account", [
+      `Somebody who said they are you asked our support team to move your Familiarise account from this address to ${to}.`,
+      `We will not move it before ${formatOperatorInstant(readyAt)}. After that, this address no longer opens the account.`,
+      `If you did not ask for this, stop it here, without signing in: <a href="${objectUrl}">${objectUrl}</a>`,
+      "If the link does not open, reply to this email.",
+    ]),
+    moveNoticeRef(request.id),
+  );
+}
+
 /** In the transaction in which the daily clean-up opens a request for an account nobody uses. */
 export function stageDormantNoticeTx(
   tx: NoticeTx,
@@ -140,16 +162,33 @@ export async function clearOpeningNoticeTx(
   tx: Pick<Tx, "emailOutbox">,
   requestId: string,
 ): Promise<void> {
-  const opening = {
+  await clearNoticeTx(tx, {
     entityRef: `erasure:${requestId}`,
     emailType: ERASURE_RECEIVED_EMAIL,
-  };
+  });
+}
+
+/** As above, for a move that was made, stopped or asked for again. */
+export async function clearMoveNoticeTx(
+  tx: Pick<Tx, "emailOutbox">,
+  requestId: string,
+): Promise<void> {
+  await clearNoticeTx(tx, {
+    entityRef: moveNoticeRef(requestId),
+    emailType: MOVE_ASKED_EMAIL,
+  });
+}
+
+async function clearNoticeTx(
+  tx: Pick<Tx, "emailOutbox">,
+  mail: { entityRef: string; emailType: string },
+): Promise<void> {
   await tx.emailOutbox.updateMany({
-    where: { ...opening, status: UNSETTLED },
-    data: { status: "DEAD_LETTER", lastError: "erasure request closed" },
+    where: { ...mail, status: UNSETTLED },
+    data: { status: "DEAD_LETTER", lastError: "request closed" },
   });
   await tx.emailOutbox.updateMany({
-    where: opening,
+    where: mail,
     data: { htmlBody: REDACTED_CREDENTIAL_BODY, textBody: null },
   });
 }
@@ -185,6 +224,31 @@ export function stageIdentityCodeTx(
       `If you did not ask, tell nobody the code and write to ${supportEmail()}. Without the code, nothing happens to your account.`,
     ]),
   );
+}
+
+/**
+ * The code for a new address, read back to staff. It has no delivery policy, because the address is
+ * not the account's yet, and it names neither the account nor its person to whoever reads it.
+ */
+export async function stageCompanyAddressCodeTx(
+  tx: NoticeTx,
+  { userId, to }: { userId: string; to: string },
+  code: string,
+): Promise<StagedNotice> {
+  const emailType = "COMPANY_ADDRESS_CODE";
+  const message: RenderedEmail = {
+    ...notice(to, "Your code to move a Familiarise account to this address", [
+      "Give this code to Familiarise support only if you are on a call with them about moving your account to this address.",
+      `The code is ${code}. It works for 30 minutes.`,
+      "If you know nothing about this, ignore this email. Somebody typed the wrong address, and nothing happens without the code.",
+    ]),
+    from: SENDERS.security,
+  };
+  const staged = await stage(message, emailType, {
+    tx,
+    entityRef: `user:${userId}`,
+  });
+  return { staged, message, emailType };
 }
 
 /** The single-use link to a copy of the account's data. */
