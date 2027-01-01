@@ -30,7 +30,11 @@ import {
   shownQuoteBody,
   type ShownCancelQuote,
 } from "@/lib/appointments/cancel-requote";
-import { FREE_BOOKING_REFUND_LINE } from "@/lib/appointments/payment-display";
+import {
+  FREE_BOOKING_REFUND_LINE,
+  unpaidChargeLine,
+  type UnpaidCharge,
+} from "@/lib/appointments/payment-display";
 import { codedRefusalToast } from "@/lib/errors/mapping/payment-error-toast-map";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import {
@@ -121,12 +125,15 @@ type CancelRefund = {
    * never charged — was told a refund was on its way back to them.
    */
   rail?: "GATEWAY" | "INTERNAL" | "CREDITS";
+  /** They had not paid for it: what they no longer owe, and what they still do. */
+  unpaidCharge?: UnpaidCharge;
 } | null;
 
 function describeRefund(refund: CancelRefund, freeBooking = false): string {
   // A free booking has no money to speak about.
   if (!refund) return "";
   if (freeBooking) return FREE_BOOKING_REFUND_LINE;
+  if (refund.unpaidCharge) return unpaidChargeLine(refund.unpaidCharge);
 
   // Branch on what the route SAYS happened, never on the amount: zero is
   // equally "the policy owes nothing", "the balance was already exhausted" and

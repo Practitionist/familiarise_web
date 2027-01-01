@@ -17,6 +17,7 @@
  * interleave with a learner's cancel or an expert's accept. A held lock
  * fails that one engagement into `failures`, and a re-run picks it up.
  */
+import { PAID_BY_MEMBER_WHERE } from "@/lib/payments/billing/paid-by-member";
 import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { stageNoticesForAppointmentHolds } from "@/lib/booking/backup-interest";
 import { reportSeatSessionsUnknownFrom } from "@/lib/booking/seat-sessions-unknown";
@@ -1143,7 +1144,7 @@ async function cancelGroupEvent(
     where: {
       appointment: isWebinar ? { webinarId: eventId } : { classId: eventId },
       paymentStatus: "SUCCEEDED",
-      amountPaise: { gt: 0 },
+      OR: [{ amountPaise: { gt: 0 } }, PAID_BY_MEMBER_WHERE],
     },
     select: {
       userId: true,
