@@ -26,7 +26,6 @@ import {
 } from "./harness-webhook";
 import { closeUnpaidSeatOrdersAfterAll, seedSeatBuyer } from "./harness-seats";
 import { refundOnRowsEachTest } from "./harness-refunds";
-import { newId } from "../../../lib/ids/new-id";
 import { scheduleFor } from "../../../lib/cron/schedule";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
 
@@ -73,8 +72,8 @@ const tick = (minutesFromTen: number) => {
 };
 
 /**
- * `count` stale PENDING orders of ₹100 each, dated 09:30, that nobody has read yet. Their ids are minted on the
- * real clock, after the seat's, as orders checked out later are.
+ * `count` stale PENDING orders of ₹100 each, dated 09:30, that nobody has read yet. The client mints their ids,
+ * as it mints the seat's: another generator could sort them first once a faked clock has run ahead.
  */
 async function staleOrders(count: number) {
   vi.useRealTimers();
@@ -82,7 +81,6 @@ async function staleOrders(count: number) {
   for (let i = 0; i < count; i++) {
     await prisma.payment.create({
       data: {
-        id: newId(),
         amountPaise: BigInt(10_000),
         originalAmountPaise: BigInt(10_000),
         paymentMethod: "CARD",
