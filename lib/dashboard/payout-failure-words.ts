@@ -66,6 +66,17 @@ export const wentToEarlierAccount = (
   account: { isDefault: boolean } | null,
 ): boolean => Boolean(sentFundAccountId) && !account?.isDefault;
 
+/**
+ * The same of an organisation's payout: its one account row is edited in place, so an earlier account is a sent fund
+ * account other than the one that row names now.
+ */
+export const orgWentToEarlierAccount = (
+  sentFundAccountId: string | null,
+  account: { razorpayFundAccountId: string | null } | null,
+): boolean =>
+  Boolean(sentFundAccountId) &&
+  sentFundAccountId !== account?.razorpayFundAccountId;
+
 /** The earlier account a payout was sent to, as the payee and staff read it; null when it is the one in use. */
 export const earlierAccountOf = (payout: {
   sentFundAccountId: string | null;

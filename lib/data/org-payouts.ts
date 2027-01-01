@@ -5,7 +5,10 @@
 import type { OrganizationPayout, OrgRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
-import { failedForPracticeMoney } from "@/lib/dashboard/payout-failure-words";
+import {
+  failedForPracticeMoney,
+  orgWentToEarlierAccount,
+} from "@/lib/dashboard/payout-failure-words";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
@@ -96,10 +99,7 @@ export async function readOrgPayout(
     sentFundAccountId,
     ...payout
   } = row;
-  // The one account row is edited in place, so the fund account it was sent to tells an earlier one.
-  const earlierAccount =
-    sentFundAccountId !== null &&
-    sentFundAccountId !== account?.razorpayFundAccountId;
+  const earlierAccount = orgWentToEarlierAccount(sentFundAccountId, account);
 
   const waiting =
     payout.status === "PENDING" && payout.platformApprovalRequiredAt === null;

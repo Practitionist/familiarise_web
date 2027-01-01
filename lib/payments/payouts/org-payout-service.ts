@@ -97,6 +97,7 @@ import {
 import {
   failedForPracticeMoney,
   PRACTICE_PAYOUT_WORDS,
+  orgWentToEarlierAccount,
 } from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { moneyHeldPayouts } from "./held-payouts";
@@ -3204,10 +3205,10 @@ export async function markOrgPayoutReversed(
 
           // The account this payout was sent to returned the money: it stops being payable until it is verified again. The
           // row is edited in place, so one that now names another account never held this money and stays payable.
-          const earlierAccount =
-            payout.sentFundAccountId !== null &&
-            payout.sentFundAccountId !==
-              payout.organization.payoutAccount?.razorpayFundAccountId;
+          const earlierAccount = orgWentToEarlierAccount(
+            payout.sentFundAccountId,
+            payout.organization.payoutAccount,
+          );
           const suspended =
             payout.orgPayoutAccountId && !earlierAccount
               ? await tx.organizationPayoutAccount.updateMany({

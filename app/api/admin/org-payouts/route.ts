@@ -8,6 +8,7 @@
 import type { Prisma } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
 
+import { orgWentToEarlierAccount } from "@/lib/dashboard/payout-failure-words";
 import prisma from "@/lib/prisma";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseRequestBody } from "@/lib/api/parse";
@@ -148,11 +149,10 @@ export async function GET(req: NextRequest) {
     );
     const payouts = rows.map(({ sentFundAccountId, ...r }) => ({
       ...withSettlementCurrency(r),
-      // The one account row is edited in place, so the fund account it was sent to tells an earlier one.
-      earlierAccount:
-        sentFundAccountId !== null &&
-        sentFundAccountId !==
-          r.organization.payoutAccount?.razorpayFundAccountId,
+      earlierAccount: orgWentToEarlierAccount(
+        sentFundAccountId,
+        r.organization.payoutAccount,
+      ),
       organization: { name: r.organization.name, slug: r.organization.slug },
       platformReview: review.get(r.id) ?? null,
       createdByUser: person(r.createdBy),

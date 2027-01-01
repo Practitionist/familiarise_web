@@ -3,7 +3,7 @@
  * that lands there counts as paid and is never sent twice; money the bank sends back goes once to the account they use
  * now, after that account's wait. The payee and staff read which account it was, and the bank's reference.
  */
-import { expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { readPayoutDetail } from "../../../lib/api/operators/payout-detail";
@@ -43,6 +43,12 @@ const { createPayout } = razorpayX;
 
 payoutDoublesForSuite();
 openPayoutControlsForSuite();
+beforeAll(() => {
+  process.env.ENABLE_LIVE_PAYOUTS = "true";
+});
+afterAll(() => {
+  delete process.env.ENABLE_LIVE_PAYOUTS;
+});
 
 /** ₹8,000 sent to the account ending 1111, then the expert makes one ending 2222 their account; it waits 48 hours. */
 async function sentThenSwitched() {

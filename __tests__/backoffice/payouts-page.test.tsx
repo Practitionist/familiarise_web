@@ -74,7 +74,6 @@ const payout = (over: object = {}) => ({
   approvedAt: null,
   processedAt: null,
   failureReason: null,
-  gatewayUtr: null,
   createdAt: "2026-12-01T04:30:00.000Z",
   mustPayByAt: null,
   ...place,
@@ -255,7 +254,6 @@ const detail = (over: object = {}) => ({
   processedAt: null,
   failedAt: null,
   failureReason: null,
-  gatewayUtr: null,
   gatewayPayoutId: null,
   account: {
     bankName: "HDFC Bank",
@@ -315,6 +313,7 @@ const FROZEN_ACCOUNT = {
   bankName: "HDFC Bank",
   last4: "4417",
   upiId: null,
+  isCurrent: true,
   changedAt: null,
   frozenAt: "2026-12-02T04:30:00.000Z",
 };

@@ -650,7 +650,7 @@ it("a transient failure promises no retry once the expert's default account is a
   await seedVerifiedAccount(moved.host.expertProfileId);
   await deliverFailure(moved.providerPayoutId, { code: "gateway_timeout" });
   expect(await bellMessageFor(moved.payout.id)).toEqual([
-    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer.",
+    "Your payout of ₹4,000 didn't go through because of a temporary problem with the bank transfer. The money is safe in your balance. We'll send it to your current account with the next weekly payout that account can take.",
   ]);
 
   const { host, first } = await transientlyFailed();
