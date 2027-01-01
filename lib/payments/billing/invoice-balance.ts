@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { readGoLive } from "@/lib/payments/go-live";
 import { INVOICED_FUNDING_SOURCES } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import type { PrismaLike } from "@/lib/prisma";
@@ -88,6 +89,75 @@ export async function invoiceOutstandingPaise(
   });
   const owed = await outstandingPaiseByInvoice(db, [invoice]);
   return owed.get(invoiceId) ?? 0;
+}
+
+/**
+ * Whether real money has settled an invoice of the organisation and stayed, which is what its experts' held pay waits
+ * for. One that its credit notes settled brought none; one that earlier credit paid rests on the money of that one.
+ * A receipt from before the go-live moment is practice money, so it does not count.
+ */
+export async function hasPaidAnInvoice(
+  db: Pick<PrismaLike, "organizationInvoiceReceipt">,
+  organizationId: string,
+): Promise<boolean> {
+  const goLive = readGoLive();
+  const receipts = await db.organizationInvoiceReceipt.findMany({
+    where: {
+      organizationId,
+      invoice: { status: "PAID" },
+      ...(goLive.state === "set" && { createdAt: { gte: goLive.at } }),
+    },
+    select: { amountPaise: true, returnedPaise: true },
+  });
+  return receipts.some((r) => r.amountPaise > r.returnedPaise);
+}
+
+export interface CreditedSettlement {
+  /** The money that came for the invoice and stayed. */
+  receivedPaise: number;
+  /** No money came and earlier credit did not cover it, so its credit notes settled it. */
+  byCreditNote: boolean;
+}
+
+/** How each PAID invoice with a credit note was settled, so no page says "Paid" of one that no money came for. */
+export async function readCreditedSettlements(
+  db: PrismaLike,
+  invoiceIds: string[],
+): Promise<Map<string, CreditedSettlement>> {
+  if (invoiceIds.length === 0) return new Map();
+  const paid = await db.organizationInvoice.findMany({
+    relationLoadStrategy: "join",
+    where: {
+      id: { in: invoiceIds },
+      status: "PAID",
+      creditNotes: { some: { status: "ISSUED" } },
+    },
+    select: {
+      id: true,
+      totalPaise: true,
+      receipts: { select: { amountPaise: true, returnedPaise: true } },
+      creditTaken: {
+        where: { releasedAt: null },
+        select: { amountPaise: true },
+      },
+    },
+  });
+  return new Map(
+    paid.map(({ id, totalPaise, receipts, creditTaken }) => {
+      const receivedPaise = receipts.reduce(
+        (sum, r) => sum + r.amountPaise - r.returnedPaise,
+        0,
+      );
+      const takenPaise = creditTaken.reduce((sum, u) => sum + u.amountPaise, 0);
+      return [
+        id,
+        {
+          receivedPaise,
+          byCreditNote: receivedPaise === 0 && takenPaise < totalPaise,
+        },
+      ];
+    }),
+  );
 }
 
 export interface UnusedCredit {

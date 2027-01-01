@@ -121,6 +121,7 @@ function stubEarnings(
   const payment = {
     refunds: refunds.map((row) => ({ amountPaise: 100, ...row })),
     disputes: [], // no live dispute in any case here
+    capturedAt: new Date("2027-01-12T10:00:00+05:30"),
     refundOwedKey,
   };
   mocks.expertEarnings.findFirst.mockImplementation(

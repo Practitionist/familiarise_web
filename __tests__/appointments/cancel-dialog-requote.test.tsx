@@ -17,6 +17,10 @@ import {
   CancelAppointmentSchema,
   type CancelRefundPreview,
 } from "../../schemas/appointments";
+import {
+  SeatLeaveBodySchema,
+  seatLeaveRequest,
+} from "../../schemas/seat-leave";
 
 const QUOTE = {
   refundPct: 100,
@@ -238,6 +242,8 @@ describe("leaving a seat binds the click to the seat quote", () => {
     refused: false,
     message: null,
     estimatedRefundPaise: 750_000,
+    memberRefundPaise: 335_400,
+    memberCancelledPaise: 0,
     remainingSessions: 7,
     currency: "INR",
     freeBooking: false,
@@ -268,14 +274,29 @@ describe("leaving a seat binds the click to the seat quote", () => {
         />
       </QueryClientProvider>,
     );
+    // The sponsor's part, and what the learner paid themselves past their limit.
     await screen.findByText(/₹7,500/);
+    screen.getByText(/₹3,354\.00 you paid .* goes back to your card/);
     fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
     expect(onConfirm).toHaveBeenCalledWith({
       estimatedRefundPaise: 750_000,
+      memberRefundPaise: 335_400,
+      memberCancelledPaise: 0,
       creditRestoresInFull: false,
       expectedPaid: true,
       freeBooking: false,
       supportDecides: false,
+    });
+    const { body } = seatLeaveRequest({
+      kind: "class",
+      eventId: "class-1",
+      userId: "learner-1",
+      quote: onConfirm.mock.lastCall?.[0],
+    });
+    expect(SeatLeaveBodySchema.parse(body)).toMatchObject({
+      expectedRefundPaise: 750_000,
+      expectedMemberRefundPaise: 335_400,
+      expectedMemberCancelledPaise: 0,
     });
   });
 });

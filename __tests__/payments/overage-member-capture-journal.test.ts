@@ -164,7 +164,10 @@ function makeWorld() {
       }),
     },
     digitalProductPurchase: { findUnique: vi.fn(async () => null) },
-    organizationInvoice: { findUnique: vi.fn(async () => null) },
+    organizationInvoice: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     creditNote: { findUnique: vi.fn(async () => null) },
     orgAuditLog: {
       create: vi.fn(async function () {

@@ -17,6 +17,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import { OrgBillingReceiptEmail } from "@/emails/orgs/OrgBillingReceiptEmail";
+import { OrgDunningEmail } from "@/emails/payments/OrgDunningEmail";
 import { OrgInvoiceOverdueEmail } from "@/emails/orgs/OrgInvoiceOverdueEmail";
 import { OrgWalletLowEmail } from "@/emails/orgs/OrgWalletLowEmail";
 import { OrgPayoutFailedEmail } from "@/emails/orgs/OrgPayoutFailedEmail";
@@ -156,6 +157,65 @@ it("org invoice emails: what earlier credit paid, and what is left to pay", asyn
   ).toContain(
     "Nothing is left to pay for invoice ACME-2026-0007 on Acme. Credit it had given to another invoice came back to it when that invoice was cancelled.",
   );
+});
+
+it("an invoice settled by credit note says how much money came, and never that it was paid", async () => {
+  const words = await billingWords({
+    kind: "INVOICE_PAID",
+    byCreditNote: { total: "₹11,800.00", received: "₹0.00" },
+  });
+  expect(words).toContain(
+    "Invoice ACME-2026-0007 settled by credit note for Acme",
+  );
+  expect(words).toContain(
+    "Invoice ACME-2026-0007 of ₹11,800.00 for Acme is settled by credit note, so nothing is left to pay. Money received for it: ₹0.00.",
+  );
+  expect(words).toContain("View invoice");
+  expect(words).not.toMatch(/paid|payment|receipt/i);
+});
+
+it("a refused member: the sponsor reads who, what is used up and what to do", async () => {
+  const { text } = await renderEmail(
+    <OrgDunningEmail
+      kind="PROGRAM_EXHAUSTED"
+      recipientName="Meera"
+      orgName="Acme"
+      programName="Coaching"
+      assigneeName="Priya Nair"
+      used="4 of 4 sessions"
+      periodEnd="1 February 2027"
+      actionUrl="https://app.test/p"
+    />,
+  );
+  const words = text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  expect(words).toContain("A member’s booking was refused: Coaching");
+  expect(words).toContain(
+    "Priya Nair could not book under Coaching at Acme. They have used 4 of 4 sessions, and too little is left for this booking.",
+  );
+  expect(words).toContain("raise the programme’s limit");
+  expect(words).toContain("once until 1 February 2027");
+});
+
+it("a mentorship past the limit: the sponsor reads whose, and to raise the limit", async () => {
+  const { text } = await renderEmail(
+    <OrgDunningEmail
+      kind="PROGRAM_EXHAUSTED"
+      mentorship
+      orgName="Acme"
+      programName="Coaching"
+      assigneeName="Priya Nair"
+      used="4 of 4 sessions"
+      periodEnd="1 February 2027"
+      actionUrl="https://app.test/p"
+    />,
+  );
+  const words = text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  expect(words).toContain("A mentorship needs more than your limit: Coaching");
+  expect(words).toContain(
+    "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching at Acme. They have used 4 of 4 sessions, so the next session could not be set.",
+  );
+  expect(words).toContain("Raise the programme’s limit to continue.");
+  expect(words).not.toContain("could not book");
 });
 
 it("org money refunded twice, and credit sent back: why, how much, and no word of a pause", async () => {

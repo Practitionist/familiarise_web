@@ -285,6 +285,12 @@ async function reportLeftUnconfirmed(
 /** Ids carried in a drift report's extras; the count carries the rest. */
 const DRIFT_SAMPLE_SIZE = 20;
 
+const SCANNED_EXPERT = {
+  expertProfile: {
+    select: { id: true, user: { select: { id: true, name: true } } },
+  },
+} as const;
+
 /**
  * One page of the double-booking scan: future occurrences that still hold
  * their time, by the occupancy rule every availability reader uses, on a
@@ -294,7 +300,7 @@ function readDoubleBookingPage(
   now: Date,
   windowEnd: Date,
   take: number,
-  cursor: string | undefined,
+  after: { id: string; startsAt: Date } | undefined,
 ) {
   return prisma.appointmentOccurrence.findMany({
     where: {
@@ -302,6 +308,13 @@ function readDoubleBookingPage(
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: now },
       startsAt: { lt: windowEnd },
+      // A `cursor` would make Prisma drop the join below.
+      ...(after && {
+        OR: [
+          { startsAt: { gt: after.startsAt } },
+          { startsAt: after.startsAt, id: { gt: after.id } },
+        ],
+      }),
       appointment: {
         AND: [
           { OR: buildOccupiedAppointmentFilter() },
@@ -321,80 +334,33 @@ function readDoubleBookingPage(
         ],
       },
     },
-    // FIX #625: Include all 5 appointment types (not just consultation/subscription)
-    // so webinar and class overlaps are also detected. Note: trial sessions
-    // typically lack SUCCEEDED payments, so they won't match this query's
-    // payment filter — their inclusion here is for expert resolution only.
-    include: {
+    // One statement per page, holding only what the overlap check and its report read.
+    relationLoadStrategy: "join",
+    select: {
+      id: true,
+      appointmentId: true,
+      startsAt: true,
+      endsAt: true,
       appointment: {
-        include: {
+        select: {
           consultation: {
-            include: {
-              consultationPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { consultationPlan: { select: SCANNED_EXPERT } },
           },
           mentorship: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { mentorshipPlan: { select: SCANNED_EXPERT } },
           },
           webinar: {
-            include: {
-              webinarPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { status: true, webinarPlan: { select: SCANNED_EXPERT } },
           },
           class: {
-            include: {
-              classPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { status: true, classPlan: { select: SCANNED_EXPERT } },
           },
-          trial: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: { select: { id: true, name: true, email: true } },
-                },
-              },
-            },
-          },
+          trial: { select: SCANNED_EXPERT },
         },
       },
     },
     orderBy: [{ startsAt: "asc" }, { id: "asc" }],
     take,
-    ...pageArgs(cursor),
   });
 }
 
@@ -421,20 +387,19 @@ async function detectDoubleBookings(now: Date): Promise<{
     const windowEnd = new Date(
       now.getTime() + RECONCILE_WINDOW_DAYS * 24 * 60 * 60 * 1000,
     );
-    // Paged; the id tiebreak keeps the cursor stable across rows that share a
-    // startsAt.
+    // Paged; the id orders rows that share a startsAt.
     const DOUBLE_BOOKING_PAGE = 500;
     const DOUBLE_BOOKING_MAX_PAGES = 40;
     const confirmedSlots: Awaited<ReturnType<typeof readDoubleBookingPage>> =
       [];
     let page = 0;
-    let slotCursor: string | undefined;
+    let lastRow: { id: string; startsAt: Date } | undefined;
     for (;;) {
       const rows = await readDoubleBookingPage(
         now,
         windowEnd,
         DOUBLE_BOOKING_PAGE,
-        slotCursor,
+        lastRow,
       );
       confirmedSlots.push(...rows);
       page += 1;
@@ -454,7 +419,7 @@ async function detectDoubleBookings(now: Date): Promise<{
         });
         break;
       }
-      slotCursor = nextCursor(rows);
+      lastRow = rows[rows.length - 1];
     }
 
     console.log(`Checking ${confirmedSlots.length} confirmed future slots`);
@@ -617,19 +582,6 @@ async function detectDoubleBookings(now: Date): Promise<{
     errors.push(msg);
     return { detected: 0, bookings: [], errors };
   }
-}
-
-// Declared return types keep each page's row type from depending on the
-// cursor the previous page produced.
-function nextCursor(rows: ReadonlyArray<{ id: string }>): string | undefined {
-  return rows.length > 0 ? rows[rows.length - 1].id : undefined;
-}
-
-function pageArgs(cursor: string | undefined): {
-  skip?: number;
-  cursor?: { id: string };
-} {
-  return cursor ? { skip: 1, cursor: { id: cursor } } : {};
 }
 
 // One lock at the core, so every entry point shares it. Fail-open: each pass

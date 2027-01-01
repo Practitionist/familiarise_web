@@ -87,6 +87,10 @@ export const AUTH_ERROR_COPY = {
     "This account has no password",
     "You signed up with Google or LinkedIn, or through your organisation's SSO. Use that button instead.",
   ),
+  SIGN_IN_ENDED: entry(
+    "Please sign in again",
+    "All sessions of this account were ended while you were signing in.",
+  ),
   USER_NOT_FOUND: entry(
     "We couldn't find that account",
     "It may have been deleted. Sign up again to start over.",

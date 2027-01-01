@@ -75,6 +75,8 @@ const payment = {
   paymentIntent: "order_seat",
   currency: "INR" as const,
   createdAt: JOINED,
+  organizationId: null,
+  goodwillCoveredPaise: 0,
   refunds: [],
   disputes: [],
   appointment: { cancellationPolicy: null },

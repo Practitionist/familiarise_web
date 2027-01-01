@@ -301,6 +301,7 @@ async function dispatchCapturedPayment(params: {
         capturedPaise,
         gatewayPaymentId,
         method,
+        captureTime,
       );
       return "applied";
     case "digital_product_purchase":
@@ -310,6 +311,7 @@ async function dispatchCapturedPayment(params: {
         notes,
         capturedPaise,
         method,
+        captureTime,
       );
       return "applied";
     default: {

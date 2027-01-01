@@ -23,6 +23,7 @@ import {
   PERSON_SIZES_NOTE,
   type MissedSessionRow,
 } from "@/lib/payments/operations/seat-share-row";
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import {
   holdForPersonsAnswer,
   releasePaymentHolds,
@@ -223,11 +224,12 @@ export async function settleCancelledClassMissTx(
     cancelledAt: cancelled.at?.toISOString() ?? null,
     cancelledBy: await cancelledBy(tx, cancelled.actorUserId, hosts[0]),
   };
-  const payments = await tx.payment.findMany({
+  const orders = await tx.payment.findMany({
     where: { id: { in: owed.map((s) => s.paymentId) } },
     relationLoadStrategy: "join",
-    select: { id: true, ...PAYMENT_MONEY_SELECT },
+    select: PAYMENT_MONEY_SELECT,
   });
+  const payments = await atSessionPrice(tx, orders);
   const rows = owed.flatMap(({ paymentId, amountPaise }) => {
     const payment = payments.find((p) => p.id === paymentId);
     if (!payment) return [];

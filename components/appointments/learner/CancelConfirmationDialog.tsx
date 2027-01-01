@@ -20,6 +20,8 @@ import {
   awaitingResultLine,
   payerSentence,
   FREE_BOOKING_REFUND_LINE,
+  goesBackPaise,
+  refundDetailLines,
   refundRailLine,
   supportDecidedSeatsLine,
 } from "@/lib/appointments/payment-display";
@@ -155,10 +157,8 @@ export function CancelConfirmationDialog({
   const [firstQuotedPaise, setFirstQuotedPaise] = useState<number | null>(null);
   const seatQuote = shownSeatQuote(seatPreview);
   const cancelQuotedPaise =
-    preview && preview.paid !== false ? preview.estimatedRefundPaise : null;
-  const quotedPaise = isLeave
-    ? (seatQuote?.estimatedRefundPaise ?? null)
-    : cancelQuotedPaise;
+    preview?.paid === false ? null : goesBackOf(preview);
+  const quotedPaise = isLeave ? goesBackOf(seatQuote) : cancelQuotedPaise;
   useEffect(() => {
     if (!isOpen) setFirstQuotedPaise(null);
     else if (quotedPaise !== null)
@@ -211,7 +211,7 @@ export function CancelConfirmationDialog({
               The refund changed while this was open.{" "}
               {refundNowSentence(
                 {
-                  refundPaise: seatPreview.estimatedRefundPaise,
+                  refundPaise: goesBackPaise(seatPreview),
                   creditRestoresInFull: seatPreview.creditRestoresInFull,
                 },
                 seatPreview.currency,
@@ -377,7 +377,8 @@ export function CancelConfirmationDialog({
               preview.currency,
             )}
           </strong>{" "}
-          in total.{supportLine ? ` ${supportLine}` : ""}
+          in total.{refundDetailLines(preview, "learners")}
+          {supportLine ? ` ${supportLine}` : ""}
         </p>
       );
     }
@@ -397,8 +398,15 @@ export function CancelConfirmationDialog({
           </p>
         );
       }
+      // What the learner pays by themselves is named whole: back to their card, or no longer asked.
+      const memberLine = preview.paidByMember && refundDetailLines(preview);
+      if (memberLine) {
+        return (
+          <p className="text-muted-foreground text-sm">{memberLine.trim()}</p>
+        );
+      }
       return expertRefundLine({
-        paise: preview.estimatedRefundPaise,
+        paise: goesBackPaise(preview),
         currency: preview.currency,
       });
     }
@@ -455,6 +463,7 @@ export function CancelConfirmationDialog({
     if (!preview || preview.paid === false) return undefined;
     return {
       estimatedRefundPaise: preview.estimatedRefundPaise,
+      paidByMember: preview.paidByMember,
       memberRefundPaise: preview.memberRefundPaise,
       memberCancelledPaise: preview.memberCancelledPaise,
       creditRestoresInFull: preview.creditRestoresInFull,
@@ -505,7 +514,7 @@ export function CancelConfirmationDialog({
                       The refund changed while this was open.{" "}
                       {refundNowSentence(
                         {
-                          refundPaise: preview.estimatedRefundPaise,
+                          refundPaise: goesBackPaise(preview),
                           creditRestoresInFull: !!preview.creditRestoresInFull,
                         },
                         preview.currency,
@@ -574,6 +583,10 @@ export function CancelConfirmationDialog({
   );
 }
 
+const goesBackOf = (
+  quote: Parameters<typeof goesBackPaise>[0] | undefined,
+): number | null => (quote ? goesBackPaise(quote) : null);
+
 /** What leaving a paid seat returns now: credits whole, or an amount for the sessions left. */
 export function SeatRefundLine({
   preview,
@@ -593,14 +606,22 @@ export function SeatRefundLine({
     );
   }
   const sessions = preview.remainingSessions;
+  const unpaid = !!preview.paidByMember && !!preview.memberCancelledPaise;
   return (
     <>
       <p className="text-muted-foreground text-sm">
-        Leaving now refunds{" "}
-        <strong className="text-foreground">
-          {formatCurrencyAmount(preview.estimatedRefundPaise, preview.currency)}
-        </strong>
-        {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+        {unpaid ? (
+          refundDetailLines(preview, "you").trim()
+        ) : (
+          <>
+            Leaving now refunds{" "}
+            <strong className="text-foreground">
+              {formatCurrencyAmount(goesBackPaise(preview), preview.currency)}
+            </strong>
+            {sessions ? ` for the ${sessions} remaining sessions.` : "."}
+            {preview.paidByMember ? "" : refundDetailLines(preview, "you")}
+          </>
+        )}
       </p>
       {/* A class seat's quote is the ladder it was sold under; a webinar has none. */}
       {preview.leaveRule && (

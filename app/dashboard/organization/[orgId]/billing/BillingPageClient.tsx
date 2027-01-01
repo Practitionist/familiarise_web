@@ -106,6 +106,7 @@ function Held({
         walletFrozen={summary.walletFrozen}
         dunningSuspended={summary.dunningSuspended}
         walletHeldPaise={summary.walletHeldPaise}
+        walletPracticePaise={summary.walletPracticePaise}
         disputePause={summary.disputePause}
         fundingSource={summary.fundingSource}
         help={ask}
