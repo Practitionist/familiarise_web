@@ -88,6 +88,7 @@ it.each([
     expect(await (await ask({ appointmentType, ...over })).json()).toEqual({
       paymentId: "pay_org_seat",
       heldCreditsPaise: 0,
+      currency: "INR",
     });
     expect(mockOwnSeat).toHaveBeenCalledWith("buyer", event);
   },

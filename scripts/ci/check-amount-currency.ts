@@ -5,7 +5,7 @@
  * `unknown` or a bare type parameter is not seen, so a helper that sends one stamps it itself. Docs:
  * `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
  */
-import path from "path";
+import path from "node:path";
 import ts from "typescript";
 
 const ROOT = path.join(__dirname, "..", "..");
