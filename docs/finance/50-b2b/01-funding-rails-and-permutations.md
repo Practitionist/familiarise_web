@@ -76,7 +76,7 @@ A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` inst
 | All of it                                             | ₹1,180.00                                                  |
 
 - If the member never pays, their part goes back to the organisation, which [can owe it](06-unpaid-member-charges.md) until its next top-up, or finds it on its next invoice, even past its credit limit.
-- A wallet also pays the fee and GST of a session it is charged for past the limit. The credit limit does not count them.
+- A wallet also pays the fee and GST of a session it is charged for past the limit. The credit limit does not count them for the booking being made, but once charged they use up the limit for the next one.
 - A mentorship needs its whole price: its sessions are charged as they are placed.
 - A frozen wallet sells nothing, even at ₹0.00.
 
