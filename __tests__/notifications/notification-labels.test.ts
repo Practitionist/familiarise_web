@@ -21,7 +21,6 @@ import {
   cancellationReasonLabel,
   collaboratorRoleLabel,
   disputeReasonLabel,
-  disputeStatusLabel,
   failureReasonLabel,
   supportTicketStatusLabel,
 } from "@/lib/novu/humanize";
@@ -67,21 +66,6 @@ describe("disputeReasonLabel", () => {
   });
 });
 
-describe("disputeStatusLabel", () => {
-  it("translates gateway jargon instead of downcasing it", () => {
-    expect(disputeStatusLabel("NEEDS_RESPONSE")).toBe("needs a response");
-    expect(disputeStatusLabel("WARNING_CLOSED")).toBe(
-      "closed after an early warning",
-    );
-    expect(disputeStatusLabel("WON")).toBe("won");
-    expect(disputeStatusLabel("LOST")).toBe("lost");
-  });
-
-  it("is absent when there is nothing to say", () => {
-    expect(disputeStatusLabel(undefined)).toBeUndefined();
-  });
-});
-
 describe("collaboratorRoleLabel", () => {
   it("keeps real hyphens the template cannot produce", () => {
     expect(collaboratorRoleLabel("CO_HOST")).toBe("Co-host");
@@ -107,7 +91,6 @@ describe("label lookups", () => {
     for (const hostile of ["toString", "constructor", "valueOf"]) {
       expect(typeof failureReasonLabel(hostile)).toBe("string");
       expect(typeof disputeReasonLabel(hostile)).toBe("string");
-      expect(typeof disputeStatusLabel(hostile)).toBe("string");
       expect(typeof collaboratorRoleLabel(hostile)).toBe("string");
       expect(typeof supportTicketStatusLabel(hostile)).toBe("string");
       expect(typeof appointmentTypeLabel(hostile)).toBe("string");
@@ -115,7 +98,6 @@ describe("label lookups", () => {
     }
     // Spot-check the fallbacks stay readable, not functions.
     expect(failureReasonLabel("toString")).toBe("tostring");
-    expect(disputeStatusLabel("constructor")).toBe("constructor");
     expect(collaboratorRoleLabel("valueOf")).toBe("Valueof");
     expect(supportTicketStatusLabel("toString")).toBe("tostring");
   });

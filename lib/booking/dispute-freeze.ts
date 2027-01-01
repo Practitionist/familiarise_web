@@ -23,6 +23,7 @@ import {
   type StagedBackupInterestNotices,
 } from "@/lib/booking/backup-interest";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
 import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
@@ -480,20 +481,49 @@ export async function applyDisputeVerdictToBooking(
 ): Promise<void> {
   const payment = await readDisputedPayment(tx, args.paymentId);
   if (!payment) return;
+  if (args.settledAs === "lost") {
+    const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
+    const returnedPaise =
+      dispute && !disputeAwaitsFigure(dispute)
+        ? disputeReturnedPaise(dispute)
+        : 0;
+    const seat = seatOf(payment) ?? (await seatPaidByMember(tx, payment));
+    if (seat) {
+      await settleLostSeat(tx, seat, { ...args, returnedPaise });
+      return;
+    }
+    await netOwedOfLoss(tx, payment, { ...args, returnedPaise });
+  }
   const plan = payment.appointment?.mentorship;
   if (payment.appointment && plan) {
     await applyVerdictToPlan(tx, payment.appointment, plan, args);
-    return;
   }
-  if (args.settledAs !== "lost") return;
-  const seat = seatOf(payment) ?? (await seatPaidByMember(tx, payment));
-  if (!seat) return;
-  const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
-  const returnedPaise =
-    dispute && !disputeAwaitsFigure(dispute)
-      ? disputeReturnedPaise(dispute)
-      : 0;
-  await settleLostSeat(tx, seat, { ...args, returnedPaise });
+}
+
+/** What a booking other than a seat still owes back comes off by what the bank returned, once. */
+async function netOwedOfLoss(
+  tx: Tx,
+  payment: DisputedPayment,
+  args: LossArgs,
+): Promise<void> {
+  // A member's own payment beside a booking was netted with the pay it stood behind (`takePayOfMemberLoss`).
+  if (payment.parentPaymentId || args.returnedPaise <= 0) return;
+  const left = await netOwedOfDisputeReturn(tx, payment.id, args.returnedPaise);
+  await netHeldTopUpsOfDisputeReturnTx(tx, payment.id, {
+    disputeRowId: args.disputeRowId,
+    returnedPaise: left,
+  });
+  const { refundOwedKey } = await tx.payment.findUniqueOrThrow({
+    where: { id: payment.id },
+    select: { refundOwedKey: true },
+  });
+  // With nothing left to refund, no refund dates the pay a cancelled plan keeps.
+  if (
+    !refundOwedKey &&
+    payment.appointment?.mentorship?.status === "CANCELLED"
+  ) {
+    await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
+  }
 }
 
 /** A class or webinar seat and the payment that carries it. */
@@ -516,7 +546,7 @@ async function seatPaidByMember(
   return paidWhole.has(seat.payment.id) ? seat : null;
 }
 
-type LostSeatArgs = VerdictArgs & {
+type LossArgs = VerdictArgs & {
   /** What the bank gave the learner back; 0 while it is unknown. */
   returnedPaise: number;
 };
@@ -524,7 +554,7 @@ type LostSeatArgs = VerdictArgs & {
 async function settleLostSeat(
   tx: Tx,
   seat: DisputedSeat,
-  args: LostSeatArgs,
+  args: LossArgs,
 ): Promise<void> {
   const { payment } = seat;
   // The bank's return is the disputed payment's: on a seat its member paid beside it, their own payment's balance nets it.
@@ -652,7 +682,7 @@ export const disputeLostRefundKey = (disputeRowId: string, paymentId: string) =>
 async function endDisputedSeat(
   tx: Tx,
   { payment, booking }: DisputedSeat,
-  args: LostSeatArgs,
+  args: LossArgs,
   returnAbsorbedPaise: number,
 ): Promise<boolean> {
   const appointmentId = booking.id;
@@ -708,7 +738,7 @@ async function endDisputedSeat(
 async function tellSeatEnded(
   tx: Tx,
   { payment, booking }: DisputedSeat,
-  args: LostSeatArgs,
+  args: LossArgs,
 ): Promise<void> {
   const title = planTitleOrSessionLabel(
     booking.class?.classPlan.title ?? booking.webinar?.webinarPlan.title,

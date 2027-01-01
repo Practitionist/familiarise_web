@@ -129,6 +129,7 @@ import {
   GST_CUTOFF_SELECT,
   isPastConsumerGstCutoff,
 } from "@/lib/payments/billing/supply-date";
+import { disputeOutcomeWords } from "@/lib/payments/dispute-outcome-words";
 import { paymentsBehindPay } from "@/lib/payments/payouts/pay-behind";
 import { takePayOfMemberLoss } from "@/lib/payments/operations/member-loss-shares";
 import { cancelOpenPayoutsForPayments } from "@/lib/payments/payouts/cancel-open-payouts";
@@ -1869,6 +1870,7 @@ export async function handleDisputeCreated(
             created.status,
             created.status,
             disputeId,
+            recordedDeductionPaise(created.status, amount, deducted),
             dueAt,
           );
           stagedNotification = outcomeNotice.notification;
@@ -1903,7 +1905,6 @@ export async function handleDisputeCreated(
             amount,
             currency: SETTLEMENT_CURRENCY,
             reason,
-            status: createdStatus ?? "NEEDS_RESPONSE",
             dashboardUrl,
           },
           { tx, entityRef: `dispute:${disputeId}` },
@@ -2903,6 +2904,8 @@ async function stageDisputeUpdatedNotification(
   priorStatus: DisputeStatus,
   mappedStatus: DisputeStatus,
   disputeId: string,
+  /** What the bank took, null while it is not known. */
+  takenPaise: number | null,
   respondBy?: number | null,
 ): Promise<{
   notification: StagedTrigger | null;
@@ -2925,7 +2928,6 @@ async function stageDisputeUpdatedNotification(
         amount: dispute.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || "",
-        status: mappedStatus,
         dashboardUrl,
       },
       {
@@ -2956,6 +2958,7 @@ async function stageDisputeUpdatedNotification(
       where: { id: dispute.paymentId },
     });
     if (!disputePayment) return { notification: null, emails: [] };
+    const outcome = disputeOutcomeWords(mappedStatus, takenPaise);
     const notifications = await notifyDisputeResolved(
       [disputePayment.userId],
       {
@@ -2963,7 +2966,7 @@ async function stageDisputeUpdatedNotification(
         amount: dispute.amountPaise,
         currency: SETTLEMENT_CURRENCY,
         reason: dispute.reason || undefined,
-        status: mappedStatus,
+        outcome,
         dashboardUrl,
       },
       { tx, entityRef: `dispute:${disputeId}` },
@@ -2977,7 +2980,7 @@ async function stageDisputeUpdatedNotification(
           amountPaise: dispute.amountPaise,
           currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
-          outcome: mappedStatus,
+          outcome,
           dashboardUrl,
         })
       : [];
@@ -3149,6 +3152,7 @@ export async function handleDisputeUpdated(
           priorStatus,
           mappedStatus,
           disputeId,
+          updateData.deductedAmountPaise,
           respondBy,
         );
 

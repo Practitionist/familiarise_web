@@ -17,6 +17,7 @@ import {
   stateOf,
 } from "./harness-member-paid";
 import { disputed } from "./harness-member-dispute";
+import { notifyDisputeResolved } from "../../../lib/novu";
 import { goodwillOwedKey } from "../../../lib/payments/operations/owed-refund-failure";
 import prisma from "../../../lib/prisma";
 import { persistSeatRevocationInTx } from "../../../lib/stream/access-revocation";
@@ -343,6 +344,21 @@ describe("the bank takes back a whole seat its member paid", () => {
       expect(await refundRows(c)).toEqual([]);
     },
   );
+
+  it("the member reads their bank's decision from their own side, in the app", async () => {
+    const c = await KINDS.webinar(true);
+    const dispute = await disputed(c.sideId, CHARGE);
+    await dispute.lose();
+    expect(notifyDisputeResolved).toHaveBeenCalledWith(
+      [c.userId],
+      expect.objectContaining({
+        disputeId: dispute.id,
+        outcome:
+          "Your bank decided in your favour and gave you back ₹1,319.24.",
+      }),
+      expect.anything(),
+    );
+  });
 
   it("won changes nothing, and a win told after the loss gives no seat back", async () => {
     const won = await KINDS.webinar(true);

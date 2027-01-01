@@ -175,9 +175,7 @@ export function undeliveredDuePaise(
 export const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
   consumerInvoice: GST_CUTOFF_SELECT.consumerInvoice,
-  appointment: {
-    select: { mentorshipId: true, classId: true, webinarId: true },
-  },
+  appointment: { select: { mentorshipId: true } },
   refunds: {
     select: {
       id: true,

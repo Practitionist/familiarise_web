@@ -174,16 +174,16 @@ A member can pay for a session past their sponsor's limit, or for a whole bookin
 
 - Pay is held by whole rows, as for a charge not paid yet, so the sponsor's sessions wait too. Nothing of the sponsor's money moves; the plan is not paused.
 - What went back once counts once. If we refund the session later, or refunded it before, its pay is not taken twice (`memberLossOf`).
-- **A whole class or webinar seat they paid ends**, as below, and sessions not held leave the sponsor's limit. Half of a ₹5,276.96 class taken with 1 of 4 held: the bank gave ₹2,638.48, we send ₹1,319.24, and the expert keeps one session's pay. A single session, a mentorship and a seat the sponsor paid in part stay.
+- **A whole class or webinar seat they paid ends**, and sessions not held leave the sponsor's limit. Half of a ₹5,276.96 class taken with 1 of 4 held: the bank gave ₹2,638.48, we send ₹1,319.24, and the expert keeps one session's pay. A single session, a mentorship and a seat the sponsor paid in part stay.
 - A refund we owe them waits for the bank's figure, then sends what is left.
 
 ### The booking follows the money
 
-In the same transaction (`applyDisputeVerdictToBooking`):
+In the same transaction (`applyDisputeVerdictToBooking`). What we still owe back on any booking comes off by the bank's return (an incident's does not): ₹590.00 owed and ₹590.00 taken is ₹590.00 back.
 
 - **Won.** A paused plan resumes with its end moved out by the pause; a plan never paused is not extended.
 - **Lost on a plan.** Placed sessions, an open proposal and free extra sessions ahead go back, the plan ends now and the plan-end pass refunds only what is undelivered and still held.
-- **Lost on a class or webinar seat.** A refund already owed on the payment comes off by the bank's return first (an incident's is left alone), then the seat ends, any part lost being enough, the learner and the waitlist hear, and what is owed for undelivered sessions is stamped. Recordings of held sessions stay. Its size: [released seats](04-released-seats-and-owed-refunds.md#3-a-released-seats-share).
+- **Lost on a class or webinar seat.** The seat ends, whatever part is lost, the learner and the waitlist hear, and what is owed for undelivered sessions is stamped. Recordings of held sessions stay. Its size: [released seats](04-released-seats-and-owed-refunds.md#3-a-released-seats-share).
 
 ### Worked example
 

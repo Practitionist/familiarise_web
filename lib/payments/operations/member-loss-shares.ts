@@ -70,10 +70,8 @@ export async function takePayOfMemberLoss(
     taxPaise: byValue.taxBesideMembers(booking.taxAmountPaise ?? 0),
   };
   const before = await memberLossOf(tx, booking, sale, dispute.id);
-  // What a seat they paid whole still owes them comes off by the bank's return, as on a seat its learner bought.
-  if (by && (booking.appointment?.classId || booking.appointment?.webinarId)) {
-    await netShareOwedBack(tx, dispute);
-  }
+  // What we still owe them comes off by the bank's return, as on a booking its learner paid.
+  await netShareOwedBack(tx, dispute);
   const after = await memberLossOf(tx, booking, sale);
   if (!after) return null;
   const key = `dispute:${dispute.id}`;
