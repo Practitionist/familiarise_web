@@ -81,18 +81,35 @@ function bookedStartsOf(conflicts: readonly ConflictDetail[]): string[] {
 
 /**
  * A failed out-of-transaction validation, as a typed 400 with plain copy. One
- * reported as a booked time also names the booked picks, so the grid drops them.
+ * reported as a booked time also names the booked picks, so the grid drops them,
+ * and the expert's own booking behind the first one.
  */
 export function validationRefusal(
   findings: readonly string[],
   conflicts: readonly ConflictDetail[] = [],
+  expertProfileId?: string,
 ): AllocationValidationError {
   const message = refusalCopyFor(findings);
   const booked =
     reportedTag(findings) === "CONFLICT" ? bookedStartsOf(conflicts) : [];
-  return booked.length > 0
-    ? new PickedTimesBookedError(message, booked, { findings })
-    : new AllocationValidationError(message, "VALIDATION_ERROR", { findings });
+  if (booked.length === 0) {
+    return new AllocationValidationError(message, "VALIDATION_ERROR", {
+      findings,
+    });
+  }
+  const own = conflicts.find((conflict) => conflict.onExpertCalendar);
+  return new PickedTimesBookedError(
+    message,
+    booked,
+    { findings },
+    own && expertProfileId
+      ? {
+          appointmentId: own.appointmentId,
+          at: new Date(`${own.slot}Z`),
+          expertProfileId,
+        }
+      : undefined,
+  );
 }
 
 /** The search's shortage for an event with a co-host: the same counts, saying whose time was searched. */

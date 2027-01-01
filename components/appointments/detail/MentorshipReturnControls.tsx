@@ -66,12 +66,14 @@ export function useMentorshipReturnActions({
       postPlanSession(
         planSessionRequest(appointmentId, occurrenceId, "return", {}),
       ),
-    onSuccess: (data) => {
+    onSuccess: ({ planEndsAt, renewal }) => {
+      const told = "Your expert has been told, so a new time can be booked.";
+      const after = renewal ? RENEWAL_AFTER_RETURN[renewal.kind] : "";
       toast({
         title: "Session returned to your plan",
-        description: data.planEndsAt
-          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(data.planEndsAt)), viewer, "EEE d MMM")}.${data.renewal ? RENEWAL_AFTER_RETURN[data.renewal.kind] : ""} Your expert has been told, so a new time can be booked.`
-          : "Your expert has been told, so a new time can be booked.",
+        description: planEndsAt
+          ? `Your plan now runs until ${formatForViewer(lastInstantBefore(new Date(planEndsAt)), viewer, "EEE d MMM")}.${after} ${told}`
+          : told,
       });
       onChanged();
     },

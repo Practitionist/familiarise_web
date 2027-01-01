@@ -53,17 +53,17 @@ WHERE o."expertProfileId" = '<expert-profile-id>'
 
 The answer carries a code.
 
-| Code                                          | Meaning                                                              | Fix                                          |
-| --------------------------------------------- | -------------------------------------------------------------------- | -------------------------------------------- |
-| `TOO_SOON`, `REQUEST_TOO_SOON`                | Inside the lead for that purpose, 15 minutes, 2 hours or 24 hours    | Pick a later time                            |
-| `SLOT_TOO_FAR`                                | A 1:1 more than 90 days ahead                                        | Pick an earlier time                         |
-| `OUTSIDE_AVAILABILITY`                        | Not inside published hours, or the hours changed                     | Check the expert's weekly or custom rows     |
-| `AVAILABILITY_CHANGED`                        | The hours changed while the write was running                        | Reload and pick again                        |
-| `WINDOW_DURATION_MISMATCH`                    | The window is not the plan's length                                  | Pick a window of the plan's length           |
-| `COHOST_OUTSIDE_HOURS`                        | Outside an accepted co-host's hours, which no override waives        | The co-host adds hours, or pick another time |
-| `SLOT_TAKEN`, `TIMES_TAKEN`                   | Someone else has it                                                  | Pick another time                            |
-| `LOCK_CONTENTION`, `ALLOCATION_RACE`          | Another writer is on the same time or booking right now              | Retry                                        |
-| `BOOKING_LOCK_UNAVAILABLE`, any 503 on a lock | Redis did not answer, so the door refused rather than write unlocked | Check Redis, then retry                      |
+| Code                                          | Meaning                                                                  | Fix                                          |
+| --------------------------------------------- | ------------------------------------------------------------------------ | -------------------------------------------- |
+| `TOO_SOON`, `REQUEST_TOO_SOON`                | Inside the lead for that purpose, 15 minutes, 2 hours or 24 hours        | Pick a later time                            |
+| `SLOT_TOO_FAR`                                | A 1:1 more than 90 days ahead                                            | Pick an earlier time                         |
+| `OUTSIDE_AVAILABILITY`                        | Not inside published hours, or the hours changed                         | Check the expert's weekly or custom rows     |
+| `AVAILABILITY_CHANGED`                        | The hours changed while the write was running                            | Reload and pick again                        |
+| `WINDOW_DURATION_MISMATCH`                    | The window is not the plan's length                                      | Pick a window of the plan's length           |
+| `COHOST_OUTSIDE_HOURS`                        | Outside an accepted co-host's hours, which no override waives            | The co-host adds hours, or pick another time |
+| `SLOT_TAKEN`, `TIMES_TAKEN`                   | Booked. An expert setting times reads which of their own bookings has it | Pick another time                            |
+| `LOCK_CONTENTION`, `ALLOCATION_RACE`          | Another writer is on the same time or booking right now                  | Retry                                        |
+| `BOOKING_LOCK_UNAVAILABLE`, any 503 on a lock | Redis did not answer, so the door refused rather than write unlocked     | Check Redis, then retry                      |
 
 A day or week limit that looks wrong near midnight is a time zone question: limits bucket in the event's `schedulingTimezone`, not the viewer's ([time zones](./19-dst-and-timezone-posture.md)). The calendar polls every 60 seconds, so a cell can lag a new booking by that long.
 

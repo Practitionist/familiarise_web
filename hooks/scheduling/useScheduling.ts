@@ -724,9 +724,10 @@ export function useEventSlotAllocation(
               taken.map((date) => date.getTime()),
             ),
           );
-          // Closed hours were not taken by anyone: the server's sentence says whose, in this grid's zone.
+          // These two carry the server's own sentence: whose closed hours, or which of the expert's bookings.
           toast(
-            result.errorCode === "COHOST_OUTSIDE_HOURS"
+            result.errorCode === "COHOST_OUTSIDE_HOURS" ||
+              result.errorCode === "SLOT_TAKEN"
               ? allocationFailedWithCode(errorMessage, result.errorCode)
               : timesJustTaken(taken, options.displayZone),
           );

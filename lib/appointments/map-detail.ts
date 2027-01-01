@@ -11,7 +11,7 @@ import type {
   TDetailAppointment,
 } from "@/lib/data/appointment-detail";
 import type { TAppointment } from "@/types/appointment";
-import { bookingEntitlement } from "./presentation-input";
+import { bookingEntitlement, planStandingOf } from "./presentation-input";
 import { placeableNow } from "@/lib/booking/entitlement";
 import { deriveBucket } from "./bucket";
 import {
@@ -251,6 +251,7 @@ export function mapAppointmentDetail(
         appointment.mentorship?.bookingSource ??
         null,
       seatStatus: ownSeat?.status ?? null,
+      plan: planStandingOf(appointment, now),
     },
     holdFacts,
     now,

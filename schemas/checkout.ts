@@ -113,6 +113,14 @@ const classSessionsShownSchema = z
     "List each class session number once, in ascending order",
   );
 
+/** The terms of a mentorship as its checkout page shows them, in the offering's own fields. */
+const planTermsShownSchema = z.object({
+  sessionsPerWeek: z.number().int().positive(),
+  sessionDurationInHours: z.number().positive(),
+  durationInMonths: z.number().int().positive(),
+  durationInWeeks: z.number().int().positive().nullable(),
+});
+
 // Main checkout schema (for API requests)
 export const checkoutSchema = z
   .object({
@@ -165,6 +173,8 @@ export const checkoutSchema = z
     acceptSeatClash: z.boolean().optional(),
     // How many of a mentorship's first weeks' sessions the buyer accepted may get no time.
     acceptedUnplacedSessions: z.number().int().min(1).optional(),
+    // Refused when the plan is not on these terms now; a client that sends none is sold the plan as it is.
+    planTermsShown: planTermsShownSchema.optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -431,6 +441,7 @@ export const createCheckoutData = (params: {
   classSessionsShown?: number[];
   acceptSeatClash?: boolean;
   acceptedUnplacedSessions?: number;
+  planTermsShown?: z.infer<typeof planTermsShownSchema>;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -453,5 +464,6 @@ export const createCheckoutData = (params: {
     classSessionsShown: params.classSessionsShown,
     acceptSeatClash: params.acceptSeatClash,
     acceptedUnplacedSessions: params.acceptedUnplacedSessions,
+    planTermsShown: params.planTermsShown,
   };
 };
