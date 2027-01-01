@@ -212,6 +212,13 @@ describe("lib/auth.ts config pin", () => {
     }
   });
 
+  it("checks what a request wrote after every other plugin, before the cookies leave", () => {
+    expect(options.plugins?.slice(-2).map(({ id }) => id)).toEqual([
+      "sign-in-gate",
+      "next-cookies",
+    ]);
+  });
+
   it("registers no social provider without credentials", () => {
     for (const config of Object.values(options.socialProviders ?? {})) {
       if (typeof config === "function") throw new Error("lazy provider config");

@@ -2,6 +2,7 @@ import { isAPIError } from "better-auth/api";
 import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { SESSION_TOKEN_COOKIES } from "@/lib/auth/session-cookie-names";
+import { throughSignInGate } from "@/lib/auth/sign-in-gate";
 import { mobileJson } from "@/lib/mobile/v1/door";
 import {
   MobileRefusal,
@@ -41,7 +42,7 @@ export async function callAuth(
 ): Promise<Response> {
   let refused: AuthCallRefused;
   try {
-    const response = await run();
+    const response = await throughSignInGate(run);
     if (response.ok) return response;
     const body = RefusalBody.safeParse(await response.json().catch(() => null));
     refused = new AuthCallRefused(

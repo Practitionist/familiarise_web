@@ -81,13 +81,11 @@ import { stripSessionToken } from "@/lib/auth/strip-session-token";
 import { notifySecurityEvents } from "@/lib/auth/security-event-hook";
 import { revokeSessionById } from "@/lib/auth/session-revoke";
 import {
-  answerEndedSignIn,
-  endSessionsAfterNewPassword,
   endSessionsWithinRequest,
   noteSignInStart,
-  refuseEndedSignIn,
-  refuseEndedSignInLink,
-} from "@/lib/auth/sign-in-start";
+  noteWritten,
+  signInGate,
+} from "@/lib/auth/sign-in-gate";
 import {
   endReasonForPath,
   recordSessionEnds,
@@ -250,7 +248,6 @@ export const auth = betterAuth({
       await assertOperatorMayRegisterPasskey(ctx);
     }),
     after: createAuthMiddleware(async (ctx) => {
-      await answerEndedSignIn(ctx);
       await refusePasskeyOfEndedSession(ctx);
       await notifySecurityEvents(ctx);
       return stripSessionToken(ctx);
@@ -316,7 +313,7 @@ export const auth = betterAuth({
     // the current session via `revokeOtherSessions: true` instead.)
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: async ({ user }, request) => {
-      await endSessionsAfterNewPassword(user.id);
+      await endSessionsWithinRequest(user.id);
       await signInThrottle.clear(user.email, networkPrefix(request?.headers));
       await onPasswordReset(user);
     },
@@ -466,7 +463,7 @@ export const auth = betterAuth({
         // device's new one.
         after: async (user, ctx) => {
           if (isTwoFactorEnrolment(user, ctx?.path)) {
-            await stampSessionEnds(await endSessionsWithinRequest(user.id));
+            await endSessionsWithinRequest(user.id);
             await sendSecurityEventEmail(user, { kind: "authenticator-added" });
           }
         },
@@ -491,7 +488,7 @@ export const auth = betterAuth({
         before: async (session, ctx) => {
           // A password change writes the password first and opens this session last.
           if (ctx?.path === "/change-password") {
-            await endSessionsAfterNewPassword(session.userId);
+            await endSessionsWithinRequest(session.userId);
           }
           const user = await prisma.user.findUnique({
             where: { id: session.userId },
@@ -546,12 +543,12 @@ export const auth = betterAuth({
           };
         },
         after: async (session, ctx) => {
+          await noteWritten.session(session);
           const live = await recordSessionStart(
             sessionSnapshot(session),
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
-          await refuseEndedSignIn(session);
           await recordSignIn(session.userId);
         },
       },
@@ -623,17 +620,21 @@ export const auth = betterAuth({
           return WITHOUT_ID_TOKEN;
         },
         after: async (account) => {
+          await noteWritten.link(account);
           if (await removeErasedAccountLink(account)) return;
-          await refuseEndedSignInLink(account);
           await notifyAccountLinked(account);
         },
       },
       update: {
         before: async (account) => {
+          if (account.password) await noteWritten.password(account.password);
           await assertSsoAccountUpdate(account);
           return WITHOUT_ID_TOKEN;
         },
       },
+    },
+    verification: {
+      create: { after: async (row) => noteWritten.token(row) },
     },
   },
 
@@ -821,6 +822,7 @@ export const auth = betterAuth({
         session: publicSession(session),
       };
     }),
+    signInGate, // After every plugin that writes
     browserCookies(), // Must be last
   ],
 });

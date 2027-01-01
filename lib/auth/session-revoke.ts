@@ -40,8 +40,8 @@ async function end(
 
 /**
  * Ends the sign-ins under way for a user, pending codes and two-factor steps included:
- * `signInStillValid` refuses what they write. Always before the delete, so a session
- * written in between is either deleted or refused.
+ * the gate (lib/auth/sign-in-gate.ts) removes what they write. Always before the delete, so a
+ * session written in between is either deleted or refused.
  */
 async function endSignIns(db: PrismaLike, userId: string): Promise<void> {
   const [user] = await db.$queryRaw<{ email: string }[]>`
@@ -121,11 +121,18 @@ export async function revokeEmailDomainSessions(
   domain: string,
   keepSessionId?: string,
 ): Promise<RevokeResult> {
-  await db.$executeRaw`
+  const people = await db.$queryRaw<{ id: string; email: string }[]>`
     UPDATE "User"
     SET "signInsValidFrom" = clock_timestamp(),
         "signInsEndedByTx" = pg_current_xact_id()::text
-    WHERE lower(split_part("email", '@', 2)) = ${domain.toLowerCase()}`;
+    WHERE lower(split_part("email", '@', 2)) = ${domain.toLowerCase()}
+    RETURNING "id", "email"`;
+  // Three bind values a person, and Postgres takes 32,767 in one statement.
+  for (let from = 0; from < people.length; from += 1_000) {
+    await db.verification.deleteMany({
+      where: singleUseTokensOf(...people.slice(from, from + 1_000)),
+    });
+  }
   return end(db, {
     user: { email: { endsWith: `@${domain}`, mode: "insensitive" } },
     ...(keepSessionId ? { id: { not: keepSessionId } } : {}),

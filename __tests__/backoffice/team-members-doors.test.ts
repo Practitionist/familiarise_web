@@ -206,7 +206,7 @@ describe("DELETE /api/admin/team/members/[userId]/two-factor", () => {
     expect(mockDb.verification.deleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
-          { value: "op1" },
+          { value: { in: ["op1"] } },
           // The codes emailed to the address, stored under hashed identifiers.
           { identifier: { in: [expect.any(String), expect.any(String)] } },
         ],

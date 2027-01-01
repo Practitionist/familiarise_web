@@ -826,6 +826,24 @@ describe("Google", () => {
     }
   });
 
+  it("leaves no link when the sign-in fails unexpectedly after all sessions ended", async () => {
+    await customer(gmail);
+    const { id } = await prisma.user.findUniqueOrThrow({
+      where: { email: gmail },
+    });
+    world.sso.mockImplementationOnce(async () => {
+      await revokeAllUserSessions(prisma, id);
+      throw new Error("the sign-in rules could not be read");
+    });
+    const answer = await withGoogle(googleToken(claims()));
+    expect(answer.status).toBeGreaterThanOrEqual(400);
+    expect(
+      await prisma.account.count({
+        where: { userId: id, providerId: "google" },
+      }),
+    ).toBe(0);
+  });
+
   it("keeps no ID token, at the link or a later sign-in", async () => {
     await customer(gmail);
     const google = { user: { email: gmail }, providerId: "google" };

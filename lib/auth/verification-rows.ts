@@ -14,11 +14,19 @@ export function emailOtpVerificationIdentifiers(email: string): string[] {
   );
 }
 
-/** Every single-use token of the account: reset and recovery links, pending 2FA challenges, and codes emailed to its address. */
-export const singleUseTokensOf = (user: { id: string; email: string }) => ({
+/** Every single-use token of the accounts: reset and recovery links, pending 2FA challenges, and codes emailed to their address. */
+export const singleUseTokensOf = (
+  ...users: { id: string; email: string }[]
+) => ({
   OR: [
-    { value: user.id },
-    { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
+    { value: { in: users.map(({ id }) => id) } },
+    {
+      identifier: {
+        in: users.flatMap(({ email }) =>
+          emailOtpVerificationIdentifiers(email),
+        ),
+      },
+    },
   ],
 });
 

@@ -66,7 +66,7 @@ describe("onPasswordChanged", () => {
     expect(mockVerificationDeleteMany).toHaveBeenCalledWith({
       where: {
         OR: [
-          { value: "u1" },
+          { value: { in: ["u1"] } },
           {
             identifier: {
               in: emailOtpVerificationIdentifiers("asha@example.com"),
