@@ -23,6 +23,10 @@
  * the next undelivered session starts, and how much has already been consumed.
  */
 
+import {
+  atSessionPrice,
+  type PaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
 import { quotePayers } from "@/lib/payments/billing/plan-payers-read";
 import {
   payersShare,
@@ -109,6 +113,8 @@ export type BookingRefundContext = {
   /** The single SUCCEEDED payment funding this booking (zero-amount credit-funded included), if any. */
   paidPayment: {
     id: string;
+    /** Its member pays it whole: the amounts here are of the session's price, and all that goes back is theirs. */
+    paidByMember: PaidByMember | null;
     /** Gross captured — the base the policy percentage applies to. */
     amountPaise: number;
     /** #1161 — free_ (credit-funded) detection for the restoration rail. */
@@ -306,7 +312,7 @@ export async function resolveBookingRefundContext(
     },
   });
 
-  const payments = row?.payments ?? [];
+  const payments = await atSessionPrice(db, row?.payments ?? []);
   const payment = payments[0];
   // More than one SUCCEEDED payment for one PAYER should be unreachable:
   // `@@unique([userId, appointmentId])` means one row per payer per
@@ -335,6 +341,7 @@ export async function resolveBookingRefundContext(
   const paidPayment = payment
     ? {
         id: payment.id,
+        paidByMember: payment.paidByMember ?? null,
         amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
         listPricePaise: Number(payment.originalAmountPaise),
