@@ -16,6 +16,9 @@
  * A member's PERSONAL complaint about the organization or its delivery is
  * counted in `withheld`, never listed, so admins cannot tell who raised it.
  *
+ * A case about whether a session took place is not even counted for an organisation
+ * that only pays for that session until its verdict is final.
+ *
  * Query params: `status`, `category`, `page`, `pageSize`.
  */
 
@@ -33,6 +36,7 @@ import {
   ORG_SENSITIVE_PERSONAL_CATEGORIES,
   caseOwnershipPermission,
 } from "@/lib/support/case-access";
+import { readPayerNoShowCases } from "@/lib/support/payer-no-show-cases";
 
 const ORG_THREADS_ROUTE = "organizations.support-threads";
 
@@ -120,12 +124,22 @@ export async function GET(
     }
     const pagination = parsePagination(url);
 
-    const base: Prisma.SupportCaseWhereInput = {
+    const asked: Prisma.SupportCaseWhereInput = {
       organizationId: orgId,
       deletedAt: null,
       appointmentId: { not: null },
       ...(filters.data.status ? { status: filters.data.status } : {}),
       ...(filters.data.category ? { category: filters.data.category } : {}),
+    };
+    const noShows = await readPayerNoShowCases(
+      prisma,
+      orgId,
+      asked,
+      new Date(),
+    );
+    const base: Prisma.SupportCaseWhereInput = {
+      ...asked,
+      id: { notIn: noShows.hiddenIds },
     };
     const where: Prisma.SupportCaseWhereInput = {
       AND: [base, NOT_SENSITIVE_PERSONAL],
@@ -158,6 +172,9 @@ export async function GET(
           createdAt: t.createdAt,
           lastMessageAt: t.lastMessageAt ?? t.createdAt,
           resolvedAt: t.resolvedAt,
+          ...(noShows.outcomes.has(t.id) && {
+            outcome: noShows.outcomes.get(t.id),
+          }),
           canCorrespond:
             permission !== null && hasOrgPermission(access.member, permission),
           member: t.requester,

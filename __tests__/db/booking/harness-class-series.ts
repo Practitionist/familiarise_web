@@ -294,3 +294,26 @@ export async function classCheckoutInput(
     classSessionsShown: await classSessionsOnOffer(cls.classId),
   };
 }
+
+/** Points a seat at an older platform ladder that wanted 48 hours' notice for a full refund, as if it was sold under it. */
+export async function soldUnderTwoDayLadder(seatId: string): Promise<void> {
+  const older = await prisma.cancellationPolicy.create({
+    data: {
+      version: 900 + Math.floor(Math.random() * 2_000_000_000),
+      status: "ARCHIVED",
+      archivedAt: new Date(),
+      tiers: {
+        create: [
+          { hoursBefore: 48, refundBps: 10_000 },
+          { hoursBefore: 2, refundBps: 5_000 },
+          { hoursBefore: 0, refundBps: 0 },
+        ],
+      },
+    },
+    select: { id: true },
+  });
+  await prisma.appointmentParticipant.update({
+    where: { id: seatId },
+    data: { cancellationPolicyId: older.id },
+  });
+}
