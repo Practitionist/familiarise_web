@@ -156,6 +156,7 @@ model User {
   /// both edges target ErasureRequest.
   erasureRequestsProcessed       ErasureRequest[]                 @relation("ErasureRequestProcessor")
   erasureRequestsOpened          ErasureRequest[]                 @relation("ErasureRequestOpener")
+  erasureRequestsSecondChecked   ErasureRequest[]                 @relation("ErasureRequestSecondCheck")
   // Disputes this admin owns (#269).
   disputesAssigned               Dispute[]                        @relation("DisputeAssignee")
   opsActions                     OpsActionLog[]
@@ -8926,6 +8927,12 @@ model ErasureRequest {
   openedByCleanUp         Boolean                 @default(false)
   /// A request staff or the clean-up opened is not processed before this, so its account holder can still stop it.
   processAfter            DateTime? @db.Timestamptz(3)
+  /// Opened with a video call alone: a second staff member has to agree before it is processed.
+  needsSecondCheck        Boolean                 @default(false)
+  /// The staff member who agreed or refused; also recorded when our warning came back. Null once their own row is gone.
+  secondCheckedById       String? @db.Uuid
+  secondCheckedBy         User?                   @relation("ErasureRequestSecondCheck", fields: [secondCheckedById], references: [id], onDelete: SetNull)
+  secondCheckedAt         DateTime? @db.Timestamptz(3)
   /// Set when the clean-up closes its own request: it does not look at the account again before this.
   retryAfter              DateTime? @db.Timestamptz(3)
   /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
@@ -8937,6 +8944,7 @@ model ErasureRequest {
   @@index([status, requestedAt])
   @@index([processedByAdminId])
   @@index([openedById])
+  @@index([secondCheckedById])
   @@index([userId])
 }
 

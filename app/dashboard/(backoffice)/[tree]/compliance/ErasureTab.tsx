@@ -10,6 +10,14 @@ import {
   ListPanel,
   ListRow,
 } from "@/components/dashboard/backoffice/record-parts";
+import {
+  holderNotTold,
+  needsColleague,
+  SecondCheckActions,
+  SecondCheckFacts,
+  staffRequestSchema,
+  type StaffRequest,
+} from "@/components/dashboard/backoffice/users/SecondCheck";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { FilterBar } from "@/components/dashboard/FilterBar";
@@ -57,6 +65,8 @@ export const erasureSchema = z.object({
       z.object({ state: z.literal("unrecorded") }),
     ])
     .nullable(),
+  /** When a request staff opened may start, and who still has to agree. */
+  staffOpened: staffRequestSchema.nullable(),
   /** Why the clean-up closed a request, or could not carry it out yet. */
   notes: z.string().nullable(),
   /** Why an open request is still open, one line per step. */
@@ -217,7 +227,7 @@ function ErasureActions({
   const waiting =
     erasure.status === "PENDING" &&
     (erasure.openedFor === "unused" ||
-      (!!erasure.processAfter && new Date(erasure.processAfter) > new Date()));
+      (erasure.staffOpened !== null && !mayStart(erasure.staffOpened)));
   const asksFor = {
     requireReason: { label: "Reason, without personal details" },
     requireTyped: TYPED_CONFIRM_WORDS.erase,
@@ -244,7 +254,7 @@ function ErasureActions({
             title={`Erase ${user.email}?`}
             description="Refused while money is still moving for them or they still have a live booking."
             warning={[
-              notWarned(erasure),
+              erasure.staffOpened && holderNotTold(erasure.staffOpened),
               "This can't be undone. They are signed out and can't sign in again.",
             ]
               .filter(Boolean)
@@ -256,6 +266,9 @@ function ErasureActions({
             <ErasureScope />
           </ConfirmDialog>
         )
+      )}
+      {erasure.staffOpened && (
+        <SecondCheckActions request={erasure.staffOpened} onDone={onDone} />
       )}
       {!erasure.selfService && erasure.status === "PENDING" && (
         <ConfirmDialog
@@ -282,7 +295,12 @@ function ErasureActions({
   );
 }
 
-/** What an admin must know before erasing when the account's owner may not have been told; null when they were. */
+const mayStart = (request: StaffRequest) =>
+  request.startsAt !== null &&
+  new Date(request.startsAt) <= new Date() &&
+  !needsColleague(request);
+
+/** What became of the mail about a request the clean-up opened; null when the account's owner was told. */
 function notWarned({ status, warning }: Erasure): string | null {
   if (status !== "PENDING") return null;
   switch (warning?.state) {
@@ -348,15 +366,24 @@ function ErasureRow({
               {erasure.notes && <>. {erasure.notes}</>}
             </span>
           )}
-          {notWarned(erasure) && (
+          {erasure.staffOpened && (
+            <SecondCheckFacts request={erasure.staffOpened} />
+          )}
+          {!erasure.staffOpened && notWarned(erasure) && (
             <span className="block font-medium">{notWarned(erasure)}</span>
           )}
-          {erasure.status === "PENDING" && erasure.processAfter && (
+          {erasure.status === "PENDING" &&
+            erasure.openedFor === "unused" &&
+            erasure.processAfter && (
+              <span className="block">
+                Nobody uses this account; it is erased by itself after{" "}
+                <OperatorTime value={erasure.processAfter} />
+              </span>
+            )}
+          {erasure.staffOpened?.startsAt && (
             <span className="block">
-              {erasure.openedFor === "unused"
-                ? "Nobody uses this account; it is erased by itself after"
-                : "Opened by support; can start after"}{" "}
-              <OperatorTime value={erasure.processAfter} />
+              Opened by support; can start after{" "}
+              <OperatorTime value={erasure.staffOpened.startsAt} />
             </span>
           )}
           {erasure.selfService && (

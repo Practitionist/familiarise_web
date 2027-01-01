@@ -20,6 +20,11 @@ import {
   addressMovesSchema,
   CompanyAddressPanel,
 } from "./CompanyAddressPanel";
+import {
+  SecondCheckActions,
+  SecondCheckFacts,
+  staffRequestSchema,
+} from "./SecondCheck";
 import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
 const sessionsSchema = z.object({
@@ -36,6 +41,7 @@ const sessionsSchema = z.object({
   addressMoves: addressMovesSchema,
   addressCheck: addressCheckSchema,
   addressMoveRequest: addressMoveRequestSchema.nullable(),
+  erasureToAgree: staffRequestSchema.nullable(),
 });
 
 /**
@@ -137,7 +143,29 @@ export function SignInsTab({
           userId={userId}
           name={name}
           check={sessions.data.addressCheck}
+          onDone={() => queryClient.invalidateQueries({ queryKey })}
         />
+      )}
+      {sessions.data?.erasureToAgree && (
+        <ListPanel
+          title="A deletion that needs a second person"
+          loading={false}
+          failed={false}
+          onRetry={() => undefined}
+          isEmpty={false}
+          empty={null}
+        >
+          <ListRow
+            title={`Delete ${name}'s account`}
+            detail={<SecondCheckFacts request={sessions.data.erasureToAgree} />}
+            actions={
+              <SecondCheckActions
+                request={sessions.data.erasureToAgree}
+                onDone={() => queryClient.invalidateQueries({ queryKey })}
+              />
+            }
+          />
+        </ListPanel>
       )}
       <p className="text-[13px] text-muted-foreground">
         Looking at this list is logged.

@@ -2,13 +2,21 @@
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { storedVerificationIdentifier } from "@/lib/auth/verification-rows";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
-import { needsOwnFacts } from "@/lib/auth/company-address-record";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
-import { assertOwnFacts } from "@/lib/backoffice/identity-check";
+import {
+  assertUsableFacts,
+  canNameFacts,
+  usableFactsOf,
+} from "@/lib/backoffice/identity-check";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
+import {
+  ERASURE_WAIT_MS,
+  holderMailOf,
+} from "@/lib/compliance/erasure/second-check";
 import { withdrawErasureTx } from "@/lib/compliance/erasure/keep-account";
 import {
+  clearOpeningNoticeTx,
   stageExportLinkTx,
   stageIdentityCodeTx,
   stageStaffOpenedNoticeTx,
@@ -22,7 +30,10 @@ import { isId } from "@/schemas/common/id";
 const CODE_TTL_MS = 30 * 60_000;
 const MAX_TRIES = 5;
 const EXPORT_LINK_TTL_MS = 72 * 3_600_000;
-export const ERASURE_WAIT_MS = 7 * 24 * 3_600_000;
+/** The link that keeps an account works while its request is pending; a mail sent once more brings a new one. */
+const KEEP_LINK_TTL_MS = 90 * 24 * 3_600_000;
+/** Our own send takes this long at most; a second click within it must not mail twice. */
+const SENDING_MS = 5 * 60_000;
 
 // Values start with `<user id>:`, so an erasure's `verificationsOf` finds them.
 const codeIdentifier = (userId: string) =>
@@ -140,18 +151,45 @@ export async function createKeepLinkTx(
   return linkTo("keep-account", token);
 }
 
+/** How the admin knows who is asking: the emailed code, facts and a call, or a call alone. */
+export type ErasureIdentity =
+  | { by: "code" }
+  | { by: "facts"; facts: readonly IdentityFact[] }
+  | { by: "call" };
+
+/** Refuses an identity check that the account, as it stands, doesn't allow. */
+async function assertIdentity(
+  tx: Tx,
+  user: { id: string; email: string },
+  identity: ErasureIdentity,
+): Promise<void> {
+  if (identity.by === "facts") {
+    await assertUsableFacts(
+      tx,
+      user,
+      identity.facts,
+      "Use the code sent to the account's email, or a video call alone; a second staff member then has to agree.",
+    );
+  }
+  if (identity.by === "call" && canNameFacts(await usableFactsOf(tx, user))) {
+    throw new OpsRefusal(
+      "ERASURE_FACTS_AVAILABLE",
+      "The account holds bookings or payments the person could name, so a call alone does not open this request. If they get them wrong, we can't help them here.",
+    );
+  }
+}
+
 /**
  * Opens an erasure request that no admin can process for 7 days, and tells the account's address.
- * `facts` is what was checked instead of a code. For an account that is or was on a company's
- * address, only facts that company can't look up count.
+ * After a call alone a second staff member has to agree as well.
  */
 export async function openErasureForPerson(
   tx: Tx,
   {
     userId,
     openedById,
-    facts,
-  }: { userId: string; openedById: string; facts?: readonly IdentityFact[] },
+    identity,
+  }: { userId: string; openedById: string; identity: ErasureIdentity },
 ): Promise<{ id: string; processAfter: Date; notice: StagedNotice }> {
   const user = await lockCustomer(tx, userId);
   const open = await tx.erasureRequest.findFirst({
@@ -164,35 +202,80 @@ export async function openErasureForPerson(
       "This person already has an open erasure request.",
     );
   }
-  if (facts && (await needsOwnFacts(tx, user))) {
-    await assertOwnFacts(
-      tx,
-      userId,
-      facts,
-      "We can't tell them from a company that used the account's address, so only the code sent to the account's email opens this request.",
-    );
-  }
+  await assertIdentity(tx, user, identity);
   const processAfter = fromNow(ERASURE_WAIT_MS);
   const { id } = await tx.erasureRequest.create({
     data: {
       userId,
       openedById,
       processAfter,
+      needsSecondCheck: identity.by === "call",
       reason: "Asked for through support",
     },
     select: { id: true },
   });
+  return { id, processAfter, notice: await warnHolderTx(tx, user, id) };
+}
+
+/** The mail that tells the holder about the request, with a link that stops it. */
+async function warnHolderTx(
+  tx: Tx,
+  user: { id: string; email: string },
+  requestId: string,
+): Promise<StagedNotice> {
   const keepUrl = await createKeepLinkTx(tx, {
-    userId,
-    requestId: id,
-    expiresAt: processAfter,
+    userId: user.id,
+    requestId,
+    expiresAt: fromNow(KEEP_LINK_TTL_MS),
   });
-  const notice = await stageStaffOpenedNoticeTx(
+  return stageStaffOpenedNoticeTx(
     tx,
-    { id, userId, email: user.email },
-    { processAfter, keepUrl },
+    { id: requestId, userId: user.id, email: user.email },
+    { processAfter: fromNow(ERASURE_WAIT_MS), keepUrl },
   );
-  return { id, processAfter, notice };
+}
+
+/** Mails the holder once more about a request whose mail never left us; the 7 days start again. */
+export async function warnHolderAgain(
+  tx: Tx,
+  { userId, requestId }: { userId: string; requestId: string },
+): Promise<{ processAfter: Date; notice: StagedNotice }> {
+  const user = await lockCustomer(tx, userId);
+  const request = await tx.erasureRequest.findFirst({
+    where: {
+      id: requestId,
+      userId,
+      status: "PENDING",
+      processAfter: { not: null },
+      openedByCleanUp: false,
+    },
+    select: { processAfter: true },
+  });
+  if (!request?.processAfter) {
+    throw new OpsRefusal(
+      "NOT_FOUND",
+      "This request is no longer waiting.",
+      404,
+    );
+  }
+  const mailedAt = request.processAfter.getTime() - ERASURE_WAIT_MS;
+  const { mail, queued } = await holderMailOf(tx, requestId);
+  const sending = queued && Date.now() - mailedAt < SENDING_MS;
+  if (mail !== "unsent" || sending) {
+    throw new OpsRefusal(
+      "ERASURE_ALREADY_WARNED",
+      mail === "unreachable"
+        ? "Our email came back, so sending it again won't help. A second staff member has to agree instead."
+        : "We have sent this email, or are sending it now. Look again in a few minutes.",
+    );
+  }
+  await clearOpeningNoticeTx(tx, requestId);
+  const processAfter = fromNow(ERASURE_WAIT_MS);
+  await tx.erasureRequest.updateMany({
+    where: { id: requestId, status: "PENDING" },
+    data: { processAfter },
+  });
+  return { processAfter, notice: await warnHolderTx(tx, user, requestId) };
 }
 
 /** Moves the end of a request's wait, and the link that stops it, to `processAfter`. */

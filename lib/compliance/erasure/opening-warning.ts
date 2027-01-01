@@ -52,6 +52,8 @@ export async function readMailStates(
   if (entityRefs.length === 0) return warnings;
   const mails = await db.emailOutbox.findMany({
     where: { entityRef: { in: entityRefs }, emailType },
+    // The newest last: a mail sent once more stands for the earlier ones.
+    orderBy: { createdAt: "asc" },
     select: {
       entityRef: true,
       status: true,

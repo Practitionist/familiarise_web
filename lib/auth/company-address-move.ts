@@ -6,6 +6,7 @@ import {
   clearMoveRequestTx,
   moveCodeIdentifier,
   moveRequestOf,
+  isSending,
   type MoveRequest,
 } from "@/lib/auth/company-address-wait";
 import {
@@ -23,7 +24,7 @@ import {
 } from "@/lib/auth/email-change";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
-import { assertOwnFacts } from "@/lib/backoffice/identity-check";
+import { assertUsableFacts } from "@/lib/backoffice/identity-check";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 import {
@@ -276,9 +277,15 @@ export async function sendMoveCode(
 ): Promise<{ kind: MoveKind; readyAt: Date | null; notice: StagedNotice }> {
   const account = await lockCustomer(tx, userId);
   const { kind, basis } = await assertMovable(tx, account, to);
-  await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
+  await assertUsableFacts(tx, account, facts, NOTHING_TO_CARRY);
   if (kind !== "away") {
     const request = await openRequest(tx, account, to, basis, replaceRequest);
+    if (request && isSending(request)) {
+      throw new OpsRefusal(
+        "MOVE_WAITING",
+        "We are sending the mail to the current address now. Look again in a few minutes.",
+      );
+    }
     if (!request || request.wait.state === "unsent") {
       const keys = requestKeys(account, to, basis);
       return { kind, ...(await askForMoveTx(tx, account, { to, ...keys })) };
@@ -373,7 +380,7 @@ export async function moveCompanyAddress(
   const account = await lockCustomer(tx, userId);
   const { basis, ...allowed } = await assertMovable(tx, account, to);
   const { kind, organizationId } = allowed;
-  await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
+  await assertUsableFacts(tx, account, facts, NOTHING_TO_CARRY);
   if (!(await findCode(tx, account, { to, basis, code })).right) {
     throw wrongCode();
   }

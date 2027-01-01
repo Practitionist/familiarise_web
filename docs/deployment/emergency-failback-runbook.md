@@ -103,6 +103,10 @@ WHERE surface = '/api/admin/organizations/[orgId]/billing-account'
 
 This is accepted on purpose. Stored proposals carry only the current key: writing the old key beside it would be an alias, and the rename's decision record rules aliases out ([money fields end in `Paise`](../decisions/2026-12-07-money-fields-paise-suffix.md)).
 
+### 6. Refuse deletions that wait for a second person
+
+A build without `ErasureRequest.needsSecondCheck` would erase them without asking. Before you go back to one, follow [Going back to an older version](../compliance/08-requests-from-locked-out-people.md#going-back-to-an-older-version).
+
 ## Sources and boundaries
 
 The fleet behavior above is checked against `otherActivePlatform` in the current Netlify ticker; revalidate it when changing the adapter. The [deployment guide](README.md) describes portability requirements; [Netlify schedules](https://docs.netlify.com/build/functions/scheduled-functions/) and [function limits](https://docs.netlify.com/build/functions/configuration/) describe the scheduler/runtime boundaries. Redis preference, job lease and traffic routing are separate controls.
