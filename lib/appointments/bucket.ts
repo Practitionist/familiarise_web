@@ -41,6 +41,10 @@ export interface BucketInput {
   moveMine?: boolean;
   /** The viewer's own webinar or class seat is held on a payment that has not succeeded. */
   unpaidSeat?: boolean;
+  /** A mentorship past its end takes no more times. */
+  planEnded?: boolean;
+  /** A running mentorship's sold sessions with no time yet. */
+  sessionsLeft?: number;
   now?: Date;
 }
 
@@ -54,6 +58,12 @@ export interface BucketResult {
   bucket: AppointmentBucket;
   needsActionReason: NeedsActionReason | null;
 }
+
+/** The expert has times to set; the learner waits for them. */
+const awaitingTimes = (viewer: BucketViewer | undefined): BucketResult => ({
+  bucket: viewer === "learner" ? "waiting" : "needsAction",
+  needsActionReason: "AWAITING_SCHEDULING",
+});
 
 export function deriveBucket(
   input: BucketInput,
@@ -117,10 +127,7 @@ export function deriveBucket(
       liveSessions: liveOccurrences(occurrences).length,
     })
   ) {
-    return {
-      bucket: viewer === "learner" ? "waiting" : "needsAction",
-      needsActionReason: "AWAITING_SCHEDULING",
-    };
+    return awaitingTimes(viewer);
   }
   // An unpaid pay-first hold is the learner's to pay; a paid one or a move is not.
   if (
@@ -144,6 +151,17 @@ export function deriveBucket(
     return { bucket, needsActionReason: "PENDING_APPROVAL" };
   }
   const active = liveOccurrences(occurrences);
+  // Over by the clock: listed under Past, where the badge still waits for the outcome.
+  const over = allOccurrencesOver(occurrences, now);
+  if (input.planEnded && (over || active.length === 0)) {
+    return { bucket: "past", needsActionReason: null };
+  }
+  // A running plan with sessions left owes times between its weeks; an open move of one waits under Upcoming.
+  if (over && active.length > 0 && input.sessionsLeft) {
+    return input.moving
+      ? { bucket: "upcoming", needsActionReason: null }
+      : awaitingTimes(viewer);
+  }
   // An approved booking with no live session is never "past" and never silent.
   const gap = sessionGapOf({
     kind: input.kind,
@@ -151,10 +169,7 @@ export function deriveBucket(
     liveRows: active.length,
   });
   if (gap) return { bucket: "needsAction", needsActionReason: gap };
-  // Over by the clock: listed under Past, where the badge still waits for the outcome.
-  if (allOccurrencesOver(occurrences, now)) {
-    return { bucket: "past", needsActionReason: null };
-  }
+  if (over) return { bucket: "past", needsActionReason: null };
 
   if (active.length > 0 && active.every((s) => s.isTentative)) {
     return { bucket: "needsAction", needsActionReason: "TENTATIVE" };

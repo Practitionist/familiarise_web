@@ -107,6 +107,20 @@ export function bookingEntitlement(
   });
 }
 
+/** Whether a mentorship has ended, and the sold sessions it still owes a time; empty for any other booking. */
+export function planStandingOf(
+  booking: EntitledBooking,
+  now = new Date(),
+): { planEnded?: boolean; sessionsLeft?: number } {
+  const entitlement = bookingEntitlement(booking, now);
+  return entitlement
+    ? {
+        planEnded: now >= entitlement.planEndsAt,
+        sessionsLeft: entitlement.remaining,
+      }
+    : {};
+}
+
 type Money = bigint | number | string;
 type Priced = { pricePaise: Money };
 type Requested = {

@@ -23,7 +23,8 @@ import {
   isDeadOccurrence,
   liveOccurrencesOf,
 } from "@/lib/appointments/occurrences";
-import { deriveBucket } from "@/lib/appointments/bucket";
+import { deriveBucket, type BucketInput } from "@/lib/appointments/bucket";
+import { planStandingOf } from "@/lib/appointments/presentation-input";
 import { planProgressOf } from "@/lib/appointments/mentorship-progress";
 import type { OpenRescheduleInput } from "@/lib/appointments/booking-status";
 import {
@@ -289,6 +290,7 @@ function awaitingReason(
     open: boolean | undefined;
     paid: boolean | undefined;
     moving: boolean;
+    plan?: Pick<BucketInput, "planEnded" | "sessionsLeft">;
   },
 ): NeedsActionReason | null {
   const { bucket, needsActionReason } = deriveBucket({
@@ -297,6 +299,7 @@ function awaitingReason(
     holdOpen: hold?.open,
     paid: hold?.paid,
     moving: hold?.moving,
+    ...hold?.plan,
     occurrences: slots.map((slot) =>
       toOccurrenceVM({
         ...slot.rawSlot,
@@ -440,6 +443,14 @@ function processMentorship(
     open: holdOpenFrom(planFacts, now),
     paid: planFacts.paid,
     moving: !!planFacts.reschedule,
+    plan: planStandingOf(
+      {
+        appointmentType: "MENTORSHIP",
+        mentorship,
+        occurrences: nextAppointment?.occurrences ?? [],
+      },
+      now,
+    ),
   });
   if (!nextSlot && !needsActionReason) return null;
 
