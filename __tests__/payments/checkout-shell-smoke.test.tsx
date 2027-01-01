@@ -113,6 +113,7 @@ import ConsultationCheckoutPage from "@/app/checkout/plans/consultation/[planId]
 import MentorshipCheckoutPage from "@/app/checkout/plans/mentorship/[planId]/page";
 import { firstCycleLines } from "@/app/checkout/plans/adapters/first-cycle-lines";
 import { OUTCOME_UNKNOWN_MESSAGE } from "@/lib/fetch-helpers";
+import { checkoutSchema } from "@/schemas/checkout";
 
 const future = (hours: number) =>
   new Date(Date.now() + hours * 3_600_000).toISOString();
@@ -332,10 +333,9 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              verdict: "ok",
-              firstWeekPlaceable: 2,
-              sessionsPerWeek: 2,
-              notice: null,
+              fits: 8,
+              needed: 8,
+              weeks: 4,
               fullyBooked: true,
               zone: "Asia/Kolkata",
             }),
@@ -386,10 +386,9 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              verdict: "ok",
-              firstWeekPlaceable: 2,
-              sessionsPerWeek: 2,
-              notice: null,
+              fits: 8,
+              needed: 8,
+              weeks: 4,
               fullyBooked: false,
               zone,
             }),
@@ -457,10 +456,9 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              verdict: "ok",
-              firstWeekPlaceable: 2,
-              sessionsPerWeek: 2,
-              notice: null,
+              fits: 8,
+              needed: 8,
+              weeks: 4,
               fullyBooked: false,
               zone: "Asia/Kolkata",
             }),
@@ -491,10 +489,9 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              verdict: "ok",
-              firstWeekPlaceable: 2,
-              sessionsPerWeek: 2,
-              notice: null,
+              fits: 8,
+              needed: 8,
+              weeks: 4,
               fullyBooked: false,
               zone: "Asia/Kolkata",
               renewalStartsAt: "2027-01-06T18:30:00.000Z",
@@ -526,7 +523,7 @@ describe("shared plan checkout", () => {
     ).toBe(true);
   });
 
-  it("a renewal whose own first week is empty shows the blocked state", async () => {
+  it("a renewal with too little open time sells once the buyer ticks, and sends the count they accepted", async () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
@@ -535,10 +532,9 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              verdict: "impossible",
-              firstWeekPlaceable: 0,
-              sessionsPerWeek: 2,
-              notice: null,
+              fits: 3,
+              needed: 8,
+              weeks: 4,
               fullyBooked: false,
               zone: "Asia/Kolkata",
               renewalStartsAt: "2027-01-06T18:30:00.000Z",
@@ -552,18 +548,23 @@ describe("shared plan checkout", () => {
         searchParams={search({ renewsMentorshipId: "sub-1" })}
       />,
     );
-    expect(
-      await screen.findByText(
-        "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
-        {},
-        { timeout: 4000 },
-      ),
-    ).toBeTruthy();
-    const pay = screen.getAllByRole("button", {
-      name: "No free time in the first week",
-    });
-    expect(pay.length).toBeGreaterThan(0);
-    expect(pay.every((b) => (b as HTMLButtonElement).disabled)).toBe(true);
+    const tick = await screen.findByRole(
+      "checkbox",
+      { name: "I understand that some sessions may not get a time." },
+      { timeout: 4000 },
+    );
+    expect(tick).not.toBeChecked();
+    // The buyer pays here, so the warning says what for.
+    await screen.findByText(
+      /^Only 3 of your 8 sessions in the first 4 weeks can get a time right now\. You pay for all 8 today\./,
+    );
+    fireEvent.click(tick);
+    fireEvent.click(await screen.findByRole("button", { name: PAY }));
+    // The body as the browser sends it, read by the route's own schema.
+    const sent = checkoutSchema.shape.acceptedUnplacedSessions.parse(
+      JSON.parse(JSON.stringify(mockPay.presses[0])).acceptedUnplacedSessions,
+    );
+    expect(sent).toBe(5);
   });
   it.each([
     [

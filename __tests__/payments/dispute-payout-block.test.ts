@@ -100,12 +100,17 @@ beforeEach(() => {
   mocks.expertEarnings.updateMany.mockResolvedValue({ count: 0 });
 });
 
+/** The gate asks for a dispute on the earning's payment, or on one charged beside it. */
+type GateClause = { OR?: { disputes?: unknown }[] };
+const asksForDisputes = (clause?: GateClause) =>
+  clause?.OR?.some((c) => c.disputes) ?? false;
+
 describe("expert rail — live-dispute disbursement block (#1020)", () => {
   it("a disputed earning blocks submission BEFORE the CAS claim or any gateway call", async () => {
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
     mocks.expertEarnings.findFirst.mockImplementation(
-      async (args: { where: { payment?: { disputes?: unknown } } }) =>
-        args.where.payment?.disputes ? { id: "ce_1" } : null,
+      async (args: { where: { payment?: GateClause } }) =>
+        asksForDisputes(args.where.payment) ? { id: "ce_1" } : null,
     );
 
     const results = await processApprovedPayouts();
@@ -162,9 +167,9 @@ describe("expert rail: the sends of a run stay within what the balance preflight
       async ({
         where,
       }: {
-        where: { payoutId: string; payment?: { disputes?: unknown } };
+        where: { payoutId: string; payment?: GateClause };
       }) =>
-        where.payment?.disputes && held.includes(where.payoutId)
+        asksForDisputes(where.payment) && held.includes(where.payoutId)
           ? { id: "ce_disputed" }
           : null,
     );

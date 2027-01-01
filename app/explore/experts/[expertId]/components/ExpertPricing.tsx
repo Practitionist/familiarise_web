@@ -15,6 +15,7 @@ import {
   EXPERT_PAUSED_HINT,
   bookingModeBadge,
 } from "@/lib/booking/booking-mode";
+import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { TEXT_LINK } from "@/components/explore/details/styles";
 import type { DisplayZone } from "@/lib/time/use-display-zone";
 import {
@@ -104,6 +105,7 @@ export function ExpertPricing({
     hasMentorships && (activeServiceTab === "mentorship" || !hasConsultations)
       ? "mentorship"
       : "consultation";
+  const planZone = resolveSchedulingTimezone(expertDetails.user.timezone);
   const paused = expertDetails.isAcceptingRequests === false;
 
   return (
@@ -193,6 +195,7 @@ export function ExpertPricing({
                 expertDetails={expertDetails}
                 handleMentorshipBooking={handleMentorshipBooking}
                 timezone={displayZone.zone}
+                planZone={planZone}
                 autoOpenTrial={autoOpenTrial}
               />
             </TabsContent>
@@ -218,6 +221,7 @@ export function ExpertPricing({
             expertDetails={expertDetails}
             handleMentorshipBooking={handleMentorshipBooking}
             timezone={displayZone.zone}
+            planZone={planZone}
             autoOpenTrial={autoOpenTrial}
           />
         ) : (

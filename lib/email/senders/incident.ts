@@ -5,6 +5,8 @@ import {
   PLATFORM_INCIDENT_SUBJECT,
   PlatformIncidentEmail,
 } from "@/emails/booking/PlatformIncidentEmail";
+import { renewalLine } from "@/lib/booking/plan-session-notice-copy";
+import type { RenewalShift } from "@/lib/booking/renewal-window";
 import { goHref } from "@/lib/dashboard/go";
 import { SENDERS } from "../config";
 import type { EmailRecipient } from "../preferences";
@@ -28,6 +30,8 @@ export interface IncidentDigestItem {
   dueAt: Date;
   /** A mentorship's plan end, when the plan is still live. */
   planEndsAt: Date | null;
+  /** What the plan's later end did to its renewal. */
+  renewal: RenewalShift | null;
   /** The free session a 1:1 was already rebooked to. */
   rebookedStartsAt: Date | null;
   /** The booking can still take a free rebook. */
@@ -61,10 +65,14 @@ export function incidentRemedyText(
         : "You get a full refund now.";
     case "TRIAL_REOFFER":
       return "This trial did not count, so you can request a new trial with the same expert.";
-    case "MENTORSHIP_EXTEND":
+    case "MENTORSHIP_EXTEND": {
+      const renewal = renewalLine("learner", item.renewal, (at) =>
+        dateText(at, zone),
+      );
       return item.planEndsAt
-        ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.`
+        ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.${renewal ? ` ${renewal}` : ""}`
         : "This session is back in your plan; if your plan has ended, it is refunded at the per-session price.";
+    }
     case "CLASS_EXISTING":
       return "This session did not count. Your host has 14 days to schedule a make-up; if they do not, you get that session refunded.";
   }

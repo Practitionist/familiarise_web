@@ -182,6 +182,9 @@ export interface UseEventSlotAllocationOptions {
   /** Fixed total number of calls for mentorships */
   maxTotalCalls?: number;
 
+  /** The sessions a mentorship was sold; its `maxTotalCalls` covers this week only. */
+  planTotalSessions?: number;
+
   /** Whether slots must be consecutive (required for webinars) */
   requireConsecutive?: boolean;
 
@@ -1187,6 +1190,8 @@ export function useEventSlotAllocation(
               ? partiallyScheduled(
                   result.placedSessions ?? 0,
                   result.requiredSessions ?? 0,
+                  "manual",
+                  options.planTotalSessions,
                 )
               : timingsSaved(result, { zone: options.displayZone }),
           );
@@ -1314,10 +1319,14 @@ export function useEventSlotAllocation(
           setSelectedSlots([]);
           // Says what was placed, or that nothing was and why.
           toast(
-            autoScheduleOutcome(eventType, {
-              ...response,
-              placedSessions: response.placedSessions ?? pickedSlots.length,
-            }),
+            autoScheduleOutcome(
+              eventType,
+              {
+                ...response,
+                placedSessions: response.placedSessions ?? pickedSlots.length,
+              },
+              options.planTotalSessions,
+            ),
           );
           onSuccess?.({
             success: true,

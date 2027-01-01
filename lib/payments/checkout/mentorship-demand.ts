@@ -6,9 +6,21 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
-import { NOT_PLACEABLE_MESSAGE } from "@/schemas/plan-feasibility";
+import {
+  noFreeTimeNotice,
+  planRoomWarning,
+  planStartNotice,
+  unplacedSessions,
+  type PlanRoom,
+} from "@/schemas/plan-feasibility";
+import {
+  BookingRuleError,
+  PlanStartMovedError,
+  RoomUnconfirmedError,
+} from "@/lib/booking/booking-rule-error";
 import {
   firstCycleWindow,
+  heldOnCurrentTerms,
   purchaseTermsOf,
   soldTermsOf,
   mentorshipEntitlement,
@@ -16,17 +28,23 @@ import {
 } from "@/lib/booking/entitlement";
 import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
-import {
-  assessExpertFeasibility,
-  firstWeekPlaceable,
-} from "@/lib/booking/feasibility";
-import { leadMsFor } from "@/lib/booking/lead-time";
+import { judgePlanStart } from "@/lib/booking/plan-start";
 import { assertPlanClientRoom } from "@/lib/booking/plan-demand";
-import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import {
   resolvePlanStart,
   resolvePriorMentorshipForRenewal,
 } from "@/lib/payments/checkout/renewal";
+
+/** The buyer saw an earlier start than the plan gets: the plan it renews ends later now. */
+function renewalStartMovedError(startsAt: Date, zone: string) {
+  const nextStartsAt = startsAt.toISOString();
+  return new PlanStartMovedError(
+    nextStartsAt,
+    zone,
+    `${planStartNotice(nextStartsAt, zone, true)} Refresh the page to start then. You have not been charged.`,
+    true,
+  );
+}
 
 export type MentorshipPurchase = Awaited<
   ReturnType<typeof resolveMentorshipPurchase>
@@ -71,6 +89,14 @@ export async function resolveMentorshipPurchase(
   const priorPlanEnd = priorMentorship
     ? mentorshipPlanEnd(priorMentorship)
     : null;
+  // A named start is one the buyer was shown; a request that names none starts when the plan it renews ends.
+  if (
+    priorPlanEnd &&
+    data.schedulingPeriodStartsAt &&
+    new Date(data.schedulingPeriodStartsAt) < priorPlanEnd
+  ) {
+    throw renewalStartMovedError(priorPlanEnd, schedulingTimezone);
+  }
   const { start: startDate, end: endDate } =
     precomputedSchedulingPeriod &&
     (!priorPlanEnd || precomputedSchedulingPeriod.startsAt >= priorPlanEnd)
@@ -97,10 +123,11 @@ export async function resolveMentorshipPurchase(
     startDate,
     endDate,
     terms,
+    acceptedUnplacedSessions: data.acceptedUnplacedSessions ?? 0,
   };
 }
 
-/** The buyer's live plans of one offering, paid or on an open checkout hold, with the sessions each still has to schedule. */
+/** The buyer's live plans of one offering, paid or on a checkout hold, with the sessions each still has to schedule. */
 async function readLivePlansOf(
   db: Pick<Tx, "mentorship">,
   where: Prisma.MentorshipWhereInput & { mentorshipPlanId: string },
@@ -201,18 +228,24 @@ export async function assertPlanNotHeldWithSessionsLeft(
 
 /**
  * Checkout settles a viewer's own live plans of this offering before it counts demand, so none counts
- * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable.
+ * against them. `alreadyHeld` is its refusal for a paid one; an unpaid hold stays payable, and one
+ * that renews the same plan never stops this renewal.
  */
 export async function ownPlansAtCheckout(
   db: Pick<Tx, "mentorship">,
   viewer: { userId: string; planId: string; renewsMentorshipId?: string },
-): Promise<{ mentorshipIds: string[]; alreadyHeld: string | null }> {
+): Promise<{
+  mentorshipIds: string[];
+  unpaidIds: string[];
+  alreadyHeld: string | null;
+}> {
   const own = await readLivePlansOf(db, {
     mentorshipPlanId: viewer.planId,
     requestedBy: { userId: viewer.userId },
   });
   return {
     mentorshipIds: own.map((plan) => plan.id),
+    unpaidIds: own.flatMap((plan) => (plan.paid ? [] : [plan.id])),
     alreadyHeld: planHeldMessage(
       own.filter((plan) => plan.paid && plan.id !== viewer.renewsMentorshipId),
     ),
@@ -220,48 +253,164 @@ export async function ownPlansAtCheckout(
 }
 
 /**
- * Refuses a purchase the expert cannot take: a new client past their limit
- * (409 `PLAN_CLIENTS_FULL`), or a first week that their hours, less other sold
- * plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). Callers
- * hold the expert's request-cap key, so concurrent buyers serialise.
+ * Refuses a new client past the expert's limit (409 `PLAN_CLIENTS_FULL`), then
+ * judges the plan's start and room. Callers hold the expert's request-cap key,
+ * so concurrent buyers serialise.
  */
 export async function assertMentorshipDemandRoom(
   db: Tx,
   purchase: MentorshipPurchase,
   learnerProfileId: string,
-): Promise<void> {
-  const { plan, priorMentorship, replacedMentorshipIds, terms } = purchase;
+): Promise<PlanRoom> {
   await assertPlanClientRoom(db, {
-    expertProfileId: plan.expertProfileId,
+    expertProfileId: purchase.plan.expertProfileId,
     learnerProfileId,
-    excludeMentorshipIds: replacedMentorshipIds,
+    excludeMentorshipIds: purchase.replacedMentorshipIds,
   });
+  return assertPlanStartAndRoom(db, purchase);
+}
 
-  // A thin first week still sells: the buyer was shown the room-for-N notice.
-  const firstWeek = await assessExpertFeasibility(db, {
+/**
+ * Refuses a start whose first week has no free time (409 `PLAN_START_MOVED`,
+ * with the start the plan gets; 409 `EXPERT_NO_FREE_TIME` when no start in reach
+ * has any). Too few open hours after that never refuse a sale: they ask the buyer to accept how many of the first weeks' sessions have
+ * no time (409 `ROOM_UNCONFIRMED`), and one more than they accepted asks again.
+ */
+async function assertPlanStartAndRoom(
+  db: Tx,
+  purchase: MentorshipPurchase,
+): Promise<PlanRoom> {
+  const { plan, priorMentorship, replacedMentorshipIds, terms } = purchase;
+  const zone = purchase.schedulingTimezone;
+  const startMs = purchase.startDate.getTime();
+  const { movedToMs, noFreeTime, room } = await judgePlanStart(db, {
     expertProfileId: plan.expertProfileId,
-    zone: purchase.schedulingTimezone,
-    sessionMinutes: terms.sessionMinutes,
-    sessionsPerWeek: terms.sessionsPerWeek,
-    perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
-    notBeforeMs: Math.max(
-      purchase.startDate.getTime(),
-      Date.now() + leadMsFor("allocate", { settled: true }),
-    ),
-    weeks: 1,
-    countBookings: true,
-    planDemand: {
-      excludeMentorshipIds: [
-        ...replacedMentorshipIds,
-        ...(priorMentorship ? [priorMentorship.id] : []),
-      ],
+    zone,
+    plan,
+    startMs,
+    isRenewal: priorMentorship !== null,
+    excludeMentorshipIds: [
+      ...replacedMentorshipIds,
+      ...(priorMentorship ? [priorMentorship.id] : []),
+    ],
+  });
+  if (noFreeTime) {
+    const notice = noFreeTimeNotice(noFreeTime, {
+      startMs,
+      zone,
+      isRenewal: priorMentorship !== null,
+    });
+    throw new BookingRuleError(
+      "EXPERT_NO_FREE_TIME",
+      `${notice} You have not been charged.`,
+    );
+  }
+  if (movedToMs !== null) {
+    const nextStartsAt = new Date(movedToMs).toISOString();
+    throw new PlanStartMovedError(
+      nextStartsAt,
+      zone,
+      `${planStartNotice(nextStartsAt, zone)} Refresh the page to start then. You have not been charged.`,
+    );
+  }
+  if (unplacedSessions(room) > purchase.acceptedUnplacedSessions) {
+    const warning = planRoomWarning(room, {
+      totalSessions: terms.sessionsTotal,
+      sessionMinutes: terms.sessionMinutes,
+      // The page that asks knows who pays; this sentence is for one that doesn't.
+      buyerPays: false,
+    });
+    throw new RoomUnconfirmedError(
+      room,
+      `${warning} Refresh the page and confirm this before you pay. You have not been charged.`,
+    );
+  }
+  return room;
+}
+
+/**
+ * An open order is handed back only on terms, a start and a count that still
+ * stand: its frozen terms must be the offering's own of now (409
+ * `PLAN_TERMS_CHANGED`), the other two are judged again from its own start, and
+ * a count the buyer accepts now is added to the booking's history once.
+ */
+export async function acceptRoomOnResume(
+  db: Tx,
+  resumed: {
+    data: CheckoutInput;
+    userId: string;
+    /** The plan the order holds. */
+    mentorshipId: string;
+  },
+): Promise<void> {
+  const { data, userId, mentorshipId } = resumed;
+  const held = await db.mentorship.findUniqueOrThrow({
+    where: { id: mentorshipId },
+    select: {
+      status: true,
+      requestedById: true,
+      sessionsPerWeek: true,
+      sessionMinutes: true,
+      sessionsTotal: true,
+      planEndsAt: true,
+      schedulingPeriodStartsAt: true,
+      schedulingPeriodEndsAt: true,
+      schedulingTimezone: true,
+      appointment: { select: { id: true, organizationId: true } },
     },
   });
-  if (firstWeekPlaceable(firstWeek) === 0) {
-    throw Object.assign(new Error(NOT_PLACEABLE_MESSAGE), {
-      httpStatus: 409,
-      code: "NOT_PLACEABLE",
-      reasons: firstWeek.reasons,
-    });
+  const purchase = await resolveMentorshipPurchase(
+    db,
+    data,
+    held.requestedById,
+    {
+      startsAt: held.schedulingPeriodStartsAt,
+      endsAt: held.schedulingPeriodEndsAt,
+    },
+    [mentorshipId],
+  );
+  if (
+    purchase.startDate.getTime() !== held.schedulingPeriodStartsAt.getTime()
+  ) {
+    throw renewalStartMovedError(
+      purchase.startDate,
+      purchase.schedulingTimezone,
+    );
   }
+  if (!heldOnCurrentTerms(held, purchase.plan)) {
+    throw new BookingRuleError(
+      "PLAN_TERMS_CHANGED",
+      "The expert changed this plan. Refresh the page to see what it includes now. You have not been charged.",
+    );
+  }
+  const room = await assertPlanStartAndRoom(db, purchase);
+  const reason = acceptedRoomReason(room, purchase.acceptedUnplacedSessions);
+  if (!reason) return;
+  const kept = await db.bookingStatusHistory.findFirst({
+    where: { entity: "MENTORSHIP", entityId: mentorshipId, reason },
+    select: { id: true },
+  });
+  if (kept) return;
+  await db.bookingStatusHistory.create({
+    data: {
+      entity: "MENTORSHIP",
+      entityId: mentorshipId,
+      appointmentId: held.appointment?.id ?? null,
+      organizationId: held.appointment?.organizationId ?? null,
+      fromStatus: held.status,
+      toStatus: held.status,
+      actorUserId: userId,
+      reason,
+    },
+  });
+}
+
+/** What the booking's history keeps of the count the buyer accepted; null when every session had a time. */
+export function acceptedRoomReason(
+  room: PlanRoom,
+  accepted: number,
+): string | null {
+  return unplacedSessions(room) === 0
+    ? null
+    : `Bought after accepting up to ${accepted} with no time yet: ${room.fits} of the first ${room.needed} had one`;
 }

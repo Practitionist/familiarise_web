@@ -72,6 +72,7 @@ export function refundCascadeTx(
   return {
     refund: { updateMany: vi.fn().mockResolvedValue({ count: 1 }) },
     payment: {
+      findMany: vi.fn(async () => []),
       findUniqueOrThrow: vi.fn(async () => currentPayment()),
       findUnique: vi.fn(async () => currentPayment()),
       updateMany: vi.fn().mockResolvedValue({ count: 1 }),

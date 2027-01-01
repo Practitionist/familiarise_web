@@ -137,6 +137,18 @@ export function AppointmentSheet({
   const liveOccurrences = sessions.filter((s) => !isDeadOccurrence(s));
   const hasConcreteSessions = liveOccurrences.some((s) => !s.isTentative);
   const allTentative = liveOccurrences.length > 0 && !hasConcreteSessions;
+  const sessionsTotal = vm.group?.total ?? 0;
+  // A plan's sold sessions with no confirmed time, a voided one among them; a finished booking owes none.
+  // A class returns a session its host cancelled at once, so it never waits for a time.
+  const withoutTime =
+    vm.kind !== "MENTORSHIP" ||
+    vm.bucket === "past" ||
+    vm.bucket === "cancelled"
+      ? 0
+      : sessionsTotal -
+        liveOccurrences.filter(
+          (s) => !s.isTentative && s.completionStatus !== "VOIDED",
+        ).length;
 
   return (
     <Sheet open onOpenChange={onOpenChange}>
@@ -226,7 +238,7 @@ export function AppointmentSheet({
                 <div className="flex items-center justify-between text-xs text-muted-foreground mb-1.5">
                   <span>Progress</span>
                   <span className="font-medium text-foreground">
-                    {vm.group.completed} of {vm.group.total} sessions
+                    {vm.group.completed} of {vm.group.total} sessions done
                   </span>
                 </div>
                 <Progress
@@ -269,6 +281,14 @@ export function AppointmentSheet({
                       : undefined
                   }
                 />
+                {withoutTime > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {withoutTime} of {sessionsTotal} sessions{" "}
+                    {withoutTime === 1 ? "has" : "have"} no time yet.
+                    {adapter.role === "learner" &&
+                      " Any that never get a time are refunded when the plan ends."}
+                  </p>
+                )}
               </div>
             )}
 
