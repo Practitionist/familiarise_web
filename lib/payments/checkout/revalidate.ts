@@ -11,7 +11,10 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
-import { invoiceCreditLimitPaise } from "@/lib/payments/checkout/org-funding";
+import {
+  invoiceCreditLimitPaise,
+  suspendingInvoiceWhere,
+} from "@/lib/payments/checkout/org-funding";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -226,11 +229,7 @@ async function revalidateTx(
       }
       if (ENABLE_DUNNING_SUSPEND) {
         const suspended = await tx.organizationInvoice.findFirst({
-          where: {
-            organizationId: orgContext.organizationId,
-            status: "OVERDUE",
-            dunningSuspendedAt: { not: null },
-          },
+          where: suspendingInvoiceWhere(orgContext.organizationId),
           select: { id: true },
         });
         if (suspended) {

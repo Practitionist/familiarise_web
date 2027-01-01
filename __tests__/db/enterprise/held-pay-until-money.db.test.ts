@@ -22,6 +22,7 @@ import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
+import { nextWholeSecond } from "../../fixtures/whole-second";
 import { futureAt, seedHost } from "../booking/harness";
 import {
   consultationCheckout,
@@ -227,7 +228,7 @@ it("an invoice paid on test keys before the go-live moment is no real money: new
   await payByCard({ ...member, parentId: practice }, practiceInvoice);
   expect(await payOf(await session(member))).toBe("PENDING");
 
-  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+  vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
   const real = await session(member);
   expect(await payOf(real)).toBe("PENDING_TRUST");
   const realInvoice = (await bill(member)).invoiceId!;
@@ -246,6 +247,7 @@ describe("an invoice from before the go-live moment whose card payment we proces
   async function paidAfter(
     captureTime: CaptureTimeEvidence,
     signedAt?: Date,
+    event: "payment.captured" | "order.paid" = "payment.captured",
   ): Promise<{ member: Member; unbilled: string }> {
     const member = await unverified();
     await session(member);
@@ -262,11 +264,11 @@ describe("an invoice from before the go-live moment whose card payment we proces
       await prisma.webhookEvent.create({
         data: {
           provider: "RAZORPAY",
-          eventId: `payment.captured:${gatewayPaymentId}:${randomUUID()}`,
-          eventType: "payment.captured",
+          eventId: `${event}:${gatewayPaymentId}:${randomUUID()}`,
+          eventType: event,
           signature: "signed",
           payload: {
-            event: "payment.captured",
+            event,
             created_at: signedAt.getTime() / 1000,
           },
         },
@@ -330,6 +332,15 @@ describe("an invoice from before the go-live moment whose card payment we proces
     expect(await payOf(await session(member))).toBe(expected);
   });
 
+  it("an order.paid event, filed under the payment it carries, proves the time as well", async () => {
+    const { unbilled } = await paidAfter(
+      { kind: "payment_started", at: minutes(-1) },
+      minutes(1),
+      "order.paid",
+    );
+    expect(await payOf(unbilled)).toBe("PENDING");
+  });
+
   it("tells staff when the time is not proven", async () => {
     const { member } = await paidAfter({ kind: "payment_started" });
     const { id } = await prisma.organizationInvoice.findFirstOrThrow({
@@ -351,7 +362,7 @@ describe("an invoice from before the go-live moment whose card payment we proces
     const practiceInvoice = (await bill(member)).invoiceId!;
     await payByCard({ ...member, parentId: practice }, practiceInvoice);
     await giveBack(practice, PRICE);
-    vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+    vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
 
     const real = await session(member);
     const covered = (await bill(member)).invoiceId!;

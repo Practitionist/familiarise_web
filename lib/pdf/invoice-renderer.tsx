@@ -27,6 +27,7 @@
  * either resolution work only when BOTH sides share it.
  */
 
+import { hasTestNumber } from "@/lib/payments/billing/test-documents";
 import {
   Document,
   Page,
@@ -265,7 +266,11 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
       <Page size="A4" style={orgStyles.page}>
         <View style={orgStyles.header}>
           <View style={orgStyles.headerLeft}>
-            <Text style={orgStyles.title}>TAX INVOICE</Text>
+            <Text style={orgStyles.title}>
+              {hasTestNumber(data.invoiceNumber)
+                ? "TEST INVOICE, NOT A TAX INVOICE"
+                : "TAX INVOICE"}
+            </Text>
             <Text style={orgStyles.invoiceNumber}>#{data.invoiceNumber}</Text>
             <Text
               style={{

@@ -33,6 +33,9 @@ import {
   type ConsumerCreditNoteAmounts,
 } from "@/lib/payments/billing/consumer-invoice";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 type Invoice = {
   invoiceTotalPaise: number;
@@ -461,7 +464,10 @@ function invoiceTx(invoice: {
       create,
     },
     consumerInvoice: {
-      findUnique: vi.fn().mockResolvedValue({ id: "ci_1", ...invoice }),
+      findUnique: vi.fn().mockResolvedValue({
+        id: "ci_1",
+        ...invoice,
+      }),
     },
     systemEvent: {
       // The finding written earlier in this test, as the table would return it.
@@ -497,14 +503,14 @@ beforeEach(() => {
 describe("minting the notes of a staged return", () => {
   /** ₹999.99 with CGST ₹76.27 and SGST ₹76.27, supplied in FY 2026-27. */
   const INVOICE = {
-    suppliedAt: new Date("2026-10-17T06:00:00Z"),
+    suppliedAt: new Date("2027-01-17T06:00:00Z"),
     taxableValuePaise: 84_745,
     cgstPaise: 7_627,
     sgstPaise: 7_627,
     igstPaise: 0,
     totalPaise: 99_999,
   };
-  const BEFORE_CUTOFF = new Date("2026-12-03T06:00:00Z");
+  const BEFORE_CUTOFF = new Date("2027-02-03T06:00:00Z");
   const AFTER_CUTOFF = new Date("2027-12-03T06:00:00Z");
 
   const mint = (
@@ -646,7 +652,7 @@ describe("minting the notes of a staged return", () => {
   it("raises one finding per invoice, not per note, when a head was already credited past the invoice's", async () => {
     // ₹11.80 with CGST 0.90 and SGST 0.90; nineteen earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each.
     const { tx, notes } = invoiceTx({
-      suppliedAt: new Date("2026-10-17T06:00:00Z"),
+      suppliedAt: new Date("2027-01-17T06:00:00Z"),
       taxableValuePaise: 1_000,
       cgstPaise: 90,
       sgstPaise: 90,
@@ -700,7 +706,7 @@ describe("minting the notes of a staged return", () => {
   it("raises the finding once when a further refund finds the invoice credited in full with a head past the invoice's", async () => {
     // ₹11.80 with CGST 0.90 and SGST 0.90; twenty earlier notes of 0.59 carried CGST 0.04 and SGST 0.05 each.
     const { tx, notes, create } = invoiceTx({
-      suppliedAt: new Date("2026-10-17T06:00:00Z"),
+      suppliedAt: new Date("2027-01-17T06:00:00Z"),
       taxableValuePaise: 1_000,
       cgstPaise: 90,
       sgstPaise: 90,

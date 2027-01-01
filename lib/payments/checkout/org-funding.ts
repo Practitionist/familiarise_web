@@ -6,6 +6,8 @@ import {
   checkAssignee,
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
+import type { Prisma } from "@prisma/client";
+
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
@@ -16,6 +18,8 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
+import { notEndedTestInvoiceWhere } from "@/lib/payments/billing/test-documents";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
@@ -127,6 +131,8 @@ export async function readUnbilledAccrualPaise(
         organizationId,
         paymentStatus: "SUCCEEDED",
         billableToOrgInvoiceId: null,
+        // A practice booking is never billed once the moment is set (`rollupOrgInvoiceAccruals`).
+        ...realPaymentWhere(),
       },
     },
     _sum: { amountPaise: true },
@@ -150,12 +156,22 @@ export async function readInvoiceExposurePaise(
     where: {
       organizationId,
       status: { in: ["ISSUED", "OVERDUE"] },
+      ...notEndedTestInvoiceWhere(),
     },
     select: { id: true, totalPaise: true },
   });
   const owed = await outstandingPaiseByInvoice(db, unpaid);
   return [...owed.values()].reduce((sum, paise) => sum + paise, accrued);
 }
+
+/** The overdue invoices for which new bookings on the organisation's money are stopped. */
+export const suspendingInvoiceWhere = (organizationId: string) =>
+  ({
+    organizationId,
+    status: "OVERDUE",
+    dunningSuspendedAt: { not: null },
+    ...notEndedTestInvoiceWhere(),
+  }) satisfies Prisma.OrganizationInvoiceWhereInput;
 
 export const PROGRAM_ASSIGNMENT_INACTIVE = "PROGRAM_ASSIGNMENT_INACTIVE";
 
@@ -367,11 +383,7 @@ export async function resolveOrgFunding(
     // invoice clears its OVERDUE status, which lifts this gate naturally.
     if (ENABLE_DUNNING_SUSPEND) {
       const suspended = await prisma.organizationInvoice.findFirst({
-        where: {
-          organizationId: org.id,
-          status: "OVERDUE",
-          dunningSuspendedAt: { not: null },
-        },
+        where: suspendingInvoiceWhere(org.id),
         select: { invoiceNumber: true },
         // #750 — cite the OLDEST overdue invoice in the block message, not an
         // arbitrary one.

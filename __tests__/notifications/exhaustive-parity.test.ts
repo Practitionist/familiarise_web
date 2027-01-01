@@ -528,6 +528,7 @@ describe("Exhaustive Dual-Channel Notification & Template Parity", () => {
         "BONUS_EARNED",
         "WELCOME_BONUS",
         "CREDITS_APPLIED",
+        "PRACTICE_CREDIT_REMOVED",
       ];
       for (const kind of referralKinds) {
         const subject = referralBonusSubject({
