@@ -203,19 +203,41 @@ it("confirms a paid session left unconfirmed only when neither person has anothe
   expect(await tentative(learnerBusy.occurrenceId)).toBe(true);
 });
 
-it("reads a page of sessions and their experts in one statement", async () => {
+it("reads each page of sessions and their experts in one statement", async () => {
   const host = await seedHost();
-  await seedClassSession(host, futureAt(15, 10));
-  await seedOneToOne(
-    "consultation",
-    host,
-    await seedLearner(),
-    hourFrom(futureAt(15, 12)),
-    { status: "APPROVED", isTentative: false },
-  );
+  const { appointmentId } = await seedClassSession(host, futureAt(20, 10));
+  // More sessions than one page holds, half an hour each.
+  const firstAt = futureAt(21, 0).getTime();
+  await prisma.appointmentOccurrence.createMany({
+    data: Array.from({ length: 501 }, (_, i) => ({
+      appointmentId,
+      ordinal: i + 2,
+      startsAt: new Date(firstAt + i * HOUR_MS),
+      endsAt: new Date(firstAt + (i + 0.5) * HOUR_MS),
+      isTentative: false,
+      expertProfileId: host.expertProfileId,
+      completionStatus: "SCHEDULED" as const,
+    })),
+  });
+  // Held over the last of them, so only a scan that reaches it finds the pair.
+  await prisma.appointmentOccurrence.create({
+    data: {
+      appointmentId,
+      ordinal: 503,
+      startsAt: new Date(firstAt + 500.25 * HOUR_MS),
+      endsAt: new Date(firstAt + 501 * HOUR_MS),
+      isTentative: true,
+      completionStatus: "SCHEDULED",
+    },
+  });
 
-  const sent = await sqlSentBy(() => reconcileOccurrenceAvailability());
+  let found = 0;
+  const sent = await sqlSentBy(async () => {
+    found = (await findingsFor(host)).length;
+  });
+  await prisma.appointmentOccurrence.deleteMany({ where: { appointmentId } });
 
+  expect(found).toBe(1);
   expect(
     sent.filter((sql) =>
       /^SELECT "public"\."(ClassPlan|ConsultationPlan|User)"/.test(sql),

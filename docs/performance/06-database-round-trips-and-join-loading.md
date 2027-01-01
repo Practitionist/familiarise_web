@@ -83,6 +83,8 @@ A path's time is its count times about 95 ms, so a free webinar registration dro
 
 **Select what the view renders.** An `include` on a plan or an `ExpertProfile` reads every column of that row, including tax and bank fields the view never shows, and ships them into the dehydrated HTML. Readers should `select` the fields their transform and client helpers actually read. The expert Home appointment read now selects plan titles, the entitlement inputs, the owner's avatar and the accepted collaborators, and nothing else.
 
+**Page a joined read by its sort keys, not by `cursor`.** Prisma drops the join on any read with a `cursor`, without a warning, so every page after the first sends one statement per relation again. Filter on the last row's sort values instead, as `readDoubleBookingPage` does in `scripts/appointments/reconcile-occurrence-availability.ts`.
+
 **Resolve a request's shared reads once per render.** Next renders a layout and its page in the same React render, and both often run the same guard. `lib/render-memo.ts` wraps a reader in React's `cache` inside the RSC layer and returns the plain function elsewhere, such as in jobs, tests and route handlers. `getSession` and the organisation and membership lookups in `requireOrgAccess` use it, so an organisation page resolves its access check once instead of three times.
 
 **Merge aggregates that share a filter.** Aggregates cannot be joined, so each one is a round trip. Sums over the same rows with different status filters belong in one `groupBy({ by: ["status"] })`, with the buckets summed in JavaScript. Expert Home reads Net, Ready and Available earnings from one grouped query.
