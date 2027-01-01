@@ -268,6 +268,79 @@ export function zoneDayBoundaries(
   return boundaries;
 }
 
+const weekTotal = (byDay: readonly number[], week: number): number =>
+  byDay.slice(week * 7, week * 7 + 7).reduce((sum, n) => sum + n, 0);
+
+/**
+ * The time the other sold plans' unplaced sessions take, and the sessions per day it leaves. A week left short
+ * tries them at other times of it; no fewer of them may fit.
+ */
+function reserveForSoldPlans(
+  input: FeasibilityInput,
+  free: readonly TimeSpan[],
+  days: readonly number[],
+  placeableAround: (reserved: readonly TimeSpan[]) => number[],
+): { reservedTime: TimeSpan[]; placeableByDay: number[] } {
+  const owed = input.reservedSessions ?? [];
+  let reservedTime = placeOwedSessions(free, owed);
+  let placeableByDay = placeableAround(reservedTime);
+  if (owed.length === 0) return { reservedTime, placeableByDay };
+  const withoutOwed = placeableAround([]);
+  for (let week = 0; week < input.weeks; week += 1) {
+    const short = weekTotal(placeableByDay, week);
+    const most = Math.min(input.sessionsPerWeek, weekTotal(withoutOwed, week));
+    if (short >= most) continue;
+    const moved = moveOwedInWeek(
+      input,
+      free,
+      reservedTime,
+      days[week * 7],
+      days[(week + 1) * 7],
+    );
+    if (!moved) continue;
+    const around = placeableAround(moved);
+    if (weekTotal(around, week) > short) {
+      reservedTime = moved;
+      placeableByDay = around;
+    }
+  }
+  return { reservedTime, placeableByDay };
+}
+
+/** `reservedTime` with the sold sessions of the week [fromMs, toMs) at other times of it; null when they can't move. */
+function moveOwedInWeek(
+  input: FeasibilityInput,
+  free: readonly TimeSpan[],
+  reservedTime: readonly TimeSpan[],
+  fromMs: number,
+  toMs: number,
+): TimeSpan[] | null {
+  const inWeek = (at: number) => at >= fromMs && at < toMs;
+  const weekOwed = (input.reservedSessions ?? []).filter((plan) =>
+    inWeek(plan.fromMs),
+  );
+  if (weekOwed.length === 0) return null;
+  const moved = placeOwedAround(
+    clip(free, fromMs, toMs),
+    weekOwed,
+    reservedTime.filter((span) => inWeek(span.startMs)),
+    {
+      days: openPlanDays({
+        fromMs: Math.max(fromMs, input.notBeforeMs),
+        toMs,
+        zone: input.zone,
+        placedStarts: input.ownSessionStarts ?? [],
+      }),
+      weekEndMs: toMs,
+      sessionMs: input.sessionMinutes * 60_000,
+      sessions: input.sessionsPerWeek,
+    },
+  );
+  return (
+    moved && [...reservedTime.filter((span) => !inWeek(span.startMs)), ...moved]
+  );
+}
+
 /**
  * The pure assessment. Each zone-day contributes at most `perDayCap` sessions;
  * each week at most `sessionsPerWeek`. "impossible" means no week can ever hold
@@ -309,46 +382,12 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
       input.notBeforeMs,
       input.ownSessionStarts,
     );
-  const weekTotal = (byDay: readonly number[], week: number) =>
-    byDay.slice(week * 7, week * 7 + 7).reduce((sum, n) => sum + n, 0);
-  const owed = input.reservedSessions ?? [];
-  let reservedTime = placeOwedSessions(free, owed);
-  let placeableByDay = placeableAround(reservedTime);
-  const withoutOwed = owed.length > 0 ? placeableAround([]) : placeableByDay;
-  // A week left short tries the sold sessions at other times of it; no fewer of them may fit.
-  for (let week = 0; owed.length > 0 && week < input.weeks; week += 1) {
-    const short = weekTotal(placeableByDay, week);
-    if (short >= Math.min(input.sessionsPerWeek, weekTotal(withoutOwed, week)))
-      continue;
-    const fromMs = days[week * 7];
-    const toMs = days[(week + 1) * 7];
-    const inWeek = (at: number) => at >= fromMs && at < toMs;
-    const weekOwed = owed.filter((plan) => inWeek(plan.fromMs));
-    if (weekOwed.length === 0) continue;
-    const moved = placeOwedAround(
-      clip(free, fromMs, toMs),
-      weekOwed,
-      reservedTime.filter((span) => inWeek(span.startMs)),
-      {
-        days: openPlanDays({
-          fromMs: Math.max(fromMs, input.notBeforeMs),
-          toMs,
-          zone: input.zone,
-          placedStarts: input.ownSessionStarts ?? [],
-        }),
-        weekEndMs: toMs,
-        sessionMs,
-        sessions: input.sessionsPerWeek,
-      },
-    );
-    if (!moved) continue;
-    const others = reservedTime.filter((span) => !inWeek(span.startMs));
-    const around = placeableAround([...others, ...moved]);
-    if (weekTotal(around, week) > short) {
-      reservedTime = [...others, ...moved];
-      placeableByDay = around;
-    }
-  }
+  const { reservedTime, placeableByDay } = reserveForSoldPlans(
+    input,
+    free,
+    days,
+    placeableAround,
+  );
 
   const weeks: WeekCapacity[] = [];
   let bestWeekPublishedSessions = 0;

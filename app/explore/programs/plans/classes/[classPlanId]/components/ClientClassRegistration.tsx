@@ -182,6 +182,7 @@ export function ClientClassRegistration({
       isFull &&
       batch?.enrolment.state === "open" &&
       batch.phase !== "completed");
+  const firstTo = pricePaise > 0 ? "pay" : "register";
   const notifyMe =
     batchClass && batchAppointmentId && (canJoin || isWaiting) ? (
       <NotifyMeButton
@@ -190,6 +191,7 @@ export function ClientClassRegistration({
         waiting={isWaiting}
         until={awaitsDates ? "dates" : "seat"}
         signedIn={isLoggedIn}
+        isFree={pricePaise === 0}
       />
     ) : null;
   // #1819 — a batch past its host's cutoff, or finished, is not for sale.
@@ -420,7 +422,7 @@ export function ClientClassRegistration({
         {notifyButton || soldOutButton}
         <p className={PANEL_FINE}>
           {notifyMe
-            ? "Enrolment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to pay gets it."
+            ? `Enrolment for this batch is closed. Ask to be notified and we will tell you the moment a seat opens; the first to ${firstTo} gets it.`
             : "Enrolment for this class is closed. Check back in case the instructor opens more seats."}
         </p>
         {seeDates}

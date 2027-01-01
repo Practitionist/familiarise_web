@@ -345,6 +345,7 @@ function BatchPanel({
                 waiting={waiting}
                 until={card.awaitsDates ? "dates" : "seat"}
                 signedIn={!!userId}
+                isFree={plan.pricePaise === 0}
                 compact
               />
             </div>

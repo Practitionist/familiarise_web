@@ -96,6 +96,30 @@ describe("NotifyMeButton", () => {
     });
   });
 
+  it.each([
+    [true, "the first to register gets the seat."],
+    [false, "the first to pay gets the seat."],
+  ])("free=%s, joining says %s", async (isFree, words) => {
+    mockFetch();
+    wrap(
+      <NotifyMeButton
+        kind="WEBINAR"
+        eventId="e1"
+        waiting={false}
+        signedIn
+        isFree={isFree}
+      />,
+    );
+    fireEvent.click(screen.getByText("Notify me when a seat opens"));
+    await waitFor(() =>
+      expect(toast).toHaveBeenCalledWith(
+        expect.objectContaining({
+          description: expect.stringContaining(words),
+        }),
+      ),
+    );
+  });
+
   it("DELETEs to leave", async () => {
     mockFetch();
     wrap(<NotifyMeButton kind="WEBINAR" eventId="e1" waiting signedIn />);
