@@ -294,6 +294,38 @@ describe("the reader", () => {
     );
   });
 
+  it("says a payout waiting for a person is waiting for one, not only that it is processing", async () => {
+    const payout = (id: string, needsReconciliationAt: Date | null) => ({
+      id,
+      status: "PROCESSING",
+      updatedAt: new Date(mockNow.getTime() - 30 * HOUR),
+      retryCount: 3,
+      failureReason: null,
+      needsReconciliationAt,
+    });
+    mockDb = {
+      ...mockFull(),
+      expertPayout: {
+        findMany: mockRows(
+          [payout("xp-parked", mockNow), payout("xp-sending", null)],
+          "updatedAt",
+        ),
+        count: vi.fn(async () => 2),
+      },
+    } as unknown as typeof mockDb;
+
+    const queues = await readNeedsAttention(mockNow);
+
+    const rows = queues.find((q) => q.key === "payoutsStuck")?.items?.rows;
+    expect(rows?.map((r) => [r.id, r.state])).toEqual([
+      [
+        "xp-parked",
+        "Expert payout, no clear answer from RazorpayX, waiting for a person",
+      ],
+      ["xp-sending", "Expert payout, processing"],
+    ]);
+  });
+
   it("says what to do for every queue in one phrase, with no internal vocabulary", async () => {
     const queues = await readNeedsAttention(mockNow);
     expect(queues).toHaveLength(12);

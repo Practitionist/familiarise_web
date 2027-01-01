@@ -6,6 +6,7 @@ import { ExpertScheduleConflictError } from "@/lib/collaborators/availability";
 import { isRefusal } from "@/lib/errors/refusal";
 import { recordRefundNeedsSupport } from "@/lib/payments/operations/refund-owed";
 import { reportSentryError } from "@/lib/observability/report";
+import prisma from "@/lib/prisma";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 import {
   AppointmentBusyError,
@@ -17,18 +18,25 @@ import { BookingRuleError } from "./booking-rule-error";
 import { bookingRuleResponse } from "./booking-rule-response";
 import { readHostedClass } from "./class-sessions";
 import { readExtraParent } from "./extra-session-parent";
+import { knowsBooking } from "./knows-booking";
 
 /** The plan's host (expert or host-org operator) of the class behind this appointment, or a response. */
 export async function hostedClassOrRefusal(appointmentId: string) {
   const auth = await requireApiAuth({ expectUser: true });
   if (auth.error) return { refusal: auth.error } as const;
   const hosted = await readHostedClass(appointmentId);
-  if (!hosted.found) {
-    return {
-      refusal: NextResponse.json({ error: "Class not found" }, { status: 404 }),
-    } as const;
-  }
-  const gate = await hostRefusal(auth.session, "class", hosted.cls.id);
+  const notFound = NextResponse.json(
+    { error: "Class not found" },
+    { status: 404 },
+  );
+  if (!hosted.found) return { refusal: notFound } as const;
+  const gate = await hostRefusal(
+    auth.session,
+    "class",
+    hosted.cls.id,
+    appointmentId,
+    notFound,
+  );
   if (gate.refusal) return { refusal: gate.refusal } as const;
   return { session: auth.session, hosted, host: gate.host } as const;
 }
@@ -38,27 +46,38 @@ export async function extraParentOrRefusal(appointmentId: string) {
   const auth = await requireApiAuth({ expectUser: true });
   if (auth.error) return { refusal: auth.error } as const;
   const parent = await readExtraParent(appointmentId);
-  if (!parent) {
-    return {
-      refusal: NextResponse.json(
-        { error: "Booking not found" },
-        { status: 404 },
-      ),
-    } as const;
-  }
-  const gate = await hostRefusal(auth.session, parent.kind, parent.eventId);
+  const notFound = NextResponse.json(
+    { error: "Booking not found" },
+    { status: 404 },
+  );
+  if (!parent) return { refusal: notFound } as const;
+  const gate = await hostRefusal(
+    auth.session,
+    parent.kind,
+    parent.eventId,
+    appointmentId,
+    notFound,
+  );
   if (gate.refusal) return { refusal: gate.refusal } as const;
   return { session: auth.session, parent } as const;
 }
 
-/** The plan's expert or an operator of its host organisation, else the refusal; a co-host is neither. */
+/**
+ * The plan's expert or an operator of its host organisation, else the refusal; a co-host is neither. Someone with no tie
+ * to the booking gets the unknown id's answer.
+ */
 async function hostRefusal(
   session: Parameters<typeof resolveEventHostActor>[0],
   kind: "class" | "mentorship",
   eventId: string,
+  appointmentId: string,
+  notFound: NextResponse,
 ) {
   const host = await resolveEventHostActor(session, kind, eventId);
   if (host === "expert" || host === "host-org") return { host } as const;
+  if (!host && !(await knowsBooking(prisma, session.user.id, appointmentId))) {
+    return { refusal: notFound } as const;
+  }
   return {
     refusal: NextResponse.json(
       { error: `Only the ${kind} host can change its sessions` },

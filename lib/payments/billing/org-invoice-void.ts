@@ -67,7 +67,8 @@ export async function voidOrgInvoice(
     invoiceId: string;
     mode: InvoiceVoidMode;
     reason: string;
-    actorOrgMembershipId: string;
+    /** Null for the system. */
+    actorOrgMembershipId: string | null;
   },
 ): Promise<OrgInvoiceVoid> {
   const { organizationId, invoiceId, mode } = args;

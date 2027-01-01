@@ -2,6 +2,7 @@ import { Prisma, type PaymentAttributionSource } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { isLockTimeout } from "@/lib/db/pg-errors";
+import { practicePaymentWhere } from "@/lib/payments/go-live";
 import { reportSentryError } from "@/lib/observability/report";
 import { readReferralProgramConfig, recordBudgetSpend } from "./program-config";
 
@@ -48,7 +49,7 @@ export async function firstLiveOccurrenceId(
   return occ?.id ?? null;
 }
 
-/** Records which source owns this buyer for this expert; the first paid sale wins. */
+/** Records which source owns this buyer for this expert; the first paid sale wins, and a practice one makes way. */
 export async function recordExpertCustomerRelationship(
   tx: Tx,
   row: {
@@ -58,6 +59,16 @@ export async function recordExpertCustomerRelationship(
     firstPaymentId: string;
   },
 ): Promise<void> {
+  const practice = practicePaymentWhere();
+  if (practice) {
+    await tx.expertCustomerRelationship.deleteMany({
+      where: {
+        expertProfileId: row.expertProfileId,
+        buyerUserId: row.buyerUserId,
+        firstPayment: practice,
+      },
+    });
+  }
   await tx.expertCustomerRelationship.createMany({
     data: [row],
     skipDuplicates: true,
