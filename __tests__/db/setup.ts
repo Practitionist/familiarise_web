@@ -41,12 +41,14 @@ vi.mock("next/cache", async () => ({
 
 /**
  * The suites share one database, and some code reads the whole table: a payment
- * sweep's bounded, oldest-first cohort, and every incident over an hour. So each
- * suite starts with no payment work due and no incident left by an earlier one.
+ * sweep's bounded, oldest-first cohort, every unpaid invoice, and every incident over
+ * an hour. So each suite starts with none of that work left by an earlier one.
  */
 beforeAll(async () => {
   await prisma.incidentRemedy.deleteMany();
   await prisma.platformIncident.deleteMany();
+  await prisma.$executeRaw`UPDATE "OrganizationInvoice" SET status = 'VOID'
+    WHERE status IN ('ISSUED', 'OVERDUE')`;
   await prisma.$executeRaw`UPDATE "Payment" SET "refundOwedNextAt" = now() + interval '10 years'
     WHERE "refundOwedKey" IS NOT NULL`;
   await prisma.$executeRaw`UPDATE "Payment" SET description = 'left by an earlier suite'

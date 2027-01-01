@@ -474,6 +474,10 @@ export function PlanCheckoutShell({
   const { paymentErrorsAsRefusals, onCheckoutRefusal } = adapter;
   const onPaymentError = useCallback(
     (error: CheckoutPaymentError) => {
+      if (error.fromGateway) {
+        razorpayHandlers.onPaymentError(error);
+        return;
+      }
       if (showPriceChange(error.body)) return;
       if (isDiscountRefusal({ code: error.code })) {
         refuseDiscount(

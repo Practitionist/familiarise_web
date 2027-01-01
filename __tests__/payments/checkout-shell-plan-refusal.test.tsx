@@ -4,6 +4,13 @@
  */
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const mockToast = vi.hoisted(() => vi.fn());
+/** What the pay button answers with. */
+const mockAnswer = vi.hoisted(() => ({ current: {} as object }));
+const REFUSAL = {
+  description: "The sessions on offer for this batch changed.",
+  code: "CLASS_PRICE_CHANGED",
+  errorType: "BOOKING_RULE_ERROR",
+};
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
@@ -11,19 +18,13 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/hooks/use-toast", () => ({
   useToast: () => ({ toast: mockToast }),
 }));
-// The pay button, answered by checkout with the refusal under test.
+// The pay button, answered with the failure under test.
 vi.mock("@/app/checkout/components/RazorpayCheckout", () => ({
   __esModule: true,
   default: (props: { onPaymentError: (error: object) => void }) => (
     <button
       type="button"
-      onClick={() =>
-        props.onPaymentError({
-          description: "The sessions on offer for this batch changed.",
-          code: "CLASS_PRICE_CHANGED",
-          errorType: "BOOKING_RULE_ERROR",
-        })
-      }
+      onClick={() => props.onPaymentError(mockAnswer.current)}
     >
       Pay
     </button>
@@ -34,6 +35,7 @@ import * as React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
+import { PayExistingOrder } from "@/app/checkout/pay/[paymentId]/PayExistingOrder";
 import {
   PlanCheckoutShell,
   type CheckoutPlanAdapter,
@@ -73,6 +75,7 @@ const classAdapter: CheckoutPlanAdapter = {
 };
 
 beforeEach(() => {
+  mockAnswer.current = REFUSAL;
   mockToast.mockClear();
   onCheckoutRefusal.mockClear();
   // The shell's own lookups fail loudly here; they are not under test.
@@ -91,16 +94,19 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still shows its sentence", () => {
+const renderShell = (adapter: CheckoutPlanAdapter) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
       <PlanCheckoutShell
-        useAdapter={() => classAdapter}
+        useAdapter={() => adapter}
         planId="plan-1"
         searchParams={{}}
       />
     </QueryClientProvider>,
   );
+
+it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still shows its sentence", () => {
+  renderShell(classAdapter);
 
   fireEvent.click(screen.getByRole("button", { name: "Pay" }));
 
@@ -113,4 +119,43 @@ it("hands the pay button's CLASS_PRICE_CHANGED to the class page and still shows
     "The sessions on offer for this batch changed.",
   );
   expect(mockToast).not.toHaveBeenCalled();
+});
+
+const INTERNATIONAL_CARD = {
+  fromGateway: true,
+  code: "BAD_REQUEST_ERROR",
+  reason: "international_transaction_not_allowed",
+  description: "International cards are not accepted",
+};
+const USE_AN_INDIAN_CARD =
+  "This card can't be used here. Please use an Indian debit or credit card, UPI or net banking.";
+
+it("words a gateway failure by its reason on a page that reads refusals itself, as consultations do", () => {
+  mockAnswer.current = INTERNATIONAL_CARD;
+  renderShell({ ...classAdapter, paymentErrorsAsRefusals: true });
+
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+
+  expect(screen.getByRole("alert")).toHaveTextContent(USE_AN_INDIAN_CARD);
+});
+
+it("words a gateway failure by its reason on the page that pays an approved request", () => {
+  mockAnswer.current = INTERNATIONAL_CARD;
+  render(
+    <PayExistingOrder
+      order={{
+        orderId: "order_1",
+        paymentId: "pay-1",
+        amount: 50_000,
+        currency: "INR",
+      }}
+      description="Consultation"
+      needsBuyerState={false}
+      taxContext={{ billingStateCode: null }}
+    />,
+  );
+
+  fireEvent.click(screen.getByRole("button", { name: "Pay" }));
+
+  expect(screen.getByRole("alert")).toHaveTextContent(USE_AN_INDIAN_CARD);
 });

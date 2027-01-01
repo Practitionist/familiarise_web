@@ -10,6 +10,7 @@ import {
 import { stageReferralReward } from "./referral-notify";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import { isPracticePayment, passedGoLive } from "@/lib/payments/go-live";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
   firstLiveOccurrenceId,
@@ -22,6 +23,12 @@ import {
   rollBudgetPeriod,
   type ReferralProgramConfigRow,
 } from "./program-config";
+import {
+  capKeys,
+  closePracticeReferrals,
+  hasPracticeReferralWork,
+  vestKey,
+} from "./practice-credit";
 import { refundInitiatedByBuyer } from "./refund-cause";
 import {
   OWED_REFERRAL_CAPTURE_WHERE,
@@ -34,6 +41,8 @@ const HOUR_MS = 60 * 60 * 1000;
 const RUN_DEADLINE_MS = 12_000;
 /** Failed captures are retried for at most this long before the vest pass. */
 const RETRY_DEADLINE_MS = 3_000;
+/** Practice referrals are closed for at most this long before both. */
+const PRACTICE_DEADLINE_MS = 3_000;
 
 export type ReferralVoidReason =
   | "REFUNDED"
@@ -47,6 +56,7 @@ export type ReferralVoidReason =
   | "MISSING_CREDIT"
   | "NO_EXPERT_PROFILE"
   | "SHARED_PAYER"
+  | "PRACTICE_PURCHASE"
   | "REVIEW_REJECTED";
 
 export type ReferralHoldReason = "SAME_IP" | "SAME_DEVICE";
@@ -97,6 +107,7 @@ const referralForVest = {
   id: true,
   status: true,
   referredUserId: true,
+  signedUpAt: true,
   qualifiedAt: true,
   referralCodeId: true,
   ipHash: true,
@@ -128,6 +139,8 @@ const referralForVest = {
       id: true,
       userId: true,
       appointmentId: true,
+      capturedAt: true,
+      createdAt: true,
       payerVpaHash: true,
       payerPhoneHash: true,
       appointment: { select: { appointmentType: true } },
@@ -412,18 +425,6 @@ async function claimBudget(
   return claimed.count === 1;
 }
 
-/** UTC calendar-year and ISO-week (Monday) keys for the per-referrer vest counters. */
-function capKeys(now: Date): { year: string; week: string } {
-  const monday = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-  return {
-    year: now.toISOString().slice(0, 4),
-    week: monday.toISOString().slice(0, 10),
-  };
-}
-
 /** Starts the code's year and week counters afresh when their keys are stale. */
 async function rollCapPeriods(
   tx: Tx,
@@ -524,7 +525,7 @@ async function vestConsumerReferral(
   if (creditMoved.count === 0) throw new VestRaced("credit");
 
   await postLedgerTxn(tx, {
-    idempotencyKey: `referral-vest:${credit.id}`,
+    idempotencyKey: vestKey(credit.id),
     kind: "REFERRAL_CREDIT",
     description: `Referral credit vested for referral ${r.id}`,
     postings: [
@@ -639,6 +640,13 @@ export async function settleQualifyingReferral(
             select: referralForVest,
           });
           if (r?.status !== "QUALIFYING") return "SKIPPED";
+          if (
+            r.qualifyingPayment &&
+            passedGoLive(now) &&
+            isPracticePayment(r.qualifyingPayment)
+          ) {
+            return voidReferral(tx, r.id, "PRACTICE_PURCHASE", now);
+          }
           const cfg = await readReferralProgramConfig(tx);
           if (!cfg) return "DEFERRED";
           const state = await deliveryState(tx, r, cfg, now);
@@ -678,6 +686,7 @@ export async function settleQualifyingReferral(
                   kind: "BONUS_EARNED",
                   userId: bonus.referrerUserId,
                   referralId,
+                  signedUpAt: r.signedUpAt,
                   counterpartyName: bonus.refereeName,
                   amountPaise: bonus.rewardPaise,
                 });
@@ -718,7 +727,7 @@ const QUALIFYING_REFERRAL_WHERE: Prisma.ReferralWhereInput = {
 /** Ticker idle probe: any QUALIFYING referral is examined by the sweep, and so is a capture whose referral step failed. */
 export async function hasVestReferralWork(
   db: PrismaLike,
-  _now: Date,
+  now: Date,
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
@@ -727,6 +736,7 @@ export async function hasVestReferralWork(
     select: { id: true },
   });
   if (row !== null || outOfTime()) return true;
+  if ((await hasPracticeReferralWork(db, now)) || outOfTime()) return true;
   const owed = await db.idempotencyRecord.findFirst({
     where: OWED_REFERRAL_CAPTURE_WHERE,
     select: { id: true },
@@ -796,12 +806,26 @@ export async function runVestReferralCredits(opts: {
     "vest-referral-credits",
     { failMode: "closed" },
     async ({ signal }) => {
-      // First, so a referral qualified here is examined in the same run.
       const started = Date.now();
+      // Before the vest pass, so no practice referral is examined by it.
+      const practice = await closePracticeReferrals({
+        limit: opts.limit,
+        outOfTime: () =>
+          signal.aborted || Date.now() - started > PRACTICE_DEADLINE_MS,
+      });
+      if (practice.failures.length > 0) {
+        reportSentryMessage("REFERRAL_PRACTICE_CLOSE_FAILURES", {
+          subsystem: "referrals",
+          level: "warning",
+          extra: { failures: practice.failures.slice(0, 20) },
+        });
+      }
+      // First, so a referral qualified here is examined in the same run.
+      const retryStarted = Date.now();
       const owed = await retryOwedReferralCaptures({
         limit: opts.limit,
         outOfTime: () =>
-          signal.aborted || Date.now() - started > RETRY_DEADLINE_MS,
+          signal.aborted || Date.now() - retryStarted > RETRY_DEADLINE_MS,
       });
       if (owed.failures.length > 0) {
         reportSentryMessage("REFERRAL_CAPTURE_RETRY_FAILURES", {

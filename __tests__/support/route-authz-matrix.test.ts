@@ -9,6 +9,12 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is but the stranger.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(
+    async (_db: unknown, userId: string) => userId !== "u-other",
+  ),
+}));
 vi.mock("@sentry/nextjs", () => ({
   __esModule: true,
   captureException: vi.fn(),
@@ -817,7 +823,7 @@ const HANDLERS: HandlerCase[] = [
       anonymous: 401,
       owner: "pass",
       expert: "pass",
-      other: 403,
+      other: 404,
       orgManager: "pass",
       orgBilling: 403,
       orgLearner: 403,
@@ -839,7 +845,7 @@ const HANDLERS: HandlerCase[] = [
       anonymous: 401,
       owner: "pass",
       expert: "pass",
-      other: 403,
+      other: 404,
       orgManager: "pass",
       orgBilling: 403,
       orgLearner: 403,
