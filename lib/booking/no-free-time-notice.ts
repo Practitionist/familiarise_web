@@ -1,6 +1,6 @@
 /**
  * Tells an expert that a mentorship of theirs can't be bought because none of its sessions fits in the next 90 days:
- * one bell, then at most one a week however many buyers, plans or requests meet it. It runs after the buyer's
+ * one bell and one email, then at most one of each a week however many buyers, plans or requests meet it. It runs after the buyer's
  * answer, never changes it, and never says that somebody tried.
  */
 import { scheduleAfter } from "@/lib/api/after-safe";
@@ -93,25 +93,48 @@ async function stageOnceAWeek(
   const length = sessionLengthLabel(
     Math.round(plan.sessionDurationInHours * 60),
   );
-  const bell = await prisma.$transaction(async (tx) => {
+  const title = "A mentorship of yours can't be bought";
+  const line = `Your ${price} mentorship “${plan.title}” can't be bought, because you have no free time for its ${length} sessions in the next ${PLAN_START_HORIZON_DAYS} days.`;
+  const href = goHref("expert", "availability");
+  const email = {
+    expertUserId: expert.userId,
+    subject: title,
+    line,
+    actionLabel: "Add hours",
+    href,
+  };
+  // Loaded here so the email stack stays out of the page's read.
+  const { prepareMentorshipNoFreeTimeEmail, stageMentorshipNoFreeTimeEmail } =
+    await import("@/lib/email/senders/booking");
+  const rendered = await prepareMentorshipNoFreeTimeEmail(email);
+  const staged = await prisma.$transaction(async (tx) => {
     if (!(await takeWeek(tx, claim, now))) return null;
-    return stageBell(tx, {
+    const bell = await stageBell(tx, {
       workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
       recipients: [expert.userId],
       payload: {
         ...notificationScope(null),
-        title: "A mentorship of yours can't be bought",
-        content: `Your ${price} mentorship “${plan.title}” can't be bought, because you have no free time for its ${length} sessions in the next ${PLAN_START_HORIZON_DAYS} days. Add hours.`,
-        linkUrl: `${getAppUrl()}${goHref("expert", "availability")}`,
+        title,
+        content: `${line} Add hours.`,
+        linkUrl: `${getAppUrl()}${href}`,
       } satisfies AnnouncementPayload & ReturnType<typeof notificationScope>,
       dedupeKey: `${CLAIM_SCOPE}:${expert.id}:${now.getTime()}`,
       entityRef: `expert:${expert.id}`,
     });
+    const rows = await stageMentorshipNoFreeTimeEmail(tx, email, rendered);
+    return { bell, rows };
   });
-  await flushNotificationsAfter({ bells: [bell] }, OP);
+  if (!staged) return;
+  await flushNotificationsAfter(
+    {
+      bells: [staged.bell],
+      emails: [{ rows: staged.rows, emailType: "MENTORSHIP_NO_FREE_TIME" }],
+    },
+    OP,
+  );
 }
 
-/** Takes the expert's week, which commits with the bell: of two refusals at once, the second waits here and gets none. */
+/** Takes the expert's week, which commits with the bell and the email: of two refusals at once, the second waits here and gets none. */
 async function takeWeek(
   tx: Pick<Tx, "idempotencyRecord">,
   claim: { scope: string; key: string; userId: string },

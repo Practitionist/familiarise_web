@@ -1,6 +1,7 @@
 /**
  * An expert hears that a mentorship of theirs can't be bought for want of free time, once and then at most once a
- * week, when a buyer meets that refusal at the review step or at checkout. On Postgres, through both routes.
+ * week, by bell and email, when a buyer meets that refusal at the review step or at checkout. On Postgres, through
+ * both routes, with the email really rendered.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -38,6 +39,21 @@ vi.mock("../../../lib/compliance/dpdp", async () =>
   ).consentGrantedMock(),
 );
 
+/** Fails every render while set. */
+const rendering = vi.hoisted(() => ({ fails: false }));
+vi.mock("../../../lib/email/render", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../../lib/email/render")
+  >("../../../lib/email/render");
+  return {
+    ...actual,
+    renderEmail: (...args: Parameters<typeof actual.renderEmail>) =>
+      rendering.fails
+        ? Promise.reject(new Error("This email does not render"))
+        : actual.renderEmail(...args),
+  };
+});
+
 import { GET as feasibility } from "../../../app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route";
 import { POST as checkout } from "../../../app/api/checkout/route";
 import prisma from "../../../lib/prisma";
@@ -62,6 +78,7 @@ const signIn = (
 };
 afterEach(() => {
   signedIn.current = null;
+  rendering.fails = false;
 });
 
 /** The review step's read, as the signed-in user. */
@@ -101,10 +118,22 @@ const told = async (offer: Offer) =>
     return payload;
   });
 
+/** The emails of the same notices. */
+const mailed = async (offer: Offer) => {
+  const { email } = await prisma.user.findUniqueOrThrow({
+    where: { id: offer.host.userId },
+  });
+  return prisma.emailOutbox.findMany({
+    where: { recipient: email, emailType: "MENTORSHIP_NO_FREE_TIME" },
+    select: { subject: true, htmlBody: true },
+  });
+};
+const SENTENCE =
+  "Your ₹7,500 mentorship “Five a week” can't be bought, because you have no free time for its 1-hour sessions in the next 90 days.";
+
 const message = {
   title: "A mentorship of yours can't be bought",
-  content:
-    "Your ₹7,500 mentorship “Five a week” can't be bought, because you have no free time for its 1-hour sessions in the next 90 days. Add hours.",
+  content: `${SENTENCE} Add hours.`,
   linkUrl: expect.stringMatching(/\/dashboard\/go\/expert\/availability$/),
   organizationId: null,
   scope: "personal",
@@ -123,6 +152,14 @@ describe("an expert with no free time in the next 90 days", () => {
       /^This expert has no free time in the next 90 days\./,
     );
     expect(await told(offer)).toEqual([expect.objectContaining(message)]);
+    const [email] = await mailed(offer);
+    expect(email.subject).toBe(message.title);
+    const text = email.htmlBody
+      .replace(/<[^>]+>/g, " ")
+      .replaceAll("&#x27;", "'");
+    expect(text).toContain(SENTENCE);
+    expect(text).toContain("Add hours");
+    expect(email.htmlBody).toContain("/dashboard/go/expert/availability");
 
     expect(await pay(second, offer.planId)).toMatchObject({
       status: 409,
@@ -142,6 +179,7 @@ describe("an expert with no free time in the next 90 days", () => {
     });
     expect((await review(other.id)).body.noFreeTime).toBeTruthy();
     expect(await told(offer)).toHaveLength(1);
+    expect(await mailed(offer)).toHaveLength(1);
   }, 30_000);
 
   it("is told once when two buyers meet it at the same moment", async () => {
@@ -153,6 +191,7 @@ describe("an expert with no free time in the next 90 days", () => {
       pay(second, offer.planId),
     ]);
     expect(await told(offer)).toHaveLength(1);
+    expect(await mailed(offer)).toHaveLength(1);
   }, 30_000);
 
   it("is told again after a week, also when the hours were added and filled up in between", async () => {
@@ -176,7 +215,32 @@ describe("an expert with no free time in the next 90 days", () => {
     });
     await Promise.all([review(offer.planId), review(offer.planId)]);
     expect(await told(offer)).toHaveLength(2);
+    expect(await mailed(offer)).toHaveLength(2);
   }, 60_000);
+
+  it("still gets the bell when the email does not render", async () => {
+    rendering.fails = true;
+    signIn(await seedBuyer());
+    expect((await review(offer.planId)).status).toBe(200);
+    expect(await told(offer)).toHaveLength(1);
+    expect(await mailed(offer)).toEqual([]);
+  }, 30_000);
+
+  it("gets the bell alone with email, or with booking notices, switched off", async () => {
+    for (const off of [
+      { emailEnabled: false },
+      { appointmentReminders: false },
+    ]) {
+      const quiet = await plan([]);
+      await prisma.notificationPreference.create({
+        data: { userId: quiet.host.userId, ...off },
+      });
+      signIn(await seedBuyer());
+      await review(quiet.planId);
+      expect(await told(quiet)).toHaveLength(1);
+      expect(await mailed(quiet)).toEqual([]);
+    }
+  }, 30_000);
 
   it("is never told the buyer's name, or that there was one", async () => {
     const buyer = await seedBuyer();
@@ -184,10 +248,13 @@ describe("an expert with no free time in the next 90 days", () => {
       where: { id: buyer.userId },
     });
     await pay(buyer, offer.planId);
-    const [payload] = await told(offer);
-    expect(JSON.stringify(payload)).not.toContain(buyer.userId);
-    expect(JSON.stringify(payload)).not.toContain(name);
-    expect(JSON.stringify(payload)).not.toMatch(/buyer|learner|someone/i);
+    const notices = [...(await told(offer)), ...(await mailed(offer))];
+    expect(notices).toHaveLength(2);
+    for (const notice of notices) {
+      expect(JSON.stringify(notice)).not.toContain(buyer.userId);
+      expect(JSON.stringify(notice)).not.toContain(name);
+      expect(JSON.stringify(notice)).not.toMatch(/buyer|learner|someone/i);
+    }
   }, 30_000);
 
   it.each<[string, (offer: Offer) => Promise<unknown>]>([
@@ -237,6 +304,7 @@ describe("an expert with no free time in the next 90 days", () => {
       await arrange(offer);
       await review(offer.planId);
       expect(await told(offer)).toEqual([]);
+      expect(await mailed(offer)).toEqual([]);
     },
     30_000,
   );

@@ -874,6 +874,50 @@ export function stageClassDatesLowEmail(
   );
 }
 
+// ── A mentorship nobody can buy ─────────────────────────────────────────────
+
+export interface MentorshipNoFreeTimeEmailArgs {
+  expertUserId: string;
+  /** The bell's own words, its last line being the button. */
+  subject: string;
+  line: string;
+  actionLabel: string;
+  href: string;
+}
+
+const buildMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => ({
+  userIds: [args.expertUserId],
+  spec: {
+    emailType: "MENTORSHIP_NO_FREE_TIME",
+    category: "APPOINTMENTS" as const,
+    entityRef: `expert:${args.expertUserId}:no-free-time`,
+    subject: () => args.subject,
+    render: (r: EmailRecipient) =>
+      React.createElement(SessionOutcomeNoticeEmail, {
+        recipientName: greet(r),
+        subject: args.subject,
+        lines: [args.line],
+        actionLabel: args.actionLabel,
+        actionHref: absolute(args.href),
+        unsubscribeUrl: r.unsubscribeUrl,
+      }),
+  },
+});
+
+/** Renders the notice before the transaction that claims it. */
+export const prepareMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => prepareBuiltSpec(buildMentorshipNoFreeTimeEmail, args);
+
+/** Stages it beside its bell; an email that did not render stages nothing. */
+export const stageMentorshipNoFreeTimeEmail = (
+  tx: StagingTx,
+  args: MentorshipNoFreeTimeEmailArgs,
+  pre: PreparedSpecEmails,
+) => stageBuiltSpec(tx, buildMentorshipNoFreeTimeEmail, args, pre);
+
 // ── Class dates added ───────────────────────────────────────────────────────
 
 export interface ClassDatesAddedEmailArgs {
