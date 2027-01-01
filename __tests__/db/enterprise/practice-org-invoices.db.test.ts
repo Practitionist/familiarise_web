@@ -23,6 +23,7 @@ import { readInvoiceExposurePaise } from "../../../lib/payments/checkout/org-fun
 import { mintInvoiceRefundCreditNote } from "../../../lib/payments/operations/refund";
 import prisma from "../../../lib/prisma";
 import { REGISTERED_TEST_GSTIN } from "../../fixtures/gst-registered";
+import { nextWholeSecond } from "../../fixtures/whole-second";
 import { seedLearner } from "../booking/harness";
 
 const PRICE = 118_000;
@@ -34,11 +35,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const goLiveNow = async () => {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
-  await new Promise((resolve) => setTimeout(resolve, 5));
-};
+const goLiveNow = async () =>
+  vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
 
 async function seedOrg() {
   const org = await prisma.organization.create({
@@ -210,11 +208,20 @@ it("a draft from before the moment: one for a fee takes its real number at issue
   const bookings = await rollup(org, false);
   const fee = (await manualDraft(org)).invoice;
   expect(fee.invoiceNumber).toMatch(TEST_NUMBER);
+  // Drafted while drafts still took a number of the series.
+  await booking(org);
+  const numbered = await rollup(org, false);
+  await prisma.organizationInvoice.update({
+    where: { id: numbered.invoiceId! },
+    data: { invoiceNumber: `OLD-${randomUUID().slice(0, 8)}` },
+  });
   await goLiveNow();
 
-  await expect(issueDraft(org, bookings.invoiceId!)).rejects.toMatchObject({
-    code: "INVOICE_BILLS_TEST_BOOKINGS",
-  });
+  for (const draft of [bookings, numbered]) {
+    await expect(issueDraft(org, draft.invoiceId!)).rejects.toMatchObject({
+      code: "INVOICE_BILLS_TEST_BOOKINGS",
+    });
+  }
   expect((await issueDraft(org, fee.id)).invoiceNumber).toMatch(/-0001$/);
   expect(
     (
@@ -223,6 +230,15 @@ it("a draft from before the moment: one for a fee takes its real number at issue
       })
     ).invoiceNumber,
   ).toMatch(/-0001$/);
+});
+
+it("a draft of real bookings keeps its real number and can be issued", async () => {
+  const org = await seedOrg();
+  await goLiveNow();
+  await booking(org);
+  const { invoiceId, invoiceNumber } = await rollup(org, false);
+  expect(invoiceNumber).toMatch(/-0001$/);
+  expect((await issueDraft(org, invoiceId!)).invoiceNumber).toBe(invoiceNumber);
 });
 
 it.each([

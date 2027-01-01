@@ -6,7 +6,7 @@ import type { Prisma } from "@prisma/client";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { newId } from "@/lib/ids/new-id";
-import { readGoLive, saleKindAt } from "@/lib/payments/go-live";
+import { passedGoLive, saleKindAt } from "@/lib/payments/go-live";
 
 /** No number of a real series has an underscore (`fitPrefixToRule46`). */
 const TEST_NUMBER_PREFIX = "TEST_";
@@ -52,23 +52,17 @@ export const isTestOrgInvoice = (invoice: {
   hasTestNumber(invoice.invoiceNumber) ||
   (invoice.issuedAt !== null && saleKindAt(invoice.issuedAt) === "TEST");
 
-/** The moment once it has passed: from then on an unpaid test invoice is over. */
-function passedMoment(now: Date): Date | null {
-  const goLive = readGoLive();
-  return goLive.state === "set" && now >= goLive.at ? goLive.at : null;
-}
-
 /** Whether this issued invoice is a test that is over: nobody can pay it and nobody is reminded of it. */
 export const isEndedTestInvoice = (
   invoice: { invoiceNumber: string; issuedAt: Date | null },
   now: Date = new Date(),
-): boolean => passedMoment(now) !== null && isTestOrgInvoice(invoice);
+): boolean => passedGoLive(now) !== null && isTestOrgInvoice(invoice);
 
 /** {@link isEndedTestInvoice} as a filter; null while none is over. */
 export function endedTestInvoiceWhere(
   now: Date = new Date(),
 ): Prisma.OrganizationInvoiceWhereInput | null {
-  const at = passedMoment(now);
+  const at = passedGoLive(now);
   return at && { OR: [TEST_NUMBER_WHERE, { issuedAt: { lt: at } }] };
 }
 
@@ -76,6 +70,6 @@ export function endedTestInvoiceWhere(
 export function notEndedTestInvoiceWhere(
   now: Date = new Date(),
 ): Prisma.OrganizationInvoiceWhereInput {
-  const at = passedMoment(now);
+  const at = passedGoLive(now);
   return at ? { ...REAL_NUMBER_WHERE, issuedAt: { gte: at } } : {};
 }

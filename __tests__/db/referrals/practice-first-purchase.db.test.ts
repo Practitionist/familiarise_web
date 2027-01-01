@@ -24,9 +24,10 @@ import { applyReferralCode } from "../../../lib/referrals/service";
 import { runVestReferralCredits } from "../../../lib/referrals/vesting";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "../booking/harness";
+import { wholeSecond } from "../../fixtures/whole-second";
 import { seedUser } from "../seed";
 
-const MOMENT = new Date(Date.now() - 60_000);
+const MOMENT = wholeSecond(Date.now() - 60_000);
 const BEFORE = new Date(MOMENT.getTime() - 3_600_000);
 const AFTER = new Date();
 
@@ -62,7 +63,12 @@ afterAll(async () => {
 beforeEach(() => vi.stubEnv("PAYMENTS_LIVE_FROM", MOMENT.toISOString()));
 afterEach(() => vi.unstubAllEnvs());
 
-const purchase = (userId: string, at: Date, welcomeDiscountPaise?: number) =>
+const purchase = (
+  userId: string,
+  at: Date,
+  welcomeDiscountPaise?: number,
+  paymentStatus: "SUCCEEDED" | "PENDING" = "SUCCEEDED",
+) =>
   prisma.payment.create({
     data: {
       amountPaise: 100_000,
@@ -70,8 +76,8 @@ const purchase = (userId: string, at: Date, welcomeDiscountPaise?: number) =>
       paymentMethod: "CARD",
       paymentIntent: `order_${randomUUID()}`,
       paymentGateway: "RAZORPAY",
-      paymentStatus: "SUCCEEDED",
-      capturedAt: at,
+      paymentStatus,
+      capturedAt: paymentStatus === "SUCCEEDED" ? at : null,
       createdAt: at,
       welcomeDiscountPaise,
       legs: { create: { source: "CARD", amountPaise: 100_000 } },
@@ -130,6 +136,26 @@ it("the welcome offer waits for the first real purchase, though a practice one u
   expect((await attribution(buyer.userId, host)).source).toBe("MARKETPLACE");
 });
 
+it("an unpaid order from before the moment keeps the offer until it is paid or given up", async () => {
+  const { userId } = await seedUser();
+  const order = await purchase(userId, BEFORE, 10_000, "PENDING");
+  await expect(
+    assertWelcomeDiscountFree(prisma, userId, []),
+  ).rejects.toMatchObject({ code: "WELCOME_DISCOUNT_IN_USE" });
+  await releasePracticeWelcomeDiscount(prisma, userId);
+  const at = async () =>
+    (await prisma.payment.findUniqueOrThrow({ where: { id: order.id } }))
+      .referralReleasedAt;
+  expect(await at()).toBeNull();
+  // Paid before the moment after all, it is a practice purchase like any other.
+  await prisma.payment.update({
+    where: { id: order.id },
+    data: { paymentStatus: "SUCCEEDED", capturedAt: BEFORE },
+  });
+  await releasePracticeWelcomeDiscount(prisma, userId);
+  expect(await at()).not.toBeNull();
+});
+
 it("someone whose code went with a practice purchase can use a friend's code once more, and its reward is new", async () => {
   const buyer = await seedUser();
   const first = await applyReferralCode(buyer.userId, await friendsCode());
@@ -154,6 +180,12 @@ it("someone whose code went with a practice purchase can use a friend's code onc
   expect(
     await prisma.referralCredit.count({ where: { referralId: first!.id } }),
   ).toBe(0);
+  // Each start rings once, with its own friend's name.
+  expect(
+    await prisma.notificationOutbox.count({
+      where: { entityRef: `referral:${first!.id}` },
+    }),
+  ).toBe(2);
   // Used once after the moment, it is used.
   expect(await applyReferralCode(buyer.userId, await friendsCode())).toBeNull();
 });

@@ -48,6 +48,8 @@ describe("reading the moment", () => {
     "10/01/2027 18:00",
     "1799584200",
     "true",
+    // The gateway dates a payment by whole seconds.
+    "2027-01-10T18:00:00.100+05:30",
     // The platform still ran on test keys: the year was typed wrong.
     "2026-01-10T18:00:00+05:30",
   ])("refuses %s, and pays nothing under it", (value) => {

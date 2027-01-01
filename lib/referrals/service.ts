@@ -252,6 +252,7 @@ export async function applyReferralCode(
             kind: "WELCOME_BONUS",
             userId: newUserId,
             referralId: created.id,
+            signedUpAt: created.signedUpAt,
             counterpartyName: referrer.name || "Your friend",
             amountPaise: cfg.discountMaxPaise,
           });
@@ -276,7 +277,7 @@ export async function spendableCreditsWhere(
   userId: string,
   now: Date = new Date(),
 ): Promise<PrismaNamespace.ReferralCreditWhereInput> {
-  const practice = await practiceCreditIds(db, userId);
+  const practice = await practiceCreditIds(db, userId, now);
   return {
     userId,
     ...(practice.length > 0 && { id: { notIn: practice } }),
@@ -323,7 +324,7 @@ export async function releasableHeldCreditsPaise(
   const held = await db.referralCreditUsage.aggregate({
     where: {
       paymentId: { in: paymentIds },
-      creditId: { notIn: await practiceCreditIds(db, userId) },
+      creditId: { notIn: await practiceCreditIds(db, userId, now) },
       credit: {
         userId,
         state: "VESTED",

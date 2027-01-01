@@ -10,7 +10,7 @@ import {
 import { stageReferralReward } from "./referral-notify";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
-import { isPracticePayment } from "@/lib/payments/go-live";
+import { isPracticePayment, passedGoLive } from "@/lib/payments/go-live";
 import { holdHoursFor } from "@/lib/payments/payouts/earnings-hold";
 import {
   firstLiveOccurrenceId,
@@ -24,8 +24,10 @@ import {
   type ReferralProgramConfigRow,
 } from "./program-config";
 import {
+  capKeys,
   closePracticeReferrals,
   hasPracticeReferralWork,
+  vestKey,
 } from "./practice-credit";
 import { refundInitiatedByBuyer } from "./refund-cause";
 import {
@@ -105,6 +107,7 @@ const referralForVest = {
   id: true,
   status: true,
   referredUserId: true,
+  signedUpAt: true,
   qualifiedAt: true,
   referralCodeId: true,
   ipHash: true,
@@ -422,18 +425,6 @@ async function claimBudget(
   return claimed.count === 1;
 }
 
-/** UTC calendar-year and ISO-week (Monday) keys for the per-referrer vest counters. */
-function capKeys(now: Date): { year: string; week: string } {
-  const monday = new Date(
-    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
-  );
-  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
-  return {
-    year: now.toISOString().slice(0, 4),
-    week: monday.toISOString().slice(0, 10),
-  };
-}
-
 /** Starts the code's year and week counters afresh when their keys are stale. */
 async function rollCapPeriods(
   tx: Tx,
@@ -534,7 +525,7 @@ async function vestConsumerReferral(
   if (creditMoved.count === 0) throw new VestRaced("credit");
 
   await postLedgerTxn(tx, {
-    idempotencyKey: `referral-vest:${credit.id}`,
+    idempotencyKey: vestKey(credit.id),
     kind: "REFERRAL_CREDIT",
     description: `Referral credit vested for referral ${r.id}`,
     postings: [
@@ -649,7 +640,11 @@ export async function settleQualifyingReferral(
             select: referralForVest,
           });
           if (r?.status !== "QUALIFYING") return "SKIPPED";
-          if (r.qualifyingPayment && isPracticePayment(r.qualifyingPayment)) {
+          if (
+            r.qualifyingPayment &&
+            passedGoLive(now) &&
+            isPracticePayment(r.qualifyingPayment)
+          ) {
             return voidReferral(tx, r.id, "PRACTICE_PURCHASE", now);
           }
           const cfg = await readReferralProgramConfig(tx);
@@ -691,6 +686,7 @@ export async function settleQualifyingReferral(
                   kind: "BONUS_EARNED",
                   userId: bonus.referrerUserId,
                   referralId,
+                  signedUpAt: r.signedUpAt,
                   counterpartyName: bonus.refereeName,
                   amountPaise: bonus.rewardPaise,
                 });
@@ -731,7 +727,7 @@ const QUALIFYING_REFERRAL_WHERE: Prisma.ReferralWhereInput = {
 /** Ticker idle probe: any QUALIFYING referral is examined by the sweep, and so is a capture whose referral step failed. */
 export async function hasVestReferralWork(
   db: PrismaLike,
-  _now: Date,
+  now: Date,
   outOfTime: () => boolean,
 ): Promise<boolean> {
   if (outOfTime()) return true;
@@ -740,7 +736,7 @@ export async function hasVestReferralWork(
     select: { id: true },
   });
   if (row !== null || outOfTime()) return true;
-  if ((await hasPracticeReferralWork(db)) || outOfTime()) return true;
+  if ((await hasPracticeReferralWork(db, now)) || outOfTime()) return true;
   const owed = await db.idempotencyRecord.findFirst({
     where: OWED_REFERRAL_CAPTURE_WHERE,
     select: { id: true },

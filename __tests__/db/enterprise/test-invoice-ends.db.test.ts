@@ -13,14 +13,25 @@ vi.mock("../../../lib/auth-helpers", () => ({
     org: { status: "ACTIVE" },
   }),
 }));
+vi.mock("../../../lib/feature-flags", async () => ({
+  ...(await vi.importActual<typeof import("../../../lib/feature-flags")>(
+    "../../../lib/feature-flags",
+  )),
+  ENABLE_DUNNING_SUSPEND: true,
+}));
 
+import { GET as billing } from "../../../app/api/organizations/[orgId]/billing/route";
 import { POST as pay } from "../../../app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route";
 import { runDunning } from "../../../jobs/billing/dunning";
 import { createOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
-import { readInvoiceExposurePaise } from "../../../lib/payments/checkout/org-funding";
+import {
+  readInvoiceExposurePaise,
+  resolveOrgFunding,
+} from "../../../lib/payments/checkout/org-funding";
 import prisma from "../../../lib/prisma";
 import { REGISTERED_TEST_GSTIN } from "../../fixtures/gst-registered";
+import { nextWholeSecond, wholeSecond } from "../../fixtures/whole-second";
 import { ownerOf } from "./harness-invoice-credit";
 
 /** ₹1,000.00 and ₹180.00 of GST. */
@@ -32,11 +43,8 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-const goLiveNow = async () => {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
-  await new Promise((resolve) => setTimeout(resolve, 5));
-};
+const goLiveNow = async () =>
+  vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
 
 async function seedOrg() {
   const org = await prisma.organization.create({
@@ -100,8 +108,7 @@ const transfer = (orgId: string, invoiceId: string, amountPaise: number) =>
 const statusOf = async (id: string) =>
   (await prisma.organizationInvoice.findUniqueOrThrow({ where: { id } }))
     .status;
-/** Enough for the rows that other suites left too. */
-const dunningRun = () => runDunning({ limit: 1_000 });
+const dunningRun = () => runDunning({ limit: 20 });
 const remindersOf = (id: string) =>
   prisma.notificationOutbox.count({ where: { entityRef: `orgInvoice:${id}` } });
 const findingsOf = (id: string) =>
@@ -121,7 +128,7 @@ it("nothing happens before the moment: it is due and reminded as always", async 
   const id = await invoice(orgId);
   vi.stubEnv(
     "PAYMENTS_LIVE_FROM",
-    new Date(Date.now() + 86_400_000).toISOString(),
+    wholeSecond(Date.now() + 86_400_000).toISOString(),
   );
   await dunningRun();
   expect(await statusOf(id)).toBe("OVERDUE");
@@ -142,6 +149,54 @@ it("from the moment it can't be paid and is not owed, before any job ran", async
     code: "INVOICE_IS_A_TEST",
   });
   expect(await readInvoiceExposurePaise(prisma, orgId)).toBe(0);
+});
+
+it("from the moment the billing page asks for the real invoice only, and only a real one stops bookings", async () => {
+  const orgId = await seedOrg();
+  const suspend = (id: string) =>
+    prisma.organizationInvoice.update({
+      where: { id },
+      data: { status: "OVERDUE", dunningSuspendedAt: new Date() },
+    });
+  const summary = async () =>
+    (
+      await billing(new NextRequest("http://localhost/x"), {
+        params: Promise.resolve({ orgId }),
+      })
+    ).json();
+  const userId = await ownerOf({ orgId });
+  const book = () =>
+    resolveOrgFunding(
+      { organizationId: orgId } as never,
+      userId,
+      "CONSULTATION",
+    );
+  const test = await invoice(orgId);
+  await suspend(test);
+  expect(await summary()).toMatchObject({
+    nextToPay: { id: test },
+    outstanding: { amount: TOTAL, invoiceCount: 1 },
+    dunningSuspended: true,
+  });
+  await goLiveNow();
+  expect(await summary()).toMatchObject({
+    nextToPay: null,
+    outstanding: { amount: 0, invoiceCount: 0 },
+    dunningSuspended: false,
+  });
+  // Past the suspension: the next question is the member's own.
+  await expect(book()).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
+
+  const real = await invoice(orgId);
+  await suspend(real);
+  expect(await summary()).toMatchObject({
+    nextToPay: { id: real },
+    outstanding: { amount: TOTAL, invoiceCount: 1 },
+    dunningSuspended: true,
+  });
+  await expect(book()).rejects.toMatchObject({
+    code: "BILLING_SUSPENDED_DUNNING",
+  });
 });
 
 it("the dunning run voids it without a reminder, keeps it in the records and closes its books, once", async () => {

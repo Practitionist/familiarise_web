@@ -52,16 +52,19 @@ export async function assertWelcomeDiscountFree(
       id: { notIn: [...replacedPaymentIds] },
       welcomeDiscountPaise: { not: null },
       referralReleasedAt: null,
-      paymentStatus: { in: ["PENDING", "SUCCEEDED"] },
       deletedAt: null,
-      ...realPaymentWhere(),
+      OR: [
+        // An order from before the go-live moment can still be paid after it.
+        { paymentStatus: "PENDING" },
+        { paymentStatus: "SUCCEEDED", ...realPaymentWhere() },
+      ],
     },
     select: { id: true },
   });
   if (holder) throw welcomeDiscountInUseError();
 }
 
-/** A practice purchase gives up the one place the partial unique holds, before an order with the offer is written. */
+/** A paid practice purchase gives up the one place the partial unique holds, before an order with the offer is written. */
 export async function releasePracticeWelcomeDiscount(
   db: Pick<PrismaLike, "payment">,
   buyerUserId: string,
@@ -71,6 +74,7 @@ export async function releasePracticeWelcomeDiscount(
   await db.payment.updateMany({
     where: {
       userId: buyerUserId,
+      paymentStatus: "SUCCEEDED",
       welcomeDiscountPaise: { not: null },
       referralReleasedAt: null,
       ...practice,

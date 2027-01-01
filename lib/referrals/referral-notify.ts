@@ -25,6 +25,8 @@ export async function stageReferralReward(
     kind: "BONUS_EARNED" | "WELCOME_BONUS";
     userId: string;
     referralId: string;
+    /** A referral that starts over after a practice purchase signs up again, and its bells ring again. */
+    signedUpAt: Date;
     counterpartyName: string;
     amountPaise: number;
   },
@@ -38,7 +40,7 @@ export async function stageReferralReward(
   };
   const opts = {
     tx,
-    dedupeKey: `referral:${args.referralId}:${args.kind}`,
+    dedupeKey: `referral:${args.referralId}:${args.signedUpAt.getTime()}:${args.kind}`,
     entityRef: `referral:${args.referralId}`,
   };
   const bell =

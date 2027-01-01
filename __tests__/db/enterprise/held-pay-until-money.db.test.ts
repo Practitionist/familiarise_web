@@ -22,6 +22,7 @@ import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
+import { nextWholeSecond } from "../../fixtures/whole-second";
 import { futureAt, seedHost } from "../booking/harness";
 import {
   consultationCheckout,
@@ -227,7 +228,7 @@ it("an invoice paid on test keys before the go-live moment is no real money: new
   await payByCard({ ...member, parentId: practice }, practiceInvoice);
   expect(await payOf(await session(member))).toBe("PENDING");
 
-  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+  vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
   const real = await session(member);
   expect(await payOf(real)).toBe("PENDING_TRUST");
   const realInvoice = (await bill(member)).invoiceId!;
@@ -361,7 +362,7 @@ describe("an invoice from before the go-live moment whose card payment we proces
     const practiceInvoice = (await bill(member)).invoiceId!;
     await payByCard({ ...member, parentId: practice }, practiceInvoice);
     await giveBack(practice, PRICE);
-    vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+    vi.stubEnv("PAYMENTS_LIVE_FROM", await nextWholeSecond());
 
     const real = await session(member);
     const covered = (await bill(member)).invoiceId!;

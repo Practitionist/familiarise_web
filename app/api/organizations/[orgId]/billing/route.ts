@@ -86,7 +86,9 @@ import { practiceWalletPaise } from "@/lib/payments/wallet-practice-money";
 import {
   readInvoiceExposurePaise,
   readUnbilledAccrualPaise,
+  suspendingInvoiceWhere,
 } from "@/lib/payments/checkout/org-funding";
+import { notEndedTestInvoiceWhere } from "@/lib/payments/billing/test-documents";
 import {
   withAmountCurrency,
   withSettlementCurrency,
@@ -155,6 +157,7 @@ export async function GET(
       where: {
         organizationId: orgId,
         status: { in: ["ISSUED", "OVERDUE"] },
+        ...notEndedTestInvoiceWhere(),
       },
       orderBy: [{ dueDate: "asc" }, { id: "asc" }],
       select: {
@@ -255,11 +258,7 @@ export async function GET(
       : Promise.resolve(false),
     ENABLE_DUNNING_SUSPEND
       ? prisma.organizationInvoice.findFirst({
-          where: {
-            organizationId: orgId,
-            status: "OVERDUE",
-            dunningSuspendedAt: { not: null },
-          },
+          where: suspendingInvoiceWhere(orgId),
           select: { invoiceNumber: true },
           orderBy: { dueDate: "asc" },
         })

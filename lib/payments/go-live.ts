@@ -11,11 +11,14 @@ import { collectionsAreLive } from "@/lib/payments/core/razorpay-key-mode";
 /** The platform still took payments on test keys on this day, so an earlier moment is a typing mistake. */
 const EARLIEST = new Date("2026-12-31T00:00:00+05:30");
 
-/** A date, a time and a zone ("2027-01-10T18:00:00+05:30" or "…Z"); a value without a zone is refused. */
+/**
+ * A date, a time and a zone ("2027-01-10T18:00:00+05:30" or "…Z"); a value without a zone is refused, and so is a part
+ * of a second, because the gateway dates a payment by whole ones.
+ */
 const goLiveSchema = z.iso
   .datetime({ offset: true })
   .transform((value) => new Date(value))
-  .refine((at) => at >= EARLIEST);
+  .refine((at) => at >= EARLIEST && at.getMilliseconds() === 0);
 
 export type GoLive =
   { state: "unset" } | { state: "invalid" } | { state: "set"; at: Date };
@@ -42,6 +45,12 @@ const goLiveAt = (): Date | null => {
   const goLive = readGoLive();
   return goLive.state === "set" ? goLive.at : null;
 };
+
+/** The moment once it has passed. What ends practice money waits for it: the setting is made shortly before. */
+export function passedGoLive(now: Date = new Date()): Date | null {
+  const at = goLiveAt();
+  return at && now >= at ? at : null;
+}
 
 /** Dated by its capture, or by its creation for a payment that has no capture time. */
 export function dated(range: Prisma.DateTimeFilter): Prisma.PaymentWhereInput {

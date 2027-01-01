@@ -16,15 +16,15 @@ import {
   reverseCreditsForPayment,
 } from "../../../lib/referrals/service";
 import prisma from "../../../lib/prisma";
+import { wholeSecond } from "../../fixtures/whole-second";
 import { seedUser } from "../seed";
 
 const REWARD = 50_000;
 /** In the past for every row written now, so "before" is set by hand. */
-const MOMENT = new Date(Date.now() - 60_000);
+const MOMENT = wholeSecond(Date.now() - 60_000);
 const BEFORE = new Date(MOMENT.getTime() - 3_600_000);
 
-const goLive = () =>
-  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date(MOMENT).toISOString());
+const goLive = () => vi.stubEnv("PAYMENTS_LIVE_FROM", MOMENT.toISOString());
 afterEach(() => vi.unstubAllEnvs());
 
 const payment = (userId: string, at?: Date) =>
@@ -73,6 +73,7 @@ async function earned(
       referredUserId: friend.userId,
       status,
       qualifiedAt: paidAt ?? new Date(),
+      vestedAt: vested ? new Date() : null,
       qualifyingPaymentId: (await payment(friend.userId, paidAt)).id,
     },
   });
@@ -160,6 +161,20 @@ it("nothing happens while no moment is set", async () => {
   expect((await creditOf(creditId)).state).toBe("VESTED");
 });
 
+it("nothing happens before a moment that is set but still to come", async () => {
+  const { userId, creditId } = await earned(BEFORE);
+  const waiting = await earned(BEFORE, { referral: "QUALIFYING" });
+  vi.stubEnv(
+    "PAYMENTS_LIVE_FROM",
+    wholeSecond(Date.now() + 3_600_000).toISOString(),
+  );
+  await job();
+  expect(await balance(userId)).toBe(REWARD);
+  expect((await creditOf(creditId)).state).toBe("VESTED");
+  expect((await creditOf(waiting.creditId)).state).toBe("PENDING");
+  expect(await mailOf(userId)).toEqual([]);
+});
+
 it("at the moment it can't be spent, before any job ran", async () => {
   const { userId } = await earned(BEFORE);
   goLive();
@@ -241,6 +256,62 @@ it("an order that holds all of it when the moment comes keeps it, and gives noth
   expect(await balance(userId)).toBe(0);
   await job();
   expect((await creditOf(creditId)).state).toBe("VOID");
+});
+
+it("the total and the year's and week's caps lose the whole reward, though part of it moved to a new credit", async () => {
+  const { userId, creditId } = await earned(BEFORE);
+  const order = await spend(userId, 20_000);
+  await earned(undefined, { referral: "VESTED" }, userId);
+  const now = new Date();
+  const monday = new Date(
+    now.getTime() - ((now.getUTCDay() + 6) % 7) * 86_400_000,
+  );
+  await prisma.referralCode.update({
+    where: { userId },
+    data: {
+      capYear: String(now.getUTCFullYear()),
+      yearRewardPaise: 2 * REWARD,
+      capWeek: monday.toISOString().slice(0, 10),
+      weekVests: 2,
+    },
+  });
+  // The practice credit expired, so what the expert's cancellation gives back becomes a new credit.
+  await prisma.referralCredit.update({
+    where: { id: creditId },
+    data: { state: "EXPIRED", expiresAt: new Date(Date.now() - 1_000) },
+  });
+  const refund = await prisma.refund.create({
+    data: {
+      paymentId: order.paymentId,
+      refundId: `rfnd_${randomUUID()}`,
+      amountPaise: 100_000,
+      status: "SUCCEEDED",
+      metadata: { initiatedByUserId: null },
+    },
+    select: { id: true },
+  });
+  await prisma.$transaction((tx) =>
+    reverseCreditsForPayment(order.paymentId, tx, 100_000, 100_000, refund.id),
+  );
+  expect((await creditOf(creditId)).amountPaise).toBe(REWARD - 20_000);
+  goLive();
+  await job();
+  expect(
+    await prisma.referralCode.findUniqueOrThrow({
+      where: { userId },
+      select: {
+        successfulReferrals: true,
+        totalEarnedPaise: true,
+        yearRewardPaise: true,
+        weekVests: true,
+      },
+    }),
+  ).toMatchObject({
+    successfulReferrals: 1,
+    totalEarnedPaise: REWARD,
+    yearRewardPaise: REWARD,
+    weekVests: 1,
+  });
 });
 
 it.each(["QUALIFYING", "HELD"] as const)(

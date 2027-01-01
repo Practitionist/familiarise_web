@@ -267,9 +267,10 @@ export function OrgCreditNoteDocument({
 
         <Text style={styles.footer}>
           System-generated credit note — does not require a signature per
-          Notification No. 61/2020-Central Tax. This document reduces the
-          supplier&apos;s output tax liability corresponding to the referenced
-          invoice; the recipient must reduce input tax credit accordingly.
+          Notification No. 61/2020-Central Tax.
+          {isTest
+            ? ""
+            : " This document reduces the supplier’s output tax liability corresponding to the referenced invoice; the recipient must reduce input tax credit accordingly."}
         </Text>
       </Page>
     </Document>

@@ -10,20 +10,24 @@ import {
   flushNotificationsAfter,
   type StagedNotificationBundle,
 } from "@/lib/novu/stage-then-attempt";
-import { practicePaymentWhere, realPaymentSql } from "@/lib/payments/go-live";
-import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  passedGoLive,
+  practicePaymentWhere,
+  realPaymentSql,
+} from "@/lib/payments/go-live";
 import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { revokeReferralRewards } from "./credit-reversal";
 import { stagePracticeCreditRemoved } from "./referral-notify";
 
 const idRows = z.array(z.object({ id: z.string() }));
 
-/** The user's credits earned through a practice purchase, and every credit restored from them; none while no moment is set. */
+/** The user's credits earned through a practice purchase, and every credit restored from them; none before the moment. */
 export async function practiceCreditIds(
   db: Pick<PrismaLike, "$queryRaw">,
   userId: string,
+  now: Date,
 ): Promise<string[]> {
-  if (practicePaymentWhere() === null) return [];
+  if (!passedGoLive(now)) return [];
   const rows = await db.$queryRaw`
     WITH RECURSIVE practice AS (
       SELECT c."id"
@@ -80,9 +84,11 @@ export async function restartReferral(
 
 const OPEN_STATUSES = ["QUALIFYING", "HELD", "VESTED"] as const;
 
-/** Referrals a practice purchase qualified that are not closed yet; null while no moment is set. */
-function openPracticeReferralWhere(): Prisma.ReferralWhereInput | null {
-  const practice = practicePaymentWhere();
+/** Referrals a practice purchase qualified that are not closed yet; null before the moment. */
+function openPracticeReferralWhere(
+  now: Date,
+): Prisma.ReferralWhereInput | null {
+  const practice = passedGoLive(now) && practicePaymentWhere();
   return (
     practice && {
       status: { in: [...OPEN_STATUSES] },
@@ -93,43 +99,104 @@ function openPracticeReferralWhere(): Prisma.ReferralWhereInput | null {
 
 export async function hasPracticeReferralWork(
   db: Pick<PrismaLike, "referral">,
+  now: Date,
 ): Promise<boolean> {
-  const where = openPracticeReferralWhere();
+  const where = openPracticeReferralWhere(now);
   if (!where) return false;
   return (
     (await db.referral.findFirst({ where, select: { id: true } })) !== null
   );
 }
 
-/** The referrer's "total earned" and the lifetime cap count real rewards only. */
+/** UTC calendar-year and ISO-week (Monday) keys for the per-referrer vest counters. */
+export function capKeys(now: Date): { year: string; week: string } {
+  const monday = new Date(
+    Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()),
+  );
+  monday.setUTCDate(monday.getUTCDate() - ((monday.getUTCDay() + 6) % 7));
+  return {
+    year: now.toISOString().slice(0, 4),
+    week: monday.toISOString().slice(0, 10),
+  };
+}
+
+/** The ledger key of a vested reward; its posting holds the amount that vested, which the credit's own no longer may. */
+export const vestKey = (creditId: string): string =>
+  `referral-vest:${creditId}`;
+
+/** What each referral vested, in paise; an expert referral vests no credit. */
+async function vestedPaise(
+  tx: Tx,
+  userId: string,
+  referralIds: string[],
+): Promise<Map<string, number>> {
+  const credits = await tx.referralCredit.findMany({
+    where: {
+      userId,
+      referralId: { in: referralIds },
+      source: "REFERRAL_BONUS",
+    },
+    select: { id: true, referralId: true },
+  });
+  const posted = await tx.ledgerEntry.findMany({
+    where: {
+      direction: "CREDIT",
+      transaction: {
+        idempotencyKey: { in: credits.map((c) => vestKey(c.id)) },
+      },
+    },
+    select: {
+      amountPaise: true,
+      transaction: { select: { idempotencyKey: true } },
+    },
+  });
+  const byKey = new Map(
+    posted.map((e) => [e.transaction.idempotencyKey, e.amountPaise]),
+  );
+  return new Map(
+    credits.flatMap(({ id, referralId }) =>
+      referralId ? [[referralId, byKey.get(vestKey(id)) ?? 0]] : [],
+    ),
+  );
+}
+
+/** The referrer's "total earned" and every cap count real rewards only. */
 async function uncountVests(
   tx: Tx,
   userId: string,
-  referrals: { id: string; status: string }[],
+  referrals: { id: string; status: string; vestedAt: Date | null }[],
 ): Promise<void> {
-  const vested = referrals.flatMap((r) =>
-    r.status === "VESTED" ? [r.id] : [],
-  );
+  const vested = referrals.filter((r) => r.status === "VESTED");
   if (vested.length === 0) return;
-  const earned = await tx.referralCredit.aggregate({
-    where: {
-      userId,
-      referralId: { in: vested },
-      source: "REFERRAL_BONUS",
-      vestedAt: { not: null },
-    },
-    _sum: { amountPaise: true },
-  });
-  const earnedPaise = sumPaise(earned._sum.amountPaise);
-  await tx.referralCode.updateMany({
-    where: {
-      userId,
-      successfulReferrals: { gte: vested.length },
-      totalEarnedPaise: { gte: earnedPaise },
-    },
+  const code = await tx.referralCode.findUnique({ where: { userId } });
+  if (!code) return;
+  const paise = await vestedPaise(
+    tx,
+    userId,
+    vested.map((r) => r.id),
+  );
+  const less = (have: number, gone: number) => Math.max(0, have - gone);
+  const earned = (of: typeof vested) =>
+    of.reduce((sum, r) => sum + (paise.get(r.id) ?? 0), 0);
+  // A counter of another year or week starts over by itself.
+  const inPeriod = (period: "year" | "week", key: string) =>
+    vested.filter((r) => r.vestedAt && capKeys(r.vestedAt)[period] === key);
+  const thisYear = inPeriod("year", code.capYear);
+  const withCredit = (r: { id: string }) => paise.has(r.id);
+  await tx.referralCode.update({
+    where: { userId },
     data: {
-      successfulReferrals: { decrement: vested.length },
-      totalEarnedPaise: { decrement: earnedPaise },
+      successfulReferrals: less(code.successfulReferrals, vested.length),
+      totalEarnedPaise: less(code.totalEarnedPaise, earned(vested)),
+      yearRewardPaise: less(code.yearRewardPaise, earned(thisYear)),
+      yearExpertVests: less(
+        code.yearExpertVests,
+        thisYear.filter((r) => !withCredit(r)).length,
+      ),
+      weekVests: less(
+        code.weekVests,
+        inPeriod("week", code.capWeek).filter(withCredit).length,
+      ),
     },
   });
 }
@@ -141,13 +208,14 @@ async function closeForReferrer(userId: string, now: Date): Promise<number> {
     notices = {};
     return prisma.$transaction(
       async (tx) => {
-        const where = openPracticeReferralWhere();
+        const where = openPracticeReferralWhere(now);
         if (!where) return 0;
         const referrals = await tx.referral.findMany({
           where: { ...where, referralCode: { userId } },
           select: {
             id: true,
             status: true,
+            vestedAt: true,
             referralCode: { select: { userId: true } },
           },
         });
@@ -194,7 +262,8 @@ export async function closePracticeReferrals(opts: {
     closed: 0,
     failures: [] as { userId: string; error: string }[],
   };
-  const where = openPracticeReferralWhere();
+  const now = opts.now ?? new Date();
+  const where = openPracticeReferralWhere(now);
   if (!where) return result;
   const referrers = await prisma.referralCode.findMany({
     where: { referrals: { some: where } },
@@ -205,7 +274,7 @@ export async function closePracticeReferrals(opts: {
   for (const { userId } of referrers) {
     if (opts.outOfTime()) break;
     try {
-      result.closed += await closeForReferrer(userId, opts.now ?? new Date());
+      result.closed += await closeForReferrer(userId, now);
     } catch (err) {
       result.failures.push({
         userId,

@@ -28,6 +28,7 @@ import {
   hasTestNumber,
   isTestDocumentAt,
 } from "@/lib/payments/billing/test-documents";
+import { isPracticePayment } from "@/lib/payments/go-live";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { assertDraftEqualsBookings } from "@/lib/payments/billing/invoice-bookings-release";
@@ -556,24 +557,28 @@ function issueDayTaxHeads(
 }
 
 /**
- * The number a draft is issued under. One drafted before the go-live moment holds a test number: if it bills test
- * bookings it can't be issued any more, and any other takes its real number now.
+ * The number a draft is issued under. After the go-live moment a draft that bills a test booking can't be issued, and
+ * one that still holds a test number takes its real number now.
  */
 async function numberAtIssue(
   tx: Tx,
   orgId: string,
-  draft: { invoiceNumber: string; lineItems: unknown[] },
+  draft: {
+    invoiceNumber: string;
+    lineItems: {
+      payment: { capturedAt: Date | null; createdAt: Date } | null;
+    }[];
+  },
   issuedAt: Date,
 ): Promise<string> {
-  if (!hasTestNumber(draft.invoiceNumber) || isTestDocumentAt(issuedAt)) {
-    return draft.invoiceNumber;
-  }
-  if (draft.lineItems.length > 0) {
+  if (isTestDocumentAt(issuedAt)) return draft.invoiceNumber;
+  if (draft.lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
     throw new OpsRefusal(
       "INVOICE_BILLS_TEST_BOOKINGS",
       "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
     );
   }
+  if (!hasTestNumber(draft.invoiceNumber)) return draft.invoiceNumber;
   const org = await tx.organization.findUniqueOrThrow({
     where: { id: orgId },
     select: { id: true, slug: true, invoiceNumberPrefix: true },
@@ -615,7 +620,11 @@ export async function issueDraftOrgInvoice(
       hsnCode: true,
       lineItems: {
         where: { paymentId: { not: null } },
-        select: { payment: { select: { taxAmountPaise: true } } },
+        select: {
+          payment: {
+            select: { taxAmountPaise: true, capturedAt: true, createdAt: true },
+          },
+        },
       },
       organization: {
         select: { name: true, requiresPO: true, dataResidencyRegion: true },
