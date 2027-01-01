@@ -33,6 +33,7 @@ export const earning = (
   updatedAt: AT,
   title: `Plan ${id}`,
   sponsorOrgName: null,
+  practice: false,
   payment: {
     id: `pay_${id}`,
     amountPaise: 118_000,

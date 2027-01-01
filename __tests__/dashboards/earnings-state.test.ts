@@ -563,3 +563,27 @@ it("a failed payout shows the expert no withholding; a completed one shows its o
   });
   expect(row("COMPLETED")).toMatchObject(sent);
 });
+
+it("a practice earning promises nothing in any unpaid status, and says so", () => {
+  for (const status of [
+    "READY",
+    "BATCHED",
+    "PENDING",
+    "HELD",
+    "PENDING_TRUST",
+  ] as const) {
+    expect(
+      deriveEarningPresentation(earning(status, { practice: true }), LIVE),
+    ).toMatchObject({
+      label: "Practice",
+      line: "A practice booking from before our payments went live. It isn't paid out.",
+      availableOn: null,
+    });
+  }
+  expect(
+    deriveEarningPresentation(earning("PAID", { practice: true }), LIVE).label,
+  ).toBe("Paid");
+  expect(sanitizePayoutFailure("BEFORE_GO_LIVE: an earning's payment")).toBe(
+    "it held practice bookings from before our payments went live, and those aren't paid out",
+  );
+});

@@ -163,6 +163,7 @@ describe("a capture whose payment carries no notes", () => {
       50_000,
       PAY,
       undefined,
+      CAPTURE_TIME,
     );
     expect(handlePaymentSuccess).not.toHaveBeenCalled();
   });
@@ -258,6 +259,7 @@ describe("the instrument the gateway names", () => {
       50_000,
       PAY,
       "upi",
+      undefined,
     );
   });
 });
@@ -478,6 +480,7 @@ describe("an order no row names", () => {
       notes,
       50_000,
       undefined,
+      CAPTURE_TIME,
     );
   });
 
