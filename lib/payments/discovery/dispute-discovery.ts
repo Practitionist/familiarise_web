@@ -218,7 +218,7 @@ interface DisputePass {
   waiting: string[];
   notAttempted: NotAttempted;
   failing: { givenUp: string[]; unremembered: string[] };
-  gatewayReadDeferrals: number;
+  gatewayReadDeferrals: { all: number; newcomers: number };
 }
 
 /** One listed dispute with what the page's rows say about it. */
@@ -301,14 +301,14 @@ async function handOverDispute(
       else {
         pass.unknownPayment.push(listed.id);
         if (item.needsGatewayRead) {
-          pass.gatewayReadDeferrals++;
+          pass.gatewayReadDeferrals.all++;
           // A newcomer tried while the memory is full is not kept; it is tried again when next met.
           if (
             remembered.has(listed.id) ||
             remembered.size < MAX_REMEMBERED_DEFERRALS
           ) {
             remembered.set(listed.id, { triedAt: nowSeconds });
-          }
+          } else pass.gatewayReadDeferrals.newcomers++;
         }
         return;
       }
@@ -424,7 +424,7 @@ export async function discoverGatewayDisputes(
     waiting: [],
     notAttempted: { overRunBound: [], outranked: [], untried: [] },
     failing: { givenUp: [], unremembered: [] },
-    gatewayReadDeferrals: 0,
+    gatewayReadDeferrals: { all: 0, newcomers: 0 },
   };
   let skip = state.skip;
   let pagesHandled = 0;

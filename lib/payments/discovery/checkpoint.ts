@@ -73,7 +73,7 @@ export function rememberFailure<T extends Remembered>(
 /** Once this many hand-overs of a run have cost a gateway read and ended deferred, no further one starts. */
 export const GATEWAY_READ_DEFERRALS_PER_RUN = 5;
 
-/** While the memory is full, the run's turns its remembered ids leave for one id outside it. */
+/** While the memory is full, the run's turns kept for ids outside it. */
 export const TURNS_KEPT_FOR_NEWCOMERS = 1;
 
 /**
@@ -82,10 +82,10 @@ export const TURNS_KEPT_FOR_NEWCOMERS = 1;
  * deferrals is spent. "outranked": the turns the run has left are kept for
  * ids that have waited longer (one never handed over before any retry, then
  * the oldest try first). Both are remembered as `due` and tried when a later
- * run reaches them. While the memory is full, remembered ids leave
- * {@link TURNS_KEPT_FOR_NEWCOMERS} turn for an id outside it, so a full memory
- * never shuts a new one out; "untried": it found no such turn left and no room
- * to be remembered. Only "wait" is a handler's deferral; the caller reports the
+ * run reaches them. While the memory is full, {@link TURNS_KEPT_FOR_NEWCOMERS}
+ * turn a run is for an id outside it, which can't be remembered and would
+ * otherwise take every turn of every run; "untried": that turn is spent and the
+ * rest are kept for remembered ids that are due. Only "wait" is a handler's deferral; the caller reports the
  * other three as not attempted.
  */
 export function gatewayReadTurn<T extends Remembered>(
@@ -93,7 +93,8 @@ export function gatewayReadTurn<T extends Remembered>(
   id: string,
   due: T,
   nowSeconds: number,
-  deferralsThisRun: number,
+  /** The run's deferred gateway reads, and how many were of ids a full memory could not keep. */
+  deferred: { all: number; newcomers: number },
   capacity: number = MAX_REMEMBERED_DEFERRALS,
 ): "try" | "wait" | "later" | "outranked" | "untried" {
   const prior = remembered.get(id);
@@ -101,8 +102,17 @@ export function gatewayReadTurn<T extends Remembered>(
     return "wait";
   }
   const full = remembered.size >= capacity;
-  const turnsLeft = GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun;
-  if (!prior && full) return turnsLeft > 0 ? "try" : "untried";
+  const turnsLeft = GATEWAY_READ_DEFERRALS_PER_RUN - deferred.all;
+  const kept = full
+    ? Math.max(0, TURNS_KEPT_FOR_NEWCOMERS - deferred.newcomers)
+    : 0;
+  if (!prior && full) {
+    const due = [...remembered.values()].filter(
+      (other) =>
+        !givenUp(other) && nowSeconds - other.triedAt >= DEFERRED_RETRY_SECONDS,
+    ).length;
+    return turnsLeft > 0 && (kept > 0 || due < turnsLeft) ? "try" : "untried";
+  }
   const mine = prior ?? due;
   let ahead = 0;
   for (const [otherId, other] of remembered) {
@@ -115,7 +125,7 @@ export function gatewayReadTurn<T extends Remembered>(
         : otherUntried;
     if (sooner) ahead++;
   }
-  const ownTurns = full ? turnsLeft - TURNS_KEPT_FOR_NEWCOMERS : turnsLeft;
+  const ownTurns = turnsLeft - kept;
   if (ahead < ownTurns) return "try";
   if (!prior) remembered.set(id, due);
   return ownTurns > 0 ? "outranked" : "later";

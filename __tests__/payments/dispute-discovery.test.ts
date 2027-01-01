@@ -641,6 +641,38 @@ describe("a dispute on a payment the database does not hold", () => {
     ]);
   });
 
+  it("with a full memory, new ids listed first take one turn, so the remembered ones still get theirs", async () => {
+    noPaymentHeld();
+    mockReadCheckpoint.mockResolvedValue(
+      JSON.stringify({
+        skip: 0,
+        cutRuns: 0,
+        deferred: Array.from({ length: 100 }, (_, i) => ({
+          id: `disp_old_${i}`,
+          triedAt: NOW_S - 7 * HOUR_S,
+        })),
+      }),
+    );
+    mockList.mockResolvedValue(
+      ["new", "old"].flatMap((kind) =>
+        Array.from({ length: 5 }, (_, i) => unlinked(`disp_${kind}_${i}`)),
+      ),
+    );
+    mockHandleDisputeCreated.mockImplementation(async (id: string) =>
+      deferral(id),
+    );
+
+    await discoverGatewayDisputes(never, NOW);
+
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_new_0",
+      "disp_old_0",
+      "disp_old_1",
+      "disp_old_2",
+      "disp_old_3",
+    ]);
+  });
+
   it("is forgotten once it has a row, or after seven days without a try", async () => {
     mockReadCheckpoint.mockResolvedValue(
       JSON.stringify({

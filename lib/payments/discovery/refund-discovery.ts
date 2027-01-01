@@ -258,7 +258,7 @@ interface RefundPass {
   waiting: string[];
   notAttempted: NotAttempted;
   notHeld: NotHeld[];
-  gatewayReadDeferrals: number;
+  gatewayReadDeferrals: { all: number; newcomers: number };
   pendingWaits: number;
   /** Remembered pending refunds this run's listing window does not reach; they are read by id. */
   byId: Map<string, RememberedRefund>;
@@ -397,7 +397,8 @@ async function handOverRefund(
     const outcome = await handOver(listed, localOrderId, run.errors);
     if (outcome === "unknown-payment") {
       pass.unknownPayment.push(listed.id);
-      if (localOrderId === undefined) pass.gatewayReadDeferrals++;
+      const readGateway = localOrderId === undefined;
+      if (readGateway) pass.gatewayReadDeferrals.all++;
       // A remembered pending refund stays one, so the read by id still reaches it once the listing does not.
       const deferred = remembered.get(listed.id)?.pending
         ? {
@@ -410,6 +411,7 @@ async function handOverRefund(
         : tried;
       if (!rememberRefund(pass, listed.id, deferred)) {
         pass.notHeld.push({ id: listed.id, kind: "deferred" });
+        if (readGateway) pass.gatewayReadDeferrals.newcomers++;
       }
       return;
     }
@@ -636,7 +638,7 @@ export async function discoverGatewayRefunds(
     waiting: [],
     notAttempted: { overRunBound: [], outranked: [], untried: [] },
     notHeld: [],
-    gatewayReadDeferrals: 0,
+    gatewayReadDeferrals: { all: 0, newcomers: 0 },
     pendingWaits: 0,
   };
   await readPendingById(pass, outOfTime);
