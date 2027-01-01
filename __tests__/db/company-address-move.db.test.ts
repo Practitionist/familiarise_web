@@ -74,16 +74,20 @@ import {
   ADDRESS_MOVE_ACTION,
   addressMovesOf,
 } from "../../lib/auth/company-address-record";
+import { ownFactsOf } from "../../lib/backoffice/identity-check";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
 import { pruneAuditLogs } from "../../scripts/cleanup/prune-audit-logs";
+import { seedHost } from "./booking/harness";
+import { seedClassUnderWay } from "./booking/harness-class-series";
+import { paidSeat, UNIT } from "./booking/harness-sold-seats";
 import { signInAs } from "./harness-operator";
 import { seedUser } from "./seed";
 
 const DAY = 86_400_000;
 const CHECKED = {
   reason: "Asked in case FAM-1",
-  facts: ["last-booking-date", "invoice-number"],
+  facts: ["last-payment-date", "last-payment-amount"],
   videoCallMade: true,
 };
 const call = (door: typeof sendCode, userId: string, body: object) =>
@@ -134,6 +138,23 @@ const setMembership = (status: MemberStatus) =>
     where: { userId, organizationId },
     data: { status },
   });
+/** A payment of the person; `organisation` funded or sold it, or none did. */
+const pay = (
+  organisation: { organizationId?: string; hostOrganizationId?: string } = {},
+) =>
+  prisma.payment.create({
+    data: {
+      userId,
+      amountPaise: BigInt(50_000),
+      originalAmountPaise: BigInt(50_000),
+      paymentMethod: "CARD",
+      paymentIntent: `order_${randomUUID()}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "SUCCEEDED",
+      legs: { create: { source: "CARD", amountPaise: BigInt(50_000) } },
+      ...organisation,
+    },
+  });
 /** Sends the code and moves the account with it. */
 async function moveTo(to: string) {
   expect((await call(sendCode, userId, { email: to })).status).toBe(200);
@@ -171,6 +192,7 @@ beforeEach(async () => {
       },
     },
   });
+  await pay();
 });
 
 describe("moving away", () => {
@@ -253,7 +275,7 @@ describe("moving away", () => {
     expect(logs).toContain("MEMBER_ADDRESS_MOVED");
     expect(logs).not.toContain(oldEmail);
     expect(logs).not.toContain(next);
-    expect(await addressMovesOf(userId)).toMatchObject([{ back: false }]);
+    expect(await addressMovesOf(userId)).toMatchObject([{ kind: "away" }]);
   });
 
   it.each<[string, () => Promise<unknown>, string]>([
@@ -309,6 +331,69 @@ describe("moving away", () => {
     expect(await answer(res)).toMatchObject({ code });
     expect(mail).toEqual([]);
     expect(await emailOf(userId)).toBe(oldEmail);
+  });
+
+  it("counts only facts about bookings and payments without an organisation, at both doors", async () => {
+    await call(sendCode, userId, { email: next });
+    const code = codeSentTo(next);
+    const answers = async (facts: string[]) => [
+      await answer(await call(sendCode, userId, { email: next, facts })),
+      await answer(await call(move, userId, { email: next, code, facts })),
+    ];
+    const shared = { status: 400, code: "FACTS_NOT_THEIR_OWN" };
+    expect(await answers(["last-payment-date", "booked-with"])).toEqual([
+      shared,
+      shared,
+    ]);
+
+    await prisma.paymentLeg.deleteMany({ where: { payment: { userId } } });
+    await prisma.payment.deleteMany({ where: { userId } });
+    await pay({ organizationId });
+    await pay({ hostOrganizationId: organizationId });
+    const none = { status: 409, code: "NO_FACTS_OF_THEIR_OWN" };
+    expect(await answers(CHECKED.facts)).toEqual([none, none]);
+    expect(await emailOf(userId)).toBe(oldEmail);
+  });
+
+  it("doesn't count a booking an organisation funded or sells", async () => {
+    const cls = await seedClassUnderWay(await seedHost(), {
+      price: 8 * UNIT,
+      sessions: 8,
+      delivered: 2,
+    });
+    const { seatId } = await paidSeat(cls, UNIT, [3], 1, { userId });
+    const booked = async () =>
+      (await ownFactsOf(prisma, userId)).includes("booked-with");
+    expect(await booked()).toBe(true);
+
+    const seat = { where: { id: seatId } };
+    await prisma.appointmentParticipant.update({
+      ...seat,
+      data: { organizationId },
+    });
+    expect(await booked()).toBe(false);
+    await prisma.appointmentParticipant.update({
+      ...seat,
+      data: { organizationId: null },
+    });
+    await prisma.classPlan.updateMany({
+      where: { classes: { some: { appointment: { id: cls.appointmentId } } } },
+      data: { organizationId },
+    });
+    expect(await booked()).toBe(false);
+  });
+
+  it("takes no reason with an email address in it, at either door", async () => {
+    for (const door of [sendCode, move]) {
+      const body = { email: next, code: "123456", reason: `Wrote ${next}` };
+      const { code: _code, ...withoutCode } = body;
+      const res = await call(door, userId, door === move ? body : withoutCode);
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(await res.json())).toContain(
+        "without an email address",
+      );
+    }
+    expect(mail).toEqual([]);
   });
 
   it("needs two facts and a video call at both doors, and an admin", async () => {
@@ -402,14 +487,58 @@ describe("moving back", () => {
 
     expect(await emailOf(userId)).toBe(oldEmail);
     expect(await addressMovesOf(userId)).toMatchObject([
-      { back: true },
-      { back: false },
+      { kind: "back" },
+      { kind: "away" },
     ]);
     expect(
       await prisma.emailOutbox.count({
         where: { recipient: next, emailType: "EMAIL_REPLACED" },
       }),
     ).toBe(1);
+  });
+
+  it("goes on to the right person's address after a move to the wrong one, and can still go back", async () => {
+    await moveTo(next);
+    const right = personal();
+    expect((await moveTo(right)).status).toBe(200);
+
+    expect(await emailOf(userId)).toBe(right);
+    expect(await addressMovesOf(userId)).toMatchObject([
+      { kind: "onward" },
+      { kind: "away" },
+    ]);
+    expect(
+      await prisma.emailOutbox.count({
+        where: { recipient: next, emailType: "EMAIL_REPLACED" },
+      }),
+    ).toBe(1);
+    // The organisation hears only about its own address.
+    expect(
+      await prisma.orgAuditLog.count({
+        where: { organizationId, action: "MEMBER_ADDRESS_MOVED" },
+      }),
+    ).toBe(1);
+
+    await setMembership("ACTIVE");
+    expect(
+      await answer(await call(sendCode, userId, { email: personal() })),
+    ).toMatchObject({ code: "MEMBERSHIP_NOT_ENDED" });
+    await setMembership("REMOVED");
+    expect((await moveTo(oldEmail)).status).toBe(200);
+    expect(await emailOf(userId)).toBe(oldEmail);
+  });
+
+  it("says that a newer account on the company address has to be erased first", async () => {
+    await moveTo(next);
+    await prisma.user.create({
+      data: { email: oldEmail, name: "Priya Anderson", emailVerified: true },
+    });
+    const res = await call(sendCode, userId, { email: oldEmail });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({
+      code: "EMAIL_TAKEN",
+      error: expect.stringContaining("has to be erased"),
+    });
   });
 
   it("is refused once the person belongs to the organisation again, at both doors", async () => {

@@ -37,6 +37,7 @@ export const POST = withOpsAction(
           userId,
           to: body.email,
           code: body.code,
+          facts: body.facts ?? [],
         });
       return {
         target: { kind: "User", id: userId },
@@ -57,6 +58,7 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
+    reasonWithoutEmail: true,
     strictBody: true,
     precheck: async ({ params, body }) => {
       assertFactsAndCall(body, "Check two facts and make a video call first.");

@@ -3,7 +3,7 @@ title: Leaving a company address
 type: explanation
 audience: admins, support staff and engineers working on accounts
 status: live
-last-reviewed: 2026-12-31
+last-reviewed: 2027-01-01
 ---
 
 # Leaving a company address
@@ -44,11 +44,19 @@ sequenceDiagram
 | Another account has verified the new address                       | Refused, `EMAIL_TAKEN`                                       |
 | An erasure request is open                                         | Refused, `ERASURE_ALREADY_OPEN`                              |
 | Fewer than two facts, or no video call                             | Refused, `IDENTITY_NOT_CHECKED`, at both steps               |
+| A fact an organisation can know                                    | Refused, `FACTS_NOT_THEIR_OWN`                               |
+| No booking or payment without an organisation                      | Refused, `NO_FACTS_OF_THEIR_OWN`: they start a new account   |
 | Five wrong codes, 30 minutes, or a change of address or membership | The code stops working                                       |
 
-The password, passkeys and every connected sign-in are removed, Google and LinkedIn included, because a Google account on a company address belongs to the company as well. Every device is signed out, a sign-in that is [under way at that moment](ending-sign-ins.md) ends too, and every older link stops working. Bookings and payments stay with the person. The organisation keeps its own records.
+The password, passkeys and every connected sign-in are removed, Google and LinkedIn included, because a Google account on a company address belongs to the company as well. Every device is signed out, a sign-in that is [under way at that moment](ending-sign-ins.md) ends too, and every older link into the account stops working. A calendar link in an old email still works, but it only gives the times of that one booking. Bookings and payments stay with the person. The organisation keeps its own records.
 
-**Example.** Priya Anderson leaves Acme on 29 January 2027, and Acme removes her. On 3 February she calls support by video and names her last booking and an invoice number. The admin types `priya@home.example`, she reads the code out, and at 11:20 the account is hers alone. She chooses a new password with **Forgot password?**
+**Example.** Priya Anderson leaves Acme on 29 January 2027, and Acme removes her. On 3 February she calls support by video and names the date and the amount of a booking she paid for herself. The admin types `priya@home.example`, she reads the code out, and at 11:20 the account is hers alone. She chooses a new password with **Forgot password?**
+
+### Which facts count
+
+An organisation can look up the bookings and payments it is part of: those it paid for, and those for an offer of its own. So its former staff could answer questions about them for somebody else. Only facts about bookings and payments **without** an organisation count, and the screen offers no others. We ask for no identity documents.
+
+Somebody who has none of these has nothing of their own in the account. They start a new one.
 
 ### Why a code and not a link
 
@@ -58,9 +66,14 @@ If the admin mistypes the address, a stranger gets the mail. A link would hand t
 
 It could undo a [normal change of email](./email-change.md#2-the-undo) for 7 days. Here the company holds that mailbox, and an undo would give it the account. The old address is told that the account moved and to write to support if that is wrong. It is not told the new address.
 
-## Moving back
+## After a move to the wrong person
 
-If we checked the wrong person, the same screen moves the account back, with the same checks, a reason of its own and a code to that address. Only the exact address of the last move works. The address the account leaves is told.
+If we checked the wrong person, the same screen moves the account again, with the same checks, a reason of its own and a new code. There are two ways:
+
+- **On to the right person's personal address.** This is the usual way, because the company's mailbox plays no part. The organisation is not told.
+- **Back to the company address**, and only exactly that one. The code goes to the company's mailbox, so the company has to help. If somebody opened a newer account on that address, it has to be erased first. After a [rotation of our signing secret](../maintenance/09-secret-rotation-runbook.md#92-better-auth-and-the-encryption-keys) this way is closed.
+
+The address the account leaves is told each time.
 
 Somebody who belongs to the organisation again is refused like above, because a move would take away every way in to an account they use. They rejoin without one:
 
@@ -69,7 +82,7 @@ Somebody who belongs to the organisation again is refused like above, because a 
 
 ## What is recorded
 
-One row per step in `OpsActionLog`, and one in the organisation's audit log for the move. No row holds an address. The move's row holds a keyed hash of the old address, so that the way back can be checked; staff never see it. How long the row stays is in [contacts, invitations and sign-in data](../compliance/07-contacts-invitations-and-sign-in-data.md).
+One row per step in `OpsActionLog`, and one in the organisation's audit log for a move off or back to its address. No row holds an address, and a reason that contains one is refused. The move's row holds a keyed hash of the old address, so that the way back can be checked; staff never see it. How long the row stays is in [contacts, invitations and sign-in data](../compliance/07-contacts-invitations-and-sign-in-data.md).
 
 ## Where in code
 

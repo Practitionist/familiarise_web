@@ -118,6 +118,7 @@ const SESSIONS = {
     payments: 2,
   },
   addressMoves: [],
+  addressCheck: { onCompanyAddress: false, ownFacts: [] },
 };
 
 interface Write {

@@ -15,12 +15,25 @@ import type { IdentityFact } from "@/lib/compliance/privacy-link";
 import { OperatorTime } from "@/lib/time/operator-time";
 
 import { postDoor } from "./post-door";
-import { Check, FACTS } from "./PrivacyRequestPanel";
+import {
+  Check,
+  FactChecks,
+  type addressCheckSchema,
+} from "./PrivacyRequestPanel";
 
 export const addressMovesSchema = z.array(
-  z.object({ id: z.string(), at: z.string(), back: z.boolean() }),
+  z.object({
+    id: z.string(),
+    at: z.string(),
+    kind: z.enum(["away", "onward", "back"]),
+  }),
 );
 type AddressMoves = z.infer<typeof addressMovesSchema>;
+const MOVED: Record<AddressMoves[number]["kind"], string> = {
+  away: "Moved off the company address",
+  onward: "Moved on to another personal address",
+  back: "Moved back to the company address",
+};
 
 /** What the admin checked before the code went out; the move sends it again. */
 interface Checked {
@@ -33,8 +46,14 @@ const NOTHING_CHECKED: Checked = { email: "", facts: [], videoCallMade: false };
 function SendCode({
   url,
   name,
+  ownFacts,
   onSent,
-}: Readonly<{ url: string; name: string; onSent: (c: Checked) => void }>) {
+}: Readonly<{
+  url: string;
+  name: string;
+  ownFacts: IdentityFact[];
+  onSent: (c: Checked) => void;
+}>) {
   const [checked, setChecked] = useState(NOTHING_CHECKED);
   const { email, facts, videoCallMade } = checked;
 
@@ -72,26 +91,14 @@ function SendCode({
           />
         </div>
         <div className="space-y-3">
-          <p className="text-sm">
-            Which facts did they get right? At least two. We record only the
-            kind, so don&apos;t write what they said.
-          </p>
-          {FACTS.map(([kind, label]) => (
-            <Check
-              key={kind}
-              id={`move-fact-${kind}`}
-              label={label}
-              checked={facts.includes(kind)}
-              onChange={(on) =>
-                setChecked((held) => ({
-                  ...held,
-                  facts: on
-                    ? [...held.facts, kind]
-                    : held.facts.filter((k) => k !== kind),
-                }))
-              }
-            />
-          ))}
+          <FactChecks
+            idPrefix="move-fact"
+            own={ownFacts}
+            facts={facts}
+            onChange={(next) =>
+              setChecked((held) => ({ ...held, facts: next }))
+            }
+          />
           <Check
             id="move-video"
             label="I am speaking to them in a video call"
@@ -147,23 +154,27 @@ function MoveAccount({
   );
 }
 
-/** Moves somebody who left an organisation off its address, or back, and lists the moves made. */
+/** Moves somebody who left an organisation off its address, on or back, and lists the moves made. */
 export function CompanyAddressPanel({
   userId,
   name,
   moves,
+  check,
   canMove,
   onMoved,
 }: Readonly<{
   userId: string;
   name: string;
   moves: AddressMoves;
+  check: z.infer<typeof addressCheckSchema>;
   canMove: boolean;
   onMoved: () => Promise<void>;
 }>) {
   const [sent, setSent] = useState<Checked | null>(null);
   const url = `/api/admin/users/${encodeURIComponent(userId)}/company-address`;
-  if (!canMove && moves.length === 0) return null;
+  const movable = canMove && (check.onCompanyAddress || moves.length > 0);
+  const nothingToAsk = check.ownFacts.length < 2;
+  if (!movable && moves.length === 0) return null;
 
   return (
     <ListPanel
@@ -174,40 +185,45 @@ export function CompanyAddressPanel({
       isEmpty={false}
       empty={null}
     >
-      {canMove && (
+      {movable && (
         <ListRow
           title="Move the account to another address"
           detail={
-            sent
-              ? `We sent a code to ${sent.email}.`
-              : "For somebody who left the organisation. An account moved by mistake can go back to its old address here."
+            nothingToAsk
+              ? "Not possible: they have no booking or payment without an organisation, so there is nothing of their own to carry over. They start a new account."
+              : sent
+                ? `We sent a code to ${sent.email}.`
+                : "For somebody who left the organisation. An account moved to the wrong person can go to another address, or back, here."
           }
           actions={
-            <>
-              <SendCode url={url} name={name} onSent={setSent} />
-              {sent && (
-                <MoveAccount
+            !nothingToAsk && (
+              <>
+                <SendCode
                   url={url}
                   name={name}
-                  sent={sent}
-                  onMoved={async () => {
-                    setSent(null);
-                    await onMoved();
-                  }}
+                  ownFacts={check.ownFacts}
+                  onSent={setSent}
                 />
-              )}
-            </>
+                {sent && (
+                  <MoveAccount
+                    url={url}
+                    name={name}
+                    sent={sent}
+                    onMoved={async () => {
+                      setSent(null);
+                      await onMoved();
+                    }}
+                  />
+                )}
+              </>
+            )
           }
         />
       )}
       {moves.map((move) => (
         <ListRow
           key={move.id}
-          title={
-            move.back
-              ? "Moved back to the company address"
-              : "Moved off the company address"
-          }
+          title={MOVED[move.kind]}
           detail={<OperatorTime value={move.at} />}
         />
       ))}

@@ -175,6 +175,67 @@ describe("opening an erasure", () => {
     expect(await requestsOf(userId)).toEqual([]);
   });
 
+  it("counts only facts the company can't know for an account on a company's address", async () => {
+    const domain = `${randomUUID()}.example`;
+    const { id: organizationId } = await prisma.organization.create({
+      data: { name: "Acme", slug: `acme-${randomUUID()}` },
+    });
+    await prisma.orgDomainClaim.create({
+      data: {
+        organizationId,
+        domain,
+        verificationToken: randomUUID(),
+        verifiedAt: new Date(),
+      },
+    });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { email: `priya@${domain}` },
+    });
+    const pay = (tag: { organizationId?: string }) =>
+      prisma.payment.create({
+        data: {
+          userId,
+          ...tag,
+          amountPaise: BigInt(50_000),
+          originalAmountPaise: BigInt(50_000),
+          paymentMethod: "CARD",
+          paymentIntent: `order_${randomUUID()}`,
+          paymentGateway: "RAZORPAY",
+          paymentStatus: "SUCCEEDED",
+          legs: { create: { source: "CARD", amountPaise: BigInt(50_000) } },
+        },
+      });
+    const open = () =>
+      call(openErasure, userId, {
+        identity: "FACTS_AND_CALL",
+        facts: ["last-payment-date", "last-payment-amount"],
+        videoCallMade: true,
+      });
+
+    await pay({ organizationId });
+    const refused = await open();
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({
+      code: "NO_FACTS_OF_THEIR_OWN",
+    });
+    await pay({});
+    expect((await open()).status).toBe(200);
+  });
+
+  it("takes no reason with an email address in it", async () => {
+    for (const door of [sendCode, openErasure]) {
+      const res = await call(door, userId, {
+        reason: "Wrote from priya@home.example",
+        ...(door === openErasure
+          ? { identity: "FACTS_AND_CALL", facts: FACTS, videoCallMade: true }
+          : {}),
+      });
+      expect(res.status).toBe(400);
+    }
+    expect(await requestsOf(userId)).toEqual([]);
+  });
+
   it("stays the person's own request when the row of the admin who opened it is removed", async () => {
     const { userId: opener } = await seedUser("ADMIN");
     const { id } = await prisma.$transaction((tx) =>

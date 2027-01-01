@@ -37,6 +37,8 @@ export const POST = withOpsAction(
       const { id, processAfter, notice } = await openErasureForPerson(tx, {
         userId: params.userId,
         openedById: actor.userId,
+        facts:
+          body.identity === "FACTS_AND_CALL" ? (body.facts ?? []) : undefined,
       });
       return {
         target: { kind: "ErasureRequest", id },
@@ -53,6 +55,7 @@ export const POST = withOpsAction(
   },
   {
     stepUp: true,
+    reasonWithoutEmail: true,
     strictBody: true,
     precheck: async ({ params, body }) => {
       if (body.identity === "EMAIL_CODE") {

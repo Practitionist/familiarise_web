@@ -25,6 +25,10 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     account: { findMany: async () => [] },
     $queryRaw: async () => [],
+    user: { findUnique: async () => null },
+    appointmentParticipant: { findFirst: async () => null },
+    payment: { findFirst: async () => null },
+    consumerInvoice: { findFirst: async () => null },
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       deleteMany: (...a: unknown[]) => sessionDeleteMany(...a),
@@ -104,6 +108,7 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
       sessions: [],
       companySignIn: null,
       addressMoves: [],
+      addressCheck: { onCompanyAddress: false, ownFacts: [] },
     });
   });
 

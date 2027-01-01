@@ -9,18 +9,27 @@ vi.mock("@/components/dashboard/backoffice/users/post-door", () => ({
 }));
 
 import { CompanyAddressPanel } from "@/components/dashboard/backoffice/users/CompanyAddressPanel";
+import type { IdentityFact } from "@/lib/compliance/privacy-link";
 
 const onMoved = vi.fn(async () => undefined);
-const panel = (props: { canMove: boolean; moves?: [] }) =>
+const panel = (props: {
+  canMove: boolean;
+  moves?: [];
+  ownFacts?: IdentityFact[];
+}) =>
   render(
     <CompanyAddressPanel
       userId="u-1"
       name="Priya Anderson"
       moves={
         props.moves ?? [
-          { id: "m-1", at: "2027-02-03T05:50:00.000Z", back: false },
+          { id: "m-1", at: "2027-02-03T05:50:00.000Z", kind: "away" },
         ]
       }
+      check={{
+        onCompanyAddress: false,
+        ownFacts: props.ownFacts ?? ["last-payment-date", "invoice-number"],
+      }}
       canMove={props.canMove}
       onMoved={onMoved}
     />,
@@ -50,14 +59,16 @@ it("sends the code, then moves the account with the same checks", async () => {
   type("New email", "priya@home.example");
   type(/Why/, "Left the company");
   expect(screen.getByRole("button", { name: "Send the code" })).toBeDisabled();
-  fireEvent.click(screen.getByLabelText("Date of their last booking"));
+  // Only what the company can't look up is offered.
+  expect(screen.queryByLabelText("Who they booked with")).toBeNull();
+  fireEvent.click(screen.getByLabelText("Date of their last payment"));
   fireEvent.click(screen.getByLabelText("Number of an invoice"));
   fireEvent.click(screen.getByLabelText(/in a video call/));
   press("Send the code");
 
   const checked = {
     email: "priya@home.example",
-    facts: ["last-booking-date", "invoice-number"],
+    facts: ["last-payment-date", "invoice-number"],
     videoCallMade: true,
   };
   await screen.findByRole("button", { name: "Enter the code" });
@@ -75,6 +86,12 @@ it("sends the code, then moves the account with the same checks", async () => {
     "/api/admin/users/u-1/company-address/move",
     { ...checked, code: "123456", reason: "Read out on the call" },
   );
+});
+
+it("says why an account with nothing of the person's own stays", () => {
+  panel({ canMove: true, ownFacts: ["last-payment-date"] });
+  expect(screen.getByText(/They start a new account/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
 });
 
 it("shows staff the moves made, and nothing when there are none", () => {

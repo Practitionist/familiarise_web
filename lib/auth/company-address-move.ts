@@ -4,7 +4,12 @@ import {
   storedVerificationIdentifier,
   verificationsOf,
 } from "@/lib/auth/verification-rows";
-import { movesOf, recordOf } from "@/lib/auth/company-address-record";
+import {
+  companyOf,
+  movesOf,
+  recordOf,
+  type MoveKind,
+} from "@/lib/auth/company-address-record";
 import {
   lockAccount,
   moveAccount,
@@ -13,21 +18,24 @@ import {
 } from "@/lib/auth/email-change";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { assertOwnFacts } from "@/lib/backoffice/identity-check";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 import {
   stageCompanyAddressCodeTx,
   type StagedNotice,
 } from "@/lib/compliance/erasure/notices";
+import type { IdentityFact } from "@/lib/compliance/privacy-link";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { prepareEmailReplacedNotice } from "@/lib/email/senders/security";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import prisma, { type Tx } from "@/lib/prisma";
-import { emailDomain } from "@/lib/sso/domains";
 import { isId } from "@/schemas/common/id";
 
 const CODE_TTL_MS = 30 * 60_000;
 const MAX_TRIES = 5;
+const NOTHING_TO_CARRY =
+  "There is nothing of their own to carry over, so they start a new account.";
 
 const identifierOf = (userId: string) =>
   storedVerificationIdentifier(`company-address-${userId}`);
@@ -42,8 +50,10 @@ const oldAddressHash = (email: string) =>
   keyedHash("moved-from-address", email);
 
 interface Allowed {
-  kind: "away" | "back";
+  kind: MoveKind;
   organizationId: string;
+  /** For the way back to the company's address, which a move onward leaves open. */
+  oldAddressHash: string;
   /** What allows the move, and changes when that does; the code is bound to it. */
   basis: string;
 }
@@ -62,15 +72,18 @@ async function lockCustomer(tx: Tx, userId: string): Promise<LockedAccount> {
   return account;
 }
 
-const claimOf = (tx: Tx, email: string) =>
-  tx.orgDomainClaim.findFirst({
-    where: { domain: emailDomain(email) ?? "", verifiedAt: { not: null } },
-    select: { organizationId: true },
-  });
+const taken = (back: boolean) =>
+  new OpsRefusal(
+    "EMAIL_TAKEN",
+    back
+      ? "A newer account uses that address. It has to be erased before this one can move back."
+      : "Another account uses that address.",
+  );
 
 /**
- * Away from an organisation's proven domain to an address no organisation has proven, or back to
- * exactly the address the last such move left. Both only once the membership there has ended.
+ * Away from an organisation's proven domain to an address no organisation has proven. After that,
+ * back to exactly that address, or on to another personal one when the first was the wrong
+ * person's. All three only while the membership there has ended.
  */
 async function assertMovable(
   tx: Tx,
@@ -94,49 +107,65 @@ async function assertMovable(
       "This person has an open erasure request. Settle it first.",
     );
   }
+  const [last] = await movesOf(tx, account.id);
+  const move = recordOf(last?.after ?? null);
+  const moved =
+    (move.kind === "away" || move.kind === "onward") &&
+    typeof move.organizationId === "string" &&
+    typeof move.oldAddressHash === "string"
+      ? {
+          id: last.id,
+          organizationId: move.organizationId,
+          oldAddressHash: move.oldAddressHash,
+        }
+      : null;
+  const back = moved?.oldAddressHash === oldAddressHash(to);
+
   const holder = await tx.user.findUnique({
     where: { email: to },
     select: { emailVerified: true },
   });
-  if (holder?.emailVerified) {
-    throw new OpsRefusal("EMAIL_TAKEN", "Another account uses that address.");
-  }
-
-  const [last] = await movesOf(tx, account.id);
-  const move = recordOf(last?.after ?? null);
-  if (
-    move.kind === "away" &&
-    typeof move.organizationId === "string" &&
-    move.oldAddressHash === oldAddressHash(to)
-  ) {
-    const { organizationId } = move;
+  if (holder?.emailVerified) throw taken(back);
+  if (moved && back) {
+    const { id, organizationId } = moved;
     const ended = await endedMembership(tx, account.id, organizationId);
     return {
       kind: "back",
       organizationId,
-      basis: `back:${last.id}:${ended}`,
+      oldAddressHash: oldAddressHash(account.email),
+      basis: `back:${id}:${ended}`,
     };
   }
 
-  const claim = await claimOf(tx, account.email);
-  if (!claim) {
+  const claim = await companyOf(tx, account.email);
+  const from = claim ?? moved;
+  if (!from) {
     throw new OpsRefusal(
       "NOT_A_COMPANY_ADDRESS",
       "This account is not on an organisation's address, so its person changes the email in Settings.",
     );
   }
-  if (await claimOf(tx, to)) {
+  if (await companyOf(tx, to)) {
     throw new OpsRefusal(
       "NEW_ADDRESS_IS_COMPANY",
       "The new address belongs to an organisation too. Ask for a personal one.",
     );
   }
-  const { organizationId } = claim;
-  return {
-    kind: "away",
-    organizationId,
-    basis: await endedMembership(tx, account.id, organizationId),
-  };
+  const { organizationId } = from;
+  const ended = await endedMembership(tx, account.id, organizationId);
+  return claim || !moved
+    ? {
+        kind: "away",
+        organizationId,
+        oldAddressHash: oldAddressHash(account.email),
+        basis: ended,
+      }
+    : {
+        kind: "onward",
+        organizationId,
+        oldAddressHash: moved.oldAddressHash,
+        basis: `onward:${moved.id}:${ended}`,
+      };
 }
 
 /** Refuses unless the membership has ended; the answer changes when it comes back or ends again. */
@@ -176,9 +205,11 @@ export async function sendMoveCode(
   tx: Tx,
   userId: string,
   to: string,
-): Promise<{ kind: Allowed["kind"]; notice: StagedNotice }> {
+  facts: readonly IdentityFact[],
+): Promise<{ kind: MoveKind; notice: StagedNotice }> {
   const account = await lockCustomer(tx, userId);
   const { kind, basis } = await assertMovable(tx, account, to);
+  await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   const identifier = identifierOf(userId);
   await tx.verification.deleteMany({ where: { identifier } });
@@ -246,21 +277,27 @@ export async function assertMoveCode(
 }
 
 /**
- * Spends the code and moves the account. Every way in and every older link goes, because whoever
+ * Spends the code and moves the account. Every way in and every older link into it goes, because whoever
  * holds the address it leaves may know or control them; that address gets no way to undo the move.
  */
 export async function moveCompanyAddress(
   tx: Tx,
-  { userId, to, code }: { userId: string; to: string; code: string },
-): Promise<
-  Moved & {
-    kind: Allowed["kind"];
-    organizationId: string;
-    oldAddressHash: string;
-  }
-> {
+  {
+    userId,
+    to,
+    code,
+    facts,
+  }: {
+    userId: string;
+    to: string;
+    code: string;
+    facts: readonly IdentityFact[];
+  },
+): Promise<Moved & Omit<Allowed, "basis">> {
   const account = await lockCustomer(tx, userId);
-  const { kind, organizationId, basis } = await assertMovable(tx, account, to);
+  const { basis, ...allowed } = await assertMovable(tx, account, to);
+  const { kind, organizationId } = allowed;
+  await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
   if (!(await findCode(tx, account, { to, basis, code })).right) {
     throw wrongCode();
   }
@@ -275,31 +312,29 @@ export async function moveCompanyAddress(
     kind: "email-moved-by-support",
   }).catch((error: unknown) => {
     if (isUniqueViolationOn(error, "email")) {
-      throw new OpsRefusal("EMAIL_TAKEN", "Another account uses that address.");
+      throw taken(kind === "back");
     }
     throw error;
   });
-  const membership = await tx.orgMembership.findUnique({
-    where: { userId_organizationId: { userId, organizationId } },
-    select: { id: true },
-  });
-  await tx.orgAuditLog.create({
-    data: {
-      organizationId,
-      category: "SETTINGS",
-      action: AUDIT_ACTIONS.SETTINGS.MEMBER_ADDRESS_MOVED,
-      targetOrgMembershipId: membership?.id ?? null,
-      description:
-        kind === "away"
-          ? "Familiarise support moved a former member's account off the organisation's address"
-          : "Familiarise support moved a former member's account back to the organisation's address",
-      details: { kind },
-    },
-  });
-  return {
-    ...moved,
-    kind,
-    organizationId,
-    oldAddressHash: oldAddressHash(account.email),
-  };
+  // A move between two personal addresses is not the organisation's business.
+  if (kind !== "onward") {
+    const membership = await tx.orgMembership.findUnique({
+      where: { userId_organizationId: { userId, organizationId } },
+      select: { id: true },
+    });
+    await tx.orgAuditLog.create({
+      data: {
+        organizationId,
+        category: "SETTINGS",
+        action: AUDIT_ACTIONS.SETTINGS.MEMBER_ADDRESS_MOVED,
+        targetOrgMembershipId: membership?.id ?? null,
+        description:
+          kind === "away"
+            ? "Familiarise support moved a former member's account off the organisation's address"
+            : "Familiarise support moved a former member's account back to the organisation's address",
+        details: { kind },
+      },
+    });
+  }
+  return { ...moved, ...allowed };
 }

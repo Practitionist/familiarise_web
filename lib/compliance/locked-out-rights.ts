@@ -2,7 +2,9 @@
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { storedVerificationIdentifier } from "@/lib/auth/verification-rows";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
+import { companyOf } from "@/lib/auth/company-address-record";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
+import { assertOwnFacts } from "@/lib/backoffice/identity-check";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { OPEN_ERASURE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { withdrawErasureTx } from "@/lib/compliance/erasure/keep-account";
@@ -12,6 +14,7 @@ import {
   stageStaffOpenedNoticeTx,
   type StagedNotice,
 } from "@/lib/compliance/erasure/notices";
+import type { IdentityFact } from "@/lib/compliance/privacy-link";
 import prisma, { type Tx } from "@/lib/prisma";
 import { getAppUrl } from "@/lib/url";
 import { isId } from "@/schemas/common/id";
@@ -137,10 +140,18 @@ export async function createKeepLinkTx(
   return linkTo("keep-account", token);
 }
 
-/** Opens an erasure request that no admin can process for 7 days, and tells the account's address. */
+/**
+ * Opens an erasure request that no admin can process for 7 days, and tells the account's address.
+ * `facts` is what was checked instead of a code. A company reads the mail to its own address, so
+ * there only facts the company can't know count.
+ */
 export async function openErasureForPerson(
   tx: Tx,
-  { userId, openedById }: { userId: string; openedById: string },
+  {
+    userId,
+    openedById,
+    facts,
+  }: { userId: string; openedById: string; facts?: readonly IdentityFact[] },
 ): Promise<{ id: string; processAfter: Date; notice: StagedNotice }> {
   const user = await lockCustomer(tx, userId);
   const open = await tx.erasureRequest.findFirst({
@@ -151,6 +162,14 @@ export async function openErasureForPerson(
     throw new OpsRefusal(
       "ERASURE_ALREADY_OPEN",
       "This person already has an open erasure request.",
+    );
+  }
+  if (facts && (await companyOf(tx, user.email))) {
+    await assertOwnFacts(
+      tx,
+      userId,
+      facts,
+      "We can't tell them from their company, so only the code sent to the account's email opens this request.",
     );
   }
   const processAfter = fromNow(ERASURE_WAIT_MS);

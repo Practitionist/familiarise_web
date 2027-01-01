@@ -1,6 +1,8 @@
 /** The staff log's rows about accounts moved off a company address: docs/authentication/leaving-a-company-address.md. */
 import { Prisma } from "@prisma/client";
-import prisma, { type Tx } from "@/lib/prisma";
+import { ownFactsOf } from "@/lib/backoffice/identity-check";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
+import { emailDomain } from "@/lib/sso/domains";
 
 export const ADDRESS_MOVE_ACTION = "user.move-company-address";
 
@@ -9,6 +11,16 @@ const moveRecordSelect = {
   createdAt: true,
   after: true,
 } satisfies Prisma.OpsActionLogSelect;
+
+/** The organisation that has proven the domain of `email`; null for a personal address. */
+export const companyOf = (db: PrismaLike, email: string) =>
+  db.orgDomainClaim.findFirst({
+    where: { domain: emailDomain(email) ?? "", verifiedAt: { not: null } },
+    select: { organizationId: true },
+  });
+
+/** Away from a company address, from there on to another personal one, or back to the company's. */
+export type MoveKind = "away" | "onward" | "back";
 
 type MoveRecord = {
   kind?: unknown;
@@ -34,8 +46,22 @@ export async function addressMovesOf(userId: string) {
   return (await movesOf(prisma, userId)).map(({ id, createdAt, after }) => ({
     id,
     at: createdAt,
-    back: recordOf(after).kind === "back",
+    kind: recordOf(after).kind as MoveKind,
   }));
+}
+
+/** What the person's page needs to know who is asking: whether a company reads their mail, and which facts it can't know. */
+export async function addressCheckOf(userId: string) {
+  const user = await prisma.user.findUnique({
+    where: { id: userId },
+    select: { email: true },
+  });
+  return {
+    onCompanyAddress: user
+      ? (await companyOf(prisma, user.email)) !== null
+      : false,
+    ownFacts: await ownFactsOf(prisma, userId),
+  };
 }
 
 /** At erasure: the log rows stay, but nothing in them leads to the address any more. */

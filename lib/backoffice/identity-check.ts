@@ -2,7 +2,11 @@
 import { z } from "zod";
 
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
-import type { IdentityFact } from "@/lib/compliance/privacy-link";
+import {
+  IDENTITY_FACTS,
+  type IdentityFact,
+} from "@/lib/compliance/privacy-link";
+import type { PrismaLike } from "@/lib/prisma";
 
 const FACT_KINDS = [
   "last-booking-date",
@@ -26,5 +30,96 @@ export function assertFactsAndCall(
 ): void {
   if (new Set(body.facts).size < 2 || !body.videoCallMade) {
     throw new OpsRefusal("IDENTITY_NOT_CHECKED", otherwise, 400);
+  }
+}
+
+const NO_ORGANISATION = { organizationId: null };
+const PAID_WITHOUT_ORGANISATION = {
+  ...NO_ORGANISATION,
+  hostOrganizationId: null,
+};
+
+/**
+ * The kinds of fact about bookings and payments no organisation is part of. An organisation lists
+ * the others, so they don't tell a person from their former company.
+ */
+export async function ownFactsOf(
+  db: PrismaLike,
+  userId: string,
+): Promise<IdentityFact[]> {
+  const [booking, payment, invoice] = await Promise.all([
+    db.appointmentParticipant.findFirst({
+      where: {
+        userId,
+        role: "LEARNER",
+        ...NO_ORGANISATION,
+        OR: [{ paymentId: null }, { payment: PAID_WITHOUT_ORGANISATION }],
+        appointment: {
+          ...NO_ORGANISATION,
+          deletedAt: null,
+          NOT: {
+            OR: [
+              { trial: { organizationId: { not: null } } },
+              ...(
+                [
+                  ["consultation", "consultationPlan"],
+                  ["mentorship", "mentorshipPlan"],
+                  ["webinar", "webinarPlan"],
+                  ["class", "classPlan"],
+                ] as const
+              ).map(([event, plan]) => ({
+                [event]: { [plan]: { organizationId: { not: null } } },
+              })),
+            ],
+          },
+        },
+      },
+      select: { id: true },
+    }),
+    db.payment.findFirst({
+      where: {
+        userId,
+        ...PAID_WITHOUT_ORGANISATION,
+        paymentStatus: "SUCCEEDED",
+        amountPaise: { gt: 0 },
+        deletedAt: null,
+      },
+      select: { id: true },
+    }),
+    db.consumerInvoice.findFirst({
+      where: { userId, payment: PAID_WITHOUT_ORGANISATION },
+      select: { id: true },
+    }),
+  ]);
+  return [
+    ...(booking
+      ? (["last-booking-date", "booked-with", "booked-title"] as const)
+      : []),
+    ...(payment ? (["last-payment-date", "last-payment-amount"] as const) : []),
+    ...(invoice ? (["invoice-number"] as const) : []),
+  ];
+}
+
+/** For an account on a company's address: refuses facts its organisation can know, and with `otherwise` when there are no others. */
+export async function assertOwnFacts(
+  db: PrismaLike,
+  userId: string,
+  facts: readonly IdentityFact[],
+  otherwise: string,
+): Promise<void> {
+  const own = await ownFactsOf(db, userId);
+  if (own.length < 2) {
+    throw new OpsRefusal(
+      "NO_FACTS_OF_THEIR_OWN",
+      `This person has no booking or payment without an organisation. ${otherwise}`,
+    );
+  }
+  const shared = facts.filter((fact) => !own.includes(fact));
+  if (shared.length > 0) {
+    throw new OpsRefusal(
+      "FACTS_NOT_THEIR_OWN",
+      `An organisation can know this too: ${shared.map((fact) => IDENTITY_FACTS[fact]).join(", ")}. Ask about a booking or payment without one.`,
+      400,
+    );
   }
 }
