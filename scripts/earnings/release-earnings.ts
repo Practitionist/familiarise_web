@@ -32,6 +32,7 @@ import {
 } from "@/lib/payments/billing/overage-base-carve";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { isPracticePayment } from "@/lib/payments/go-live";
 import { isId } from "@/schemas/common/id";
 import {
   dateEndedClassSeats,
@@ -343,7 +344,14 @@ async function releaseEarningsFromHoldUnlocked(
                 user: { select: { name: true, email: true } },
               },
             },
-            payment: { select: { id: true, amountPaise: true } },
+            payment: {
+              select: {
+                id: true,
+                amountPaise: true,
+                capturedAt: true,
+                createdAt: true,
+              },
+            },
           },
           take: opts.limit,
         });
@@ -360,7 +368,12 @@ async function releaseEarningsFromHoldUnlocked(
         });
         // One Serializable snapshot: the claim moved exactly these rows, or the transaction fails.
         if (ENABLE_LIVE_PAYOUTS) {
-          await stageEarningsAvailableNotices(tx, rows, now);
+          await stageEarningsAvailableNotices(
+            tx,
+            // No payout takes practice money, so no bell calls it available.
+            rows.filter((r) => !isPracticePayment(r.payment)),
+            now,
+          );
         }
 
         return { earningsToRelease: rows, releasedCount: updated.count };

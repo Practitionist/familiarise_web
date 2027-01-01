@@ -12,7 +12,10 @@ import {
   holdsPlanWeek,
   type EntitlementOccurrence,
 } from "@/lib/booking/entitlement";
-import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import {
+  BookingRuleError,
+  SponsorLimitError,
+} from "@/lib/booking/booking-rule-error";
 import { longDay } from "@/lib/dashboard/org-commerce/days";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import type { Tx } from "@/lib/prisma";
@@ -156,7 +159,11 @@ export async function recordMentorshipAllocationCap(
         sessions: idsToDebit.length,
       },
     );
-    throw organisationLimitRefusal(assignment.periodEnd, (fit ?? 0) > 0);
+    throw organisationLimitRefusal(
+      assignment,
+      (fit ?? 0) > 0,
+      !(error instanceof ProgramAssignmentLimitError) || error.limitUsedUp,
+    );
   }
 }
 
@@ -177,16 +184,17 @@ const organisationPaymentRefusal = () =>
 
 /** What the expert reads. It names no amount or count, which are the organisation's. */
 function organisationLimitRefusal(
-  periodEnd: Date,
+  place: { id: string; periodEnd: Date },
   someFit: boolean,
-): BookingRuleError {
+  limitUsedUp: boolean,
+): SponsorLimitError {
   const why = someFit
     ? "has too little of its limit left for all of these sessions. Set fewer now, and the rest once the limit is renewed or raised."
     : "has used up its limit for now. You can set these times once the limit is renewed or raised.";
-  return new BookingRuleError(
-    "PROGRAM_CAP_EXHAUSTED",
-    `Nothing was saved. The learner's organisation ${why} The current period ends on ${longDay(periodEnd.toISOString())}.`,
-    402,
+  return new SponsorLimitError(
+    `Nothing was saved. The learner's organisation ${why} The current period ends on ${longDay(place.periodEnd.toISOString())}.`,
+    place.id,
+    limitUsedUp,
   );
 }
 

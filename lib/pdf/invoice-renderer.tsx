@@ -48,6 +48,7 @@ import {
   type StatutorySupplier,
   type StatutoryBuyer,
 } from "./statutory-document-frame";
+import { SETTLED_BY_CREDIT_NOTE_LABEL } from "@/lib/labels/org-labels";
 import { formatInvoiceDate, invoiceDateLabel } from "@/lib/time/invoice-date";
 import {
   exportEndorsements,
@@ -99,6 +100,13 @@ export type OrgInvoicePdfData = {
   totalPaise: number;
   /** Credit of earlier invoices that paid part of it; the total and its GST do not change. */
   creditTaken: { invoiceNumber: string; amountPaise: number }[];
+  /** Set once it is settled with credit notes on it: those notes and the money that came. */
+  credited?: {
+    /** The notes settled it and no money came, so it never reads as paid. */
+    byCreditNote: boolean;
+    receivedPaise: number;
+    notes: { creditNoteNumber: string; totalPaise: number }[];
+  };
   /** The part of the subtotal billed at 0% beside taxed lines; 0 when one rate covers it all. */
   untaxedPaise: number;
   /** The LUT a zero-rated export was made under, as issued. */
@@ -267,7 +275,9 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
                 borderColor: statusColor[data.status],
               }}
             >
-              {data.status}
+              {data.credited?.byCreditNote
+                ? SETTLED_BY_CREDIT_NOTE_LABEL.toUpperCase()
+                : data.status}
             </Text>
           </View>
           <View style={orgStyles.headerRight}>
@@ -306,7 +316,8 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
             </Text>
             {data.paidAt && (
               <Text style={orgStyles.partyLine}>
-                Paid: {formatInvoiceDate(data.paidAt)}
+                {data.credited?.byCreditNote ? "Settled" : "Paid"}:{" "}
+                {formatInvoiceDate(data.paidAt)}
               </Text>
             )}
             {data.billingCycleStart && data.billingCycleEnd && (
@@ -433,6 +444,24 @@ function OrgInvoiceDocument({ data }: { data: OrgInvoicePdfData }) {
                     data.totalPaise,
                   ),
                 )}
+              </Text>
+            </View>
+          )}
+          {data.credited?.notes.map((note) => (
+            <View key={note.creditNoteNumber} style={orgStyles.totalRow}>
+              <Text style={orgStyles.totalLabel}>
+                Credit note {note.creditNoteNumber}
+              </Text>
+              <Text style={orgStyles.totalValue}>
+                {formatMoneyIntl(-note.totalPaise)}
+              </Text>
+            </View>
+          ))}
+          {data.credited && (
+            <View style={orgStyles.totalRow}>
+              <Text style={orgStyles.grandLabel}>Received</Text>
+              <Text style={orgStyles.grandValue}>
+                {formatMoneyIntl(data.credited.receivedPaise)}
               </Text>
             </View>
           )}

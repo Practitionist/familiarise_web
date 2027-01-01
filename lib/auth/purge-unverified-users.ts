@@ -1,5 +1,5 @@
 import prisma, { type Tx } from "@/lib/prisma";
-import { verificationsOf } from "@/lib/auth/account-lifecycle";
+import { verificationsOf } from "@/lib/auth/verification-rows";
 import {
   announceDormantAccounts,
   eraseDueDormantAccount,

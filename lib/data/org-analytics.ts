@@ -39,6 +39,7 @@ import {
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -247,6 +248,8 @@ export async function getOrgAnalytics(
             billingAccountId: baId.id,
             status: "PAID",
             paidAt: { gte: thirtyDaysAgo },
+            // One that credit or credit notes settled brought no money.
+            receipts: { some: {} },
           },
           _sum: { totalPaise: true },
           _count: { _all: true },
@@ -265,7 +268,7 @@ export async function getOrgAnalytics(
     isHostOrgsEnabled() && org.canHost
       ? prisma.organizationEarnings.groupBy({
           by: ["status"],
-          where: { organizationId: orgId },
+          where: { organizationId: orgId, payment: realPaymentWhere() },
           _sum: { orgSharePaise: true, refundedAmountPaise: true },
           _count: { _all: true },
         })

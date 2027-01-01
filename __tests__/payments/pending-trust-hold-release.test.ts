@@ -155,6 +155,7 @@ function storeWith(rows: Row[]) {
       }),
     },
     collaborator: { findMany: vi.fn(async () => []) },
+    $queryRaw: vi.fn(async () => []),
   };
   return { store, tx: tx as never };
 }

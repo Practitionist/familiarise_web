@@ -31,10 +31,11 @@ import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import {
   consumerInvoiceStatus,
-  orgInvoiceStatus,
+  orgInvoiceBadge,
 } from "@/lib/labels/backoffice-labels";
 import { reportSentryError } from "@/lib/observability/report";
 import {
+  readCreditedSettlements,
   readCreditUses,
   type CreditOfInvoice,
   outstandingPaiseByInvoice,
@@ -159,6 +160,7 @@ function toOrgInvoiceItem(
   inv: OrgInvoiceRow,
   outstandingPaise: number,
   credit: Pick<CreditOfInvoice, "taken" | "sent">,
+  settledByCreditNote: boolean,
 ): OrgInvoiceListItem {
   return {
     id: inv.id,
@@ -176,6 +178,7 @@ function toOrgInvoiceItem(
     igstPaise: Number(inv.igstPaise),
     totalPaise: Number(inv.totalPaise),
     outstandingPaise,
+    settledByCreditNote,
     creditTaken: credit.taken,
     creditSent: credit.sent,
     currency: SETTLEMENT_CURRENCY,
@@ -192,8 +195,17 @@ async function toOrgInvoiceItems(
     prisma,
     rows.map((inv) => inv.id),
   );
+  const credited = await readCreditedSettlements(
+    prisma,
+    rows.map((inv) => inv.id),
+  );
   return rows.map((inv) =>
-    toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0, creditOf(inv.id)),
+    toOrgInvoiceItem(
+      inv,
+      outstanding.get(inv.id) ?? 0,
+      creditOf(inv.id),
+      credited.get(inv.id)?.byCreditNote ?? false,
+    ),
   );
 }
 
@@ -247,8 +259,9 @@ const ORG_INVOICE_CSV_COLUMNS: CsvColumn<OrgInvoiceListItem>[] = [
   // What the invoice still owes, beside the total it was raised for.
   { header: "Outstanding", cell: (inv) => csvRupees(inv.outstandingPaise) },
   currencyColumn<OrgInvoiceListItem>(),
-  { header: "Status", cell: (inv) => orgInvoiceStatus(inv.status).label },
+  { header: "Status", cell: (inv) => orgInvoiceBadge(inv).label },
   { header: "Due (IST)", cell: (inv) => csvOperatorTime(inv.dueDate) },
+  // For one settled by credit note it is the day of the last note.
   { header: "Paid (IST)", cell: (inv) => csvOperatorTime(inv.paidAt) },
 ];
 

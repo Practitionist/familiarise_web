@@ -123,6 +123,8 @@ export interface StageRefundInput {
   charge: StandaloneCharge;
   organizationId: string | null;
   gatewayPaymentId: string | undefined;
+  /** What the sale's Payment is stamped with (`captureStamp`). */
+  capturedAt: Date;
   /** Razorpay's `method` for the capture; absent reads as a card. */
   method?: string;
   reason: string;
@@ -170,7 +172,7 @@ async function stageExistingCaptureRefund(
         paymentStatus: "SUCCEEDED",
         paymentMethod: gatewayPaymentMethod(input.method),
         gatewayPaymentId: input.gatewayPaymentId,
-        capturedAt: new Date(),
+        capturedAt: input.capturedAt,
         description: marker,
       },
     });
@@ -246,7 +248,7 @@ export async function stageCaptureRefund(
       paymentIntent: input.paymentIntent,
       paymentGateway: "RAZORPAY",
       paymentStatus: "SUCCEEDED",
-      capturedAt: new Date(),
+      capturedAt: input.capturedAt,
       description: marker,
       organizationId: input.organizationId,
       legs: cardLeg(input.chargedPaise, input.paymentIntent),

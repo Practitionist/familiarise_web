@@ -95,20 +95,21 @@ Every price shown is the INR amount charged. There is no currency selector or ex
 
 `NEXT_PUBLIC_RAZORPAY_KEY_ID` is built into the browser bundle, so changing it needs a redeploy. Test and live modes have separate keys and webhook secrets.
 
-| Variable                                    | Purpose                                                                 |
-| ------------------------------------------- | ----------------------------------------------------------------------- |
-| `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET`        | Orders, fetches, refunds; the secret also verifies client signatures    |
-| `NEXT_PUBLIC_RAZORPAY_KEY_ID`               | The checkout sheet's key, from the same account                         |
-| `RAZORPAY_WEBHOOK_SECRET`, `_PREVIOUS`      | Payment webhooks; `_PREVIOUS` only during a rotation                    |
-| `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`    | Pre-launch override of the test-key guard                               |
-| `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`  | Payouts; fall back to the Razorpay keys only while live payouts are off |
-| `RAZORPAYX_ACCOUNT_NUMBER`                  | The account payouts are debited from                                    |
-| `RAZORPAYX_WEBHOOK_SECRET`, `_PREVIOUS`     | `payout.*` and `fund_account.*` events                                  |
-| `RAZORPAYX_EGRESS_PROXY_URL`                | Static egress; a live RazorpayX key without it refuses every call       |
-| `ENABLE_LIVE_PAYOUTS`                       | Allows real payout submission                                           |
-| `ENABLE_SAVED_CARDS`, `ENABLE_CHECKOUT_EMI` | Optional checkout features                                              |
+| Variable                                    | Purpose                                                                                                                     |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_SECRET`        | Orders, fetches, refunds; the secret also verifies client signatures                                                        |
+| `NEXT_PUBLIC_RAZORPAY_KEY_ID`               | The checkout sheet's key, from the same account                                                                             |
+| `RAZORPAY_WEBHOOK_SECRET`, `_PREVIOUS`      | Payment webhooks; `_PREVIOUS` only during a rotation                                                                        |
+| `RAZORPAY_ALLOW_TEST_KEYS_IN_PRODUCTION`    | Pre-launch override of the test-key guard                                                                                   |
+| `PAYMENTS_LIVE_FROM`                        | The [go-live moment](../40-payouts/11-practice-money-and-the-go-live-moment.md): a payment from before it is never paid out |
+| `RAZORPAYX_KEY_ID`, `RAZORPAYX_KEY_SECRET`  | Payouts; fall back to the Razorpay keys only while live payouts are off                                                     |
+| `RAZORPAYX_ACCOUNT_NUMBER`                  | The account payouts are debited from                                                                                        |
+| `RAZORPAYX_WEBHOOK_SECRET`, `_PREVIOUS`     | `payout.*` and `fund_account.*` events                                                                                      |
+| `RAZORPAYX_EGRESS_PROXY_URL`                | Static egress; a live RazorpayX key without it refuses every call                                                           |
+| `ENABLE_LIVE_PAYOUTS`                       | Allows real payout submission                                                                                               |
+| `ENABLE_SAVED_CARDS`, `ENABLE_CHECKOUT_EMI` | Optional checkout features                                                                                                  |
 
-**Test-key guard.** In production, outside `next build`, an `rzp_test_` key throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` when the module loads, unless the override is set. Delete the override with the first live keys. A live RazorpayX key without the proxy also shows in the daily ops digest.
+**Test-key guard.** In production, outside `next build`, an `rzp_test_` key throws `RAZORPAY_TEST_KEY_IN_PRODUCTION` when the module loads, unless the override is set. Delete the override with the first live keys, in the change that sets `PAYMENTS_LIVE_FROM`. A live RazorpayX key without the proxy also shows in the daily ops digest.
 
 **Rotating a webhook secret** is two-sided: save the new secret in Razorpay, deploy it with the old one as `_PREVIOUS`, wait for the warnings to stop, then delete `_PREVIOUS`. A hard cutover loses the events signed in the gap, and Razorpay disables an endpoint that keeps failing for 24 hours ([go-live checklist](../70-operations/07-go-live-checklist.md)).
 

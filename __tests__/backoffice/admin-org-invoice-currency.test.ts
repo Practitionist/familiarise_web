@@ -72,6 +72,7 @@ vi.mock("@/lib/payments/billing/org-invoice-void", () => ({
   }),
 }));
 vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   outstandingPaiseByInvoice: vi.fn(async () => new Map([["inv-1", 18_000]])),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
 }));

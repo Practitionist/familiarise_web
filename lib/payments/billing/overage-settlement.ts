@@ -70,6 +70,8 @@ export interface RecordOverageInput {
    * have exhausted its un-carved INVOICE_ACCRUAL balance.
    */
   isLazyAllocation?: boolean;
+  /** At checkout the wallet pays once, after this, what its leg then holds: nothing is given back to it or taken from it here. */
+  walletPaysAfter?: boolean;
 }
 
 /** The member-due bell, deferred until the caller's transaction has committed. */
@@ -253,12 +255,15 @@ interface ParentBaseCarve {
 }
 
 async function carveParentBaseForMemberOverage(
-  tx: Tx,
-  paymentId: string,
-  organizationId: string | null,
+  {
+    tx,
+    paymentId,
+    organizationId,
+    isLazyAllocation,
+    walletPaysAfter,
+  }: RecordOverageInput,
   basePaise: number,
   parentInvoiced: boolean,
-  isLazyAllocation?: boolean,
 ): Promise<ParentBaseCarve> {
   const carvedOnly = (carvedPaise: number): ParentBaseCarve => ({
     carvedPaise,
@@ -341,6 +346,7 @@ async function carveParentBaseForMemberOverage(
         where: { id: paymentId },
         data: { amountPaise: { decrement: carved } },
       });
+      if (walletPaysAfter) return carvedOnly(carved);
       const { ownerOrgId } = await walletCredit(tx, {
         billingAccountId: parentRow.billingAccountId,
         amountPaise: carved,
@@ -447,12 +453,9 @@ async function recordMemberOverageCharge(
   // double-collection when the parent is already invoiced or partially carved).
   const { carvedPaise: carvedBasePaise, chargedAccount } =
     await carveParentBaseForMemberOverage(
-      tx,
-      paymentId,
-      organizationId,
+      input,
       ctx.basePaise,
       ctx.parentInvoiced,
-      input.isLazyAllocation,
     );
   const effectiveMarginalPaise = carvedBasePaise + ctx.surchargePaise;
   if (effectiveMarginalPaise <= 0) {
@@ -710,6 +713,7 @@ async function recordOrgOverageCharge(
       surchargePaise,
       marginalPaise,
       organizationId: input.organizationId,
+      walletPaysAfter: input.walletPaysAfter,
     });
   }
 
@@ -985,14 +989,9 @@ export async function settleFailedMemberOverageAsOrg(
 /**
  * Record a CHARGE_ORG overage on a WALLET-funded parent (#2005).
  *
- * On the wallet rail the debit taken when the booking committed is the whole
- * nominal price, so the over-cap pass-through (`basePaise`) is already in the
- * platform's hands the moment the transaction commits. When a surcharge applies
- * (`surchargePaise > 0`), the surcharge plus its output GST (`taxPaise`) is
- * debited from the org's wallet and added to the WALLET leg, `Payment.amountPaise`,
- * and `Payment.taxAmountPaise` so the leg-sum invariant (`Σ non-credit legs == Payment.amountPaise`)
- * and booking ledger stay balanced. The debit journals against the wallet's
- * owner: its own line once the parent's booking journal has posted, else in that journal.
+ * The wallet pays the whole price with the booking, so the over-cap base is already collected. A surcharge and its GST
+ * join the WALLET leg, `Payment.amountPaise` and `Payment.taxAmountPaise`; the wallet gives them now, in a line of
+ * their own once the parent's booking journal has posted, or with the rest of the leg at checkout.
  */
 async function recordWalletCollectedOrgOverage(
   tx: Tx,
@@ -1005,6 +1004,7 @@ async function recordWalletCollectedOrgOverage(
     surchargePaise: number;
     marginalPaise: number;
     organizationId: string | null;
+    walletPaysAfter?: boolean;
   },
 ): Promise<null> {
   const taxPaise = await orgSurchargeTaxPaise(
@@ -1026,13 +1026,15 @@ async function recordWalletCollectedOrgOverage(
         "OVERAGE_UNSUPPORTED_FUNDING",
       );
     }
-    const debited = await walletDebit(tx, {
-      billingAccountId: parentRow.billingAccountId,
-      amountPaise: totalSurchargePaise,
-      reason: "BOOKING",
-      paymentId: args.paymentId,
-    });
-    walletOwnerOrgId = debited.ownerOrgId;
+    if (!args.walletPaysAfter) {
+      const debited = await walletDebit(tx, {
+        billingAccountId: parentRow.billingAccountId,
+        amountPaise: totalSurchargePaise,
+        reason: "BOOKING",
+        paymentId: args.paymentId,
+      });
+      walletOwnerOrgId = debited.ownerOrgId;
+    }
     await tx.paymentLeg.update({
       where: {
         paymentId_source: { paymentId: args.paymentId, source: "WALLET" },

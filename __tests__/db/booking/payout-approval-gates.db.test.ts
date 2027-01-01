@@ -244,6 +244,8 @@ let adminId: string;
 let savedDebitAccount: string | undefined;
 beforeAll(async () => {
   process.env.ENABLE_LIVE_PAYOUTS = "true";
+  // Before every payment seeded here, so none of them is practice money.
+  process.env.PAYMENTS_LIVE_FROM = "2026-12-31T00:00:00+05:30";
   savedDebitAccount = process.env.RAZORPAYX_ACCOUNT_NUMBER;
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "2323230011112222";
   buyerId = (await seedLearner()).userId;
@@ -251,6 +253,7 @@ beforeAll(async () => {
 });
 afterAll(async () => {
   await prisma.platformPayoutConfig.deleteMany();
+  delete process.env.PAYMENTS_LIVE_FROM;
   if (savedDebitAccount === undefined) {
     delete process.env.RAZORPAYX_ACCOUNT_NUMBER;
   } else {

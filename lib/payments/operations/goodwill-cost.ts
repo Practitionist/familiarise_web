@@ -24,6 +24,7 @@ import {
 import { GOODWILL_NAME_PREFIX, sessionMissOf } from "./platform-miss";
 import { returnCoveredOrgCharges } from "./refund";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
+import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import { hasBookingJournal } from "@/lib/payments/billing/overage-base-carve";
 import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -278,6 +279,7 @@ export async function coverWithGoodwill(
       },
     ].filter((p) => p.amountPaise > 0),
   });
+  await settleInvoicesCreditedFor(tx, payment.id);
 }
 
 /** What each share gave back, off what is payable to it. */
