@@ -87,6 +87,7 @@ it("names each earning's expert and keeps the booking's title", async () => {
   mockFindUnique.mockResolvedValue({
     id: "0193a8b2-0000-7000-8000-0000000000b1",
     amountPaise: 118_000,
+    user: { id: "user-1", name: "Asha Rao", email: "a@example.test" },
     refunds: [],
     disputes: [],
     appointment: {

@@ -41,6 +41,7 @@ vi.mock("../../lib/prisma", () => {
       opsActionProposal: delegate(),
       bookingStatusHistory: delegate(),
       ledgerReconciliationReport: delegate(),
+      paymentViewLog: delegate(),
       referral: delegate(),
       payment: delegate(),
       $transaction: vi.fn(),
@@ -66,6 +67,7 @@ type Model =
   | "opsActionProposal"
   | "bookingStatusHistory"
   | "ledgerReconciliationReport"
+  | "paymentViewLog"
   | "referral"
   | "payment";
 const { default: db } = (await import("../../lib/prisma")) as unknown as {
@@ -87,6 +89,7 @@ const models: Model[] = [
   "opsActionProposal",
   "bookingStatusHistory",
   "ledgerReconciliationReport",
+  "paymentViewLog",
   "referral",
   "payment",
 ];

@@ -113,8 +113,11 @@ export function renderConsole(
     path = "",
     role = "ADMIN",
     tree = role === "ADMIN" ? "admin" : "staff",
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   }: {
     path?: string;
+    /** One client for several visits, as one browser tab keeps it. */
+    client?: QueryClient;
     role?: "ADMIN" | "STAFF";
     tree?: "admin" | "staff";
   } = {},
@@ -122,11 +125,7 @@ export function renderConsole(
   const basePath = `/dashboard/${tree}` as const;
   window.history.replaceState(null, "", `${basePath}${path}`);
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <BackofficeCapabilityProvider
         value={{
           tree,

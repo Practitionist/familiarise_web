@@ -12,6 +12,7 @@ import {
 } from "@/components/dashboard/backoffice/record-parts";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { caseStatus } from "@/lib/labels/backoffice-labels";
 import { paymentStatusBadge } from "@/lib/labels/session-labels";
 import { caseBookingStatus } from "@/lib/support/case-booking-status";
@@ -79,7 +80,9 @@ function PaymentFacts({
     <Panel
       title="The payment"
       action={
-        <PanelLink href={`${basePath}/payments/${payment.id}`}>
+        <PanelLink
+          href={forCase(`${basePath}/payments/${payment.id}`, data.caseId)}
+        >
           Open payment
         </PanelLink>
       }
@@ -139,7 +142,9 @@ function PersonFacts({ data }: Readonly<{ data: CaseWorkspace }>) {
       title={person.name ?? "Unknown user"}
       action={
         can("users.read") && (
-          <PanelLink href={`${basePath}/users/${person.id}`}>
+          <PanelLink
+            href={forCase(`${basePath}/users/${person.id}`, data.caseId)}
+          >
             Open person
           </PanelLink>
         )
