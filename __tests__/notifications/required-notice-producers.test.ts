@@ -153,42 +153,8 @@ it("the removed-seat bell template prints the removal note", async () => {
   expect(template).toContain("payload.removalNote");
 });
 
-it.each([
-  ["EXPIRED", { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] }],
-  ["WITHDRAWN", { kind: "PROPOSAL_WITHDRAWN", recipients: ["e"] }],
-] as const)(
-  "a %s proposal's restored notice: required %j",
-  async (outcome, required) => {
-    mockRescheduleFind.mockResolvedValue({
-      initiatedById: "c",
-      releasedOccurrenceIds: ["o1"],
-      appointment: {
-        id: "a1",
-        organizationId: null,
-        appointmentType: "CONSULTATION",
-        consultation: {
-          requestedBy: party("c"),
-          consultationPlan: { title: "Plan", expertProfile: party("e") },
-        },
-        mentorship: null,
-        trial: null,
-      },
-    });
-    mockOccurrenceFind.mockResolvedValue({
-      startsAt: new Date("2026-12-01T04:30:00Z"),
-    });
-
-    await notifyRescheduleRestored("r1", outcome, 1);
-
-    expect(mockRescheduledBell.mock.calls[0][2]).toEqual({ required });
-    const email = mockRescheduledEmail.mock.calls[0][0] as {
-      requiredFor?: string[];
-    };
-    expect(email.requiredFor).toEqual(required?.recipients);
-  },
-);
-
-it("a lapsed proposal whose original time was taken: both parties hear the session was released, required", async () => {
+/** A consultation of "c" with expert "e" whose one session a proposal released. */
+function movedConsultation() {
   mockRescheduleFind.mockResolvedValue({
     initiatedById: "c",
     releasedOccurrenceIds: ["o1"],
@@ -207,6 +173,28 @@ it("a lapsed proposal whose original time was taken: both parties hear the sessi
   mockOccurrenceFind.mockResolvedValue({
     startsAt: new Date("2026-12-01T04:30:00Z"),
   });
+}
+
+it.each([
+  ["EXPIRED", { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] }],
+  ["WITHDRAWN", { kind: "PROPOSAL_WITHDRAWN", recipients: ["e"] }],
+] as const)(
+  "a %s proposal's restored notice: required %j",
+  async (outcome, required) => {
+    movedConsultation();
+
+    await notifyRescheduleRestored("r1", outcome, 1);
+
+    expect(mockRescheduledBell.mock.calls[0][2]).toEqual({ required });
+    const email = mockRescheduledEmail.mock.calls[0][0] as {
+      requiredFor?: string[];
+    };
+    expect(email.requiredFor).toEqual(required?.recipients);
+  },
+);
+
+it("a lapsed proposal whose original time was taken: both parties hear the session was released, required", async () => {
+  movedConsultation();
 
   await notifyLapsedProposalReleased("r1", 1);
 
