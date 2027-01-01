@@ -234,12 +234,14 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     const later = {
       nextStartsAt: "2027-01-07T18:30:00.000Z",
       zone: "Asia/Kolkata",
+      afterRenewedPlan: true,
     };
     handleCheckout.mockRejectedValue(
       new PlanStartMovedError(
         later.nextStartsAt,
         later.zone,
         "Your plan starts on 8 January.",
+        true,
       ),
     );
 

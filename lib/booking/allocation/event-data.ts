@@ -24,6 +24,7 @@ import { transitionParticipant } from "@/lib/booking/participants";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
+  planFirstDay,
   lastInstantBefore,
   soldSessionMinutes,
   soldSessionsPerWeek,
@@ -50,6 +51,7 @@ import {
   type ApprovalOutcome,
 } from "@/lib/booking/approve-request";
 import {
+  AllocationConflictError,
   AllocationValidationError,
   AllocationNotFoundError,
 } from "@/utils/scheduling-engine/errors";
@@ -200,6 +202,29 @@ export async function followClassSessions(
 }
 
 /**
+ * A renewal's start moves later with the plan it renews. The approval has just locked the row, so a start that moved
+ * while these times were being chosen is read here.
+ */
+async function assertInsidePlanStart(
+  tx: Tx,
+  mentorshipId: string,
+  firstSlot: Date,
+): Promise<void> {
+  const plan = await tx.mentorship.findUnique({
+    where: { id: mentorshipId },
+    select: { schedulingPeriodStartsAt: true, schedulingTimezone: true },
+  });
+  if (!plan) return;
+  const firstDay = planFirstDay(plan);
+  if (firstSlot < firstDay) {
+    throw new AllocationConflictError(
+      `This plan now starts on ${formatDateLabel(firstDay, { zone: plan.schedulingTimezone })}. Reload and pick times from then.`,
+      "RESCHEDULE_STATE_CHANGED",
+    );
+  }
+}
+
+/**
  * Update event status after allocation
  */
 export async function updateEventStatus(
@@ -245,9 +270,9 @@ export async function updateEventStatus(
 
     // #1775 C-1 — a plan is paid at purchase: an unpaid one is refused,
     // never parked in APPROVED_PENDING_PAYMENT.
-    case "mentorship":
+    case "mentorship": {
       await assertUnpaidApprovalVerified(tx, "mentorship", eventId);
-      return confirmHeldSeats(
+      const outcome = await confirmHeldSeats(
         tx,
         { mentorshipId: eventId },
         await approveByMoney(
@@ -272,6 +297,9 @@ export async function updateEventStatus(
           { reason, actorUserId },
         ),
       );
+      await assertInsidePlanStart(tx, eventId, firstSlot);
+      return outcome;
+    }
 
     case "webinar": {
       // Allocation gives an event its sessions; it never publishes one, so a

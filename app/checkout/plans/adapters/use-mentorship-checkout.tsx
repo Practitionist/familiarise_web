@@ -226,6 +226,7 @@ export function useMentorshipCheckout(
     requestedStart: string | null;
     startsAt: string;
     zone: string;
+    afterRenewedPlan: boolean;
   } | null>(null);
   const moved =
     movedAtPay?.requestedStart === requestedStart ? movedAtPay : null;
@@ -243,7 +244,9 @@ export function useMentorshipCheckout(
     (unjudgedRenewal ? null : feasibility?.nextStartsAt) ??
     moved?.startsAt ??
     null;
-  const startIso = laterStart ?? requestedStart;
+  // A renewal sends the start it shows (the renewed plan's end at the earliest), so checkout can tell when that moved.
+  const renewalStart = isRenewal ? feasibility?.renewalStartsAt : null;
+  const startIso = laterStart ?? renewalStart ?? requestedStart;
   const blockedMessage = feasibility?.fullyBooked
     ? PLAN_CLIENTS_FULL_MESSAGE
     : (feasibility?.alreadyHeld ?? feasibility?.noFreeTime);
@@ -291,8 +294,8 @@ export function useMentorshipCheckout(
       const body = errorData.body ?? errorData;
       const later = planStartMovedSchema.safeParse(body);
       if (later.success) {
-        const { nextStartsAt, zone } = later.data;
-        setMovedAtPay({ requestedStart, startsAt: nextStartsAt, zone });
+        const { nextStartsAt: startsAt, zone, afterRenewedPlan } = later.data;
+        setMovedAtPay({ requestedStart, startsAt, zone, afterRenewedPlan });
         return true;
       }
       if (planTermsChangedSchema.safeParse(body).success) {
@@ -316,9 +319,9 @@ export function useMentorshipCheckout(
   );
 
   // The first cycle in `cycleZone`, so the buyer reads the dates the server stores.
-  // A renewal shows the start the server stores (the renewed plan's end at the earliest), never the sent one.
+  // A renewal shows no start until the server has named one.
   const shownStartIso = isRenewal
-    ? (laterStart ?? feasibility?.renewalStartsAt ?? null)
+    ? (laterStart ?? renewalStart ?? null)
     : startIso;
   const sessionsPerWeekTerm = plan?.sessionsPerWeek ?? 1;
   const durationInMonthsTerm = plan?.durationInMonths ?? 1;
@@ -564,7 +567,11 @@ export function useMentorshipCheckout(
           : null;
       const startNotice =
         laterStart && cycleZone && !blockedMessage
-          ? planStartNotice(laterStart, cycleZone)
+          ? planStartNotice(
+              laterStart,
+              cycleZone,
+              laterStart === moved?.startsAt && moved?.afterRenewedPlan,
+            )
           : null;
       if (!planChanged && !startNotice && !warning) return null;
       return (

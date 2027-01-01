@@ -37,6 +37,9 @@ export interface OwedWeek {
 const ceilAtom = (ms: number) =>
   Math.ceil(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS;
 
+const floorAtom = (ms: number) =>
+  Math.floor(ms / SCHEDULING_INTERVAL_MS) * SCHEDULING_INTERVAL_MS;
+
 /** Back-to-back session starts in the open time. */
 function startsIn(
   free: readonly TimeSpan[],
@@ -224,12 +227,94 @@ export function placeOwedSessions(
   free: readonly TimeSpan[],
   owed: readonly OwedWeek[],
 ): TimeSpan[] {
-  const weeks = owed
+  return placeWeeks(free, withDays(owed));
+}
+
+const withDays = (owed: readonly OwedWeek[]): PlanWeekDays[] =>
+  owed
     .toSorted(byOwnFacts)
     .map((week) => ({ ...week, days: openPlanDays(week) }));
+
+function placeWeeks(
+  free: readonly TimeSpan[],
+  weeks: readonly PlanWeekDays[],
+): TimeSpan[] {
   const searched = searchPlacement(free, weeks);
   const earliest = earliestPlacement(free, weeks);
   return earliest.length > searched.length ? earliest : searched;
+}
+
+/** The first and the last start of each open stretch of a day: a session there splits no open time. */
+function edgeStarts(
+  free: readonly TimeSpan[],
+  day: TimeSpan,
+  weekEndMs: number,
+  sessionMs: number,
+): number[] {
+  return free.flatMap((span) => {
+    const first = ceilAtom(Math.max(span.startMs, day.startMs));
+    const last = floorAtom(
+      Math.min(
+        span.endMs - sessionMs,
+        weekEndMs - sessionMs,
+        day.endMs - SCHEDULING_INTERVAL_MS,
+      ),
+    );
+    return last < first ? [] : [...new Set([first, last])];
+  });
+}
+
+/** At least as many sessions of every length as `before` held. */
+function holdsAsMany(
+  after: readonly TimeSpan[],
+  before: readonly TimeSpan[],
+): boolean {
+  const ofLength = (spans: readonly TimeSpan[], ms: number) =>
+    spans.filter((span) => span.endMs - span.startMs === ms).length;
+  return before.every(({ startMs, endMs }) => {
+    const ms = endMs - startMs;
+    return ofLength(after, ms) >= ofLength(before, ms);
+  });
+}
+
+/**
+ * Where one week's owed sessions can go so that a new plan gets time too: it keeps one
+ * block a day for the new plan, as long as the sessions in `held` still fit around the
+ * blocks kept, as many of each length. Null when it can keep none.
+ */
+export function placeOwedAround(
+  free: readonly TimeSpan[],
+  owed: readonly OwedWeek[],
+  held: readonly TimeSpan[],
+  buyer: {
+    /** The new plan's open days of the week, and where that week ends. */
+    days: readonly TimeSpan[];
+    weekEndMs: number;
+    sessionMs: number;
+    sessions: number;
+  },
+): TimeSpan[] | null {
+  const weeks = withDays(owed);
+  const kept: TimeSpan[] = [];
+  let placed: TimeSpan[] | null = null;
+  for (const day of buyer.days) {
+    if (kept.length >= buyer.sessions) break;
+    const left = subtractSpans(free, kept);
+    for (const startMs of edgeStarts(
+      left,
+      day,
+      buyer.weekEndMs,
+      buyer.sessionMs,
+    )) {
+      const block = { startMs, endMs: startMs + buyer.sessionMs };
+      const around = placeWeeks(subtractSpans(left, [block]), weeks);
+      if (!holdsAsMany(around, held)) continue;
+      kept.push(block);
+      placed = around;
+      break;
+    }
+  }
+  return placed;
 }
 
 /** How many owed sessions fit in `free` together. */

@@ -398,6 +398,46 @@ export function sameTerms(a: HeldTerms, b: HeldTerms): boolean {
   );
 }
 
+/**
+ * A sold plan's end once it starts on `start` instead: its own length, which the offering's edits never change. That
+ * length is read back from the dates it was sold with, a whole number of weeks or of months.
+ */
+export function soldPlanEndFrom(
+  sold: {
+    sessionsPerWeek: number | null;
+    sessionsTotal: number | null;
+    planEndsAt: Date | null;
+    schedulingPeriodStartsAt: Date;
+    schedulingTimezone: string;
+    mentorshipPlan: MentorshipPlanLength & {
+      sessionsPerWeek: number;
+      totalSessions: number;
+    };
+  },
+  start: Date,
+): Date {
+  const { mentorshipPlan: offering, schedulingTimezone: tz } = sold;
+  const endFrom = (from: Date, length: MentorshipPlanLength) =>
+    length.durationInWeeks !== null
+      ? weeksPlanEndOf(from, length.durationInWeeks, tz)
+      : planEndOf(from, length.durationInMonths, tz);
+  const weeks = Math.round(
+    sessionsTotalOf(sold) / Math.max(1, soldSessionsPerWeek(sold)),
+  );
+  const soldEnd = mentorshipPlanEnd(sold).getTime();
+  const soldStart = sold.schedulingPeriodStartsAt;
+  const length = [
+    offering,
+    ...(weeks % 4 === 0
+      ? [{ durationInMonths: weeks / 4, durationInWeeks: null }]
+      : []),
+    { durationInMonths: offering.durationInMonths, durationInWeeks: weeks },
+  ].find((of) => endFrom(soldStart, of).getTime() === soldEnd);
+  return length
+    ? endFrom(start, length)
+    : new Date(soldEnd + start.getTime() - soldStart.getTime());
+}
+
 /** Whether a plan held since `schedulingPeriodStartsAt` was frozen on the terms its offering has now. */
 export function heldOnCurrentTerms(
   held: HeldTerms & {
@@ -545,6 +585,18 @@ export function planWeekNumber(
   const tz = input.schedulingTimezone;
   const day0 = zoneDayOf(toDate(input.schedulingPeriodStartsAt), tz);
   return Math.max(0, planCycleIndex(day0, instant, tz)) + 1;
+}
+
+/** The first instant of the day a plan starts on. */
+export function planFirstDay(
+  sub: Pick<PlanEndShape, "schedulingPeriodStartsAt" | "schedulingTimezone">,
+): Date {
+  const tz = sub.schedulingTimezone;
+  return zoneDayStart(
+    zoneDayOf(toDate(sub.schedulingPeriodStartsAt), tz),
+    0,
+    tz,
+  );
 }
 
 /** When plan week (or month) `k` (zero-based) starts: the first instant of its first zone-day. */

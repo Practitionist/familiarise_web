@@ -17,7 +17,11 @@
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
-import { placeOwedSessions, type OwedWeek } from "@/lib/booking/owed-sessions";
+import {
+  placeOwedAround,
+  placeOwedSessions,
+  type OwedWeek,
+} from "@/lib/booking/owed-sessions";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
 import type { PlanRoom } from "@/schemas/plan-feasibility";
@@ -296,17 +300,55 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.perDayCap,
     input.notBeforeMs,
   );
-  const reservedTime = placeOwedSessions(free, input.reservedSessions ?? []);
-  const placeableByDay = sessionsByStartDay(
-    reservedTime.length > 0 ? subtractSpans(free, reservedTime) : free,
-    days,
-    sessionMs,
-    input.perDayCap,
-    input.notBeforeMs,
-    input.ownSessionStarts,
-  );
+  const placeableAround = (reserved: readonly TimeSpan[]) =>
+    sessionsByStartDay(
+      reserved.length > 0 ? subtractSpans(free, reserved) : free,
+      days,
+      sessionMs,
+      input.perDayCap,
+      input.notBeforeMs,
+      input.ownSessionStarts,
+    );
   const weekTotal = (byDay: readonly number[], week: number) =>
     byDay.slice(week * 7, week * 7 + 7).reduce((sum, n) => sum + n, 0);
+  const owed = input.reservedSessions ?? [];
+  let reservedTime = placeOwedSessions(free, owed);
+  let placeableByDay = placeableAround(reservedTime);
+  const withoutOwed = owed.length > 0 ? placeableAround([]) : placeableByDay;
+  // A week left short tries the sold sessions at other times of it; no fewer of them may fit.
+  for (let week = 0; owed.length > 0 && week < input.weeks; week += 1) {
+    const short = weekTotal(placeableByDay, week);
+    if (short >= Math.min(input.sessionsPerWeek, weekTotal(withoutOwed, week)))
+      continue;
+    const fromMs = days[week * 7];
+    const toMs = days[(week + 1) * 7];
+    const inWeek = (at: number) => at >= fromMs && at < toMs;
+    const weekOwed = owed.filter((plan) => inWeek(plan.fromMs));
+    if (weekOwed.length === 0) continue;
+    const moved = placeOwedAround(
+      clip(free, fromMs, toMs),
+      weekOwed,
+      reservedTime.filter((span) => inWeek(span.startMs)),
+      {
+        days: openPlanDays({
+          fromMs: Math.max(fromMs, input.notBeforeMs),
+          toMs,
+          zone: input.zone,
+          placedStarts: input.ownSessionStarts ?? [],
+        }),
+        weekEndMs: toMs,
+        sessionMs,
+        sessions: input.sessionsPerWeek,
+      },
+    );
+    if (!moved) continue;
+    const others = reservedTime.filter((span) => !inWeek(span.startMs));
+    const around = placeableAround([...others, ...moved]);
+    if (weekTotal(around, week) > short) {
+      reservedTime = [...others, ...moved];
+      placeableByDay = around;
+    }
+  }
 
   const weeks: WeekCapacity[] = [];
   let bestWeekPublishedSessions = 0;

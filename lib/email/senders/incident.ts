@@ -28,6 +28,8 @@ export interface IncidentDigestItem {
   dueAt: Date;
   /** A mentorship's plan end, when the plan is still live. */
   planEndsAt: Date | null;
+  /** The plan's renewal starts when the plan ends. */
+  renewalFollows: boolean;
   /** The free session a 1:1 was already rebooked to. */
   rebookedStartsAt: Date | null;
   /** The booking can still take a free rebook. */
@@ -63,7 +65,7 @@ export function incidentRemedyText(
       return "This trial did not count, so you can request a new trial with the same expert.";
     case "MENTORSHIP_EXTEND":
       return item.planEndsAt
-        ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.`
+        ? `This session is back in your plan, which now runs until ${dateText(item.planEndsAt, zone)}.${item.renewalFollows ? " Your renewal starts then." : ""}`
         : "This session is back in your plan; if your plan has ended, it is refunded at the per-session price.";
     case "CLASS_EXISTING":
       return "This session did not count. Your host has 14 days to schedule a make-up; if they do not, you get that session refunded.";

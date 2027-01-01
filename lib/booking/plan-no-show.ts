@@ -40,6 +40,7 @@ import {
   reopenedPlanEnd,
   type PlanNoShowEffect,
 } from "./plan-no-show-rules";
+import { moveRenewalToPlanEnd } from "./renewal-window";
 
 /** A declared incident or maintenance window overlaps the session: the miss is not the expert's. */
 export class PlanNoShowDuringOutageError extends Error {
@@ -259,12 +260,18 @@ export async function applyPlanNoShowTx(
     effect === "reopens"
       ? reopenedPlanEnd(mentorshipPlanEnd(sub), args.now)
       : null;
+  let renewalMoved = false;
   if (newEnd) {
     const { count } = await tx.mentorship.updateMany({
       where: { id: sub.id, status: "APPROVED", planEndsAt: sub.planEndsAt },
       data: { planEndsAt: newEnd },
     });
     if (count === 0) throw new PlanNoShowMovedError(sub.id);
+    renewalMoved = await moveRenewalToPlanEnd(tx, {
+      mentorshipId: sub.id,
+      planEnd: newEnd,
+      now: args.now,
+    });
   }
   const late =
     effect === "ended" && closeKeptItsMoney(sub.status, args.prior)
@@ -312,7 +319,9 @@ export async function applyPlanNoShowTx(
         side,
         planTitle: plan.title,
         sessionWhen: when(occ.startsAt),
-        plan: newEnd ? { state: "reopened", newEndWhen: when(newEnd) } : closed,
+        plan: newEnd
+          ? { state: "reopened", newEndWhen: when(newEnd), renewalMoved }
+          : closed,
       }),
   });
   return { notices, refunds: late?.markers ?? [] };
