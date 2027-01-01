@@ -6,6 +6,7 @@
 import { RefundStatus, type Prisma } from "@prisma/client";
 import { z } from "zod";
 
+import { idSchema } from "@/schemas/common/id";
 import {
   refundMetadataSchema,
   type SeatIntent,
@@ -62,7 +63,7 @@ export function storedSeatIntent(
   return parsed.success ? parsed.data.seatIntent : undefined;
 }
 
-const STORED_INITIATOR = z.object({ initiatedByUserId: z.string().uuid() });
+const STORED_INITIATOR = z.object({ initiatedByUserId: idSchema });
 
 /**
  * Who a seat's end is recorded against: the caller's actor when given, else the person the refund row says asked
