@@ -3,6 +3,7 @@
  * used before a contract is replaced or ended. The caller claims the period
  * first, in the same transaction, on the terms it priced (`licenceTermsAsRead`).
  */
+import { addIstDays } from "@/lib/compliance/ist-period";
 import {
   type BillingCycle,
   OrgInvoiceStatus,
@@ -131,8 +132,7 @@ export async function mintLicenceInvoice(
   // The GST, the LUT, the number's fiscal year and the issue date are judged at
   // this instant; the caller's own clock can be on the other side of midnight.
   const issuedAt = new Date();
-  const dueDate = new Date(issuedAt);
-  dueDate.setDate(dueDate.getDate() + args.paymentTermsDays);
+  const dueDate = addIstDays(issuedAt, args.paymentTermsDays);
 
   // Per-org sequential number — atomic counter reservation.
   const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
