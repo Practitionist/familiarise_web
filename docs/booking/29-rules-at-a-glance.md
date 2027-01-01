@@ -36,7 +36,7 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 
 An expert who cancels a confirmed booking gets one strike; their organisation and our staff cause none.
 
-**Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout in preparation. Example: staff void session 3 on Tuesday, so Friday's payout leaves out its ₹800. If the session is later ruled held, or made up, the pay is dated and released again. In full: [pay for a session not held](./30-pay-for-a-session-not-held.md).
+**Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout in preparation. Example: staff void session 3 on Tuesday, so Friday's payout leaves out its ₹800. If the session is later ruled held, or made up, the pay is dated and released again. [In full](./30-pay-for-a-session-not-held.md).
 
 **When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way. A payout we marked failed counts as at the bank once the bank confirms it. If staff later correct whose fault it was, the ₹1,200 follows, both ways ([how](./30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was)). Above ₹5,000, an admin makes the correction.
 
@@ -49,7 +49,7 @@ An expert who cancels a confirmed booking gets one strike; their organisation an
 
 **A second refund on the same payment waits until the first is sent,** then is paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
 
-**A payment dispute, a refund or a staff hold for a complaint stops a payout not yet sent.** This includes a refund staff send by hand. Until our request to the bank starts, the payout is cancelled: only that booking's pay waits, and the rest goes with the next payout. Once the request has started the payout goes out: a staff hold is refused, and what a dispute or a refund takes comes back from later payouts. Example: a ₹3,600 payout holds ₹1,200 of booking A, disputed before the send: ₹1,200 is held and ₹2,400 goes with the next payout. In full: [one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent).
+**A payment dispute, a refund (also one staff send by hand) or a staff hold for a complaint stops a payout not yet sent.** Until our request to the bank starts, the payout is cancelled: only that booking's pay waits; the rest goes next. After that it goes out: a staff hold is refused, and what a dispute or a refund takes comes back from later payouts. Example: a ₹3,600 payout holds ₹1,200 of booking A, disputed before the send: ₹1,200 is held and ₹2,400 goes with the next payout. [In full](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent).
 
 **An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: those were held, so the share is earned. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is released seven days later. If session 1 still waits for its verdict or its refund, so does the ₹300.
 
@@ -187,7 +187,7 @@ A paid trial is paid for as in C8, and the learner's refund follows C14.
 | O16 | A member's place or contract starts later                                                 | Refused until that day                                                                                                          | Organisation      | `coverStartsAt`                                                                                             | [Organisations](./17-org-funded-checkout.md)                                                                      |
 | O17 | Its limit refuses a member                                                                | It is told once a period                                                                                                        | Code              | `tellSponsorLimitRefused`                                                                                   | [Refusals](../finance/50-b2b/01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal)                 |
 | O18 | An unpaid invoice credited to ₹0                                                          | Closes by itself                                                                                                                | Code              | `settleCreditedInvoices`                                                                                    | [Invoices](../finance/50-b2b/07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full)                   |
-| O19 | It only pays: when it sees if its member came, or a no-show case                          | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
+| O19 | It only pays: when it sees attendance, or a no-show case                                  | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
 
 Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
 
@@ -205,7 +205,7 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 
 ## Where in code
 
-- The test that ties this page to the code: `__tests__/booking/rules-at-a-glance.test.ts`
+- The test: `__tests__/booking/rules-at-a-glance.test.ts`
 - Every rule with its refusal and test: [up to the sale](./15-checklist.md) and [after the sale](./25-rules-after-the-sale.md)
 
 ## Deprecated & Superseded Approaches
