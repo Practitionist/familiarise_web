@@ -302,7 +302,13 @@ async function handOverDispute(
         pass.unknownPayment.push(listed.id);
         if (item.needsGatewayRead) {
           pass.gatewayReadDeferrals++;
-          remembered.set(listed.id, { triedAt: nowSeconds });
+          // A newcomer tried while the memory is full is not kept; it is tried again when next met.
+          if (
+            remembered.has(listed.id) ||
+            remembered.size < MAX_REMEMBERED_DEFERRALS
+          ) {
+            remembered.set(listed.id, { triedAt: nowSeconds });
+          }
         }
         return;
       }

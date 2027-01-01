@@ -581,7 +581,7 @@ describe("a dispute on a payment the database does not hold", () => {
     expect(first).toMatchObject({ unknownPayment: 1 });
   });
 
-  it("is passed over untried and reported when a hundred deferrals are already remembered", async () => {
+  it("still hands over a new dispute when a hundred deferrals are already remembered, and keeps the memory at its bound", async () => {
     noPaymentHeld();
     mockReadCheckpoint.mockResolvedValue(
       JSON.stringify({
@@ -594,19 +594,51 @@ describe("a dispute on a payment the database does not hold", () => {
       }),
     );
     mockList.mockResolvedValue([unlinked("disp_extra")]);
+    mockHandleDisputeCreated.mockResolvedValue(deferral("disp_extra"));
 
     const run = await discoverGatewayDisputes(never, hoursLater(1));
 
-    expect(mockHandleDisputeCreated).not.toHaveBeenCalled();
-    expect(run).toMatchObject({ untried: 1, unknownPayment: 0 });
-    expect(mockStanding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "reconcile-disputes:discovery-not-attempted",
-        ids: ["disp_extra"],
-        message: expect.stringContaining("were not handed over"),
+    // A full memory keeps a turn for an id outside it, so a new dispute is never shut out.
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_extra",
+    ]);
+    expect(run).toMatchObject({ untried: 0, unknownPayment: 1 });
+    expect(positionOf(run).deferred).toHaveLength(100);
+    expect(positionOf(run).deferred.map((entry) => entry.id)).not.toContain(
+      "disp_extra",
+    );
+  });
+
+  it("with a full memory, leaves the last turn of a run to an id outside it", async () => {
+    noPaymentHeld();
+    // A hundred remembered, all due again; the list meets five of them before a new one.
+    mockReadCheckpoint.mockResolvedValue(
+      JSON.stringify({
+        skip: 0,
+        cutRuns: 0,
+        deferred: Array.from({ length: 100 }, (_, i) => ({
+          id: `disp_old_${i}`,
+          triedAt: NOW_S - 7 * HOUR_S,
+        })),
       }),
     );
-    expect(positionOf(run).deferred).toHaveLength(100);
+    mockList.mockResolvedValue([
+      ...Array.from({ length: 5 }, (_, i) => unlinked(`disp_old_${i}`)),
+      unlinked("disp_new"),
+    ]);
+    mockHandleDisputeCreated.mockImplementation(async (id: string) =>
+      deferral(id),
+    );
+
+    await discoverGatewayDisputes(never, NOW);
+
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_old_0",
+      "disp_old_1",
+      "disp_old_2",
+      "disp_old_3",
+      "disp_new",
+    ]);
   });
 
   it("is forgotten once it has a row, or after seven days without a try", async () => {
