@@ -73,3 +73,16 @@ it("goes through once the webinar has been held and its attendance settled", asy
     kept: 0,
   });
 });
+
+it("never waits for the attendance of an unpublished draft, whose sessions nobody judges", async () => {
+  const webinar = await seedWebinar({
+    capacity: 10,
+    startsAt: new Date(Date.now() - 3 * HOUR_MS),
+  });
+  await prisma.webinar.update({
+    where: { id: webinar.webinarId },
+    data: { status: "DRAFT" },
+  });
+
+  expect(await deleteProfile(webinar.host)).toMatchObject({ status: 200 });
+});

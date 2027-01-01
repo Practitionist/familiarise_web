@@ -287,7 +287,7 @@ export async function PATCH(request: NextRequest) {
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "mentorship", id },

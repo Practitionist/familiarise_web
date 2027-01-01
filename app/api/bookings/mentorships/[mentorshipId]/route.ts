@@ -164,7 +164,7 @@ export async function GET(
       !!mentorshipData.requestedById &&
       mentorshipData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "mentorship", id: mentorshipId },
@@ -292,7 +292,7 @@ export async function PATCH(
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "mentorship", id: mentorshipId },

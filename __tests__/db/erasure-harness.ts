@@ -100,10 +100,11 @@ export async function someoneWaits() {
 
 /** Resolves once `count` statements wait for a lock, or `work` answered without waiting, so its answer decides the test. */
 export async function waitOrAnswered(count: number, work: Promise<unknown>) {
-  const waiting = waitForLockWaiters(count);
+  const stop = new AbortController();
+  const waiting = waitForLockWaiters(count, stop.signal);
   const answered = work.then(
-    () => undefined,
-    () => undefined,
+    () => stop.abort(),
+    () => stop.abort(),
   );
   waiting.catch(() => undefined);
   await Promise.race([waiting, answered]);

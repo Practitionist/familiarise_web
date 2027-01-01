@@ -130,7 +130,7 @@ export async function GET(
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "consultation", id: consultationId },
@@ -289,7 +289,7 @@ export async function PATCH(
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "consultation", id: consultationId },

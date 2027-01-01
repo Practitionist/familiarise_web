@@ -23,6 +23,11 @@ import {
 /** Rooms read at Stream in one run, soonest first. */
 const ROOMS_PER_RUN = 30;
 
+/** How often the chat job runs; it only picks the page, so a run that comes late or twice loses nothing for good. */
+const RUN_EVERY_MS = 90 * 60_000;
+
+type RoomPassStop = "rate_limited" | "stream_unavailable";
+
 /** An open room of a live webinar or class, its extra sessions' included, where some learner's seat is not a paid one in good standing. */
 const roomWithEndedSeat = (now: Date) => {
   const live = { status: { in: [...OPENABLE_EVENT_STATUSES] } };
@@ -88,19 +93,19 @@ async function membersAmong(
   return found;
 }
 
-/**
- * Owes the removal of each learner whose webinar or class seat has ended and who is still a member of one of its open
- * rooms; `drain-vendor-revocations` reads the join gate again and removes them. Only someone with an ended seat is
- * asked about, so a host, a co-host and our support stay. One room's failed read is reported and the others go on; a
- * rate limit or an outage ends the pass.
- */
-export async function oweEndedSeatsInOpenRooms(opts: {
-  now: Date;
-  pastDeadline: () => boolean;
-  failures: RunFailureReporter;
-}): Promise<{ owed: number; failed: number }> {
-  const rooms = await prisma.meeting.findMany({
-    where: roomWithEndedSeat(opts.now),
+/** Why the pass must stop here: Stream is turning requests away or is down. Null for a failure of this one room. */
+function stopReason(error: unknown): RoomPassStop | null {
+  if (isRateLimitError(error)) return "rate_limited";
+  return error instanceof StreamUnavailableError ? "stream_unavailable" : null;
+}
+
+/** The open rooms this run reads: with more than one run's worth, each run takes the next page, so none waits for ever. */
+async function roomsOfRun(now: Date, take: number) {
+  const where = roomWithEndedSeat(now);
+  const pages = Math.ceil((await prisma.meeting.count({ where })) / take);
+  const run = Math.floor(now.getTime() / RUN_EVERY_MS);
+  return prisma.meeting.findMany({
+    where,
     select: {
       streamCallId: true,
       occurrence: {
@@ -111,11 +116,32 @@ export async function oweEndedSeatsInOpenRooms(opts: {
       },
     },
     orderBy: [{ occurrence: { endsAt: "asc" } }, { id: "asc" }],
-    take: ROOMS_PER_RUN,
+    skip: pages > 1 ? (run % pages) * take : 0,
+    take,
   });
+}
+
+/**
+ * Owes the removal of each learner whose webinar or class seat has ended and who is still a member of one of its open
+ * rooms; `drain-vendor-revocations` reads the join gate again and removes them. Only someone with an ended seat is
+ * asked about, so a host, a co-host and our support stay. One room's failure is reported and the others go on; a rate
+ * limit or an outage ends the pass. Each room's removals are written before the next room is read.
+ */
+export async function oweEndedSeatsInOpenRooms(opts: {
+  now: Date;
+  pastDeadline: () => boolean;
+  failures: RunFailureReporter;
+  roomsPerRun?: number;
+}): Promise<{ owed: number; failed: number; stopped: RoomPassStop | null }> {
+  const rooms = await roomsOfRun(opts.now, opts.roomsPerRun ?? ROOMS_PER_RUN);
   const ended = new Map<string, string[]>();
-  const owed = new Map<string, Set<string>>();
+  const owed = new Set<string>();
   let failed = 0;
+  const result = (stopped: RoomPassStop | null = null) => ({
+    owed: owed.size,
+    failed,
+    stopped,
+  });
   for (const { streamCallId, occurrence } of rooms) {
     if (opts.pastDeadline()) break;
     // The seat is on the class or webinar, never on its extra session.
@@ -123,24 +149,23 @@ export async function oweEndedSeatsInOpenRooms(opts: {
       occurrence.appointment.extraOfAppointmentId ?? occurrence.appointmentId;
     const holders = ended.get(bookingId) ?? (await endedSeatHolders(bookingId));
     ended.set(bookingId, holders);
-    if (holders.length === 0) continue;
+    const asked = holders.filter((id) => !owed.has(`${bookingId}:${id}`));
+    if (asked.length === 0) continue;
     let members: string[];
     try {
-      members = await membersAmong(streamCallId, holders, opts.failures);
+      members = await membersAmong(streamCallId, asked, opts.failures);
     } catch (error) {
-      if (isRateLimitError(error) || error instanceof StreamUnavailableError) {
-        throw error;
-      }
+      const stopped = stopReason(error);
+      if (stopped) return result(stopped);
       failed += 1;
       opts.failures.add("room-members", error, { entityId: bookingId });
       continue;
     }
     if (members.length === 0) continue;
-    owed.set(bookingId, new Set([...(owed.get(bookingId) ?? []), ...members]));
+    // It reports its own failure, and answers null when nothing was written.
+    if (await persistSeatRevocation(bookingId, members)) {
+      for (const id of members) owed.add(`${bookingId}:${id}`);
+    } else failed += 1;
   }
-  for (const [bookingId, userIds] of owed) {
-    await persistSeatRevocation(bookingId, [...userIds]);
-  }
-  const people = [...owed.values()].reduce((sum, ids) => sum + ids.size, 0);
-  return { owed: people, failed };
+  return result();
 }

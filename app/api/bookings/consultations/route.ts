@@ -236,7 +236,7 @@ export async function PATCH(request: NextRequest) {
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return refuseRequestStranger(
+      return await refuseRequestStranger(
         prisma,
         session.user.id,
         { kind: "consultation", id },
