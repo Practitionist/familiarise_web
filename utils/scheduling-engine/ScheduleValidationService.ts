@@ -302,12 +302,15 @@ export class ScheduleValidationService {
       ownAppointmentIds?: string[];
       /** How far ahead every slot must start (`leadMsFor`); 15 min by default. */
       leadTimeMs?: number;
+      /** The clock a search picked the slots by; a hand-picked slot is judged now. */
+      now?: Date;
     },
   ): Promise<ValidationResult> {
     // Universal validations (apply to all event types)
     const futureCheck = this.validateSlotsInFuture(
       slots,
       options?.leadTimeMs ?? MINIMUM_BOOKING_LEAD_TIME_MS,
+      options?.now ?? new Date(),
     );
     // Too soon never hides a conflict or an availability gap: the rest runs
     // regardless and both sets of findings come back.
@@ -736,8 +739,9 @@ export class ScheduleValidationService {
   private validateSlotsInFuture(
     slots: Date[],
     leadTimeMs: number,
+    now: Date,
   ): ValidationResult {
-    const cutoff = Date.now() + leadTimeMs;
+    const cutoff = now.getTime() + leadTimeMs;
     const tooSoon = slots.filter((slot) => slot.getTime() <= cutoff);
     return {
       isValid: tooSoon.length === 0,
