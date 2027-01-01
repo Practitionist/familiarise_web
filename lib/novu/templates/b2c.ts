@@ -20,12 +20,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
+      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session; `shortfallText` then says how many of its first sessions fit their open hours and what happens at 48 hours.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
-      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+      body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% if payload.shortfallText %} {{payload.shortfallText}}{% endif %}{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -265,12 +265,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.NEW_BOOKING_REQUEST,
     name: "New booking request",
     description:
-      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place. The operators of the organisation that pays hear of a new request too, and of a week still without times on the expert's last reminder (`forOperators`).",
+      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan with no session a day before its refund (`refundAt`); with `weekSummary`, the daily reminder for plan weeks with sessions still to place. The operators of the organisation that pays hear of a new request too, and of a week still without times on the expert's last reminder (`forOperators`).",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.weekSummary %}Sessions to schedule this week{% elsif payload.expiresAt %}A request is about to lapse{% elsif payload.nudgeHours %}Waiting for session times{% else %}New booking request{% endif %}",
-      body: "{% if payload.weekSummary %}{{payload.weekSummary}}{% unless payload.forOperators %} Open it to auto-schedule in one tap.{% endunless %}{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.learnerName}} is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.weekSummary %}{{payload.weekSummary}}{% unless payload.forOperators %} Open it to auto-schedule in one tap.{% endunless %}{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Set at least one session {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %}, or the payment is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

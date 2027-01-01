@@ -41,6 +41,7 @@ import {
   transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { PAID_UNALLOCATED_HOURS } from "@/lib/booking/lead-time";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
 import {
   expireBackupInterest,
@@ -141,12 +142,6 @@ const DEFAULT_RUN_LIMITS: StaleRequestRunLimits = {
   maxRequests: MAX_REQUESTS_PER_RUN,
   maxSlotReleases: MAX_SLOT_RELEASES_PER_RUN,
 };
-
-/**
- * a paid plan's expert has 48 h from the capture to allocate
- * cycle 1, or the buyer is refunded in full. Pre-`capturedAt` rows use createdAt.
- */
-export const PAID_UNALLOCATED_HOURS = 48;
 
 // A full-subscription reschedule re-enters PENDING, and its open proposal must
 // resolve through the reschedule machine, not be swept out from under it.
@@ -298,16 +293,12 @@ function pendingUnallocatedWhere(
   } satisfies Prisma.MentorshipWhereInput;
 }
 
-/** The 48 h arm's cohort: a paid plan still waiting for cycle 1. */
-function unscheduledPaidPlanWhere(firstStageCutoff: Date) {
+/** The reminder's cohort: a paid plan still waiting for its first session. */
+function unscheduledPaidPlanWhere(paidBefore: Date) {
   return {
     status: AppointmentStatus.PENDING,
     deletedAt: null,
-    AND: [
-      NO_LIVE_SESSION,
-      noLiveProposal(),
-      paidCapturedBefore(firstStageCutoff),
-    ],
+    AND: [NO_LIVE_SESSION, noLiveProposal(), paidCapturedBefore(paidBefore)],
   } satisfies Prisma.MentorshipWhereInput;
 }
 
@@ -396,7 +387,7 @@ export async function hasStaleRequestWork(
         ),
         pendingUnallocatedWhere(unallocatedCohortWhere(at)),
         unscheduledPaidPlanWhere(
-          new Date(at - MENTORSHIP_NUDGE_HOURS[0] * HOUR_MS),
+          new Date(at - MENTORSHIP_REMINDER_HOURS * HOUR_MS),
         ),
         unpaidLapsedMentorshipWhere(
           new Date(at - PAYMENT_PENDING_EXPIRATION_DAYS * DAY_MS),
@@ -1873,35 +1864,20 @@ async function expireUnallocatedPaidMentorships(
 }
 
 /**
- * #1775 C-4 — the nudge stages, in hours since the plan's capture
- * (`capturedAt ?? createdAt`), inside the 48 h allocate-or-refund window. A
- * row gets the latest stage it has reached and nothing earlier, so a sweep
- * that missed hour 12 sends hour 24 once, not both.
+ * The one reminder, in hours since the plan's capture (`capturedAt ?? createdAt`): a day before
+ * the 48-hour refund. A sweep that runs late still sends it.
  */
-export const MENTORSHIP_NUDGE_HOURS = [12, 24, 36] as const;
-export type MentorshipNudgeStage = (typeof MENTORSHIP_NUDGE_HOURS)[number];
+export const MENTORSHIP_REMINDER_HOURS = 24;
 
-export function nudgeStageFor(ageMs: number): MentorshipNudgeStage | null {
-  const hours = ageMs / (60 * 60 * 1000);
-  let stage: MentorshipNudgeStage | null = null;
-  for (const hour of MENTORSHIP_NUDGE_HOURS) {
-    if (hours >= hour) stage = hour;
-  }
-  return stage;
-}
-
-/** The outbox key for one mentorship's stage; the guard and the trigger share it. */
-export function mentorshipNudgeDedupeKey(
-  mentorshipId: string,
-  stage: MentorshipNudgeStage,
-): string {
-  return `mentorship-unscheduled:${mentorshipId}:h${stage}`;
+/** The outbox key of one mentorship's reminder; the guard and the trigger share it. */
+export function mentorshipNudgeDedupeKey(mentorshipId: string): string {
+  return `mentorship-unscheduled:${mentorshipId}:h${MENTORSHIP_REMINDER_HOURS}`;
 }
 
 /**
- * Nudge the expert of a paid mentorship that still has no session
+ * Reminds the expert of a paid mentorship that still has no session
  * times. State in Postgres is the queue: the NotificationOutbox row the bell
- * stages is the claim, keyed on the stage, so a re-run finds it and skips;
+ * stages is the claim, keyed on the plan, so a re-run finds it and skips;
  * the email follows the bell and rides its own outbox. Nothing here writes
  * the mentorship, so `updatedAt` stays the stable "since payment" clock.
  */
@@ -1913,13 +1889,11 @@ async function nudgeUnscheduledMentorships(
   errors: string[];
 }> {
   const errors: string[] = [];
-  const firstStageCutoff = new Date(
-    Date.now() - MENTORSHIP_NUDGE_HOURS[0] * 60 * 60 * 1000,
-  );
+  const paidBefore = new Date(Date.now() - MENTORSHIP_REMINDER_HOURS * HOUR_MS);
 
   try {
     const waiting = await prisma.mentorship.findMany({
-      where: unscheduledPaidPlanWhere(firstStageCutoff),
+      where: unscheduledPaidPlanWhere(paidBefore),
       select: {
         id: true,
         requestedBy: { select: { user: { select: { name: true } } } },
@@ -1955,17 +1929,14 @@ async function nudgeUnscheduledMentorships(
       const paid = sub.appointment?.payments[0];
       if (!paid) return [];
       const capturedAt = paid.capturedAt ?? paid.createdAt;
-      const stage = nudgeStageFor(Date.now() - capturedAt.getTime());
-      if (!stage || !sub.appointment) return [];
       const expertUserId = sub.mentorshipPlan.expertProfile.user.id;
-      const dedupeKey = mentorshipNudgeDedupeKey(sub.id, stage);
+      const dedupeKey = mentorshipNudgeDedupeKey(sub.id);
       const refundAt = new Date(
         capturedAt.getTime() + PAID_UNALLOCATED_HOURS * HOUR_MS,
       );
       return [
         {
           sub,
-          stage,
           refundAt,
           expertUserId,
           dedupeKey,
@@ -1997,7 +1968,7 @@ async function nudgeUnscheduledMentorships(
             emailType: MENTORSHIP_UNSCHEDULED_NUDGE_EMAIL_TYPE,
             entityRef: {
               in: candidates.map((c) =>
-                unscheduledNudgeEntityRef(c.sub.id, c.stage),
+                unscheduledNudgeEntityRef(c.sub.id, MENTORSHIP_REMINDER_HOURS),
               ),
             },
           },
@@ -2011,7 +1982,6 @@ async function nudgeUnscheduledMentorships(
     let bellFailures = 0;
     for (const {
       sub,
-      stage,
       refundAt,
       expertUserId,
       dedupeKey,
@@ -2021,7 +1991,7 @@ async function nudgeUnscheduledMentorships(
       if (signal.aborted) break;
       const bellDone = bellStaged.has(transactionId);
       const emailDone = emailStaged.has(
-        unscheduledNudgeEntityRef(sub.id, stage),
+        unscheduledNudgeEntityRef(sub.id, MENTORSHIP_REMINDER_HOURS),
       );
       if (bellDone && emailDone) continue;
       const appointment = sub.appointment;
@@ -2041,7 +2011,7 @@ async function nudgeUnscheduledMentorships(
                 planTitle,
                 appointmentType: "MENTORSHIP",
                 dashboardUrl: timingsUrl,
-                nudgeHours: stage,
+                nudgeHours: MENTORSHIP_REMINDER_HOURS,
                 refundAt: refundAt.toISOString(),
               },
               dedupeKey,
@@ -2057,7 +2027,7 @@ async function nudgeUnscheduledMentorships(
             expertUserId,
             learnerName,
             planTitle,
-            nudgeHours: stage,
+            nudgeHours: MENTORSHIP_REMINDER_HOURS,
             refundAt,
             timingsUrl,
           });
@@ -2065,7 +2035,7 @@ async function nudgeUnscheduledMentorships(
         }
         nudged += 1;
       } catch (error) {
-        const msg = `Nudge failed for mentorship ${sub.id} (hour ${stage}): ${error}`;
+        const msg = `Reminder failed for mentorship ${sub.id}: ${error}`;
         console.error(`❌ ${msg}`);
         errors.push(msg);
       }

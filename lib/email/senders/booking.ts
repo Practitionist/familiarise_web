@@ -4,6 +4,10 @@
  * seat opened.
  */
 
+import {
+  planShortfallLine,
+  type PlanShortfall,
+} from "@/schemas/plan-feasibility";
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
@@ -131,6 +135,8 @@ export interface AppointmentBookedEmailArgs {
   startsAt: Date | null;
   /** A mentorship bought before any session: only its expert is told, to schedule them. */
   subscribed?: boolean;
+  /** With `subscribed`: its first sessions do not all fit the expert's open hours. */
+  shortfall?: PlanShortfall | null;
   /** The organisation that paid, named to the learner alone. */
   paidBy?: string;
   /** The next session ahead, which the attendee's calendar links name; none means no links. */
@@ -164,6 +170,12 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
         appointmentType: type,
         startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
         subscribed: args.subscribed,
+        shortfallText: args.shortfall
+          ? planShortfallLine(
+              args.shortfall,
+              whenText(args.shortfall.refundAt, r.zone),
+            )
+          : undefined,
         paidBy: role(r) === "learner" ? args.paidBy : undefined,
         dashboardUrl: absolute(args.dashboardUrl),
         cancellationWindowText: args.cancellationWindowText,

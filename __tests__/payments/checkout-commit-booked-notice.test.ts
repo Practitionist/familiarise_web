@@ -275,6 +275,7 @@ it.each(RAILS)(
       buyerName: "Riya",
       paymentId: "pay-1",
       paidBy: payerName(rail),
+      sold: null,
     });
     expect(stageSeatNoticeTx).not.toHaveBeenCalled();
     expect(result.bookedNotice).toBe(CONSULTATION_BUNDLE);

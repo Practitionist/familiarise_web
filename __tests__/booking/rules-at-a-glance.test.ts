@@ -27,6 +27,7 @@ import { BACKUP_INTEREST_CAP } from "@/lib/booking/interest/backup-interest-list
 import {
   leadMsFor,
   MAX_BOOKING_HORIZON_DAYS,
+  PAID_UNALLOCATED_HOURS,
   PLAN_START_HORIZON_DAYS,
   RESCHEDULE_MIN_LEAD_HOURS,
   UNPAID_APPROVAL_LEAD_TIME_MS,
@@ -87,8 +88,7 @@ import {
 import { MAX_ACTIVE_PLAN_CLIENTS_RANGE } from "@/schemas/plan-clients";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import {
-  MENTORSHIP_NUDGE_HOURS,
-  PAID_UNALLOCATED_HOURS,
+  MENTORSHIP_REMINDER_HOURS,
   PENDING_CONSULTATION_EXPIRATION_HOURS,
 } from "@/scripts/appointments/expire-stale-requests";
 import { REMINDER_WINDOWS } from "@/scripts/appointments/send-appointment-reminders";
@@ -166,7 +166,7 @@ const NUMBERS: Record<string, string> = {
   M3: `${range(MentorshipPlanSchema.shape.durationInMonths)} months, or ${range(MentorshipPlanSchema.shape.durationInWeeks)} weeks`,
   M4: `${PLAN_START_HORIZON_DAYS} days`,
   M6: `${PAID_UNALLOCATED_HOURS} hours`,
-  M7: `${list(MENTORSHIP_NUDGE_HOURS)} hours`,
+  M7: `${PAID_UNALLOCATED_HOURS - MENTORSHIP_REMINDER_HOURS} hours before`,
   M8: `${list(WEEK_NUDGE_DAYS)} days`,
   M9: `No limit until set, then ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.min} to ${MAX_ACTIVE_PLAN_CLIENTS_RANGE.max}`,
   M10: `${RETURN_CAP} per plan, ${RETURN_NOTICE_HOURS} hours ahead`,

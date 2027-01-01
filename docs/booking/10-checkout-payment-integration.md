@@ -102,7 +102,7 @@ The page also sends the terms it shows (`planTermsShown`: sessions a week, their
 
 ## 5. Notices for a booking no capture will announce
 
-A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
+A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, and how many of the first ones fit their open hours when not all do ([requests](./11-requests-and-approval.md#5-expiry)), keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
 
 ## 6. The free-order page
 

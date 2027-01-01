@@ -72,7 +72,7 @@ sequenceDiagram
 
 The reminder runs inside the stale-request job (`nudgeUnplacedPlanWeeks`), only between 08:00 and 21:00 in the expert's zone and outside their quiet hours. The auto search keeps a free day between sessions first, then packs. There is no soft reserve: another buyer can book a time this plan might have wanted.
 
-The weekly reminder reads only `APPROVED` plans with a confirmed session. A new plan with nothing placed gets the 12, 24 and 36 hour nudges instead ([requests](./11-requests-and-approval.md#5-expiry)).
+The weekly reminder reads only `APPROVED` plans with a confirmed session. A new plan with nothing placed gets one reminder a day before its refund instead ([requests](./11-requests-and-approval.md#5-expiry)).
 
 **Example.** Priya's first week is placed. On Monday 18 January, the first day of her second week, two sessions are still owed. At 09:00 IST Hannah is reminded and taps "Auto-schedule this week". Both are placed, so the week of 25 January opens.
 

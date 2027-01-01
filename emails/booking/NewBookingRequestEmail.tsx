@@ -18,7 +18,7 @@ export interface NewBookingRequestEmailProps {
   respondByText?: string;
   reviewUrl: string;
   unsubscribeUrl?: string | null;
-  /** #1775 C-4 — set on the unscheduled-plan nudge (12, 24 or 36 hours). */
+  /** Set on the reminder for a paid plan with no session yet: the hours since its payment. */
   nudgeHours?: number;
   /** The nudge: when the buyer is refunded in full (recipient's zone). */
   refundAtText?: string;
@@ -70,11 +70,11 @@ export default function NewBookingRequestEmail({
           ago and still has no session times.{" "}
           {refundAtText ? (
             <>
-              Schedule the first cycle by <strong>{refundAtText}</strong>, or{" "}
-              {learnerName} is refunded in full.
+              Set at least one session by <strong>{refundAtText}</strong>, or
+              the payment is refunded in full.
             </>
           ) : (
-            "Schedule the first cycle within 48 hours of payment, or the buyer is refunded in full."
+            "Set at least one session within 48 hours of payment, or the payment is refunded in full."
           )}
         </Text>
         <Section style={buttonContainer}>
