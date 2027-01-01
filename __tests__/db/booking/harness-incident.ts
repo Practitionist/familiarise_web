@@ -2,6 +2,7 @@
 import { afterAll, expect } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
+import { HOUR_MS } from "./harness";
 import { enumerateIncident } from "../../../lib/booking/platform-incidents";
 
 const declared: string[] = [];
@@ -26,6 +27,27 @@ async function removeDeclaredIncidents() {
 }
 
 afterAll(removeDeclaredIncidents);
+
+const WINDOW_MS = 3 * 60_000;
+
+/** The first three minutes of the day `daysAgo` back that no seeded session touches, so an incident inside them reaches only the session placed there. */
+export async function freeShortWindow(daysAgo: number) {
+  const day = new Date(Date.now() - daysAgo * 24 * HOUR_MS);
+  let start = day.setUTCHours(0, 0, 0, 0);
+  const sessions = await prisma.appointmentOccurrence.findMany({
+    where: {
+      endsAt: { gt: day },
+      startsAt: { lt: new Date(start + 24 * HOUR_MS) },
+    },
+    orderBy: { startsAt: "asc" },
+    select: { startsAt: true, endsAt: true },
+  });
+  for (const taken of sessions) {
+    if (taken.startsAt.getTime() >= start + WINDOW_MS) break;
+    start = Math.max(start, taken.endsAt.getTime());
+  }
+  return { startsAt: new Date(start), endsAt: new Date(start + WINDOW_MS) };
+}
 
 /** Declares an incident inside the minute after `startsAt`, not walked yet. */
 export async function incidentOver(startsAt: Date, userId: string) {
