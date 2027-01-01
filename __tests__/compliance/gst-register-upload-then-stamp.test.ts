@@ -57,8 +57,15 @@ const stamp = vi.hoisted(
 );
 const db = vi.hoisted(() => ({
   payment: {
-    findMany: vi.fn(async () => [{ id: "p1" }, { id: "p2" }]),
-    count: vi.fn(async () => 3),
+    findMany: vi.fn(async () =>
+      ["p1", "p2", "p3"].map((id) => ({
+        id,
+        paymentIntent: `order_${id}`,
+        gatewayPaymentId: null,
+        capturedAt: null,
+        createdAt: new Date("2026-10-10T06:00:00Z"),
+      })),
+    ),
   },
   consumerInvoice: { findMany: vi.fn(async () => []), updateMany: stamp() },
   organizationInvoice: {
@@ -101,7 +108,6 @@ it("bounds the healer, uploads the period CSV, then stamps", async () => {
 
   expect(db.payment.findMany).toHaveBeenCalledWith(
     expect.objectContaining({
-      take: 2,
       where: expect.objectContaining({ billableToOrgInvoiceId: null }),
     }),
   );

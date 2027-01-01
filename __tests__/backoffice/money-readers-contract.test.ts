@@ -192,12 +192,12 @@ vi.mock("../../lib/prisma", () => ({
       ]),
     },
     tDSRecord: {
+      findMany: async () => [],
       groupBy: async (args: { where: { isReportedInForm26Q?: boolean } }) => {
         const group = (id: string, tds: number) => ({
           expertProfileId: id,
           organizationId: null,
           _sum: { tdsAmountPaise: tds },
-          _max: { cumulativeAmountCreditedPaise: tds * 100 },
           _count: 2,
         });
         // cp-b has an unfiled record; cp-a and cp-c are filed.

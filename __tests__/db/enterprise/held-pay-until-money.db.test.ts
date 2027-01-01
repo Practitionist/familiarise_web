@@ -16,6 +16,8 @@ import {
   readUnusedCreditPaise,
 } from "../../../lib/payments/billing/invoice-balance";
 import { recordBankTransferReceipt } from "../../../lib/payments/billing/org-invoice-settlement";
+import { applyOrgInvoiceCapture } from "../../../lib/payments/billing/org-invoice-settlement";
+import type { CaptureTimeEvidence } from "../../../lib/payments/webhooks/capture-time";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { releaseSponsorTrustPark } from "../../../lib/payments/payouts/trust-park";
 import prisma from "../../../lib/prisma";
@@ -232,4 +234,134 @@ it("an invoice paid on test keys before the go-live moment is no real money: new
   await payByCard({ ...member, parentId: real }, realInvoice);
   expect(await payOf(real)).toBe("PENDING");
   expect(await payOf(await session(member))).toBe("PENDING");
+});
+
+describe("an invoice from before the go-live moment whose card payment we process after it", () => {
+  const MINUTE = 60_000;
+  /** A moment in the middle of an India day, so the day before and the day after are never in doubt. */
+  const MOMENT = new Date("2026-12-31T12:00:00+05:30");
+  const minutes = (n: number) => new Date(MOMENT.getTime() + n * MINUTE);
+
+  /** The invoice is dated before the moment; one real session is booked after it and not billed. */
+  async function paidAfter(
+    captureTime: CaptureTimeEvidence,
+    signedAt?: Date,
+  ): Promise<{ member: Member; unbilled: string }> {
+    const member = await unverified();
+    await session(member);
+    const invoiceId = (await bill(member)).invoiceId!;
+    await prisma.organizationInvoice.update({
+      where: { id: invoiceId },
+      data: { createdAt: minutes(-2_880) },
+    });
+    vi.stubEnv("PAYMENTS_LIVE_FROM", MOMENT.toISOString());
+    const unbilled = await session(member);
+    expect(await payOf(unbilled)).toBe("PENDING_TRUST");
+    const gatewayPaymentId = `pay_${randomUUID()}`;
+    if (signedAt) {
+      await prisma.webhookEvent.create({
+        data: {
+          provider: "RAZORPAY",
+          eventId: `payment.captured:${gatewayPaymentId}:${randomUUID()}`,
+          eventType: "payment.captured",
+          signature: "signed",
+          payload: {
+            event: "payment.captured",
+            created_at: signedAt.getTime() / 1000,
+          },
+        },
+      });
+    }
+    const outcome = await prisma.$transaction((tx) =>
+      applyOrgInvoiceCapture(tx, {
+        invoiceId,
+        gatewayPaymentId,
+        gatewayOrderId: `order_${randomUUID()}`,
+        capturedPaise: PRICE,
+        captureTime,
+        notesOrganizationId: member.orgId,
+      }),
+    );
+    expect(outcome.kind).toBe("PAID");
+    return { member, unbilled };
+  }
+
+  it.each<[string, CaptureTimeEvidence, Date | undefined, string]>([
+    [
+      "taken on test keys the day before: held",
+      { kind: "signed_event", at: minutes(-1_440) },
+      undefined,
+      "PENDING_TRUST",
+    ],
+    [
+      "taken on test keys the same day, one minute before: held",
+      { kind: "signed_event", at: minutes(-1) },
+      minutes(-1),
+      "PENDING_TRUST",
+    ],
+    [
+      "started before it, with no signed time: held",
+      { kind: "payment_started", at: minutes(-1) },
+      undefined,
+      "PENDING_TRUST",
+    ],
+    [
+      "no time known at all: held",
+      { kind: "payment_started" },
+      undefined,
+      "PENDING_TRUST",
+    ],
+    [
+      "started before it, signed one minute after it: released",
+      { kind: "payment_started", at: minutes(-1) },
+      minutes(1),
+      "PENDING",
+    ],
+    [
+      "taken the next day: released",
+      { kind: "signed_event", at: minutes(1_440) },
+      undefined,
+      "PENDING",
+    ],
+  ])("%s", async (_, captureTime, signedAt, expected) => {
+    const { member, unbilled } = await paidAfter(captureTime, signedAt);
+    expect(await payOf(unbilled)).toBe(expected);
+    // A session booked next asks the same question and gets the same answer.
+    expect(await payOf(await session(member))).toBe(expected);
+  });
+
+  it("tells staff when the time is not proven", async () => {
+    const { member } = await paidAfter({ kind: "payment_started" });
+    const { id } = await prisma.organizationInvoice.findFirstOrThrow({
+      where: { organizationId: member.orgId },
+    });
+    expect(
+      await prisma.systemEvent.count({
+        where: {
+          message: { startsWith: "CAPTURE_TIME_UNPROVEN" },
+          context: { path: ["payableId"], equals: id },
+        },
+      }),
+    ).toBe(1);
+  });
+
+  it("credit that only practice money left holds even the pay of the invoice it covers, until real money comes", async () => {
+    const member = await unverified();
+    const practice = await session(member);
+    const practiceInvoice = (await bill(member)).invoiceId!;
+    await payByCard({ ...member, parentId: practice }, practiceInvoice);
+    await giveBack(practice, PRICE);
+    vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+
+    const real = await session(member);
+    const covered = (await bill(member)).invoiceId!;
+    expect(await settled(covered)).toBe(true);
+    expect(await payOf(real)).toBe("PENDING_TRUST");
+
+    const next = await session(member);
+    const paidInvoice = (await bill(member)).invoiceId!;
+    await transfer(member, paidInvoice, PRICE);
+    expect(await payOf(next)).toBe("PENDING");
+    expect(await payOf(real)).toBe("PENDING");
+  });
 });
