@@ -93,9 +93,10 @@ type PrismaStub = {
   expertPayout: {
     findFirst: Mock;
     updateMany: Mock;
+    update: Mock;
     aggregate: Mock;
   };
-  expertEarnings: { updateMany: Mock };
+  expertEarnings: { updateMany: Mock; findMany: Mock };
   tDSRecord: { deleteMany: Mock };
   ledgerTransaction: { findMany: Mock };
   expertProfile: { findUnique: Mock };
@@ -114,6 +115,7 @@ vi.mock("../../lib/prisma", () => {
         Object.assign(payoutRow, data);
         return { count: 1 };
       }),
+      update: vi.fn(async () => payoutRow),
       aggregate: vi.fn(async function () {
         return { _sum: { amountPaise: 0 } };
       }),
@@ -122,6 +124,10 @@ vi.mock("../../lib/prisma", () => {
       updateMany: vi.fn(async function () {
         return { count: 1 };
       }),
+      // The payout's earnings still owe all of it: no shortfall unless a case says so.
+      findMany: vi.fn(async () => [
+        { expertSharePaise: payoutRow.amountPaise, refundedSharePaise: 0 },
+      ]),
     },
     tDSRecord: {
       deleteMany: vi.fn(async function () {
@@ -296,15 +302,9 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         refundedSharePaise: 0,
       },
     ];
-    const completionEarnings = prismaStub.expertEarnings as Record<
-      string,
-      unknown
-    >;
-    completionEarnings.findMany = vi
-      .fn()
-      .mockResolvedValue([
-        { expertSharePaise: 100000, refundedSharePaise: 25000 },
-      ]);
+    prismaStub.expertEarnings.findMany.mockResolvedValueOnce([
+      { expertSharePaise: 100000, refundedSharePaise: 25000 },
+    ]);
     const systemEventCreate = vi.fn().mockResolvedValue({ id: "se_1898" });
     (prismaStub as Record<string, unknown>).systemEvent = {
       create: systemEventCreate,
@@ -313,11 +313,11 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
     try {
       await handlePayoutWebhook("RAZORPAY", "pout_live_1", "COMPLETED");
 
-      expect(completionEarnings.findMany).toHaveBeenCalledWith({
+      expect(prismaStub.expertEarnings.findMany).toHaveBeenCalledWith({
         where: { payoutId: "po_1" },
         select: { expertSharePaise: true, refundedSharePaise: true },
       });
-      expect(prismaStub.expertPayout.updateMany).toHaveBeenCalledWith({
+      expect(prismaStub.expertPayout.update).toHaveBeenCalledWith({
         where: { id: "po_1" },
         data: { clawbackAmountPaise: { increment: 25000 } },
       });
@@ -333,7 +333,6 @@ describe("PM-15 — handlePayoutWebhook records TDS + ledger on COMPLETED", () =
         }),
       );
     } finally {
-      delete completionEarnings.findMany;
       delete (prismaStub as Record<string, unknown>).systemEvent;
     }
   });

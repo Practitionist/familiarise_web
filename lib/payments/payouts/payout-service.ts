@@ -3663,31 +3663,16 @@ function mapWebhookPayoutStatus(status: string): PayoutStatus | null {
 async function loadCompletionEarningsForShortfall(
   tx: Tx,
   payoutId: string,
-  fallbackEarnings: unknown,
 ): Promise<
   Array<{ expertSharePaise: number; refundedSharePaise?: number | null }>
 > {
-  if (typeof tx.expertEarnings.findMany === "function") {
-    return await tx.expertEarnings.findMany({
-      where: { payoutId },
-      select: {
-        expertSharePaise: true,
-        refundedSharePaise: true,
-      },
-    });
-  }
-  if (
-    Array.isArray(fallbackEarnings) &&
-    fallbackEarnings.length > 0 &&
-    typeof (fallbackEarnings[0] as { expertSharePaise?: unknown })
-      ?.expertSharePaise === "number"
-  ) {
-    return fallbackEarnings as Array<{
-      expertSharePaise: number;
-      refundedSharePaise?: number | null;
-    }>;
-  }
-  return [];
+  return await tx.expertEarnings.findMany({
+    where: { payoutId },
+    select: {
+      expertSharePaise: true,
+      refundedSharePaise: true,
+    },
+  });
 }
 
 function isTdsCatchUpRace(err: unknown): boolean {
@@ -3784,52 +3769,39 @@ async function completeExpertPayoutInTx(
   const completionEarnings = await loadCompletionEarningsForShortfall(
     tx,
     matched.id,
-    matched.earnings,
   );
-  const loaderAvailable =
-    typeof tx.expertEarnings.findMany === "function" ||
-    completionEarnings.length > 0;
   let shortfallPaise = 0;
-  if (loaderAvailable) {
-    const owedPaise = completionEarnings.reduce(
-      (sum, e) =>
-        sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
-      0,
-    );
-    if (owedPaise + borneByPlatformPaise < matched.amountPaise) {
-      shortfallPaise = matched.amountPaise - owedPaise - borneByPlatformPaise;
-      if (typeof tx.expertPayout.update === "function") {
-        await tx.expertPayout.update({
-          where: { id: matched.id },
-          data: { clawbackAmountPaise: { increment: shortfallPaise } },
-        });
-      } else {
-        await tx.expertPayout.updateMany({
-          where: { id: matched.id },
-          data: { clawbackAmountPaise: { increment: shortfallPaise } },
-        });
-      }
-      await postExpertPayoutClawback(tx, {
-        refundId: `shortfall:${matched.id}`,
-        expertPayoutId: matched.id,
+  const owedPaise = completionEarnings.reduce(
+    (sum, e) =>
+      sum + Math.max(0, e.expertSharePaise - (e.refundedSharePaise ?? 0)),
+    0,
+  );
+  if (owedPaise + borneByPlatformPaise < matched.amountPaise) {
+    shortfallPaise = matched.amountPaise - owedPaise - borneByPlatformPaise;
+    await tx.expertPayout.update({
+      where: { id: matched.id },
+      data: { clawbackAmountPaise: { increment: shortfallPaise } },
+    });
+    await postExpertPayoutClawback(tx, {
+      refundId: `shortfall:${matched.id}`,
+      expertPayoutId: matched.id,
+      expertProfileId: matched.expertProfileId,
+      amountPaise: shortfallPaise,
+      reason: "in-flight refund shortfall at payout completion",
+    });
+    await recordSystemEventSafe({
+      db: tx,
+      category: "PAYOUT",
+      severity: "WARN",
+      message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amountPaise}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
+      context: {
+        payoutId: matched.id,
         expertProfileId: matched.expertProfileId,
-        amountPaise: shortfallPaise,
-        reason: "in-flight refund shortfall at payout completion",
-      });
-      await recordSystemEventSafe({
-        db: tx,
-        category: "PAYOUT",
-        severity: "WARN",
-        message: `PAYOUT_COMPLETION_EARNINGS_SHORTFALL: payout ${matched.id} completed for ${matched.amountPaise}p while earnings owe ${owedPaise}p (clawback +${shortfallPaise}p)`,
-        context: {
-          payoutId: matched.id,
-          expertProfileId: matched.expertProfileId,
-          disbursedPaise: matched.amountPaise,
-          owedPaise,
-          shortfallPaise,
-        },
-      });
-    }
+        disbursedPaise: matched.amountPaise,
+        owedPaise,
+        shortfallPaise,
+      },
+    });
   }
 
   // The recovered slice already left the payable when the payout was built.

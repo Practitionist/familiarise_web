@@ -2387,21 +2387,12 @@ async function accrueOrgPayoutCompletionShortfall(
     grossPaise: shortfall.shortfallPaise,
     netPayoutPaise: shortfall.netPayoutPaise,
   });
-  if (typeof tx.organizationPayout?.update === "function") {
-    await tx.organizationPayout.update({
-      where: { id: payoutId },
-      data: {
-        clawbackAmountPaise: { increment: clawbackPaise },
-      },
-    });
-  } else {
-    await tx.organizationPayout.updateMany({
-      where: { id: payoutId },
-      data: {
-        clawbackAmountPaise: { increment: clawbackPaise },
-      },
-    });
-  }
+  await tx.organizationPayout.update({
+    where: { id: payoutId },
+    data: {
+      clawbackAmountPaise: { increment: clawbackPaise },
+    },
+  });
   await postPayoutClawback(tx, {
     refundId: `shortfall:${payoutId}`,
     payoutId,
