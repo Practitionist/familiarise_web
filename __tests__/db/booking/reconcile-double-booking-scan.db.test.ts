@@ -16,6 +16,7 @@ import {
   seedOneToOne,
   type SeededHost,
 } from "./harness";
+import { sqlSentBy } from "./harness-statements";
 import { reconcileOccurrenceAvailability } from "../../../scripts/appointments/reconcile-occurrence-availability";
 
 /** What one run reports for `host`; the scan reads every host and suites share the database. */
@@ -200,4 +201,24 @@ it("confirms a paid session left unconfirmed only when neither person has anothe
   expect(await tentative(free.occurrenceId)).toBe(false);
   expect(await tentative(expertBusy.occurrenceId)).toBe(true);
   expect(await tentative(learnerBusy.occurrenceId)).toBe(true);
+});
+
+it("reads a page of sessions and their experts in one statement", async () => {
+  const host = await seedHost();
+  await seedClassSession(host, futureAt(15, 10));
+  await seedOneToOne(
+    "consultation",
+    host,
+    await seedLearner(),
+    hourFrom(futureAt(15, 12)),
+    { status: "APPROVED", isTentative: false },
+  );
+
+  const sent = await sqlSentBy(() => reconcileOccurrenceAvailability());
+
+  expect(
+    sent.filter((sql) =>
+      /^SELECT "public"\."(ClassPlan|ConsultationPlan|User)"/.test(sql),
+    ),
+  ).toEqual([]);
 });

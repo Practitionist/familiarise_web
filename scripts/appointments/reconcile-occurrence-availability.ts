@@ -285,6 +285,12 @@ async function reportLeftUnconfirmed(
 /** Ids carried in a drift report's extras; the count carries the rest. */
 const DRIFT_SAMPLE_SIZE = 20;
 
+const SCANNED_EXPERT = {
+  expertProfile: {
+    select: { id: true, user: { select: { id: true, name: true } } },
+  },
+} as const;
+
 /**
  * One page of the double-booking scan: future occurrences that still hold
  * their time, by the occupancy rule every availability reader uses, on a
@@ -321,74 +327,28 @@ function readDoubleBookingPage(
         ],
       },
     },
-    // FIX #625: Include all 5 appointment types (not just consultation/subscription)
-    // so webinar and class overlaps are also detected. Note: trial sessions
-    // typically lack SUCCEEDED payments, so they won't match this query's
-    // payment filter — their inclusion here is for expert resolution only.
-    include: {
+    // One statement per page, holding only what the overlap check and its report read.
+    relationLoadStrategy: "join",
+    select: {
+      id: true,
+      appointmentId: true,
+      startsAt: true,
+      endsAt: true,
       appointment: {
-        include: {
+        select: {
           consultation: {
-            include: {
-              consultationPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { consultationPlan: { select: SCANNED_EXPERT } },
           },
           mentorship: {
-            include: {
-              mentorshipPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { mentorshipPlan: { select: SCANNED_EXPERT } },
           },
           webinar: {
-            include: {
-              webinarPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { status: true, webinarPlan: { select: SCANNED_EXPERT } },
           },
           class: {
-            include: {
-              classPlan: {
-                include: {
-                  expertProfile: {
-                    include: {
-                      user: { select: { id: true, name: true, email: true } },
-                    },
-                  },
-                },
-              },
-            },
+            select: { status: true, classPlan: { select: SCANNED_EXPERT } },
           },
-          trial: {
-            include: {
-              expertProfile: {
-                include: {
-                  user: { select: { id: true, name: true, email: true } },
-                },
-              },
-            },
-          },
+          trial: { select: SCANNED_EXPERT },
         },
       },
     },
