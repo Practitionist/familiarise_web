@@ -133,7 +133,7 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a surcharge on the wallet or the unbilled booking after it writes `overage-accrual:<eventId>`.
 
-A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
+A carve can take all of the leg: with no session left in the limit it falls to ₹0.00, a wallet gets its debit back, and [the member pays the whole booking](06-unpaid-member-charges.md#a-booking-its-member-pays-whole). The wallet must hold the full price for this: with ₹1,050.00 on it, a ₹1,180.00 session whose member would pay ₹180.00 is refused. A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
 ### When a booking with an extra charge is refunded
 
@@ -180,7 +180,6 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 - **A member's charge on a `LICENSE` booking books no GST on the base.** The base is a slice of the GST-inclusive price, and the capture credits it to `DISCOUNT`. A `CHARGE_ORG` child splits it: the example above credits `PLATFORM_FEE` 997,458 and `GST_PAYABLE` 179,542, of which 152,542 is the GST inside the base.
 - **A `LICENSE` mentorship's over-cap session carries no GST on its base.** The session is priced before GST and the licensed booking books none, so only the surcharge is taxed.
-- **A wallet booking entirely over the cap under `CHARGE_MEMBER` is refused.** The carve takes the whole `WALLET` leg before the booking journal is posted, so the journal has no `Dr WALLET` line and `assertWalletDebitJournaled` rolls back with `WALLET_DEBIT_UNJOURNALED`. A partly covered booking works. Found by reading the code, not running it.
 
 ### The `OverageEvent` states
 
@@ -231,6 +230,6 @@ Numbers for each rail are in [worked examples](05-worked-examples.md), and the b
 - A single payment with an organisation leg plus a learner card leg for member overage. The member pays a separate child payment.
 - Metering a mentorship that its member paid for by card, which blocked it or added ₹531.00 to a plan already paid in full.
 - Selling a mentorship on an exhausted programme that blocks, and refusing the expert later.
-- Refusing `CHARGE_MEMBER` on a wallet. It is allowed, with the fault above.
+- Refusing `CHARGE_MEMBER` on a wallet.
 - A `BLOCKED` overage status. No such value exists: a refused booking is rolled back.
 - Mutable rate cards that settlement reads live.

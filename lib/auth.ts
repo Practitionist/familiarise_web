@@ -91,6 +91,7 @@ import {
   sessionSnapshot,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
+import { resetReturnPath } from "@/lib/navigation/auth-return";
 import { previewSocialSignIn } from "@/lib/auth/preview-social-sign-in";
 import { socialProviderConfig } from "@/lib/auth/social-providers";
 import {
@@ -279,7 +280,7 @@ export const auth = betterAuth({
         return bcrypt.compare(password, hash);
       },
     },
-    sendResetPassword: async ({ user, token }) => {
+    sendResetPassword: async ({ user, url, token }) => {
       // A new operator's first "reset" is their invitation: the account was
       // created with a random password (lib/auth/operators.ts), so the email
       // says "set your password" until they have enrolled 2FA.
@@ -296,6 +297,7 @@ export const auth = betterAuth({
           email: user.email,
           name: user.name || "User",
           token,
+          callbackUrl: resetReturnPath(url),
           userId: user.id,
           invite: isBackofficeRole(role) && twoFactorEnabled !== true,
         });

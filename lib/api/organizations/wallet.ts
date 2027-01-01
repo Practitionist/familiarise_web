@@ -205,11 +205,17 @@ export class WalletDebitUnjournaledError extends Error {
 /**
  * The checkout's wallet debit commits only with its Dr WALLET journal line, so
  * an earnings early return rolls the cache move back instead of drifting it.
+ * A booking its member pays whole gave the debit back already, so its leg is ₹0 and no line is due.
  */
 export async function assertWalletDebitJournaled(
   tx: Tx,
   paymentId: string,
 ): Promise<void> {
+  const leg = await tx.paymentLeg.findUnique({
+    where: { paymentId_source: { paymentId, source: "WALLET" } },
+    select: { amountPaise: true },
+  });
+  if (leg?.amountPaise === 0) return;
   const line = await tx.ledgerEntry.findFirst({
     where: {
       direction: "DEBIT",

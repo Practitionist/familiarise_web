@@ -217,6 +217,11 @@ export interface SlotConflictResult {
     slot: string;
   }>;
   validSlots: string[];
+  /**
+   * The allocator's own answer for the whole set: null when a save of these
+   * times would pass its checks, else why it would be refused.
+   */
+  refusal?: { message: string; errorCode: AllocationErrorCode } | null;
 }
 
 /**

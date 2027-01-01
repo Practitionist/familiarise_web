@@ -47,6 +47,8 @@ export interface SingleSessionOption {
   startMs: number;
   endMs: number;
   state: SingleSessionState;
+  /** Taken by the signed-in buyer's own session, so waiting for it is pointless. */
+  viewerBusy?: boolean;
   /** Whether the option can be chosen at all. */
   selectable: boolean;
   /** Set when the host has not published it either, on a start a co-host closed. */
@@ -95,6 +97,8 @@ interface HostAtom {
   published: boolean;
   booked: boolean;
   coHostClosed: boolean;
+  /** Taken by the signed-in viewer's own session. */
+  viewerBusy: boolean;
 }
 
 /** Each half-hour the grid answer names, keyed by its start. */
@@ -120,6 +124,7 @@ export function atomIndex(
           booked: seen?.booked === true || booked,
           coHostClosed:
             seen?.coHostClosed === true || cell.outsideCoHostHours === true,
+          viewerBusy: seen?.viewerBusy === true || cell.viewerBusy === true,
         });
       }
     }
@@ -132,12 +137,18 @@ function coverOf(
   startMs: number,
   endMs: number,
 ): HostAtom {
-  const cover = { published: true, booked: false, coHostClosed: false };
+  const cover = {
+    published: true,
+    booked: false,
+    coHostClosed: false,
+    viewerBusy: false,
+  };
   for (let t = startMs; t < endMs; t += ATOM_MS) {
     const atom = atoms.get(t);
     if (!atom?.published) cover.published = false;
     if (atom?.booked) cover.booked = true;
     if (atom?.coHostClosed) cover.coHostClosed = true;
+    if (atom?.viewerBusy) cover.viewerBusy = true;
   }
   return cover;
 }
@@ -245,12 +256,10 @@ export function buyerTimeOptions(input: {
       continue;
     }
     let state: SingleSessionState | null = null;
+    const cover = coverOf(index, startMs, endMs);
     if (input.heldStarts?.has(startMs)) state = "contended";
     else if (free.has(startMs)) state = "free";
-    else {
-      const { published, booked } = coverOf(index, startMs, endMs);
-      if (published && booked) state = "taken";
-    }
+    else if (cover.published && cover.booked) state = "taken";
     if (state === "free") {
       options.push({
         startMs,
@@ -260,7 +269,13 @@ export function buyerTimeOptions(input: {
         window: free.get(startMs),
       });
     } else if (state !== null) {
-      options.push({ startMs, endMs, state, selectable: false });
+      options.push({
+        startMs,
+        endMs,
+        state,
+        selectable: false,
+        ...(cover.viewerBusy ? { viewerBusy: true } : {}),
+      });
     }
   }
   return options;

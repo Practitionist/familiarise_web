@@ -79,7 +79,10 @@ vi.mock("../../lib/booking/cancellation-scope", () => ({
   readCancelWindowState: async () => "BEFORE",
 }));
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
-  quoteWholeEventRefunds: (...a: unknown[]) => hosted(...a),
+  quoteWholeEventRefunds: async (...a: unknown[]) => ({
+    ...(await hosted(...a)),
+    members: { refundPaise: 0, cancelledPaise: 0 },
+  }),
 }));
 const seatQuote = vi.hoisted(() =>
   vi.fn(async function (..._args: unknown[]) {
