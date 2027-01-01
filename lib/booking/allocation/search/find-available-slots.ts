@@ -179,6 +179,8 @@ export async function findAvailableSlots(
   sharedBudget?: SearchBudget,
   // No candidate starts sooner than this from now (`leadMsFor`).
   leadTimeMs: number = MINIMUM_BOOKING_LEAD_TIME_MS,
+  // The clock the caller also checks the answer by.
+  occupancyClock: Date = new Date(),
 ): Promise<Date[]> {
   const walk: AllocationWalkContext = {
     eventType,
@@ -198,7 +200,6 @@ export async function findAvailableSlots(
   // keeps this query O(upcoming bookings) instead of O(entire expert
   // history) — the pool-starvation shape documented in
   // docs/performance/05-allocation-500-investigation.md.
-  const occupancyClock = new Date();
 
   // Get all existing booked slots for this expert
   // FIX Bug #15: Use centralized occupancy policy for consistent conflict detection
@@ -350,9 +351,9 @@ export async function findAvailableSlots(
     );
   }
 
-  // The earliest a placed session may start: occupancy is read from the real
-  // clock above, candidates start no sooner than the lead time after it.
-  const now = new Date(occupancyClock.getTime() + leadTimeMs);
+  // The earliest a placed session may start: later than the lead time after
+  // the clock, since a start exactly on it is too soon (`isTooSoonFor`).
+  const now = new Date(occupancyClock.getTime() + leadTimeMs + 1);
   const selectedSlots: Date[] = [];
   // Opened once the reads are done, so the ceiling bounds the SEARCH (the only
   // O(window) work in this request) and not the queries that feed it. A
