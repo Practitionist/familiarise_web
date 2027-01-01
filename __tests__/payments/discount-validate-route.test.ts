@@ -15,9 +15,12 @@ vi.mock("../../lib/auth-server", () => ({
     return { user: { id: "user_1" } };
   }),
 }));
+const applyRateLimit = vi.hoisted(() =>
+  vi.fn(async (): Promise<unknown> => null),
+);
 vi.mock("../../lib/rate-limit", () => ({
   __esModule: true,
-  applyRateLimit: vi.fn(async () => null),
+  applyRateLimit,
   discountLimiter: {},
 }));
 const findUnique = vi.hoisted(() => vi.fn());
@@ -137,5 +140,33 @@ describe("discount preview shares checkout's arithmetic and guard", () => {
     const zero = await post({ code: "save25", amount: 0 });
     expect(zero.status).toBe(200);
     expect((await zero.json()).discountAmount ?? 0).toBe(0);
+  });
+});
+
+describe("too many tries", () => {
+  it("answers 429 with a message that says how long to wait, not that the code is invalid", async () => {
+    const { NextResponse } = await import("next/server");
+    applyRateLimit.mockResolvedValueOnce(
+      NextResponse.json(
+        {
+          error: "Too many requests. Please try again later.",
+          code: "RATE_LIMITED",
+          retryAfterSeconds: 10,
+        },
+        { status: 429, headers: { "Retry-After": "10" } },
+      ),
+    );
+
+    const res = await post({ code: "SAVE25", amountPaise: 100_000 });
+
+    expect(res.status).toBe(429);
+    expect(res.headers.get("Retry-After")).toBe("10");
+    expect(await res.json()).toMatchObject({
+      valid: false,
+      code: "RATE_LIMITED",
+      retryAfterSeconds: 10,
+      message: "Too many tries. Try again in 10 seconds.",
+    });
+    expect(findUnique).not.toHaveBeenCalled();
   });
 });
