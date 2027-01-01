@@ -57,6 +57,7 @@ const PAYMENT = {
   status: "SUCCEEDED",
   createdAt: STALE,
   rail: "GATEWAY" as const,
+  buyerId: "buyer-1",
   payerName: "Meera Iyer",
 };
 
