@@ -24,6 +24,7 @@ import {
 } from "@/components/explore/details/styles";
 import { useBuyerPrice } from "@/components/pricing/BuyerPriceProvider";
 import { useSession } from "@/lib/auth-client";
+import { BuyerBusyHint } from "@/app/checkout/plans/components/BuyerBusyHint";
 import { NotifyMeButton } from "@/components/booking/NotifyMeButton";
 import { WAITLIST_RETURN_PARAM } from "@/lib/booking/interest/waitlist-return";
 import { useRefreshOnViewerChange } from "@/hooks/useRefreshOnViewerChange";
@@ -32,8 +33,9 @@ import {
   buildSessionsFromAppointment,
   type SessionInfo,
 } from "@/app/explore/programs/plans/schedule-utils";
+import { RefusedSeatNotice } from "@/app/explore/programs/plans/components/RefusedSeatNotice";
 import { UnfinishedSeatNotice } from "@/app/explore/programs/plans/components/UnfinishedSeatNotice";
-import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
+import type { RefusedSeat, UnfinishedSeat } from "@/lib/data/viewer-seats";
 import type { TClassPlanDetailsData } from "../types";
 import { timeRange } from "@/lib/time/time-range";
 
@@ -212,6 +214,7 @@ function BatchPanel({
   userId,
   enrolledAppointmentIds,
   unfinishedSeats,
+  refusedSeats,
   waitingAppointmentIds,
   selected = false,
   onSelect,
@@ -223,6 +226,7 @@ function BatchPanel({
   userId: string | undefined;
   enrolledAppointmentIds: readonly string[];
   unfinishedSeats?: readonly UnfinishedSeat[];
+  refusedSeats?: readonly RefusedSeat[];
   waitingAppointmentIds: readonly string[];
   /** The schedule beside the list shows this batch. */
   selected?: boolean;
@@ -238,12 +242,21 @@ function BatchPanel({
     userId && !enrolled
       ? unfinishedSeats?.find((s) => s.appointmentId === batch.appointment?.id)
       : undefined;
+  // A batch nobody can buy now says why on its own.
+  const refusal =
+    userId &&
+    !enrolled &&
+    !unfinished &&
+    (card.canEnrol || card.isFull || card.awaitsDates)
+      ? refusedSeats?.find((s) => s.appointmentId === batch.appointment?.id)
+      : undefined;
   const waiting =
     !!batch.appointment && waitingAppointmentIds.includes(batch.appointment.id);
   // A waiter keeps a way to leave after a seat opens and the card stops reading full.
   const canWait =
     !enrolled &&
     !unfinished &&
+    !refusal &&
     !!batch.appointment &&
     (waiting ||
       card.awaitsDates ||
@@ -251,6 +264,7 @@ function BatchPanel({
         card.isFull &&
         card.enrolment.state === "open" &&
         card.phase !== "completed"));
+  const mayEnrol = !enrolled && !unfinished && !refusal && card.canEnrol;
   const href = userId
     ? checkoutUrl
     : `/auth/signin?callbackUrl=${encodeURIComponent(checkoutUrl)}`;
@@ -322,6 +336,19 @@ function BatchPanel({
             className={TEXT_LINK}
           />
         )}
+        {refusal && <RefusedSeatNotice reason={refusal.reason} />}
+        {/* The chosen batch says it in the join panel. */}
+        {userId && mayEnrol && !selected && (
+          <div className="pt-2 empty:hidden">
+            <BuyerBusyHint
+              appointmentType="CLASS"
+              planId={plan.id}
+              eventId={card.classId}
+              zone={zone}
+              many
+            />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1.5">
           {onSelect &&
             (selected ? (
@@ -350,7 +377,7 @@ function BatchPanel({
               />
             </div>
           )}
-          {!enrolled && !unfinished && card.canEnrol && (
+          {mayEnrol && (
             <Link
               href={href}
               className={onSelect ? TEXT_LINK : cn(PRIMARY, "min-h-11 px-4")}
@@ -430,6 +457,7 @@ export function BatchSchedule({
   zone,
   enrolledAppointmentIds,
   unfinishedSeats,
+  refusedSeats,
   waitingAppointmentIds,
   viewerUserId,
   selectedId,
@@ -440,6 +468,7 @@ export function BatchSchedule({
   zone: string;
   enrolledAppointmentIds: readonly string[];
   unfinishedSeats?: readonly UnfinishedSeat[];
+  refusedSeats?: readonly RefusedSeat[];
   waitingAppointmentIds: readonly string[];
   viewerUserId: string | null;
   /** The batch whose sessions show; the first current one when the page names none. */
@@ -467,6 +496,7 @@ export function BatchSchedule({
         userId={userId}
         enrolledAppointmentIds={enrolledAppointmentIds}
         unfinishedSeats={unfinishedSeats}
+        refusedSeats={refusedSeats}
         waitingAppointmentIds={waitingAppointmentIds}
         selected={choosable && card.classId === chosenId}
         onSelect={choosable ? onSelect : undefined}

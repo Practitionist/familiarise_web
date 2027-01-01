@@ -429,6 +429,8 @@ export interface OwnClash {
   endsAt: Date;
   /** A class or webinar they only attend, which a 1:1 may be booked over once confirmed. */
   isSeat: boolean;
+  /** What that seat is in; null for any other session. */
+  seatIn: "webinar" | "class" | null;
 }
 
 /** The same overlaps, each with the first of the buyer's own sessions it meets; one that is not a seat comes first. */
@@ -509,11 +511,15 @@ export async function findLearnerClashes<W extends SessionWindow>(
   });
   const busy = conflicts.flatMap((appointment) => {
     const isSeat = isOwnSeat(appointment, userId);
+    const seatIn: OwnClash["seatIn"] = appointment.webinarId
+      ? "webinar"
+      : "class";
     return appointment.occurrences.map((session) => ({
       appointmentId: session.appointmentId,
       startsAt: session.startsAt,
       endsAt: heldUntil(session),
       isSeat,
+      seatIn: isSeat ? seatIn : null,
     }));
   });
   return windows.flatMap((window) => {

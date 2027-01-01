@@ -6,6 +6,7 @@ import {
 
 import { paidParticipant } from "@/lib/booking/participants";
 import { seatGatewayDeadline } from "@/lib/payments/constants";
+import { readSeatRefusals } from "@/lib/payments/checkout/seats";
 import { PRE_MINT_INTENT_PREFIX } from "@/lib/payments/pre-mint-intent";
 import prisma from "@/lib/prisma";
 
@@ -17,6 +18,12 @@ export interface UnfinishedSeat {
   heldUntil: Date | null;
   /** False in the hold's last minutes, kept for a payment already on its way: the pay page takes none by then. */
   payable: boolean;
+}
+
+/** An event the viewer can't take a seat on again, and why. */
+export interface RefusedSeat {
+  appointmentId: string;
+  reason: string;
 }
 
 /** A held seat's order its buyer can still open and pay. */
@@ -34,7 +41,8 @@ const openSeatPayment = (
 
 /**
  * The viewer's own seats on these appointments: registered ones, and ones held
- * by an order still open to pay. A seat whose hold has ended is neither. A plan
+ * by an order still open to pay. A seat whose hold has ended is neither; `refused`
+ * are the events checkout would not sell them again, with its reason. A plan
  * page is shared across viewers, so this is read for the one signed-in viewer
  * and handed down by the server component; it never rides in the plan payload.
  */
@@ -42,28 +50,35 @@ export async function viewerSeats(
   userId: string | null | undefined,
   appointmentIds: readonly string[],
   now: Date = new Date(),
-): Promise<{ registered: string[]; unfinished: UnfinishedSeat[] }> {
+): Promise<{
+  registered: string[];
+  unfinished: UnfinishedSeat[];
+  refused: RefusedSeat[];
+}> {
   if (!userId || appointmentIds.length === 0) {
-    return { registered: [], unfinished: [] };
+    return { registered: [], unfinished: [], refused: [] };
   }
-  const seats = await prisma.appointmentParticipant.findMany({
-    where: {
-      userId,
-      role: "LEARNER",
-      appointmentId: { in: [...appointmentIds] },
-      OR: [
-        paidParticipant(),
-        {
-          status: "HELD",
-          payment: { is: openSeatPayment(userId, now) },
-        },
-      ],
-    },
-    select: {
-      appointmentId: true,
-      payment: { select: { id: true, paymentStatus: true, expiresAt: true } },
-    },
-  });
+  const [seats, refused] = await Promise.all([
+    prisma.appointmentParticipant.findMany({
+      where: {
+        userId,
+        role: "LEARNER",
+        appointmentId: { in: [...appointmentIds] },
+        OR: [
+          paidParticipant(),
+          {
+            status: "HELD",
+            payment: { is: openSeatPayment(userId, now) },
+          },
+        ],
+      },
+      select: {
+        appointmentId: true,
+        payment: { select: { id: true, paymentStatus: true, expiresAt: true } },
+      },
+    }),
+    readSeatRefusals(prisma, userId, appointmentIds),
+  ]);
   const registered: string[] = [];
   const unfinished: UnfinishedSeat[] = [];
   for (const { appointmentId, payment } of seats) {
@@ -77,7 +92,7 @@ export async function viewerSeats(
       });
     } else registered.push(appointmentId);
   }
-  return { registered, unfinished };
+  return { registered, unfinished, refused };
 }
 
 /**

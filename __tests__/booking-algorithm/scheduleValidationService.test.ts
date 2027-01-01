@@ -243,11 +243,13 @@ describe("checkSlotAvailability", () => {
       .mockResolvedValueOnce([cohosted])
       .mockResolvedValueOnce([{ id: "cohosted-class" }]);
 
-    const result = await service.checkSlotAvailability(
+    const result = await service.revalidateConflicts(
       slots,
       "user-1",
-      "cp-1",
+      undefined,
       "learner-1",
+      undefined,
+      "cp-1",
     );
     expect(result.conflicts?.[0]).toMatchObject({ onExpertCalendar: true });
   });
@@ -275,11 +277,13 @@ describe("checkSlotAvailability", () => {
     // Not one of the expert's co-hosted events either.
     mockPrisma.appointment.findMany.mockResolvedValueOnce([]);
 
-    const result = await service.checkSlotAvailability(
+    const result = await service.revalidateConflicts(
       slots,
       "user-1",
-      "cp-1",
+      undefined,
       "learner-1",
+      undefined,
+      "cp-1",
     );
     const detail = result.conflicts?.[0];
     expect(detail).toMatchObject({ onExpertCalendar: false });
