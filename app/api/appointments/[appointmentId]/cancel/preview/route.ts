@@ -9,7 +9,6 @@ import {
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
-import { knowsBooking } from "@/lib/booking/knows-booking";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -21,6 +20,7 @@ import {
   isSuspendedInFundingOrg,
   membershipSuspendedResponse,
 } from "@/lib/enterprise/suspended-member-sessions";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { quoteSeatLeave } from "@/lib/booking/seat-leave";
 import {
   classSeriesLedgers,
