@@ -377,8 +377,7 @@ gate a concurrent writer walked through:
   `sessionsSold` and asks about the same ones.
 - A consultation or trial over the buyer's own seat (`lib/booking/seat-clash.ts`)
   answers 409 `SEAT_CLASH_UNCONFIRMED` until the body carries `acceptSeatClash`;
-  capture reads that yes from the opening history row. A request for approval
-  asks the same way, and its approval reads the same row (`seatsSaidYesTo`). See
+  capture, and approving a request, read that yes from the opening history row. See
   `docs/finance/10-money-in/01-checkout-and-pricing.md`.
   `findLearnerOverlaps` asks about all of them in one read and returns the ones
   that clash. Checkout must never accept a clash the capture
