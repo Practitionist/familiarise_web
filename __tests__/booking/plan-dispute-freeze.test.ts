@@ -155,6 +155,7 @@ function planTx(
         return {
           id: "pay-1",
           userId: "u-learner",
+          disputes: [],
           appointment: {
             id: "apt-1",
             organizationId: null,

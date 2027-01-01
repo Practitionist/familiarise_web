@@ -513,15 +513,13 @@ async function netOwedOfLoss(
     disputeRowId: args.disputeRowId,
     returnedPaise: left,
   });
-  const { refundOwedKey } = await tx.payment.findUniqueOrThrow({
+  if (payment.appointment?.mentorship?.status !== "CANCELLED") return;
+  const owed = await tx.payment.findUnique({
     where: { id: payment.id },
     select: { refundOwedKey: true },
   });
   // With nothing left to refund, no refund dates the pay a cancelled plan keeps.
-  if (
-    !refundOwedKey &&
-    payment.appointment?.mentorship?.status === "CANCELLED"
-  ) {
+  if (!owed?.refundOwedKey) {
     await stampTranchesOnCancel(tx, { paymentId: payment.id, now: args.now });
   }
 }
