@@ -29,8 +29,14 @@ import type { Tx, PrismaLike } from "@/lib/prisma";
  *   - CHARGE_ORG: overage added to the next invoice cycle.
  */
 
-import type { ProgramAssignment, ProgramType } from "@prisma/client";
+import type { Prisma, ProgramAssignment, ProgramType } from "@prisma/client";
 import type { Kept } from "@/lib/payments/billing/kept-sessions";
+import {
+  type PeriodReturn,
+  type PeriodUse,
+  returnByPeriod,
+  type UsageBatch,
+} from "@/lib/api/organizations/usage-periods";
 import { billsPerPerson } from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import {
@@ -647,6 +653,8 @@ interface SaleLedger {
   takenAgain: number;
   takenAgainPaise: number;
   since: Date;
+  batches: UsageBatch[];
+  periods: Map<string, PeriodUse>;
 }
 
 /**
@@ -657,12 +665,15 @@ interface SaleLedger {
 async function currentSaleLedger(
   tx: Tx,
   paymentId: string,
+  /** The booking's own period, for a row that names none. */
+  ownPeriodId = "",
 ): Promise<SaleLedger> {
   const rows = await tx.usageLedgerEntry.findMany({
     where: { paymentId },
     // One allocation writes its reversal before its metering, so a timestamp tie sorts negatives first.
     orderBy: [{ createdAt: "asc" }, { engagementsConsumed: "asc" }],
     select: {
+      programAssignmentId: true,
       engagementsConsumed: true,
       priceAtBookingPaise: true,
       wasOverage: true,
@@ -678,9 +689,24 @@ async function currentSaleLedger(
     takenAgain: 0,
     takenAgainPaise: 0,
     since,
+    batches: [],
+    periods: new Map(),
   });
   let sale = empty(rows[0]?.createdAt ?? new Date());
+  let firstSession = 0;
+  const periodOf = (programAssignmentId: string): PeriodUse => {
+    const use = sale.periods.get(programAssignmentId) ?? {
+      consumed: 0,
+      pricePaise: 0,
+      overCapBatches: 0,
+      reversed: 0,
+      reversedPaise: 0,
+    };
+    sale.periods.set(programAssignmentId, use);
+    return use;
+  };
   for (const row of rows) {
+    const programAssignmentId = row.programAssignmentId ?? ownPeriodId;
     if (row.engagementsConsumed > 0) {
       const closed =
         sale.consumed > 0 &&
@@ -698,9 +724,24 @@ async function currentSaleLedger(
       sale.consumed += row.engagementsConsumed;
       sale.pricePaise += row.priceAtBookingPaise;
       if (row.wasOverage) sale.overCapBatches += 1;
+      sale.batches.push({
+        programAssignmentId,
+        uses: row.engagementsConsumed,
+        pricePaise: row.priceAtBookingPaise,
+        wasOverage: row.wasOverage,
+        firstSession,
+      });
+      firstSession += row.engagementsConsumed;
+      const period = periodOf(programAssignmentId);
+      period.consumed += row.engagementsConsumed;
+      period.pricePaise += row.priceAtBookingPaise;
+      if (row.wasOverage) period.overCapBatches += 1;
     } else {
       sale.reversed -= row.engagementsConsumed;
       sale.reversedPaise -= row.priceAtBookingPaise;
+      const period = periodOf(programAssignmentId);
+      period.reversed -= row.engagementsConsumed;
+      period.reversedPaise -= row.priceAtBookingPaise;
     }
   }
   return sale;
@@ -756,6 +797,106 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
     data: { reversedAt: new Date(), reversalReason: reason ?? "Refund" },
   });
 
+/** The over-cap batches still counted, by period: each bumped its count once, and one whose sessions were never held is off it already. */
+async function overCapBatchesLeft(
+  tx: Tx,
+  bookingUtilizationId: string,
+  sale: SaleLedger,
+): Promise<Map<string, number>> {
+  const left = new Map(
+    [...sale.periods].map(([id, period]) => [id, period.overCapBatches]),
+  );
+  if (sale.overCapBatches === 0) return left;
+  const removed = await tx.overageEvent.findMany({
+    where: {
+      bookingUtilizationId,
+      chargeStatus: "REVERSED",
+      chargeFailureReason: SESSIONS_REMOVED,
+      createdAt: { gte: sale.since },
+    },
+    select: { programAssignmentId: true },
+  });
+  for (const { programAssignmentId: id } of removed) {
+    left.set(id, (left.get(id) ?? 0) - 1);
+  }
+  return left;
+}
+
+/** Those of a sale's periods whose programme is a budget in rupees: a plan can outlive one programme and go on under another. */
+async function poolPeriods(
+  tx: Tx,
+  programAssignmentIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const pools = await tx.programAssignment.findMany({
+    where: {
+      id: { in: [...programAssignmentIds] },
+      program: { type: "CREDIT_POOL" },
+    },
+    select: { id: true },
+  });
+  return new Set(pools.map((p) => p.id));
+}
+
+/** Each counter is guarded where it falls, so one that drifted below what goes back rolls the whole reversal back instead of going negative. */
+async function lowerCounters(
+  tx: Tx,
+  programAssignmentId: string,
+  by: { uses: number; pricePaise: number; overCap: number },
+): Promise<void> {
+  const { uses, pricePaise, overCap } = by;
+  if (uses <= 0 && pricePaise <= 0 && overCap <= 0) return;
+  const { count } = await tx.programAssignment.updateMany({
+    where: {
+      id: programAssignmentId,
+      ...(uses > 0 && { engagementsUsed: { gte: uses } }),
+      ...(pricePaise > 0 && { consumedPaise: { gte: pricePaise } }),
+      ...(overCap > 0 && { overageCount: { gte: overCap } }),
+    },
+    data: {
+      engagementsUsed: uses > 0 ? { decrement: uses } : undefined,
+      consumedPaise: pricePaise > 0 ? { decrement: pricePaise } : undefined,
+      overageCount: overCap > 0 ? { decrement: overCap } : undefined,
+    },
+  });
+  if (count === 0) {
+    throw new ProgramAssignmentUnderflowError(
+      programAssignmentId,
+      uses,
+      pricePaise,
+    );
+  }
+}
+
+/** Gives one period back what it counted, with the row that says so. */
+async function giveBackToPeriod(
+  tx: Tx,
+  { programAssignmentId, uses, paise }: PeriodReturn,
+  by: {
+    /** A pool meters in paise; a seat's price is only recorded. */
+    isCreditPool: boolean;
+    overCapBatches: number;
+    row: Pick<
+      Prisma.UsageLedgerEntryUncheckedCreateInput,
+      "orgMembershipId" | "paymentId" | "wasOverage" | "notes"
+    >;
+  },
+): Promise<void> {
+  await lowerCounters(tx, programAssignmentId, {
+    uses,
+    pricePaise: by.isCreditPool ? paise : 0,
+    overCap: Math.max(0, by.overCapBatches),
+  });
+  if (uses <= 0 && paise <= 0) return;
+  await tx.usageLedgerEntry.create({
+    data: {
+      ...by.row,
+      programAssignmentId,
+      engagementsConsumed: -uses,
+      priceAtBookingPaise: -paise,
+    },
+  });
+}
+
 /**
  * Reverse a utilization on refund. Decrements the assignment's meters and
  * appends a negative UsageLedgerEntry; the utilization row is never deleted.
@@ -769,9 +910,8 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
  *
  * A booking the member paid for metered nothing, so nothing is returned: only its row is closed.
  *
- * The counter decrement is a guarded CAS, so a meter that has drifted
- * below what this call returns raises `ProgramAssignmentUnderflowError`
- * (rolling the reversal back) instead of going further negative.
+ * Each period a session was counted in gets its own back (`returnByPeriod`), under a guarded CAS, so a meter that has
+ * drifted below it raises `ProgramAssignmentUnderflowError` (rolling the reversal back) instead of going negative.
  */
 export async function reverseBookingUtilization(
   tx: Tx,
@@ -810,7 +950,11 @@ export async function reverseBookingUtilization(
     return { reversed: false, engagementsReversed: 0, fullyReversed: false };
   }
 
-  const sale = await currentSaleLedger(tx, params.paymentId);
+  const sale = await currentSaleLedger(
+    tx,
+    params.paymentId,
+    util.programAssignmentId,
+  );
   if (sale.consumed === 0) {
     const closes = isWholeReversal(params);
     if (closes && !util.reversedAt) await closeBookingRow(tx, params);
@@ -869,75 +1013,36 @@ export async function reverseBookingUtilization(
     };
   }
 
-  // #1372 — a CREDIT_POOL program meters in paise; LICENSED_SEAT leaves
-  // consumedPaise alone (writing a seat count as money would invent a number).
-  const reversesPaise = isCreditPool && priceReversal > 0;
-  // Each over-cap batch of the sale bumped overageCount once, and one whose sessions were never held is off it already.
-  const overageDecrement =
-    willBeFullyReversed && sale.overCapBatches > 0
-      ? sale.overCapBatches -
-        (await tx.overageEvent.count({
-          where: {
-            bookingUtilizationId: util.id,
-            chargeStatus: "REVERSED",
-            chargeFailureReason: SESSIONS_REMOVED,
-            createdAt: { gte: sale.since },
-          },
-        }))
-      : 0;
-
-  // Guarded CAS, same shape as the BLOCK branch of the forward path above:
-  // the predicate rides the WHERE, so a counter that cannot absorb the
-  // reversal matches zero rows rather than being driven negative. This used to
-  // be a bare `update` — with no `CHECK (engagementsUsed >= 0)` anywhere in
-  // prisma/sql/, a drifted counter (an earlier unguarded writer, a manual fix,
-  // a legacy row) turned every refund into a larger giveaway and no database
-  // object objected. Each counter is guarded only where this call actually
-  // decrements it, so an untouched column cannot fail the match.
-  const guard = await tx.programAssignment.updateMany({
-    where: {
-      id: util.programAssignmentId,
-      ...(actualReversal > 0 && { engagementsUsed: { gte: actualReversal } }),
-      ...(reversesPaise && { consumedPaise: { gte: priceReversal } }),
-      ...(overageDecrement > 0 && {
-        overageCount: { gte: overageDecrement },
-      }),
-    },
-    data: {
-      engagementsUsed:
-        actualReversal > 0 ? { decrement: actualReversal } : undefined,
-      // #775/#753 — CREDIT_POOL meters in paise; reverse the prorated price so
-      // consumedPaise nets back.
-      consumedPaise: reversesPaise ? { decrement: priceReversal } : undefined,
-      // Only the last reversal un-counts the sale's over-cap batches.
-      overageCount:
-        overageDecrement > 0 ? { decrement: overageDecrement } : undefined,
-    },
-  });
-  // Fail closed and loud: the ledger row below is what the reconciler trusts,
-  // so writing it against a counter that would have gone negative is how the
-  // drift starts. Rolling the transaction back keeps the two in step and
-  // surfaces the refund as an error instead of a silent double-restore.
-  if (guard.count === 0) {
-    throw new ProgramAssignmentUnderflowError(
-      util.programAssignmentId,
-      actualReversal,
-      reversesPaise ? priceReversal : 0,
-    );
+  // One period takes it all; a sale given back whole empties each of them.
+  const named = sale.periods.size > 1 && !willBeFullyReversed && kept?.sessions;
+  const returns = returnByPeriod(
+    { uses: actualReversal, paise: priceReversal },
+    sale,
+    named ? { ids: util.appointmentIds, kept: named } : null,
+  );
+  const pools =
+    sale.periods.size > 1
+      ? await poolPeriods(tx, [...sale.periods.keys()])
+      : new Set(isCreditPool ? sale.periods.keys() : []);
+  const overCapLeft = willBeFullyReversed
+    ? await overCapBatchesLeft(tx, util.id, sale)
+    : new Map<string, number>();
+  // One lock order for every writer that touches two periods.
+  returns.sort((a, b) =>
+    a.programAssignmentId.localeCompare(b.programAssignmentId),
+  );
+  for (const back of returns) {
+    await giveBackToPeriod(tx, back, {
+      isCreditPool: pools.has(back.programAssignmentId),
+      overCapBatches: overCapLeft.get(back.programAssignmentId) ?? 0,
+      row: {
+        orgMembershipId: util.programAssignment.orgMembershipId,
+        paymentId: params.paymentId,
+        wasOverage: util.wasOverage,
+        notes: params.reason ?? "Reversal on refund",
+      },
+    });
   }
-
-  await tx.usageLedgerEntry.create({
-    data: {
-      programAssignmentId: util.programAssignmentId,
-      orgMembershipId: util.programAssignment.orgMembershipId,
-      paymentId: params.paymentId,
-      engagementsConsumed: -actualReversal,
-      priceAtBookingPaise: -priceReversal,
-      wasOverage: util.wasOverage,
-      notes: params.reason ?? "Reversal on refund",
-    },
-  });
-
   if (willBeFullyReversed) {
     await closeBookingRow(tx, params);
     // Every still-uncollected batch overage is no longer owed, and its

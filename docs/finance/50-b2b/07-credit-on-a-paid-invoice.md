@@ -112,6 +112,8 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 - The new session takes the use in the period that counted the old one, whenever it is set.
 - A use that a refund gave back is not taken again. A session that was held never gives its use back that way. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
 
+**Two periods.** A use goes back to the period that counted it (`returnByPeriod`): two sessions held in January's and February's one dropped leave 2 and 0.
+
 ## What a refund gives back of the limit
 
 **Decided** 30 December 2026 by the owner. **Enforced by** `reverseBookingUtilization` (`lib/api/organizations/program-helpers.ts`) and `usesKept` (`lib/payments/billing/kept-sessions.ts`).

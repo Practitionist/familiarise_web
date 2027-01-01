@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import type { KeptSessions } from "@/lib/api/organizations/usage-periods";
 import { isDelivered } from "@/lib/booking/class-series";
 import { holdsPlanWeek, sessionsTotalOf } from "@/lib/booking/entitlement";
 import {
@@ -101,6 +102,8 @@ export interface Kept {
   uses: number;
   /** One cancelled late costs the share of its price that was not refunded. */
   paidFor: number;
+  /** Which sessions of a mentorship those are, so that each of the others goes back to the period that counted it. */
+  sessions?: KeptSessions;
 }
 
 const notRefunded = (sharesBps: readonly number[]): number =>
@@ -139,6 +142,24 @@ interface GivenBack {
   soldReturned: number | null;
 }
 
+/** Those owed in full first, then the latest to start: the ones cancelled too late are the nearest. */
+function farthestFirst(
+  unheld: readonly string[],
+  sessions: readonly Session[],
+): string[] {
+  const byId = new Map(sessions.map((s) => [s.id, s]));
+  const startOf = (id: string) => {
+    const session = byId.get(id);
+    // A session deleted by a move has no start left, and no late cancel named it.
+    return !session || isRuledOwedInFull(session)
+      ? Number.POSITIVE_INFINITY
+      : session.startsAt.getTime();
+  };
+  return [...unheld].sort((a, b) =>
+    startOf(a) === startOf(b) ? 0 : startOf(b) - startOf(a),
+  );
+}
+
 /** A closed mentorship gave back every session it did not hold, one cancelled too late only in part. */
 export async function givenBackAtClose(
   tx: Pick<Tx, "systemEvent">,
@@ -159,9 +180,24 @@ export async function givenBackAtClose(
         )
       : [];
   const held = booking.appointmentIds.length - unheld.length;
+  const back = farthestFirst(unheld, appointment?.occurrences ?? []).slice(
+    0,
+    unheld.length - late.length,
+  );
   return {
     returnedBps: returnedShares(unheld.length - late.length, late),
-    kept: { uses: held + late.length, paidFor: held + notRefunded(late) },
+    kept: {
+      uses: held + late.length,
+      paidFor: held + notRefunded(late),
+      sessions: new Map(
+        booking.appointmentIds.flatMap((id) => {
+          if (back.includes(id)) return [];
+          const at = unheld.indexOf(id);
+          const isLate = at >= 0;
+          return [[id, isLate ? notRefunded(late) / late.length : 1] as const];
+        }),
+      ),
+    },
     soldReturned: plan
       ? sessionsTotalOf(plan) - heldOfAll - notRefunded(late)
       : null,
@@ -184,15 +220,26 @@ export function givenBackWhileRunning(
       .filter((s) => s.id !== lostId && holdsPlanWeek(s))
       .map((s) => s.id),
   );
-  const gone = appointmentIds.filter((id) => !standing.has(id)).length;
+  const goneIds = appointmentIds.filter((id) => !standing.has(id));
+  const gone = goneIds.length;
   const room = plan
     ? sessionsTotalOf(plan) - plan.sessionsRefunded - takesOff - standing.size
     : gone;
   const left = Math.min(gone, Math.max(0, gone - Math.max(0, room)));
   const uses = appointmentIds.length - left;
+  // A session set later takes the place of the first one gone, so the last ones are those given back.
+  const back = new Set(goneIds.slice(gone - left));
   return {
     returnedBps: returnedShares(left, []),
-    kept: { uses, paidFor: uses },
+    kept: {
+      uses,
+      paidFor: uses,
+      sessions: new Map(
+        appointmentIds.flatMap((id) =>
+          back.has(id) ? [] : [[id, 1] as const],
+        ),
+      ),
+    },
     soldReturned: null,
   };
 }
