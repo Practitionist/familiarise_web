@@ -19,6 +19,7 @@ import {
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedHost } from "./harness";
+import { backlogQueueItems } from "./harness-backlog";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
 
 vi.mock("../../../lib/redis", async () => ({
@@ -279,6 +280,12 @@ it("at the ceiling a confirmed none parks the payout for a person: nothing fails
     status: "BATCHED",
     payoutId: payout.id,
   });
+
+  // The stuck-work inbox tells it from one still on its way.
+  const inbox = await backlogQueueItems("payoutsStuck");
+  expect(inbox.find((row) => row.id === payout.id)?.state).toBe(
+    "Expert payout, no clear answer from RazorpayX, waiting for a person",
+  );
 
   // An operator who confirms nothing was paid fails it and returns the earnings.
   await resolveParkedExpertPayout(payout.id, {

@@ -17,12 +17,13 @@ import { restoreOverageBaseCarve } from "@/lib/payments/billing/overage-base-car
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 
+// No success verdict of its own: `failed` is what reads the run as partial, as for every other job.
 export interface OverageSweepResult {
-  success: boolean;
   scanned: number;
-  failed: number;
+  /** Charges this run wrote off as FAILED. */
+  writtenOff: number;
   /** Rows whose claim threw; each rolled back and stays PENDING for the next run. */
-  errored: number;
+  failed: number;
 }
 
 const DEFAULT_AGE_DAYS = 7;
@@ -101,7 +102,7 @@ async function sweepAbandonedOverageChargesUnlocked(
   });
 
   if (abandoned.length === 0) {
-    return { success: true, scanned: 0, failed: 0, errored: 0 };
+    return { scanned: 0, writtenOff: 0, failed: 0 };
   }
 
   // Per-event tx: the PENDING→FAILED claim (CAS — a side-charge that paid
@@ -150,9 +151,8 @@ async function sweepAbandonedOverageChargesUnlocked(
     `🧹 Failed ${failed} abandoned CHARGE_MEMBER overage charge(s) — circuit-breaker ceiling freed`,
   );
   return {
-    success: true,
     scanned: abandoned.length,
-    failed,
-    errored: errors.length,
+    writtenOff: failed,
+    failed: errors.length,
   };
 }
