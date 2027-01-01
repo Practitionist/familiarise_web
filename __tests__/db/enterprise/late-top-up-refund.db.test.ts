@@ -315,6 +315,51 @@ it("tells the owners what reached the wallet when a late payment was partly refu
   expect(bell.payload).toMatchObject({ amountPaise: 70_000 });
 });
 
+it.each([
+  ["someone refunded all of it at the gateway first", "ACTIVE", true],
+  ["the organisation is closed", "DEACTIVATED", false],
+] as const)(
+  "a late payment that reached no wallet because %s: the audit row says so once, and no owner is told of a top-up",
+  async (_why, orgStatus, refundedFirst) => {
+    const { org, topUp, webhook } = await abandonedTopUp(orgStatus);
+    const owner = await seedUser();
+    await prisma.orgMembership.create({
+      data: {
+        organizationId: org.id,
+        userId: owner.userId,
+        role: "OWNER",
+        status: "ACTIVE",
+      },
+    });
+    if (refundedFirst)
+      gateway.push({ ...gatewayRefund("SUCCEEDED", topUp), metadata: {} });
+    else
+      createRefund.mockImplementationOnce(async () => {
+        const refund = gatewayRefund("SUCCEEDED", topUp);
+        gateway.push(refund);
+        return refund;
+      });
+
+    await webhook();
+
+    const audit = await prisma.orgAuditLog.findFirstOrThrow({
+      where: {
+        organizationId: org.id,
+        action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
+      },
+    });
+    expect(audit.description.match(/refunded to the card/g)).toHaveLength(1);
+    expect(
+      await prisma.notificationOutbox.count({
+        where: {
+          workflowId: NOVU_WORKFLOWS.ORG_WALLET_TOPUP_CONFIRMED,
+          recipients: { has: owner.userId },
+        },
+      }),
+    ).toBe(0);
+  },
+);
+
 it("a late payment to an open wallet is credited", async () => {
   const { capture, state } = await abandonedTopUp("ACTIVE");
 

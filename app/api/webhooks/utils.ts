@@ -312,7 +312,7 @@ export async function handleOrgPaymentSuccess(
       const refundedPaise = result.refundedPaise ?? 0;
       const creditedPaise = paise - refundedPaise;
       const refundedNote =
-        refundedPaise > 0
+        refundedPaise > 0 && !result.lateCaptureRefund
           ? `, after ${formatCurrencyAmount(refundedPaise, "INR")} of the ${formatCurrencyAmount(paise, "INR")} payment was refunded to the card`
           : "";
       const settledNote =
@@ -336,7 +336,7 @@ export async function handleOrgPaymentSuccess(
               actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
-              description: `Top-up confirmed: ₹${(creditedPaise / 100).toLocaleString("en-IN")}${refundedNote}${settledNote}${lateRefundNote}`,
+              description: `Top-up confirmed: ₹${((lateRefund ? paise : creditedPaise) / 100).toLocaleString("en-IN")}${refundedNote}${settledNote}${lateRefundNote}`,
               details: {
                 walletEntryOrderId,
                 providerPaymentId: razorpayPaymentId,
@@ -378,8 +378,13 @@ export async function handleOrgPaymentSuccess(
             ),
           );
       }
-      // A late capture sent back to the card is no top-up the owners should be told about.
-      if (organizationId && result.confirmed && !lateRefund) {
+      // A late capture that went back to the card in full, by us or at the gateway, is no top-up the owners should be told about.
+      if (
+        organizationId &&
+        result.confirmed &&
+        !lateRefund &&
+        creditedPaise > 0
+      ) {
         // Novu bell notification to OWNERs. Look up org context inline
         // — the webhook is outside the HTTP session scope, so we can't
         // lean on `requireOrgAccess` to hand us `access.org`.
