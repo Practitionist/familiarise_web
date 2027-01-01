@@ -127,7 +127,7 @@ export async function captureStamp(
   tx: Tx,
   args: {
     evidence: CaptureTimeEvidence | undefined;
-    orderId: string;
+    orderId: string | null;
     gatewayPaymentId: string | undefined;
     /** The order's own row; an order made after the moment cannot hold practice money. */
     payable: { id: string; createdAt: Date };
