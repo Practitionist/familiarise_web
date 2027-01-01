@@ -2,9 +2,11 @@
  * Documents of an organisation for test sales. Bookings, credit and payment work on them as on real ones, but their
  * number is from no series and they are no tax document.
  */
+import type { Prisma } from "@prisma/client";
+
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { newId } from "@/lib/ids/new-id";
-import { saleKindAt } from "@/lib/payments/go-live";
+import { readGoLive, saleKindAt } from "@/lib/payments/go-live";
 
 /** No number of a real series has an underscore (`fitPrefixToRule46`). */
 const TEST_NUMBER_PREFIX = "TEST_";
@@ -12,12 +14,13 @@ const TEST_NUMBER_PREFIX = "TEST_";
 export const hasTestNumber = (documentNumber: string): boolean =>
   documentNumber.startsWith(TEST_NUMBER_PREFIX);
 
-/** As a filter: every document but those with a test number. Unescaped, LIKE reads the underscore as any character. */
-export const REAL_NUMBER_WHERE = {
-  NOT: {
-    invoiceNumber: { startsWith: TEST_NUMBER_PREFIX.replace("_", "\\_") },
-  },
+/** Unescaped, LIKE reads the underscore as any character. */
+const TEST_NUMBER_WHERE = {
+  invoiceNumber: { startsWith: TEST_NUMBER_PREFIX.replace("_", "\\_") },
 };
+
+/** As a filter: every document but those with a test number. */
+export const REAL_NUMBER_WHERE = { NOT: TEST_NUMBER_WHERE };
 
 /** Sixteen characters, the width of the column and of a real number. */
 export const testDocumentNumber = (): string =>
@@ -46,3 +49,31 @@ export const isTestOrgInvoice = (invoice: {
 }): boolean =>
   hasTestNumber(invoice.invoiceNumber) ||
   (invoice.issuedAt !== null && saleKindAt(invoice.issuedAt) === "TEST");
+
+/** The moment once it has passed: from then on an unpaid test invoice is over. */
+function passedMoment(now: Date): Date | null {
+  const goLive = readGoLive();
+  return goLive.state === "set" && now >= goLive.at ? goLive.at : null;
+}
+
+/** Whether this issued invoice is a test that is over: nobody can pay it and nobody is reminded of it. */
+export const isEndedTestInvoice = (
+  invoice: { invoiceNumber: string; issuedAt: Date | null },
+  now: Date = new Date(),
+): boolean => passedMoment(now) !== null && isTestOrgInvoice(invoice);
+
+/** {@link isEndedTestInvoice} as a filter; null while none is over. */
+export function endedTestInvoiceWhere(
+  now: Date = new Date(),
+): Prisma.OrganizationInvoiceWhereInput | null {
+  const at = passedMoment(now);
+  return at && { OR: [TEST_NUMBER_WHERE, { issuedAt: { lt: at } }] };
+}
+
+/** Every other issued invoice, as a filter. */
+export function notEndedTestInvoiceWhere(
+  now: Date = new Date(),
+): Prisma.OrganizationInvoiceWhereInput {
+  const at = passedMoment(now);
+  return at ? { ...REAL_NUMBER_WHERE, issuedAt: { gte: at } } : {};
+}

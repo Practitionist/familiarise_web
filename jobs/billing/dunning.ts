@@ -37,6 +37,8 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import { endTestInvoices } from "@/lib/payments/billing/end-test-invoices";
+import { notEndedTestInvoiceWhere } from "@/lib/payments/billing/test-documents";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 // #812 — Stage 3 (config-gated). After the 3rd reminder, if the invoice is
@@ -49,8 +51,10 @@ const SUSPEND_ENABLED = ENABLE_DUNNING_SUSPEND;
 const SUSPEND_GRACE_MS = 7 * 24 * 60 * 60 * 1000; // 7d past the final reminder
 // Turning suspension on must not suspend the whole OVERDUE backlog in one window.
 const MAX_SUSPENSIONS_PER_RUN = 20;
+const TEST_INVOICES_PER_RUN = 25;
 
 interface DunningStats {
+  testInvoicesVoided: number;
   scannedStage1: number;
   markedOverdue: number;
   scannedStage2: number;
@@ -285,13 +289,14 @@ export async function runDunning(opts: {
   );
 }
 
-/** `limit` caps the claims attempted across all three stages. */
+/** `limit` caps the claims attempted across the test invoices and all three stages. */
 async function dunning(opts: {
   limit?: number;
   windowStart?: Date;
   signal: AbortSignal;
 }): Promise<DunningStats> {
   const stats: DunningStats = {
+    testInvoicesVoided: 0,
     scannedStage1: 0,
     markedOverdue: 0,
     scannedStage2: 0,
@@ -315,9 +320,21 @@ async function dunning(opts: {
     return typeof outcome === "string" ? null : outcome;
   };
 
+  // Unpaid test invoices end at the go-live moment; no stage below reads one from then on.
+  const ended = await endTestInvoices({
+    limit: budgetLeft() ?? TEST_INVOICES_PER_RUN,
+    now,
+    signal: opts.signal,
+  });
+  attempted += ended.taken;
+  stats.testInvoicesVoided = ended.voided;
+  stats.failed += ended.failed;
+  const notTest = notEndedTestInvoiceWhere(now);
+
   // ── Stage 1: ISSUED past due → OVERDUE first notice ────────────────────
   const newlyOverdue = await prisma.organizationInvoice.findMany({
     where: {
+      AND: [notTest],
       status: "ISSUED",
       dueDate: { lt: asOf },
       markedOverdueAt: null,
@@ -387,6 +404,7 @@ async function dunning(opts: {
       ? []
       : await prisma.organizationInvoice.findMany({
           where: {
+            AND: [notTest],
             status: "OVERDUE",
             dunningReminderCount: { lt: MAX_REMINDERS },
             organization: { status: { in: [...DUNNABLE_ORG_STATUSES] } },
@@ -476,6 +494,7 @@ async function dunning(opts: {
         ? []
         : await prisma.organizationInvoice.findMany({
             where: {
+              AND: [notTest],
               status: "OVERDUE",
               dunningReminderCount: { gte: MAX_REMINDERS },
               dunningSuspendedAt: null,

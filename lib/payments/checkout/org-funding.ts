@@ -16,6 +16,7 @@ import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
+import { notEndedTestInvoiceWhere } from "@/lib/payments/billing/test-documents";
 import { realPaymentWhere } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
@@ -153,6 +154,7 @@ export async function readInvoiceExposurePaise(
     where: {
       organizationId,
       status: { in: ["ISSUED", "OVERDUE"] },
+      ...notEndedTestInvoiceWhere(),
     },
     select: { id: true, totalPaise: true },
   });
