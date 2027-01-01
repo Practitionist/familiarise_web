@@ -213,6 +213,7 @@ export const COLUMNS: Record<string, Columns> = {
     kept: {
       "city country timezone": "A region, for counting erasures by place",
       pseudonymousId: "The one-way name that replaces them",
+      signInsEndedByTx: "The number of a database transaction",
     },
     undecided: { banReason: "Staff's words about them, kept for safety" },
   },

@@ -79,6 +79,7 @@ import { isUserErasedForShare } from "@/lib/compliance/erasure/erased-user";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import {
   captureClock,
+  captureStamp,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import {
@@ -692,6 +693,13 @@ export async function handlePaymentSuccess(
               paymentId: payment.id,
               capturedPaise: gatewayAmountPaise,
             });
+          const stampCapture = () =>
+            captureStamp(tx, {
+              evidence: options?.captureTime,
+              orderId: paymentIntentId,
+              gatewayPaymentId,
+              payable: payment,
+            });
 
           const alreadyProcessed =
             payment.paymentStatus === PaymentStatus.SUCCEEDED;
@@ -706,7 +714,7 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
+                capturedAt: await stampCapture(),
                 description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
               },
             });
@@ -851,7 +859,7 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
+                capturedAt: await stampCapture(),
                 description: autoRefundPendingDescription(NO_BOOKING_NOTE),
               },
             });
@@ -914,7 +922,7 @@ export async function handlePaymentSuccess(
               data: {
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
-                capturedAt: new Date(),
+                capturedAt: await stampCapture(),
                 description: `REQUIRES_MANUAL_RECOVERY: ${reason}. Customer charged but booking NOT confirmed.`,
               },
             });
@@ -977,7 +985,7 @@ export async function handlePaymentSuccess(
               : null;
 
           // The capture instant: stamped on the payment, and the time its split reads the team at.
-          const capturedAt = new Date();
+          const capturedAt = await stampCapture();
           const confirmed = await tx.payment.updateMany({
             where: { id: payment.id, paymentStatus: PaymentStatus.PENDING },
             data: {
@@ -1345,6 +1353,7 @@ export async function handlePaymentSuccess(
         paymentStatus: true,
         amountPaise: true,
         appointmentId: true,
+        createdAt: true,
       },
     });
     if (!loser) throw err;
@@ -1355,7 +1364,12 @@ export async function handlePaymentSuccess(
         data: {
           paymentStatus: PaymentStatus.SUCCEEDED,
           ...capturedGatewayId,
-          capturedAt: new Date(),
+          capturedAt: await captureStamp(tx, {
+            evidence: options?.captureTime,
+            orderId: paymentIntentId,
+            gatewayPaymentId,
+            payable: loser,
+          }),
           description: autoRefundPendingDescription(CONFIRMED_OVERLAP_NOTE),
         },
       });

@@ -22,7 +22,12 @@ import {
   type Earning,
   type EarningsPage,
 } from "./payout-api";
-import { EARNING_FILTERS, EARNING_MEANS, earningState } from "./payout-words";
+import {
+  EARNING_FILTERS,
+  EARNING_MEANS,
+  earningState,
+  PRACTICE_EARNING_STATE,
+} from "./payout-words";
 
 const NONE: EarningsPage = { data: [], pagination: { total: 0, limit: 20 } };
 
@@ -34,6 +39,9 @@ function detailOf(e: Earning): string {
   } else if (e.expertName) parts.push(e.expertName);
   if (e.refundedAmountPaise > 0) {
     parts.push(`${rupees(e.refundedAmountPaise)} refunded`);
+  }
+  if (e.practice) {
+    parts.push("Practice, from before payments went live: not paid out");
   }
   return parts.join(" · ");
 }
@@ -130,7 +138,12 @@ export function EarningRows({
                 figure={rupees(e.orgSharePaise - e.refundedAmountPaise)}
                 badge={
                   !payoutId && (
-                    <StatusBadge {...earningState(e.status)} size="sm" />
+                    <StatusBadge
+                      {...(e.practice
+                        ? PRACTICE_EARNING_STATE
+                        : earningState(e.status))}
+                      size="sm"
+                    />
                   )
                 }
               />

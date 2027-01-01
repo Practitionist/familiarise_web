@@ -18,6 +18,12 @@ import {
   nextBatchTakesPaise,
   type ExpertPayoutRow,
 } from "@/lib/payments/payouts/payout-service";
+import {
+  isPracticePayment,
+  practicePaymentWhere,
+  realPaymentSql,
+  realPaymentWhere,
+} from "@/lib/payments/go-live";
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
@@ -70,7 +76,10 @@ export async function getExpertMonthlyEarnings(
     where: {
       expertProfileId,
       createdAt: { gte: since },
-      ...(organizationId !== undefined ? { payment: { organizationId } } : {}),
+      payment: {
+        ...realPaymentWhere(),
+        ...(organizationId !== undefined ? { organizationId } : {}),
+      },
     },
     select: { createdAt: true, expertSharePaise: true },
   });
@@ -115,9 +124,11 @@ type EarningRecord = Awaited<
 export type ExpertEarningRow = Omit<EarningRecord, "payment"> & {
   title: string | null;
   sponsorOrgName: string | null;
+  /** Paid before the go-live moment: shown, never paid out. */
+  practice: boolean;
   payment: Omit<
     EarningRecord["payment"],
-    "attributionSource" | "platformFeeBps"
+    "attributionSource" | "platformFeeBps" | "capturedAt"
   > & {
     attributionSource?: EarningRecord["payment"]["attributionSource"];
     platformFeeBps?: EarningRecord["payment"]["platformFeeBps"];
@@ -184,9 +195,11 @@ function planTitle(a: EarningRecord["payment"]["appointment"]): string | null {
 }
 
 export function toEarningRow(e: EarningRecord): ExpertEarningRow {
+  const { capturedAt, ...payment } = e.payment;
   return {
     ...withSettlementCurrency(e),
-    payment: withSettlementCurrency(e.payment),
+    payment: withSettlementCurrency(payment),
+    practice: isPracticePayment({ capturedAt, createdAt: payment.createdAt }),
     title: planTitle(e.payment.appointment),
     sponsorOrgName: isSponsoredPayment(e.payment)
       ? (e.payment.organization?.name ?? null)
@@ -321,6 +334,7 @@ export async function readAttributionAndRepeatStats(
       JOIN "Payment" p ON p."id" = e."paymentId"
       WHERE e."expertProfileId" = ${expertProfileId}::uuid
         AND e."status" <> 'REFUNDED'
+        AND ${realPaymentSql("p")}
         ${scope}
     ), learners AS (
       SELECT COUNT(DISTINCT "paymentId") AS "payments"
@@ -371,18 +385,19 @@ async function getExpertBucketTotals(
   expertProfileId: string,
   organizationId: string | null | undefined,
 ): Promise<{ sums: BucketSums; rowCounts: Record<EarningBucket, number> }> {
-  const [byStatus, paid] = await Promise.all([
+  const inScope = organizationId !== undefined ? { organizationId } : {};
+  const grouped = (payment: Prisma.PaymentWhereInput) =>
     prisma.expertEarnings.groupBy({
       by: ["status"],
-      where: {
-        expertProfileId,
-        ...(organizationId !== undefined
-          ? { payment: { organizationId } }
-          : {}),
-      },
+      where: { expertProfileId, payment: { ...inScope, AND: [payment] } },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
       _count: true,
-    }),
+    });
+  // The list shows practice rows, so they count as rows; no sum holds their money.
+  const practice = practicePaymentWhere();
+  const [byStatus, practiceByStatus, paid] = await Promise.all([
+    grouped(realPaymentWhere()),
+    practice ? grouped(practice) : [],
     // Not `_sum: { netAmountPaise }`: an old completed payout can carry it null, and
     // the row shows amount − tdsAmountPaise for it, so the tile must too. Payout
     // counts are small (one batch a week at most), so the rows are reduced here.
@@ -427,7 +442,9 @@ async function getExpertBucketTotals(
     PAID_OUT: 0,
     REFUNDED: 0,
   };
-  for (const g of byStatus) rowCounts[bucketOf(g.status)] += g._count;
+  for (const g of [...byStatus, ...practiceByStatus]) {
+    rowCounts[bucketOf(g.status)] += g._count;
+  }
   return { sums: { ...sums, paidOut }, rowCounts };
 }
 

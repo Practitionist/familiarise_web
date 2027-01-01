@@ -45,6 +45,7 @@ import {
   razorpayKeyMode,
   razorpayXEgressMissing,
 } from "@/lib/payments/core/razorpay-key-mode";
+import { readGoLive } from "@/lib/payments/go-live";
 import {
   PAST_CAP_REVOCATION_WHERE,
   REVOCATION_ATTEMPT_CAP,
@@ -754,12 +755,14 @@ const yesNo = (value: boolean) => (value ? "yes" : "no");
 
 /** Names and booleans only; EMAIL_DELIVERY_MODE is a mode, never a secret. */
 function settingsSection(): SectionBody {
+  const goLive = readGoLive();
   return {
     items: [],
     notes: [
       [
         `EMAIL_DELIVERY_MODE: ${emailDeliveryMode()}`,
         `ENABLE_LIVE_PAYOUTS: ${process.env.ENABLE_LIVE_PAYOUTS === "true"}`,
+        `PAYMENTS_LIVE_FROM: ${goLive.state === "set" ? goLive.at.toISOString() : goLive.state}`,
         `PLATFORM_GSTIN set: ${yesNo(isSet("PLATFORM_GSTIN"))}`,
         `Captcha keys set: ${yesNo(isSet("TURNSTILE_SECRET_KEY") && isSet("NEXT_PUBLIC_TURNSTILE_SITE_KEY"))}`,
         `BETTERSTACK_HEARTBEAT_URL set: ${yesNo(isSet("BETTERSTACK_HEARTBEAT_URL"))}`,

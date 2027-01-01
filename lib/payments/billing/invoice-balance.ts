@@ -4,6 +4,7 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { readGoLive } from "@/lib/payments/go-live";
 import { INVOICED_FUNDING_SOURCES } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import type { PrismaLike } from "@/lib/prisma";
@@ -93,13 +94,19 @@ export async function invoiceOutstandingPaise(
 /**
  * Whether real money has settled an invoice of the organisation and stayed, which is what its experts' held pay waits
  * for. One that its credit notes settled brought none; one that earlier credit paid rests on the money of that one.
+ * A receipt from before the go-live moment is practice money, so it does not count.
  */
 export async function hasPaidAnInvoice(
   db: Pick<PrismaLike, "organizationInvoiceReceipt">,
   organizationId: string,
 ): Promise<boolean> {
+  const goLive = readGoLive();
   const receipts = await db.organizationInvoiceReceipt.findMany({
-    where: { organizationId, invoice: { status: "PAID" } },
+    where: {
+      organizationId,
+      invoice: { status: "PAID" },
+      ...(goLive.state === "set" && { createdAt: { gte: goLive.at } }),
+    },
     select: { amountPaise: true, returnedPaise: true },
   });
   return receipts.some((r) => r.amountPaise > r.returnedPaise);
