@@ -74,6 +74,8 @@ The Availability page sends a digest: a SHA-256 of the schedule type, the profil
 
 **Example.** Hannah has Tuesday 10:00 to 12:00 and 18:00 to 20:00 IST. She removes the evening in one tab. A second tab, opened before that, saves an unrelated edit. Without the digest it would put the evening back, a learner could book Tuesday 18:00, and Hannah's cancellation would cost a refund and a strike. With it the second save is refused.
 
+**Each page saves only what it shows.** The Availability page sends its hours and no profile field, and the Profile page sends no hours, so neither can put back an older copy of the other (`parseExpertSettingsSave` in `schemas/expert-settings.ts`). A body with both writes both.
+
 ## Switching schedule type
 
 Switching deletes every row of the old type, so it is refused while a booking still needs those hours. The check runs before the save and again inside the transaction, where the type is also compared and swapped. What blocks and what does not, and why, is in [from published hours to bookable times](../booking/03-interval-math-and-calculations.md), section 6. The settings page asks `GET /api/user/experts/[id]/can-switch-schedule` (owner only) to disable the other choice.

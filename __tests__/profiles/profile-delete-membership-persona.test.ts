@@ -58,8 +58,8 @@ vi.mock("../../lib/auth-helpers", async () => ({
     session: { user: { id: "u-1", role: "USER" } },
   }),
 }));
-vi.mock("../../lib/booking/active-appointments", () => ({
-  checkActiveAppointments: async () => ({ hasActive: false, details: [] }),
+vi.mock("../../lib/booking/hosted-bookings", () => ({
+  hostedBookingsForUser: async () => ({ hasActive: false }),
 }));
 vi.mock("../../app/api/user/experts/utils/learner-bookings", () => ({
   checkLearnerActiveBookings: async () => ({

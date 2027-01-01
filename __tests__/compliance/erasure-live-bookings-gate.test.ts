@@ -191,7 +191,7 @@ vi.mock("../../lib/prisma", () => {
 
 import prisma from "../../lib/prisma";
 import { eraseRequest } from "../fixtures/erasure-door";
-import { hostedBookingsForUser } from "../../lib/compliance/erasure/scrub-user";
+import { hostedBookingsForUser } from "../../lib/booking/hosted-bookings";
 import { POST } from "../../app/api/admin/erasure-requests/[id]/process/route";
 
 const REQUEST_ID = "0193a8b2-0000-7000-8000-0000000000e1";

@@ -38,7 +38,7 @@ vi.mock("@/components/ui/use-toast", () => ({
 
 import { AvailabilityForm } from "../../app/dashboard/expert/[expertId]/(features)/availability/AvailabilityForm";
 import type { TExpertProfile } from "@/types/expert";
-import { expertSettingsSaveSchema } from "@/schemas/expert-settings";
+import { parseExpertSettingsSave } from "@/schemas/expert-settings";
 import {
   addSlot,
   chooseScheduleType,
@@ -111,7 +111,9 @@ async function savedHours() {
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
   });
   expect(saves).toHaveLength(1);
-  return expertSettingsSaveSchema.parse(saves[0]).availability;
+  const sent = parseExpertSettingsSave(saves[0]);
+  if (!sent.success) throw sent.error;
+  return sent.data.availability;
 }
 
 describe("weekly hours on the Availability page", () => {
