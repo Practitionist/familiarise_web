@@ -8,10 +8,8 @@ import { Prisma, RefundStatus, type RefundPurpose } from "@prisma/client";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { usesKept } from "@/lib/payments/billing/kept-sessions";
-import {
-  CREDIT_BACK_PREFIX,
-  returnWholeCharges,
-} from "@/lib/payments/billing/member-charge-return";
+import { returnWholeCharges } from "@/lib/payments/billing/member-charge-return";
+import { CREDIT_BACK_PREFIX } from "@/lib/payments/billing/member-paid-record";
 import {
   memberPartOfPrice,
   priceOfMemberPaise,

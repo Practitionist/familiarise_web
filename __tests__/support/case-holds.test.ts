@@ -89,6 +89,12 @@ function world() {
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
     $queryRaw: vi.fn(async () => []),
+    payment: {
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        parentPaymentId: null,
+      }),
+    },
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
       findMany: vi.fn(

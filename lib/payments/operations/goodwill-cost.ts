@@ -26,7 +26,10 @@ import { returnCoveredOrgCharges } from "./refund";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import { hasBookingJournal } from "@/lib/payments/billing/overage-base-carve";
-import { saleByValue } from "@/lib/payments/billing/plan-payers-read";
+import {
+  saleByValue,
+  type SaleByValue,
+} from "@/lib/payments/billing/plan-payers-read";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 
 type Taken = Parameters<typeof takenOffPaise>[0];
@@ -166,7 +169,7 @@ export function undeliveredDuePaise(
   return Math.max(0, share - returned);
 }
 
-const COVER_INCLUDE = {
+export const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
   appointment: { select: { mentorshipId: true } },
   refunds: {
@@ -283,7 +286,7 @@ export async function coverWithGoodwill(
 }
 
 /** What each share gave back, off what is payable to it. */
-const shareDebits = (
+export const shareDebits = (
   payment: {
     earnings: readonly { id: string; expertProfileId: string }[];
     organizationEarnings: readonly { id: string; organizationId: string }[];
@@ -309,6 +312,15 @@ const shareDebits = (
       amountPaise: ofOrg.get(o.id) ?? 0,
     })),
   ].filter((p) => p.amountPaise > 0);
+
+/** How a booking its member paid whole is measured: on its price, which its own ₹0 payment does not name. */
+export const wholePriceOf = (pricePaise: number): SaleByValue => ({
+  salePaise: pricePaise,
+  valueOf: (paise) => paise,
+  gstOf: (paise, taxPaise) => prorate(taxPaise, paise, pricePaise),
+  forMembers: { bookedPaise: 0, leftPaise: 0 },
+  taxBesideMembers: () => 0,
+});
 
 /**
  * The shares of a booking its member paid whole, once `reversedPaise` of its `pricePaise` has gone back: the expert's
@@ -348,12 +360,7 @@ export async function takeSharesPaidByMember(
       reason: back.reason,
       initiatedByUserId: back.initiatedByUserId,
       miss: await sessionMissOf(tx, paymentId, back.dedupeKey),
-      byValue: {
-        salePaise: pricePaise,
-        valueOf: (paise) => paise,
-        gstOf: (paise, taxPaise) => prorate(taxPaise, paise, pricePaise),
-        forMembers: { bookedPaise: 0, leftPaise: 0 },
-      },
+      byValue: wholePriceOf(pricePaise),
     },
   );
   if (back.paise <= 0 || !(await hasBookingJournal(tx, paymentId))) return;

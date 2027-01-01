@@ -126,7 +126,9 @@ import {
 } from "@/lib/payments/billing/org-invoice-settlement";
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
 import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
-import { cancelOpenPayoutsForPayment } from "@/lib/payments/payouts/cancel-open-payouts";
+import { paymentsBehindPay } from "@/lib/payments/payouts/pay-behind";
+import { takePayOfMemberLoss } from "@/lib/payments/operations/member-loss-shares";
+import { cancelOpenPayoutsForPayments } from "@/lib/payments/payouts/cancel-open-payouts";
 import {
   lockPaymentsTx,
   stopPayoutsForRefundTx,
@@ -1557,32 +1559,39 @@ const DISPUTE_HOLDABLE: EarningStatus[] = [
 ];
 
 /**
- * Freezes the payment's unpaid earnings under this dispute's own hold. A payout
+ * Freezes the unpaid earnings the payment stands behind under this dispute's own hold. A payout
  * whose send has not started, claimed or not, is cancelled first and its other
  * earnings return to READY; one whose send started keeps its earnings.
  */
 async function placeDisputeHolds(
   tx: Tx,
-  paymentId: string,
+  payment: Parameters<typeof paymentsBehindPay>[0],
   disputeRowId: string,
   disputeId: string,
 ): Promise<{ expert: number; org: number }> {
-  await cancelOpenPayoutsForPayment(
+  const paymentIds = paymentsBehindPay(payment);
+  await cancelOpenPayoutsForPayments(
     tx,
-    paymentId,
+    paymentIds,
     `Cancelled: linked payment entered dispute ${disputeId}`,
   );
 
   const hold = { reason: EarningsHoldReason.DISPUTE, sourceRef: disputeRowId };
   const expertIds = (
     await tx.expertEarnings.findMany({
-      where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
+      where: {
+        paymentId: { in: paymentIds },
+        status: { in: DISPUTE_HOLDABLE },
+      },
       select: { id: true },
     })
   ).map((r) => r.id);
   const orgIds = (
     await tx.organizationEarnings.findMany({
-      where: { paymentId, status: { in: DISPUTE_HOLDABLE } },
+      where: {
+        paymentId: { in: paymentIds },
+        status: { in: DISPUTE_HOLDABLE },
+      },
       select: { id: true },
     })
   ).map((r) => r.id);
@@ -1792,7 +1801,10 @@ export async function handleDisputeCreated(
               {
                 ...existingDispute,
                 paymentId: payment.id,
-                payment: { amountPaise: payment.amountPaise },
+                payment: {
+                  amountPaise: payment.amountPaise,
+                  parentPaymentId: payment.parentPaymentId,
+                },
               },
               mapDisputeStatus(status),
               options?.amountDeductedPaise ?? null,
@@ -1834,7 +1846,7 @@ export async function handleDisputeCreated(
           );
         }
         // The payment before its payouts and earnings, as every door that moves them locks it.
-        await lockPaymentsTx(tx, [payment.id]);
+        await lockPaymentsTx(tx, paymentsBehindPay(payment));
         const created = await tx.dispute.create({
           data: {
             amountPaise: amount,
@@ -1863,7 +1875,7 @@ export async function handleDisputeCreated(
           // First seen already decided: recorded, settled and announced as decided in this one transaction.
           if (mayTakeMoneyBack(created.status, deducted)) {
             // The loss reverses held shares, so the holds and the payout cancellation come first.
-            await placeDisputeHolds(tx, payment.id, created.id, disputeId);
+            await placeDisputeHolds(tx, payment, created.id, disputeId);
             firstSeenSettlement = await settleDisputeVerdict(
               tx,
               {
@@ -1871,7 +1883,10 @@ export async function handleDisputeCreated(
                 disputeId,
                 amountPaise: amount,
                 paymentId: payment.id,
-                payment: { amountPaise: payment.amountPaise },
+                payment: {
+                  amountPaise: payment.amountPaise,
+                  parentPaymentId: payment.parentPaymentId,
+                },
               },
               created.status,
               deducted,
@@ -1905,7 +1920,7 @@ export async function handleDisputeCreated(
 
         const held = await placeDisputeHolds(
           tx,
-          payment.id,
+          payment,
           created.id,
           disputeId,
         );
@@ -2158,7 +2173,11 @@ export async function recordDisputeDeductionTx(
 }> {
   const dispute = await tx.dispute.findUnique({
     where: { id: disputeRowId },
-    include: { payment: { select: { id: true, amountPaise: true } } },
+    include: {
+      payment: {
+        select: { id: true, amountPaise: true, parentPaymentId: true },
+      },
+    },
   });
   if (!dispute) {
     throw new DisputeDeductionRefusal("NOT_FOUND", "Dispute not found", 404);
@@ -2220,7 +2239,20 @@ export async function recordDisputeDeductionTx(
 /** The deferral of a dispute first seen lost whose payment has no booking journal yet. */
 const DISPUTE_BEFORE_JOURNAL = "dispute_before_booking_journal";
 
-/** True when a loss on this payment reverses its booking journal and none is posted. */
+/** The journal a payment's money came in with: its booking's, or its own where a member pays for an extra session. */
+async function saleJournal(tx: Tx, paymentId: string) {
+  const journal = (idempotencyKey: string) =>
+    tx.ledgerTransaction.findUnique({
+      where: { idempotencyKey },
+      include: { entries: { include: { account: true } } },
+    });
+  return (
+    (await journal(`booking:${paymentId}`)) ??
+    (await journal(`overage:${paymentId}`))
+  );
+}
+
+/** True when a loss on this payment reverses its sale's journal and none is posted. */
 async function lacksJournalToReverse(
   tx: Tx,
   payment: { id: string; organizationId: string | null },
@@ -2235,11 +2267,8 @@ async function lacksJournalToReverse(
       })
     : 0;
   if (orgRailLegs > 0) return false;
-  const booking = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: `booking:${payment.id}` },
-    select: { entries: { select: { id: true }, take: 1 } },
-  });
-  return !booking || booking.entries.length === 0;
+  const sale = await saleJournal(tx, payment.id);
+  return !sale || sale.entries.length === 0;
 }
 
 /** A verdict that takes, or may yet take, the disputed money back: a loss, or a closure with a deduction or none reported. */
@@ -2285,7 +2314,8 @@ export interface DisputeSettlementInput {
   disputeId: string;
   amountPaise: number;
   paymentId: string;
-  payment: { amountPaise: number };
+  /** With the booking's payment, where it is a member's own beside one. */
+  payment: { amountPaise: number; parentPaymentId: string | null };
 }
 
 export interface LostDisputeSettlement {
@@ -2328,15 +2358,18 @@ async function releaseDisputeHolds(
     reasons: [EarningsHoldReason.DISPUTE],
     sourceRef: dispute.id,
   };
+  const paymentId = {
+    in: paymentsBehindPay({ id: dispute.paymentId, ...dispute.payment }),
+  };
   const expertIds = (
     await tx.expertEarnings.findMany({
-      where: { paymentId: dispute.paymentId },
+      where: { paymentId },
       select: { id: true },
     })
   ).map((r) => r.id);
   const orgIds = (
     await tx.organizationEarnings.findMany({
-      where: { paymentId: dispute.paymentId },
+      where: { paymentId },
       select: { id: true },
     })
   ).map((r) => r.id);
@@ -2668,6 +2701,13 @@ export async function settleLostDispute(
       });
     }
   }
+
+  const ofBooking = await takePayOfMemberLoss(tx, {
+    id: dispute.id,
+    disputeId,
+    bookingPaymentId: dispute.payment.parentPaymentId,
+  });
+  if (ofBooking) expertClawbackPage = { disputeId, ...ofBooking };
 
   await releaseDisputeHolds(tx, dispute);
 
@@ -3013,7 +3053,11 @@ export async function handleDisputeUpdated(
       async (tx) => {
         const stored = await tx.dispute.findUnique({
           where: { disputeId },
-          include: { payment: { select: { id: true, amountPaise: true } } },
+          include: {
+            payment: {
+              select: { id: true, amountPaise: true, parentPaymentId: true },
+            },
+          },
         });
         const dispute = stored && isBookingDispute(stored) ? stored : null;
 
@@ -3323,10 +3367,7 @@ export async function applyB2cChargebackReversal(
 
   // Mirror the original booking journal. Reading the posted entries (rather than
   // recomputing the split) keeps the reversal correct for every funding mix.
-  const booking = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: `booking:${paymentId}` },
-    include: { entries: { include: { account: true } } },
-  });
+  const booking = await saleJournal(tx, paymentId);
   if (!booking || booking.entries.length === 0) {
     await recordSystemErrorSafe({
       db: tx,
