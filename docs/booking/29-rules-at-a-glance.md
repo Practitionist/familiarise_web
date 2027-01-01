@@ -8,11 +8,11 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-What are the rules, with their numbers, for each kind of booking? One table per product; the rules every booking shares come first.
+The rules and their numbers for each kind of booking, one table per product. Shared rules come first.
 
 **Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
 
-A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not deliver.
+A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
 ## 1. Every booking
 
