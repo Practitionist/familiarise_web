@@ -4,6 +4,7 @@ import { getSession } from "@/lib/auth-server";
 import { readEarningsSchedule } from "@/lib/data/expert-earnings-schedule";
 import type { EarningsScheduleRead } from "@/lib/dashboard/earnings-schedule";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** GET /api/expert/earnings/schedule — the signed-in expert's "When you get paid" read. */
 export async function GET() {
@@ -23,7 +24,7 @@ export async function GET() {
       rows: await readEarningsSchedule(expertProfileId, new Date()),
       livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
     };
-    return NextResponse.json(body, {
+    return NextResponse.json(withAmountCurrency(body), {
       headers: { "Cache-Control": "no-store" },
     });
   } catch (error) {

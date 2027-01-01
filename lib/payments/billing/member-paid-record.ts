@@ -31,3 +31,6 @@ export const GOODWILL_OWED_KEY_PREFIX = "goodwill-owed:";
 
 export const isGoodwillOwedKey = (owedKey: string): boolean =>
   owedKey.startsWith(GOODWILL_OWED_KEY_PREFIX);
+
+/** The refund a member's own payment owes for the share of a booking given back. */
+export const CREDIT_BACK_PREFIX = "overage-credit-back:";

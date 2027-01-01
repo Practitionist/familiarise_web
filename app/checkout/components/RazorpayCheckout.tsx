@@ -11,6 +11,8 @@ import {
   buildCheckoutOptions,
   holdTimeoutSeconds,
 } from "@/lib/payments/client/checkout-options";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { formatInViewerZone, type ViewerZone } from "@/lib/time/viewer-zone";
 import { useCheckoutFlags } from "./CheckoutFlags";
 import type { CheckoutProblem } from "./use-checkout-problem";
 import {
@@ -174,6 +176,25 @@ interface GatewayOrder {
   status?: string;
 }
 
+/** What closing the payment window leaves the buyer with, from the order's own hold. */
+function heldAfterClosing(
+  holdExpiresAt: string | null | undefined,
+  viewer: ViewerZone,
+): string {
+  const closed = "You closed the payment window before finishing.";
+  const secondsToPay = holdTimeoutSeconds(holdExpiresAt);
+  if (!holdExpiresAt || secondsToPay === undefined) {
+    return `${closed} Your booking is held for a short time, so try again soon.`;
+  }
+  if (secondsToPay === 0) {
+    return `${closed} The hold on your booking has run out, so choose it again to continue.`;
+  }
+  // A pay link stays open for hours or days, so its day matters.
+  const pattern =
+    secondsToPay > 12 * 3_600 ? "d MMM, h:mm a zzz" : "h:mm a zzz";
+  return `${closed} Your booking is held until ${formatInViewerZone(holdExpiresAt, viewer.zone, pattern)}. You can try again before then.`;
+}
+
 export default function RazorpayCheckout({
   checkoutData,
   existingOrder,
@@ -192,6 +213,7 @@ export default function RazorpayCheckout({
 }: RazorpayCheckoutProps) {
   const { toast } = useToast();
   const { emiEnabled } = useCheckoutFlags();
+  const viewer = useViewerZone();
   const [isProcessing, setIsProcessing] = useState(false);
   // Synchronous re-entry guard: state updates land a render later than a second click.
   const inFlight = useRef(false);
@@ -541,7 +563,7 @@ export default function RazorpayCheckout({
         const { paymentId } = order;
         tell(
           "Payment not completed",
-          "You closed the payment window before finishing. Your booking is still held — you can retry whenever you're ready.",
+          heldAfterClosing(order.holdExpiresAt, viewer),
           // Releasing the hold frees the time or seat for someone else now.
           paymentId
             ? {

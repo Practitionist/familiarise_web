@@ -24,6 +24,8 @@ import {
 } from "@/lib/booking/backup-interest";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { mentorshipPlanEnd } from "@/lib/booking/entitlement";
+import { followPlanEnd } from "@/lib/booking/renewal-window";
+import { renewalLine } from "@/lib/booking/plan-session-notice-copy";
 import { DISPUTE_FREEZE_REASON } from "@/lib/booking/released-sessions";
 import { releaseParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
@@ -553,6 +555,11 @@ async function applyVerdictToPlan(
     data: { planEndsAt: newEnd },
   });
   if (moved.count === 0) return;
+  const renewal = await followPlanEnd(tx, {
+    mentorshipId: sub.id,
+    from: endsAt,
+    to: newEnd,
+  });
   await markPlan(tx, plan, PLAN_FREEZE_MARK.resumed, args.now);
 
   // Staged with the verdict; the outbox relay delivers it.
@@ -562,15 +569,24 @@ async function applyVerdictToPlan(
   ].filter((id): id is string => typeof id === "string");
   const zones = await resolveRecipientTimezones(userIds, tx);
   for (const userId of userIds) {
+    const when = (at: Date) =>
+      formatNotificationDateTime(
+        at,
+        zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
+      ) ?? at.toISOString();
+    const side =
+      userId === sub.requestedBy?.user.id ? ("learner" as const) : "host";
     await stageBell(tx, {
       workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
       recipients: [userId],
       payload: {
         title: "Plan resumed",
-        content: `The payment dispute on ${sub.mentorshipPlan.title} is closed, so sessions can be booked again. The plan now ends on ${formatNotificationDateTime(
-          newEnd,
-          zones.get(userId) ?? DEFAULT_NOTIFICATION_TIMEZONE,
-        )}.`,
+        content: [
+          `The payment dispute on ${sub.mentorshipPlan.title} is closed, so sessions can be booked again. The plan now ends on ${when(newEnd)}.`,
+          renewalLine(side, renewal, when),
+        ]
+          .filter(Boolean)
+          .join(" "),
         linkUrl: notificationHref(booking.organizationId, "appointments"),
       } satisfies AnnouncementPayload,
       dedupeKey: `dispute-resumed:${sub.id}:${newEnd.getTime()}:${userId}`,
