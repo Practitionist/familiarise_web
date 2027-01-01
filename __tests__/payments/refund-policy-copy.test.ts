@@ -10,6 +10,7 @@ import { describe, expect, it } from "vitest";
 import { MAX_LEARNER_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
   CLASS_LEAVE_RULE,
+  classLeaveRule,
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
   PLATFORM_DEFAULT_TIERS,
@@ -67,6 +68,33 @@ describe("refund policy copy", () => {
     );
     expect(REFUND_POLICY_COPY.classLeave.startsWith(CLASS_LEAVE_RULE)).toBe(
       true,
+    );
+  });
+
+  it("words any class ladder in the same sentence as the platform one", () => {
+    expect(classLeaveRule(PLATFORM_DEFAULT_TIERS)).toBe(CLASS_LEAVE_RULE);
+    expect(
+      classLeaveRule([
+        { hoursBefore: 0, refundPct: 0 },
+        { hoursBefore: 12, refundPct: 25 },
+        { hoursBefore: 72, refundPct: 100 },
+      ]),
+    ).toBe(
+      "Leave any time: each remaining session is refunded in full with 72 hours' notice, 25% from 12 to 72 hours, and not within 12 hours.",
+    );
+    expect(
+      classLeaveRule([
+        { hoursBefore: 1, refundPct: 100 },
+        { hoursBefore: 0, refundPct: 50 },
+      ]),
+    ).toBe(
+      "Leave any time: each remaining session is refunded in full with 1 hour's notice and half within 1 hour.",
+    );
+    expect(classLeaveRule([{ hoursBefore: 0, refundPct: 100 }])).toBe(
+      "Leave any time: each remaining session is refunded in full.",
+    );
+    expect(classLeaveRule([{ hoursBefore: 0, refundPct: 0 }])).toBe(
+      "Leave any time: remaining sessions are not refunded.",
     );
   });
 

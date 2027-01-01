@@ -16,6 +16,7 @@ import {
   type LedgerOccurrence,
 } from "@/lib/booking/class-series";
 import { planSelfLeave } from "@/lib/booking/seat-leave";
+import type { PolicyRow } from "@/lib/payments/operations/cancellation-policy-store";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -160,6 +161,46 @@ describe("a next session the host moved, 12 hours ahead", () => {
       sessions: 8,
       deliveredHeld: 0,
       sessionPrices: new Map([[1, 50_000]]),
+    });
+  });
+});
+
+describe("a seat's leave is priced on the ladder it was sold under", () => {
+  /** Sessions 1-3 held; session 4 starts in 30 hours. */
+  const leaveUnder = (cancellationPolicy: PolicyRow | null) =>
+    planSelfLeave(
+      fakeTx(weekly(30 * HOUR - 3 * 7 * DAY)),
+      "class",
+      "cls-1",
+      { ...seat, cancellationPolicy },
+      payment,
+      "u-1",
+      NOW,
+    );
+  const ladder = (fullNoticeHours: number): PolicyRow => ({
+    id: `ladder-${fullNoticeHours}`,
+    organizationId: null,
+    version: 1,
+    expertInitiatedBps: 10_000,
+    tiers: [
+      { hoursBefore: fullNoticeHours, refundBps: 10_000 },
+      { hoursBefore: 2, refundBps: 5_000 },
+      { hoursBefore: 0, refundBps: 0 },
+    ],
+  });
+
+  it("refunds the five sessions left in full with 30 hours' notice on the platform ladder, stored or not", async () => {
+    const full = { amountPaise: 500_000, sessions: 5, deliveredHeld: 3 };
+    await expect(leaveUnder(ladder(24))).resolves.toEqual(full);
+    await expect(leaveUnder(null)).resolves.toEqual(full);
+  });
+
+  it("halves the next session for a seat sold under a ladder that wants 48 hours' notice", async () => {
+    await expect(leaveUnder(ladder(48))).resolves.toEqual({
+      amountPaise: 450_000,
+      sessions: 5,
+      deliveredHeld: 3,
+      sessionPrices: new Map([[4, 50_000]]),
     });
   });
 });
