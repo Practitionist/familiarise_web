@@ -1,17 +1,11 @@
 import { NextResponse } from "next/server";
-import { z } from "zod";
 
 import { classSessionRoute } from "@/lib/booking/class-session-route";
 import { giveUpMovedSession } from "@/lib/booking/moved-session-share";
-
-/** The share the learner's dialog showed; a different one now is refused, never sent. */
-const BodySchema = z.object({
-  amountPaise: z.number().int().nonnegative(),
-  credit: z.boolean(),
-});
+import { GiveUpSessionSchema } from "@/schemas/seat-leave";
 
 /**
- * POST { amountPaise, credit } — a learner who bought before the host moved
+ * POST { amountPaise, cancelledPaise, credit } — a learner who bought before the host moved
  * this session takes that one session's share back until it starts, and keeps
  * the seat.
  */
@@ -25,7 +19,7 @@ export async function POST(
     params,
     { hostOnly: false, op: "class-session-give-up" },
     async ({ actor, appointmentId, occurrenceId }) => {
-      const shown = BodySchema.safeParse(
+      const shown = GiveUpSessionSchema.safeParse(
         await request.json().catch(() => null),
       );
       if (!shown.success) {

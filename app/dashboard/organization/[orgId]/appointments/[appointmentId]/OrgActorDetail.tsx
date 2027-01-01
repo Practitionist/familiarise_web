@@ -211,7 +211,7 @@ function RefundQuote({
       </span>
       {/* A class refunds each seat its own undelivered part, so no one percentage is true of it. */}
       {wholeEvent ? "." : refundTermsNote(quote.data)}
-      {refundDetailLines(quote.data)}
+      {refundDetailLines(quote.data, wholeEvent ? "learners" : "learner")}
       {quote.data.sessionsAwaitingResult
         ? ` ${awaitingResultLine(quote.data)}`
         : ""}
@@ -281,6 +281,7 @@ export function OrgActorDetail({
         ...shownQuoteBody(
           quote && {
             estimatedRefundPaise: quote.estimatedRefundPaise,
+            paidByMember: quote.paidByMember,
             memberRefundPaise: quote.memberRefundPaise,
             memberCancelledPaise: quote.memberCancelledPaise,
             creditRestoresInFull: quote.creditRestoresInFull,

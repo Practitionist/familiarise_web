@@ -19,7 +19,10 @@ const money = vi.hoisted(() => ({
   plans: new Map<string, unknown>(),
   drive: vi.fn(async (..._args: unknown[]) => ({ refundsIssued: 1 })),
 }));
-vi.mock("../../lib/payments/operations/event-refunds", () => ({
+vi.mock("../../lib/payments/operations/event-refunds", async (original) => ({
+  ...(await original<
+    typeof import("../../lib/payments/operations/event-refunds")
+  >()),
   classSeriesLedgers: async () => new Map(),
   quoteWholeEventRefunds: async () => ({
     owedPaise: money.planned,
@@ -277,6 +280,14 @@ it("words what each seat gets by how it was paid", () => {
   const owe = { kind: "owe", marker: { amountPaise: 50_000 } } as never;
   expect(seatRefundWords(owe, "pay_card")).toMatch(/₹500\.00/);
   expect(seatRefundWords(owe, "org_wallet_1")).toMatch(/organisation/);
+  const byMember = (refundPaise: number, cancelledPaise: number) =>
+    ({ ...(owe as object), member: { refundPaise, cancelledPaise } }) as never;
+  expect(seatRefundWords(byMember(32_981, 0), "org_invoice_1")).toMatch(
+    /₹329\.81 refund has started/,
+  );
+  expect(seatRefundWords(byMember(0, 32_981), "org_invoice_1")).toMatch(
+    /no longer need to pay/,
+  );
   expect(seatRefundWords({ kind: "parked" }, "pay_card")).toMatch(/Our team/);
   expect(seatRefundWords({ kind: "settled" }, "pay_card")).toBe("");
 });

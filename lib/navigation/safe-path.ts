@@ -24,6 +24,8 @@ function resolveSafePath(raw: string): string | null {
   try {
     const parsed = new URL(raw, SENTINEL_ORIGIN);
     if (parsed.origin !== SENTINEL_ORIGIN) return null;
+    // Resolving dot segments can leave a path that itself reads as another host.
+    if (parsed.pathname.startsWith("//")) return null;
     return `${parsed.pathname}${parsed.search}${parsed.hash}`;
   } catch {
     return null;
