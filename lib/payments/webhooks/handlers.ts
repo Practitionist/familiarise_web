@@ -3037,7 +3037,44 @@ async function releaseFailedPaymentHold(
     ? null
     : await stageNoticesForAppointmentHolds(tx, appointment.id);
   await cleanupFailedPaymentAppointment(tx, appointment.id);
+  await endUnpaidMentorship(tx, appointment.id);
   return { seatOpened, holds };
+}
+
+/**
+ * A plan holds no time for the cleanup above to free, so it ends here with its only payment: left open it
+ * would stop the buyer buying or renewing it, and read as paid if that money still arrived and was refunded.
+ */
+async function endUnpaidMentorship(tx: Tx, appointmentId: string) {
+  const plan = await tx.mentorship.findFirst({
+    where: {
+      status: AppointmentStatus.PENDING,
+      appointment: {
+        id: appointmentId,
+        payments: {
+          none: {
+            paymentStatus: {
+              in: [PaymentStatus.SUCCEEDED, PaymentStatus.PENDING],
+            },
+          },
+        },
+      },
+    },
+    select: { id: true },
+  });
+  if (!plan) return;
+  await transitionMentorshipRequest(tx, {
+    where: {
+      id: plan.id,
+      appointment: {
+        payments: { none: { paymentStatus: PaymentStatus.SUCCEEDED } },
+      },
+    },
+    to: AppointmentStatus.EXPIRED,
+    fromIn: [AppointmentStatus.PENDING],
+    reason: "payment failed",
+    appointmentId,
+  });
 }
 
 export async function cleanupFailedPaymentAppointment(

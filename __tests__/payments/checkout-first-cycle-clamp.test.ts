@@ -28,6 +28,7 @@ vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 // The room check reads published hours; the whole cadence fits by default.
 const mockStart = vi.hoisted(() => ({
   movedToMs: null as number | null,
+  noFreeTime: null,
   room: { fits: 8, needed: 8, weeks: 4 },
 }));
 vi.mock("../../lib/booking/plan-start", () => ({
@@ -336,7 +337,6 @@ describe("a plan whose sessions don't all have an open time", () => {
   it.each([
     ["exactly the accepted count", 6, 2],
     ["fewer than the accepted count", 7, 2],
-    ["none of the sessions fitting", 0, 8],
   ])("sells with %s, and keeps what was accepted", async (_what, fits, n) => {
     const tx = makeTx();
     await buy(tx, fits, n);
@@ -368,7 +368,7 @@ describe("a plan whose sessions don't all have an open time", () => {
   });
 
   it("a tick never buys past a held plan or the expert's client limit", async () => {
-    await expect(buy(makeTx([heldRow(4)]), 0, 8)).rejects.toMatchObject({
+    await expect(buy(makeTx([heldRow(4)]), 1, 8)).rejects.toMatchObject({
       code: "MENTORSHIP_ALREADY_ACTIVE",
     });
     const full = makeTx();
@@ -381,7 +381,7 @@ describe("a plan whose sessions don't all have an open time", () => {
       async (args: { distinct?: unknown }) =>
         args.distinct ? [{ requestedById: "someone-else" }] : [],
     );
-    await expect(buy(full, 0, 8)).rejects.toMatchObject({
+    await expect(buy(full, 1, 8)).rejects.toMatchObject({
       code: "PLAN_CLIENTS_FULL",
     });
   });

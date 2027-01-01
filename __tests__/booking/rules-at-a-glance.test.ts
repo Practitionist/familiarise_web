@@ -27,6 +27,7 @@ import { BACKUP_INTEREST_CAP } from "@/lib/booking/interest/backup-interest-list
 import {
   leadMsFor,
   MAX_BOOKING_HORIZON_DAYS,
+  PLAN_START_HORIZON_DAYS,
   RESCHEDULE_MIN_LEAD_HOURS,
   UNPAID_APPROVAL_LEAD_TIME_MS,
 } from "@/lib/booking/lead-time";
@@ -55,7 +56,6 @@ import {
 import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
 import { WEEK_NUDGE_DAYS } from "@/lib/booking/week-nudge";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
-import { PLAN_START_HORIZON_DAYS } from "@/lib/payments/checkout/renewal";
 import {
   APPROVAL_PAYMENT_EXPIRATION_HOURS,
   APPROVAL_PAYMENT_REMINDER_MS,

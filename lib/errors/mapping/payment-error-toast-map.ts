@@ -204,6 +204,10 @@ const ERROR_TOAST_MAP: Record<ErrorType, ToastMessage> = {
     title: "Your plan starts later",
     description: null,
   },
+  [ErrorTypes.EXPERT_NO_FREE_TIME]: {
+    title: "This expert has no free time",
+    description: null,
+  },
   [ErrorTypes.PLAN_CLIENTS_FULL]: {
     title: "This expert is fully booked",
     description: PLAN_CLIENTS_FULL_MESSAGE,

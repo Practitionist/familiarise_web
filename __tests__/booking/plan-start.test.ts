@@ -60,7 +60,7 @@ async function judge(
     appointmentOccurrence: { findMany: async () => [] },
     mentorship: { findMany: async () => over.held ?? [] },
   } as unknown as Tx;
-  const { movedToMs, room } = await judgePlanStart(
+  const { movedToMs, noFreeTime, room } = await judgePlanStart(
     db,
     {
       expertProfileId: "cp-1",
@@ -73,6 +73,7 @@ async function judge(
   );
   return {
     day: movedToMs === null ? null : days.indexOf(movedToMs) + 1,
+    noFreeTime,
     fits: room.fits,
     needed: room.needed,
     reads: reads.hours,
@@ -83,6 +84,7 @@ describe("a first week with no free time", () => {
   it("starts the plan on 8 January when the expert is full until then, and counts from that day", async () => {
     expect(await judge(range(8, 60))).toEqual({
       day: 8,
+      noFreeTime: null,
       fits: 20,
       needed: 20,
       reads: 2,
@@ -104,6 +106,7 @@ describe("a first week with no free time", () => {
     // 1 April is the 91st day, still a start a buyer may pick; the week after it is not.
     expect(await judge(range(92, 98), { plan })).toMatchObject({
       day: null,
+      noFreeTime: "AT_ALL",
       fits: 0,
     });
   });
@@ -134,17 +137,25 @@ describe("a first week with no free time", () => {
     expect(await judge([10, ...range(15, 60)])).toMatchObject({ day: 8 });
   });
 
-  it("says none fits when no start in reach has time, though a later week of the plan does", async () => {
+  it("finds no start when the only time is before the one picked, or past the 90 days", async () => {
+    const day90 = { startMs: january(90) };
     // Started on day 90, the next week with time is past the 90 days: nothing could be placed in 48 hours.
-    expect(await judge(range(97, 120), { startMs: january(90) })).toMatchObject(
-      { day: null, fits: 0, needed: 20 },
-    );
+    expect(await judge(range(97, 120), day90)).toMatchObject({
+      day: null,
+      noFreeTime: "AT_ALL",
+    });
+    expect(await judge(range(2, 20), day90)).toMatchObject({
+      day: null,
+      noFreeTime: "FROM_START",
+    });
+    expect(await judge([])).toMatchObject({ noFreeTime: "AT_ALL", fits: 0 });
   });
 });
 
 it("a partly free first week keeps the start, and every later week counts, since it opens by date", async () => {
   expect(await judge([3, 5, ...range(15, 28)])).toEqual({
     day: null,
+    noFreeTime: null,
     fits: 12,
     needed: 20,
     reads: 1,

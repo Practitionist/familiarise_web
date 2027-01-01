@@ -81,6 +81,18 @@ it("warns the learner before checkout how many sessions have no time, and lets t
   expect(onBook).toHaveBeenCalledTimes(1);
 });
 
+it("does not go on to checkout when the expert has no free time at all, and says why", () => {
+  const noFreeTime =
+    "This expert has no free time in the next 90 days. You can buy this plan once they open more hours.";
+  room.value = { fits: 0, needed: 6, weeks: 2, noFreeTime };
+  const onBook = openReview();
+  expect(screen.getByRole("status").textContent).toBe(noFreeTime);
+  const go = screen.getByRole("button", { name: "Continue to Checkout" });
+  expect(go).toBeDisabled();
+  fireEvent.click(go);
+  expect(onBook).not.toHaveBeenCalled();
+});
+
 it("starts the plan in the expert's first free week by itself, and says so", () => {
   // Kolkata's 18 January starts at 18:30 UTC.
   room.value = {

@@ -142,7 +142,7 @@
 - Step 1: warnings "No availability is published, so no session can be placed." and "Sessions that never get a time are refunded to the client when the plan ends." Grid cells closed.
 - Step 2: 400 `SLOT_SHORTAGE` with `placeableSessions: 0`; no partial dialog (nothing fits).
 - Step 3: B3 sees the plan as active, with weeks 1–2 delivered or upcoming. Record whether anything tells B3 that the expert has no hours, that unheld sessions are refunded at plan end, or that cancelling now refunds the never-scheduled sessions at 100%.
-- Step 4: "None of your N sessions in the first 4 weeks can get a time right now. …" with a box to tick, and 409 `ROOM_UNCONFIRMED` without the tick. The start stays, because no week in the next 90 days has room. The tick lets B1 pay, so don't.
+- Step 4: "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." Pay is off, and `POST /api/checkout` → 409 `EXPERT_NO_FREE_TIME`, tick or no tick.
 
 **Probe further:**
 

@@ -50,6 +50,7 @@ type ReuseWhere = {
 vi.mock("../../lib/booking/plan-start", () => ({
   judgePlanStart: async () => ({
     movedToMs: null,
+    noFreeTime: null,
     room: { fits: 12, needed: 12, weeks: 4 },
   }),
 }));

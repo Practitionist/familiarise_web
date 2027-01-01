@@ -1,6 +1,7 @@
 // Which prior mentorship a renewal may anchor to, and when a plan starts.
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
+import { PLAN_START_HORIZON_DAYS } from "@/lib/booking/lead-time";
 import {
   firstCycleWindow,
   mentorshipPlanEnd,
@@ -11,8 +12,6 @@ import type { Tx } from "@/lib/prisma";
 import { AppointmentStatus, type Prisma } from "@prisma/client";
 
 const DAY_MS = 86_400_000;
-/** How far ahead a buyer may start a plan. */
-export const PLAN_START_HORIZON_DAYS = 90;
 
 const PLAN_END_SELECT = {
   planEndsAt: true,

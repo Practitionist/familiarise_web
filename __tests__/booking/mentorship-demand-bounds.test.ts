@@ -386,16 +386,19 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     });
   });
 
-  it("only a full expert or a plan already held turns the pay button off", () => {
+  it("only a full expert, one with no free time or a plan already held turns the pay button off", () => {
     const read = {
-      fits: 0,
+      fits: 1,
       needed: 12,
       weeks: 4,
       fullyBooked: false,
       zone: "Asia/Kolkata",
     };
-    // No open hour at all still sells: the buyer accepts it at the tick.
+    // Too few open hours still sell: the buyer accepts it at the tick.
     expect(mentorshipCheckoutBlocked(read)).toBe(false);
+    const none = { ...read, fits: 0, noFreeTime: "No free time." };
+    expect(mentorshipCheckoutBlocked(none)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(none)).toBe("No free time");
     expect(mentorshipCheckoutBlocked(null)).toBe(false);
     const full = { ...read, fullyBooked: true };
     expect(mentorshipCheckoutBlocked(full)).toBe(true);

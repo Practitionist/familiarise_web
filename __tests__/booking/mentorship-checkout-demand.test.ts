@@ -86,7 +86,13 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED", "PLAN_START_MOVED"])(
+const REFUSALS = [
+  "PLAN_CLIENTS_FULL",
+  "ROOM_UNCONFIRMED",
+  "PLAN_START_MOVED",
+  "EXPERT_NO_FREE_TIME",
+];
+it.each(REFUSALS)(
   "a %s refusal reaches the buyer before any gateway order",
   async (code) => {
     demandRoom.mockRejectedValueOnce(refusal(code));
@@ -96,7 +102,7 @@ it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED", "PLAN_START_MOVED"])(
   },
 );
 
-it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED", "PLAN_START_MOVED"])(
+it.each(REFUSALS)(
   "the commit still answers %s when the room went after the pre-check, and tombstones the order",
   async (code) => {
     demandRoom

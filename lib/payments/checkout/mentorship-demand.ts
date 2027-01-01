@@ -7,12 +7,14 @@ import type { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import {
+  noFreeTimeNotice,
   planRoomWarning,
   planStartNotice,
   unplacedSessions,
   type PlanRoom,
 } from "@/schemas/plan-feasibility";
 import {
+  BookingRuleError,
   PlanStartMovedError,
   RoomUnconfirmedError,
 } from "@/lib/booking/booking-rule-error";
@@ -27,7 +29,6 @@ import { LIVE_MENTORSHIP_STATUSES } from "@/lib/booking/transitions";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { judgePlanStart } from "@/lib/booking/plan-start";
 import { assertPlanClientRoom } from "@/lib/booking/plan-demand";
-import { buildDeadHoldFilter } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   resolvePlanStart,
   resolvePriorMentorshipForRenewal,
@@ -189,8 +190,6 @@ export async function assertPlanNotHeldWithSessionsLeft(
     await readLivePlansOf(db, {
       mentorshipPlanId: plan.id,
       requestedById: learnerProfileId,
-      // A plan whose only payment failed or lapsed holds nobody, though its row ends later.
-      NOT: { appointment: buildDeadHoldFilter(new Date()) },
       id: {
         notIn: [
           ...replacedMentorshipIds,
@@ -253,8 +252,8 @@ export async function assertMentorshipDemandRoom(
 
 /**
  * Refuses a start whose first week has no free time (409 `PLAN_START_MOVED`,
- * with the start the plan gets). Too few open hours after that never refuse a
- * sale: they ask the buyer to accept how many of the first weeks' sessions have
+ * with the start the plan gets; 409 `EXPERT_NO_FREE_TIME` when no start in reach
+ * has any). Too few open hours after that never refuse a sale: they ask the buyer to accept how many of the first weeks' sessions have
  * no time (409 `ROOM_UNCONFIRMED`), and one more than they accepted asks again.
  */
 async function assertPlanStartAndRoom(
@@ -263,16 +262,28 @@ async function assertPlanStartAndRoom(
 ): Promise<PlanRoom> {
   const { plan, priorMentorship, replacedMentorshipIds, terms } = purchase;
   const zone = purchase.schedulingTimezone;
-  const { movedToMs, room } = await judgePlanStart(db, {
+  const startMs = purchase.startDate.getTime();
+  const { movedToMs, noFreeTime, room } = await judgePlanStart(db, {
     expertProfileId: plan.expertProfileId,
     zone,
     plan,
-    startMs: purchase.startDate.getTime(),
+    startMs,
     excludeMentorshipIds: [
       ...replacedMentorshipIds,
       ...(priorMentorship ? [priorMentorship.id] : []),
     ],
   });
+  if (noFreeTime) {
+    const notice = noFreeTimeNotice(noFreeTime, {
+      startMs,
+      zone,
+      isRenewal: priorMentorship !== null,
+    });
+    throw new BookingRuleError(
+      "EXPERT_NO_FREE_TIME",
+      `${notice} You have not been charged.`,
+    );
+  }
   if (movedToMs !== null) {
     const nextStartsAt = new Date(movedToMs).toISOString();
     throw new PlanStartMovedError(

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { PLAN_START_HORIZON_DAYS } from "@/lib/booking/lead-time";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 /** The sessions a plan's first weeks owe the buyer, and how many of them have open time. */
@@ -18,6 +19,8 @@ export const planFeasibilitySchema = planRoomSchema.extend({
   nextStartsAt: z.string().datetime().nullish(),
   /** The expert's plan-client limit turns this buyer away; never the limit itself. */
   fullyBooked: z.boolean(),
+  /** Why the plan is not sold now: no start in reach has free time. Null when one has. */
+  noFreeTime: z.string().nullish(),
   /** The refusal a buyer who already has this plan with sessions left gets at checkout; null when they may buy it. */
   alreadyHeld: z.string().nullish(),
   /** The expert's scheduling zone, which the server cuts the first cycle in. */
@@ -46,6 +49,25 @@ export function planStartNotice(nextStartsAt: string, zone: string): string {
   return `Your plan starts on ${formatInViewerZone(nextStartsAt, zone, "d MMMM")}. Your expert is full before that.`;
 }
 
+/** No start in reach has free time: on none from today (`AT_ALL`), or on none from the start asked for (`FROM_START`). */
+export type NoFreeTime = "AT_ALL" | "FROM_START";
+
+/** What a buyer reads when a plan is not sold because its expert has no free time; the pages and the refusal share it. */
+export function noFreeTimeNotice(
+  reach: NoFreeTime,
+  sale: { startMs: number; zone: string; isRenewal: boolean },
+): string {
+  if (reach === "AT_ALL") {
+    return `This expert has no free time in the next ${PLAN_START_HORIZON_DAYS} days. You can buy this plan once they open more hours.`;
+  }
+  const day = formatInViewerZone(new Date(sale.startMs), sale.zone, "d MMMM");
+  return `This expert has no free time for a plan that starts on ${day} or later. ${
+    sale.isRenewal
+      ? "You can renew once they open more hours."
+      : "Pick an earlier start date."
+  }`;
+}
+
 /** The sessions of the counted weeks that have no open time. */
 export function unplacedSessions(room: PlanRoom): number {
   return Math.max(0, room.needed - room.fits);
@@ -53,15 +75,12 @@ export function unplacedSessions(room: PlanRoom): number {
 
 function fitSentence({ fits, needed, weeks }: PlanRoom): string {
   const span = weeks === 1 ? "week" : `${weeks} weeks`;
-  if (needed === 1) {
-    return `Your session in the first ${span} can't get a time right now.`;
-  }
-  const count = fits === 0 ? "None" : `Only ${fits}`;
-  return `${count} of your ${needed} sessions in the first ${span} can get a time right now.`;
+  return `Only ${fits} of your ${needed} sessions in the first ${span} can get a time right now.`;
 }
 
 /**
  * What a buyer reads when some sessions have no open time; null when all fit.
+ * At least one always fits: a plan with none is not sold.
  * The review step, checkout and the server's refusal share it.
  */
 export function planRoomWarning(
@@ -85,8 +104,7 @@ export function planRoomWarning(
   }
   if (plan.buyerPays) {
     const { totalSessions } = plan;
-    if (totalSessions === 1) sentences.push("You pay for it today.");
-    else if (totalSessions === room.needed) {
+    if (totalSessions === room.needed) {
       sentences.push(`You pay for all ${totalSessions} today.`);
     } else {
       sentences.push(
@@ -95,29 +113,32 @@ export function planRoomWarning(
     }
     sentences.push(
       "If no session gets a time within 48 hours, you get a full refund.",
+      "If some do, the rest is refunded when the plan ends.",
     );
-    if (totalSessions > 1) {
-      sentences.push("If some do, the rest is refunded when the plan ends.");
-    }
   }
   return sentences.join(" ");
 }
 
 /**
  * Checkout's pay button is off when the server's read turns this viewer away:
- * the expert is fully booked, or they already have the plan.
+ * the expert is fully booked or has no free time, or they already have the plan.
  */
 export function mentorshipCheckoutBlocked(
   feasibility: PlanFeasibility | null,
 ): boolean {
-  return feasibility?.fullyBooked === true || !!feasibility?.alreadyHeld;
+  return (
+    feasibility?.fullyBooked === true ||
+    !!feasibility?.alreadyHeld ||
+    !!feasibility?.noFreeTime
+  );
 }
 
 /** The disabled pay button's label, naming which of the blocks applies. */
 export function mentorshipCheckoutBlockedLabel(
   feasibility: PlanFeasibility | null,
 ): string {
-  return feasibility?.fullyBooked === true
-    ? "Fully booked"
-    : "You already have this plan";
+  if (feasibility?.fullyBooked) return "Fully booked";
+  return feasibility?.alreadyHeld
+    ? "You already have this plan"
+    : "No free time";
 }

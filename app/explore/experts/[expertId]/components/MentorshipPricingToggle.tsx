@@ -161,7 +161,7 @@ function MentorshipReviewStep({
   firstCycle: { start: Date; end: Date } | null;
   timezone: string;
   invalidMessage?: string;
-  /** What the expert's open hours can hold, when that is not the whole plan. */
+  /** Why the plan is not sold now, or what the expert's open hours can hold, when that is not the whole plan. */
   room: string | null;
   /** Says the start the plan gets instead, when the week picked has no free time. */
   laterStart: string | null;
@@ -376,8 +376,9 @@ export default function MentorshipPricingToggle({
       planZone,
     );
   }, [pickedStart, nextStart, selectedOption, planZone]);
+  const noFreeTime = feasibility?.noFreeTime ?? null;
   const roomWarning =
-    feasibility && selectedOption
+    feasibility && selectedOption && !noFreeTime
       ? planRoomWarning(feasibility, {
           totalSessions: selectedOption.totalSessions ?? feasibility.needed,
           sessionMinutes: Math.round(
@@ -719,11 +720,13 @@ export default function MentorshipPricingToggle({
               firstCycle={firstCycle}
               timezone={planZone}
               invalidMessage={validation.message}
-              room={roomWarning}
+              room={noFreeTime ?? roomWarning}
               laterStart={
                 nextStart ? planStartNotice(nextStart, planZone) : null
               }
-              checkoutDisabled={!validation.valid || buyBlocked}
+              checkoutDisabled={
+                !validation.valid || buyBlocked || noFreeTime !== null
+              }
               onBack={() => setStep("start")}
               onCheckout={handleContinueToCheckout}
             />

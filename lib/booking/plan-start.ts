@@ -15,11 +15,10 @@ import {
   purchaseTermsOf,
   type PurchasePlanShape,
 } from "@/lib/booking/entitlement";
-import { leadMsFor } from "@/lib/booking/lead-time";
+import { leadMsFor, PLAN_START_HORIZON_DAYS } from "@/lib/booking/lead-time";
 import { readHeldPlans, unplacedPlanSessions } from "@/lib/booking/plan-demand";
-import { PLAN_START_HORIZON_DAYS } from "@/lib/payments/checkout/renewal";
 import type { Tx } from "@/lib/prisma";
-import type { PlanRoom } from "@/schemas/plan-feasibility";
+import type { NoFreeTime, PlanRoom } from "@/schemas/plan-feasibility";
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
 const DAY_MS = 86_400_000;
@@ -38,6 +37,8 @@ export interface PlanSale {
 export interface PlanStart {
   /** The start the plan gets instead, when the week asked for has no free time; null when it keeps its own. */
   movedToMs: number | null;
+  /** Set when no start in reach has free time, so the plan is not sold: on none at all, or only from the one asked for. */
+  noFreeTime: NoFreeTime | null;
   /** The sessions of the first weeks that can really get a time, from the start the plan gets. */
   room: PlanRoom;
 }
@@ -52,10 +53,10 @@ export async function judgePlanStart(
   const planWeeks = purchaseFeasibilityWeeks(plan);
   const earliestMs = now.getTime() + leadMsFor("allocate", { settled: true });
 
-  /** Reads the hours of every start up to `lastStartMs` once, and answers each from them. */
-  const readStarts = async (lastStartMs: number) => {
+  /** Reads the hours of every start in the range once, and answers each from them. */
+  const readStarts = async (firstStartMs: number, lastStartMs: number) => {
     const range = {
-      fromMs: sale.startMs - DAY_MS,
+      fromMs: firstStartMs - DAY_MS,
       toMs: lastStartMs + (planWeeks * 7 + 1) * DAY_MS,
     };
     const spans = await readFeasibilitySpans(db, expertProfileId, range, now);
@@ -88,27 +89,40 @@ export async function judgePlanStart(
     };
   };
 
-  const asked = (await readStarts(sale.startMs))(sale.startMs, planWeeks);
+  const assessAsked = await readStarts(sale.startMs, sale.startMs);
+  const asked = assessAsked(sale.startMs, planWeeks);
   const room = planRoom(asked, plan.sessionsPerWeek);
-  if (asked.weeks[0].placeable > 0) return { movedToMs: null, room };
-
-  const latestMs = now.getTime() + PLAN_START_HORIZON_DAYS * DAY_MS;
-  const weeksAhead = Math.ceil((latestMs - sale.startMs) / (7 * DAY_MS));
-  if (weeksAhead > 0) {
-    const assess = await readStarts(latestMs);
-    const laterStarts = zoneDayBoundaries(
-      sale.startMs,
-      zone,
-      weeksAhead * 7,
-    ).filter((at, day) => day > 0 && day % 7 === 0 && at <= latestMs);
-    const movedToMs = laterStarts.find(
-      (at) => assess(at, 1).weeks[0].placeable > 0,
-    );
-    if (movedToMs !== undefined) {
-      const report = assess(movedToMs, planWeeks);
-      return { movedToMs, room: planRoom(report, plan.sessionsPerWeek) };
-    }
+  if (asked.weeks[0].placeable > 0) {
+    return { movedToMs: null, noFreeTime: null, room };
   }
-  // Nothing can be placed before the 48-hour refund, whatever the later weeks hold.
-  return { movedToMs: null, room: { ...room, fits: 0 } };
+
+  const nowMs = now.getTime();
+  const latestMs = nowMs + PLAN_START_HORIZON_DAYS * DAY_MS;
+  const assess = await readStarts(Math.min(nowMs, sale.startMs), latestMs);
+  const hasTime = (at: number) => assess(at, 1).weeks[0].placeable > 0;
+  /** The plan weeks a plan may start on, from `fromMs`'s own. */
+  const startsFrom = (fromMs: number) =>
+    zoneDayBoundaries(
+      fromMs,
+      zone,
+      Math.max(0, Math.ceil((latestMs - fromMs) / (7 * DAY_MS))) * 7,
+    ).filter((at, day) => day % 7 === 0 && at <= latestMs);
+
+  const movedToMs = startsFrom(sale.startMs)
+    .filter((at) => at > sale.startMs)
+    .find(hasTime);
+  if (movedToMs !== undefined) {
+    const report = assess(movedToMs, planWeeks);
+    return {
+      movedToMs,
+      noFreeTime: null,
+      room: planRoom(report, plan.sessionsPerWeek),
+    };
+  }
+  // Nothing could be placed before the 48-hour refund, whatever the later weeks hold.
+  return {
+    movedToMs: null,
+    noFreeTime: startsFrom(nowMs).some(hasTime) ? "FROM_START" : "AT_ALL",
+    room: { ...room, fits: 0 },
+  };
 }

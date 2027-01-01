@@ -15,6 +15,7 @@ import {
   resolvePlanStart,
   resolvePriorPlanEnd,
 } from "@/lib/payments/checkout/renewal";
+import { noFreeTimeNotice } from "@/schemas/plan-feasibility";
 import { ownPlansAtCheckout } from "@/lib/payments/checkout/mentorship-demand";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
@@ -73,7 +74,9 @@ async function renewalStartFor(
  * sessions, never the viewer's own hold or purchase of this plan: how many of
  * those weeks' sessions fit, which checkout asks them to accept when not all do
  * (409 `ROOM_UNCONFIRMED`), the start the plan gets when the first week asked for
- * has no free time (409 `PLAN_START_MOVED`; the counts are then from it), and whether it will refuse because they already have
+ * has no free time (409 `PLAN_START_MOVED`; the counts are then from it), the
+ * sentence that refuses the sale when no start in reach has any (409
+ * `EXPERT_NO_FREE_TIME`), and whether it will refuse because they already have
  * the plan (409 `MENTORSHIP_ALREADY_ACTIVE`). Counts only, never times or other
  * buyers' bookings. With `renewsMentorshipId` it also returns the renewal's own
  * start; a mentorship the viewer cannot renew answers exactly like no renewal.
@@ -149,13 +152,14 @@ export async function GET(
       ? Date.parse(renewalStartsAt)
       : requestedStartMs;
     const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
-    const { movedToMs, room } = await judgePlanStart(
+    const startMs = Math.max(startsAtMs, now);
+    const { movedToMs, noFreeTime, room } = await judgePlanStart(
       prisma,
       {
         expertProfileId: plan.expertProfileId,
         zone,
         plan,
-        startMs: Math.max(startsAtMs, now),
+        startMs,
         // The checkout gate's count, so the notice and the refusal agree.
         excludeMentorshipIds: own.mentorshipIds,
       },
@@ -166,6 +170,15 @@ export async function GET(
         ...room,
         nextStartsAt:
           movedToMs === null ? null : new Date(movedToMs).toISOString(),
+        // The checkout's own EXPERT_NO_FREE_TIME sentence; a renewal checkout refuses anyway has no weeks to judge.
+        noFreeTime:
+          noFreeTime && (renewalStartsAt || !query.data.renewsMentorshipId)
+            ? noFreeTimeNotice(noFreeTime, {
+                startMs,
+                zone,
+                isRenewal: renewalStartsAt !== null,
+              })
+            : null,
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,

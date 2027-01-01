@@ -85,9 +85,22 @@ it("names no item while the plan loads, then the loaded plan's id", async () => 
   );
 });
 
-it("a buyer who holds the plan reads that, not that the expert has no free time", async () => {
-  const alreadyHeld =
-    "You already have this plan with 4 sessions left to schedule.";
+it.each([
+  [
+    "holds the plan reads that, not that the expert has no free time",
+    {
+      alreadyHeld:
+        "You already have this plan with 4 sessions left to schedule.",
+      noFreeTime: "This expert has no free time in the next 90 days.",
+    },
+    "You already have this plan",
+  ],
+  [
+    "finds no free time at all reads that",
+    { noFreeTime: "This expert has no free time in the next 90 days." },
+    "No free time",
+  ],
+])("a buyer who %s, and can't pay", async (_who, answer, label) => {
   global.fetch = vi.fn(
     async (url: RequestInfo | URL) =>
       ({
@@ -100,7 +113,7 @@ it("a buyer who holds the plan reads that, not that the expert has no free time"
                 needed: 4,
                 weeks: 4,
                 fullyBooked: false,
-                alreadyHeld,
+                ...answer,
                 zone: "Asia/Kolkata",
                 renewalStartsAt: null,
               }
@@ -112,9 +125,9 @@ it("a buyer who holds the plan reads that, not that the expert has no free time"
     { wrapper: Wrapper },
   );
   await waitFor(() => expect(result.current.soldOut).toBe(true));
-  expect(result.current.soldOutLabel).toBe("You already have this plan");
+  expect(result.current.soldOutLabel).toBe(label);
   render(<>{result.current.detailsBanner}</>);
-  expect(screen.getByRole("alert").textContent).toBe(alreadyHeld);
+  expect(screen.getByRole("alert").textContent).toBe(Object.values(answer)[0]);
   // No tick is offered for a plan they cannot buy.
   expect(result.current.renderAbovePay?.(paidBy("gateway"))).toBeNull();
 });
@@ -326,7 +339,7 @@ describe("a plan whose sessions don't all have an open time", () => {
 
   it.each<[string, string | undefined, typeof reads]>([
     ["the page's own read failed", undefined, () => undefined],
-    ["a renewal the read could not judge", "sub-1", () => room(0)],
+    ["a renewal the read could not judge", "sub-1", () => room(1)],
   ])(
     "checkout's answer still ends in a tick when %s",
     async (_what, renews, read) => {

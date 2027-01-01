@@ -75,6 +75,7 @@ const judge = judgePlanStart as Mock;
 /** Of the first four weeks' 12 sessions, `fits` can get a time. */
 const roomFor = (fits: number, movedToMs: number | null = null) => ({
   movedToMs,
+  noFreeTime: null as "AT_ALL" | "FROM_START" | null,
   room: { fits, needed: 12, weeks: 4 },
 });
 
@@ -117,6 +118,7 @@ it("answers with the count and the start checkout will judge, for the start aske
     needed: 12,
     weeks: 4,
     nextStartsAt: null,
+    noFreeTime: null,
     fullyBooked: false,
     alreadyHeld: null,
     zone: "Asia/Kolkata",
@@ -144,6 +146,24 @@ it("answers with the count and the start checkout will judge, for the start aske
     fits: 12,
     nextStartsAt: new Date(later).toISOString(),
   });
+});
+
+it("tells the buyer when the plan is not sold for want of any free time, never for a renewal they cannot make", async () => {
+  const startsAt = "2027-03-01T18:30:00.000Z";
+  judge.mockResolvedValue({ ...roomFor(0), noFreeTime: "AT_ALL" });
+  expect((await (await read()).json()).noFreeTime).toBe(
+    "This expert has no free time in the next 90 days. You can buy this plan once they open more hours.",
+  );
+  db.mentorship.findUnique.mockResolvedValue(null);
+  expect(
+    (await (await read(`?renewsMentorshipId=${PLAN_ID}`)).json()).noFreeTime,
+  ).toBeNull();
+  judge.mockResolvedValue({ ...roomFor(0), noFreeTime: "FROM_START" });
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2027-01-01T00:00:00Z"));
+  expect((await (await read(`?startsAt=${startsAt}`)).json()).noFreeTime).toBe(
+    "This expert has no free time for a plan that starts on 2 March or later. Pick an earlier start date.",
+  );
+  vi.mocked(Date.now).mockRestore();
 });
 
 it("judges a start already past from now, as checkout does", async () => {

@@ -166,7 +166,7 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 - Step 2 API: GET → `fits: 1` and a `nextStartsAt` at the first instant of plan week 2. `POST /api/checkout` with today's start → 409 `PLAN_START_MOVED` with the same `nextStartsAt`, tick or no tick. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
 - Step 3: nothing is charged. The page shows the first day of plan week 3 and "This changed while you were on the page. You have not been charged."
 - Step 4: checkout succeeds, and `Mentorship.schedulingPeriodStartsAt` is the date the page showed.
-- Step 5: "None of your 4 sessions in the first 4 weeks can get a time right now. …" with the start unchanged (no week in the next 90 days has room), and the tick is still enough to pay. Don't pay.
+- Step 5: "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." The review step's Continue and checkout's Pay ("No free time") are off. `POST /api/checkout` → 409 `EXPERT_NO_FREE_TIME`, with `acceptedUnplacedSessions` too, and no rows. After step 6 the same page sells again on reload.
 
 **Probe further:**
 

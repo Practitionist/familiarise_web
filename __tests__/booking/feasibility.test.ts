@@ -329,9 +329,6 @@ describe("the warning a buyer reads before paying", () => {
     expect(planRoomWarning({ fits: 6, needed: 12, weeks: 4 }, sold)).toBe(
       "Only 6 of your 12 sessions in the first 4 weeks can get a time right now. You pay for all 12 today. If no session gets a time within 48 hours, you get a full refund. If some do, the rest is refunded when the plan ends.",
     );
-    expect(planRoomWarning({ fits: 0, needed: 12, weeks: 4 }, sold)).toMatch(
-      /^None of your 12 sessions in the first 4 weeks can get a time right now\./,
-    );
     expect(
       planRoomWarning({ fits: 12, needed: 12, weeks: 4 }, sold),
     ).toBeNull();
@@ -357,14 +354,14 @@ describe("the warning a buyer reads before paying", () => {
     );
   });
 
-  it("names the block a longer session needs, and one session as one", () => {
+  it("names the block a longer session needs", () => {
     expect(
       planRoomWarning(
-        { fits: 0, needed: 1, weeks: 1 },
-        { totalSessions: 1, sessionMinutes: 90, buyerPays: true },
+        { fits: 1, needed: 2, weeks: 1 },
+        { totalSessions: 2, sessionMinutes: 90, buyerPays: false },
       ),
     ).toBe(
-      "Your session in the first week can't get a time right now. Each session needs a free 1.5-hour block. You pay for it today. If no session gets a time within 48 hours, you get a full refund.",
+      "Only 1 of your 2 sessions in the first week can get a time right now. Each session needs a free 1.5-hour block.",
     );
   });
 });

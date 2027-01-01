@@ -523,7 +523,7 @@ describe("shared plan checkout", () => {
     ).toBe(true);
   });
 
-  it("a renewal with no open time sells once the buyer ticks, and sends the count they accepted", async () => {
+  it("a renewal with too little open time sells once the buyer ticks, and sends the count they accepted", async () => {
     const answer = global.fetch as Mock;
     const routed = answer.getMockImplementation()!;
     answer.mockImplementation(async (input: RequestInfo | URL) =>
@@ -532,7 +532,7 @@ describe("shared plan checkout", () => {
             ok: true,
             status: 200,
             json: async () => ({
-              fits: 0,
+              fits: 3,
               needed: 8,
               weeks: 4,
               fullyBooked: false,
@@ -556,7 +556,7 @@ describe("shared plan checkout", () => {
     expect(tick).not.toBeChecked();
     // The buyer pays here, so the warning says what for.
     await screen.findByText(
-      /^None of your 8 sessions in the first 4 weeks can get a time right now\. You pay for all 8 today\./,
+      /^Only 3 of your 8 sessions in the first 4 weeks can get a time right now\. You pay for all 8 today\./,
     );
     fireEvent.click(tick);
     fireEvent.click(await screen.findByRole("button", { name: PAY }));
@@ -564,7 +564,7 @@ describe("shared plan checkout", () => {
     const sent = checkoutSchema.shape.acceptedUnplacedSessions.parse(
       JSON.parse(JSON.stringify(mockPay.presses[0])).acceptedUnplacedSessions,
     );
-    expect(sent).toBe(8);
+    expect(sent).toBe(5);
   });
   it.each([
     [

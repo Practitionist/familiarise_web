@@ -243,7 +243,7 @@ export function useMentorshipCheckout(
   const startIso = laterStart ?? requestedStart;
   const blockedMessage = feasibility?.fullyBooked
     ? PLAN_CLIENTS_FULL_MESSAGE
-    : feasibility?.alreadyHeld;
+    : (feasibility?.alreadyHeld ?? feasibility?.noFreeTime);
 
   // The zone the server cuts the first cycle in: the expert's scheduling zone.
   const cycleZone = feasibility?.zone ?? moved?.zone ?? null;

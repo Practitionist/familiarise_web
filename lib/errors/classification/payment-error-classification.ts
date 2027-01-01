@@ -74,6 +74,8 @@ export const ErrorTypes = {
   ROOM_UNCONFIRMED: "ROOM_UNCONFIRMED_ERROR",
   // The plan's first week has no free time, so it starts later than the page said.
   PLAN_START_MOVED: "PLAN_START_MOVED_ERROR",
+  // No start of the plan in reach has any free time, so it is not sold.
+  EXPERT_NO_FREE_TIME: "EXPERT_NO_FREE_TIME_ERROR",
   // The expert's limit on live plan clients is reached.
   PLAN_CLIENTS_FULL: "PLAN_CLIENTS_FULL_ERROR",
   // A direct 1:1 checkout for an expert who reviews requests first.
@@ -515,6 +517,11 @@ const BUSINESS_ERROR_ENTRIES = [
   {
     code: "PLAN_START_MOVED",
     errorType: ErrorTypes.PLAN_START_MOVED,
+    httpStatus: 409,
+  },
+  {
+    code: "EXPERT_NO_FREE_TIME",
+    errorType: ErrorTypes.EXPERT_NO_FREE_TIME,
     httpStatus: 409,
   },
   {
