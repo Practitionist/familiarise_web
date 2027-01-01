@@ -159,7 +159,12 @@ export async function POST(
               ? "Webinar"
               : "Consultation",
       });
-      const answer = await settleWithAllocator(picked, perTime, deadline);
+      const answer = await settleWithAllocator(
+        picked,
+        perTime,
+        deadline,
+        authResult.session.user,
+      );
       return "response" in answer ? answer.response : NextResponse.json(answer);
     } catch (validationError) {
       // Zod validation errors - return 400 Bad Request

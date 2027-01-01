@@ -46,6 +46,11 @@ export const planStartMovedSchema = z.object({
   afterRenewedPlan: z.boolean().default(false),
 });
 
+/** The 409 checkout answers when the plan is not what the page showed. */
+export const planTermsChangedSchema = z.object({
+  code: z.literal("PLAN_TERMS_CHANGED"),
+});
+
 /** What a buyer reads when the plan starts later than they asked; the pages and the server's refusal share it. */
 export function planStartNotice(
   nextStartsAt: string,
