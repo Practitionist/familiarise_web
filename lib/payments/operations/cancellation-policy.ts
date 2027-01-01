@@ -55,9 +55,37 @@ export const PLATFORM_DEFAULT_TIERS: RefundTier[] = [
   { hoursBefore: 0, refundPct: 0 },
 ];
 
-/** A class leave on the platform ladder in one sentence, printed by every class surface. */
-export const CLASS_LEAVE_RULE =
-  "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.";
+const hoursText = (h: number) => `${h} hour${h === 1 ? "" : "s"}`;
+const leaveShare = (pct: number) =>
+  pct >= 100 ? "in full" : pct === 50 ? "half" : pct <= 0 ? "not" : `${pct}%`;
+
+/** A class leave on a ladder in one sentence, highest notice first. */
+export function classLeaveRule(tiers: readonly RefundTier[]): string {
+  const sorted = [...tiers].sort((a, b) => b.hoursBefore - a.hoursBefore);
+  const parts = sorted.map((tier, i) => {
+    const above = sorted[i - 1];
+    const share = leaveShare(tier.refundPct);
+    if (!above) {
+      if (tier.hoursBefore === 0) return share;
+      const notice =
+        tier.hoursBefore === 1 ? "1 hour's" : `${tier.hoursBefore} hours'`;
+      return `${share} with ${notice} notice`;
+    }
+    return tier.hoursBefore === 0
+      ? `${share} within ${hoursText(above.hoursBefore)}`
+      : `${share} from ${tier.hoursBefore} to ${hoursText(above.hoursBefore)}`;
+  });
+  const joined =
+    parts.length <= 2
+      ? parts.join(" and ")
+      : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  if (joined === "not")
+    return "Leave any time: remaining sessions are not refunded.";
+  return `Leave any time: each remaining session is refunded ${joined}.`;
+}
+
+/** A class leave on the platform ladder in one sentence, printed by every class surface before a seat is bought. */
+export const CLASS_LEAVE_RULE = classLeaveRule(PLATFORM_DEFAULT_TIERS);
 
 /**
  * The ladder every booking falls back to: a booking with no policy row, a booking
