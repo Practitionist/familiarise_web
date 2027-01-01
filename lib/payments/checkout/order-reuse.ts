@@ -146,7 +146,13 @@ type OpenOrderVerdict = (
       verdict: "replaced";
       reason: ReplacedReason;
     }
-  | { order: { id: string }; verdict: "superseded"; reason: string }
+  | {
+      order: { id: string; discountCodeId: string | null };
+      verdict: "superseded";
+      reason: string;
+      /** Its hold is live, so what it holds still prices this sale. */
+      releases?: true;
+    }
 ) & {
   /** The mentorship a plan order's hold is on. */
   mentorshipId: string | null;
@@ -314,13 +320,14 @@ export async function ownOpenOrderHolds(
   creditsPaise: number;
   discountCodeIds: string[];
 }> {
-  const live = (await classifyOpenOrders(db, target)).filter(
-    (entry) => entry.verdict !== "superseded",
-  );
-  const open = live.map((entry) => entry.order);
+  const entries = await classifyOpenOrders(db, target);
+  // An order whose capture was parked is replaced too, and its release returns what it holds.
+  const open = entries
+    .filter((entry) => entry.verdict !== "superseded" || entry.releases)
+    .map((entry) => entry.order);
   return {
     paymentId:
-      live.find((entry) => entry.verdict === "same-item")?.order.id ?? null,
+      entries.find((entry) => entry.verdict === "same-item")?.order.id ?? null,
     creditsPaise: await releasableHeldCreditsPaise(
       db,
       target.userId,
@@ -471,6 +478,7 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "capture-parked",
+        releases: true,
         mentorshipId,
       });
       continue;

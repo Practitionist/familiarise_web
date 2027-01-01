@@ -30,7 +30,7 @@ export async function knowsBooking(
   const tie = {
     OR: [
       { participants: { some: { userId } } },
-      { payments: { some: { userId } } },
+      { payments: { some: { OR: [{ userId }, { organization: member }] } } },
       { organization: member },
       {
         consultation: {
