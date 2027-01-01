@@ -10,6 +10,7 @@ import {
 } from "@/lib/payments/billing/paid-by-member";
 import { withParentPlan } from "@/lib/booking/extra-sessions";
 import prisma from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
 import {
   POLICY_TERMS_INCLUDE,
@@ -58,6 +59,28 @@ const RETROSPECTIVE_CATEGORIES = new Set([
   "TECHNICAL",
   "QUALITY_COMPLAINT",
 ]);
+
+/** A payment a case is sized from: captured, above ₹0 or one whose price the member paid past their organisation's limit. */
+const CASE_PAYMENT_WHERE = {
+  paymentStatus: "SUCCEEDED",
+  OR: [{ amountPaise: { gt: 0 } }, PAID_BY_MEMBER_WHERE],
+} satisfies Prisma.PaymentWhereInput;
+const CASE_PAYMENT_SELECT = {
+  id: true,
+  amountPaise: true,
+  paymentIntent: true,
+} satisfies Prisma.PaymentSelect;
+
+/** The payment that funded the caller's live seat, whoever paid it, so an organisation-funded seat is sized too. */
+async function seatFundingPayment(seats: { paymentId: string | null }[]) {
+  const ids = seats.flatMap((seat) => seat.paymentId ?? []);
+  if (ids.length === 0) return null;
+  return prisma.payment.findFirst({
+    where: { id: { in: ids }, ...CASE_PAYMENT_WHERE },
+    select: CASE_PAYMENT_SELECT,
+    orderBy: { createdAt: "desc" },
+  });
+}
 
 /**
  * Assemble the context for (appointment, user). Returns null if the appointment
@@ -110,22 +133,18 @@ export async function buildSupportContext(
           completionStatus: true,
         },
       },
-      // The caller's own capture: on a group session every attendee has one.
+      // The caller's own capture, newest first: on a group session every attendee has one, and a re-bought seat has two.
       payments: {
-        where: {
-          userId,
-          paymentStatus: "SUCCEEDED",
-          OR: [{ amountPaise: { gt: 0 } }, PAID_BY_MEMBER_WHERE],
-        },
-        select: { id: true, amountPaise: true, paymentIntent: true },
-        orderBy: { createdAt: "asc" },
+        where: { userId, ...CASE_PAYMENT_WHERE },
+        select: CASE_PAYMENT_SELECT,
+        orderBy: { createdAt: "desc" },
         take: 1,
       },
       // The caller's own live learner seat: it decides which ended sessions they may report on.
       participants: {
         where: { ...liveLearnerSeat(), userId },
         orderBy: { id: "asc" },
-        select: SEAT_HELD_SESSION_SELECT,
+        select: { ...SEAT_HELD_SESSION_SELECT, paymentId: true },
       },
       consultation: {
         select: {
@@ -331,8 +350,9 @@ export async function buildSupportContext(
   // #1852 — an attendee of a group session talks to support about THEIR
   // seat, which may be B2C or funded by another org than the host.
   const seatOrgId = await seatOrganizationId(prisma, appt, userId);
-  const paid =
-    appt.payments[0] && (await asPersonRefunds(prisma, appt.payments[0]));
+  const casePayment =
+    (await seatFundingPayment(appt.participants)) ?? appt.payments[0];
+  const paid = casePayment && (await asPersonRefunds(prisma, casePayment));
 
   return {
     threadId,

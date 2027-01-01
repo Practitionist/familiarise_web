@@ -55,10 +55,9 @@ export interface SupportContext {
   reportOccurrenceId: string | null;
   /** Policy refund % were the user to cancel now (reuse computeRefundPct). */
   refundPctIfCancelledNow: number | null;
-  /** The caller's own captured payment on this booking (null for a host or a ₹0 seat). */
+  /** The payment that funded the caller's live seat, else their newest own capture (null for a host or a ₹0 seat). */
   paymentId: string | null;
-  /** The caller's own captured payment on this booking, in paise (null for a host or a ₹0 seat);
-   *  the escalation policy sizes the refund exposure as amount × refundPct. */
+  /** That payment in paise (null for a host or a ₹0 seat); the escalation policy sizes the refund exposure as amount × refundPct. */
   paymentAmountPaise: number | null;
   hasRecording: boolean;
   /** The booking's plan title, for anything that names the appointment to a human. */
