@@ -1,6 +1,7 @@
 // Checkout's result shapes and the gateway `notes` payload shared by intent
 // creation and the capture webhook.
 
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { Prisma } from "@prisma/client";
 
@@ -11,6 +12,8 @@ import { Prisma } from "@prisma/client";
  * Expert allocates specific slots later via Requests tab
  */
 export type MentorshipCheckoutResult = {
+  /** How many of the first sessions could get a time when this commit checked. */
+  room: PlanRoom;
   // Extended-client reads return pricePaise/trialPricePaise as number;
   // GetPayload says bigint.
   plan: Omit<

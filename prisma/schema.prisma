@@ -3695,6 +3695,26 @@ model OpsActionLog {
   @@index([actorUserId, createdAt])
 }
 
+/// One row per time a member of our staff opened a customer's payment history: who, whose, when and for which case.
+/// Kept one year (DPDP Rules 2025, Rule 6). It never holds an amount, a card or a payment number. No foreign keys,
+/// so a row outlives the account and the case it names.
+model PaymentViewLog {
+  id             String   @id @default(uuid(7)) @db.Uuid
+  /// One open of a screen: a refetch by it carries the same one and writes nothing that day
+  /// (unique `payment_view_log_one_per_open_and_day`, in the migration).
+  viewId         String   @db.Uuid
+  actorUserId    String   @db.Uuid
+  customerUserId String   @db.Uuid
+  caseId         String?  @db.Uuid
+  screen         String // a PaymentViewScreen (lib/backoffice/payment-views.ts)
+  viewedAt       DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([customerUserId, viewedAt])
+  @@index([actorUserId, viewedAt])
+  // The one-year prune, and the whole list newest first.
+  @@index([viewedAt])
+}
+
 /// Deprecated: no code writes or reads it; every money door runs on one admin's call.
 /// Kept, with its one-open-row sidecar index, until the next schema reset drops it.
 model OpsActionProposal {

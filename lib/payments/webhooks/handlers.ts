@@ -180,12 +180,14 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   loadAppointmentForEmails,
   prepareBookedEmails,
+  readCaptureShortfall,
   preparePaymentFailedEmail,
   preparePaymentSuccessEmail,
   resolveAppointmentNotificationContext,
@@ -536,6 +538,7 @@ export async function handlePaymentSuccess(
 
   let preRenderedSuccessEmail: RenderedEmail | null | undefined;
   let preRenderedBookedEmails: PreparedSpecEmails | null = null;
+  let shortfall: PlanShortfall | null = null;
   // Checkout already noticed mock, free_ and org_ credits.
   const noticeCredits =
     !isMockPaymentId(paymentIntentId) &&
@@ -593,8 +596,10 @@ export async function handlePaymentSuccess(
             preApptForEmails,
             preApptType,
           );
+          // Counted here: the confirming transaction stays short, and the same count goes in the bell and the email.
+          shortfall = await readCaptureShortfall(preApptForEmails, preApptType);
           preRenderedBookedEmails = await prepareBookedEmails(
-            prePayment,
+            { ...prePayment, shortfall },
             preApptForEmails,
             preApptType,
           );
@@ -1290,7 +1295,7 @@ export async function handlePaymentSuccess(
           const bookedEmails = appointmentForEmails
             ? await stageBookedEmails(
                 tx,
-                payment,
+                { ...payment, shortfall },
                 appointmentForEmails,
                 metadata.appointmentType,
                 preRenderedBookedEmails,
@@ -1303,7 +1308,7 @@ export async function handlePaymentSuccess(
             stageBellsRan && appointmentForEmails
               ? await stagePaymentSuccessBells(
                   tx,
-                  payment,
+                  { ...payment, shortfall },
                   appointmentForEmails,
                   metadata.appointmentType,
                 )

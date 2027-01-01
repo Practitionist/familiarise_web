@@ -25,6 +25,9 @@ export const MAX_BOOKING_HORIZON_MS =
 /** A mentorship may start at most this many days ahead. */
 export const PLAN_START_HORIZON_DAYS = 90;
 
+/** A paid plan with no session set this many hours after its payment is refunded in full. */
+export const PAID_UNALLOCATED_HOURS = 48;
+
 /** A start later than now + the booking horizon; a start exactly on it is inside. */
 export function isBeyondBookingHorizon(
   startMs: number,

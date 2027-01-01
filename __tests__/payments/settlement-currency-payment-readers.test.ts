@@ -183,7 +183,10 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/lib/auth-helpers", () => ({
   requireBackofficeSurface: vi.fn(async function () {
-    return { error: null };
+    return {
+      error: null,
+      session: { user: { id: "staff-1", role: "STAFF" } },
+    };
   }),
 }));
 vi.mock("@/lib/observability/sentry-issues", () => ({

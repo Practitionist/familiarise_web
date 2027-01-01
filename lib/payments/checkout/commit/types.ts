@@ -26,7 +26,6 @@ export interface CheckoutCommitInput {
   fundingSource: OrgFundingGate["fundingSource"];
   programAssignmentId: string | null;
   callerMembershipId: string | null;
-  creditEffectiveLimit: number | null;
   isOrgWalletPayment: boolean;
   isOrgInvoicedPayment: boolean;
   isOrgLicensedPayment: boolean;

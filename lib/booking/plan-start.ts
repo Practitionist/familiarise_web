@@ -45,16 +45,117 @@ export interface PlanStart {
   room: PlanRoom;
 }
 
+type PlanStartDb = Pick<
+  Tx,
+  "expertProfile" | "appointmentOccurrence" | "mentorship"
+>;
+
+/** Reads the expert's hours and sold sessions in the range once, and answers for each start from them. */
+async function readPlanHours(
+  db: PlanStartDb,
+  sale: Pick<PlanSale, "expertProfileId" | "zone" | "excludeMentorshipIds">,
+  range: { fromMs: number; toMs: number },
+  now: Date,
+) {
+  const { expertProfileId, zone, excludeMentorshipIds } = sale;
+  const spans = await readFeasibilitySpans(db, expertProfileId, range, now);
+  const held = await readHeldPlans(db, {
+    expertProfileId,
+    ...range,
+    excludeMentorshipIds,
+    now,
+  });
+  const earliestMs = now.getTime() + leadMsFor("allocate", { settled: true });
+  return (start: {
+    startMs: number;
+    weeks: number;
+    sessionMinutes: number;
+    sessionsPerWeek: number;
+    /** No session runs past this. */
+    endMs: number;
+  }) =>
+    assessFeasibility({
+      ...spans,
+      zone,
+      sessionMinutes: start.sessionMinutes,
+      sessionsPerWeek: start.sessionsPerWeek,
+      perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
+      notBeforeMs: Math.max(start.startMs, earliestMs),
+      weeksFromMs: start.startMs,
+      planEndsMs: start.endMs,
+      weeks: start.weeks,
+      reservedSessions: unplacedPlanSessions(
+        held,
+        zoneDayBoundaries(start.startMs, zone, start.weeks * 7).filter(
+          (_, day) => day % 7 === 0,
+        ),
+        now,
+      ),
+    });
+}
+
+/**
+ * How many of a sold plan's first sessions can get a time now, from its own start and frozen terms.
+ * Null for a plan sold before its terms were frozen.
+ */
+export async function readSoldPlanRoom(
+  db: PlanStartDb,
+  mentorshipId: string,
+  now: Date = new Date(),
+): Promise<PlanRoom | null> {
+  const sold = await db.mentorship.findUnique({
+    where: { id: mentorshipId },
+    select: {
+      sessionsPerWeek: true,
+      sessionMinutes: true,
+      planEndsAt: true,
+      schedulingPeriodStartsAt: true,
+      schedulingTimezone: true,
+      renewedFromMentorshipId: true,
+      mentorshipPlan: { select: { expertProfileId: true } },
+    },
+  });
+  if (!sold?.sessionsPerWeek || !sold.sessionMinutes || !sold.planEndsAt) {
+    return null;
+  }
+  const startMs = sold.schedulingPeriodStartsAt.getTime();
+  const endMs = sold.planEndsAt.getTime();
+  const weeks = purchaseFeasibilityWeeks({
+    durationInWeeks: Math.max(1, Math.round((endMs - startMs) / (7 * DAY_MS))),
+  });
+  const assess = await readPlanHours(
+    db,
+    {
+      expertProfileId: sold.mentorshipPlan.expertProfileId,
+      zone: sold.schedulingTimezone,
+      // Its own sessions, and those of the plan it renews, take none of its hours.
+      excludeMentorshipIds: [
+        mentorshipId,
+        ...(sold.renewedFromMentorshipId ? [sold.renewedFromMentorshipId] : []),
+      ],
+    },
+    { fromMs: startMs - DAY_MS, toMs: startMs + (weeks * 7 + 1) * DAY_MS },
+    now,
+  );
+  const report = assess({
+    startMs,
+    weeks,
+    sessionMinutes: sold.sessionMinutes,
+    sessionsPerWeek: sold.sessionsPerWeek,
+    endMs,
+  });
+  return planRoom(report, sold.sessionsPerWeek);
+}
+
 /** The feasibility read and every checkout ask this, so the page and the sale name one start and one count. */
 export async function judgePlanStart(
-  db: Pick<Tx, "expertProfile" | "appointmentOccurrence" | "mentorship">,
+  db: PlanStartDb,
   sale: PlanSale,
   now: Date = new Date(),
 ): Promise<PlanStart> {
-  const { expertProfileId, zone, plan } = sale;
+  const { zone, plan } = sale;
   const planWeeks = purchaseFeasibilityWeeks(plan);
   const nowMs = now.getTime();
-  const earliestMs = nowMs + leadMsFor("allocate", { settled: true });
   // The end of the last day a plan may start on, on the expert's calendar: free time after it sells nothing.
   const sellableUntilMs = zoneDayBoundaries(
     nowMs,
@@ -62,38 +163,23 @@ export async function judgePlanStart(
     PLAN_START_HORIZON_DAYS + 1,
   )[PLAN_START_HORIZON_DAYS + 1];
 
-  /** Reads the hours of every start in the range once, and answers each from them. */
   const readStarts = async (firstStartMs: number, lastStartMs: number) => {
-    const range = {
-      fromMs: firstStartMs - DAY_MS,
-      toMs: lastStartMs + (planWeeks * 7 + 1) * DAY_MS,
-    };
-    const spans = await readFeasibilitySpans(db, expertProfileId, range, now);
-    const held = await readHeldPlans(db, {
-      expertProfileId,
-      ...range,
-      excludeMentorshipIds: sale.excludeMentorshipIds,
+    const assess = await readPlanHours(
+      db,
+      sale,
+      {
+        fromMs: firstStartMs - DAY_MS,
+        toMs: lastStartMs + (planWeeks * 7 + 1) * DAY_MS,
+      },
       now,
-    });
+    );
     return (startMs: number, weeks: number, untilMs = Infinity) => {
       const terms = purchaseTermsOf(plan, new Date(startMs), zone);
-      return assessFeasibility({
-        ...spans,
-        zone,
-        sessionMinutes: terms.sessionMinutes,
-        sessionsPerWeek: terms.sessionsPerWeek,
-        perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
-        notBeforeMs: Math.max(startMs, earliestMs),
-        weeksFromMs: startMs,
-        planEndsMs: Math.min(terms.planEndsAt.getTime(), untilMs),
+      return assess({
+        ...terms,
+        startMs,
         weeks,
-        reservedSessions: unplacedPlanSessions(
-          held,
-          zoneDayBoundaries(startMs, zone, weeks * 7).filter(
-            (_, day) => day % 7 === 0,
-          ),
-          now,
-        ),
+        endMs: Math.min(terms.planEndsAt.getTime(), untilMs),
       });
     };
   };

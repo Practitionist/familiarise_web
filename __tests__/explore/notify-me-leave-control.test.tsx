@@ -16,6 +16,9 @@ vi.mock("@/lib/auth-client", () => ({
 vi.mock("@/components/events/FreeCancellationLine", () => ({
   FreeCancellationLine: () => null,
 }));
+vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
+  BuyerBusyHint: () => null,
+}));
 vi.mock("@/components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
 }));

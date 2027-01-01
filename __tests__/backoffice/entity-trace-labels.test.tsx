@@ -208,6 +208,7 @@ const bookingTrace: EntityTrace = {
   kind: "appointment",
   id: "0190a000-0000-7000-8000-000000000003",
   paymentIds: ["0190a000-0000-7000-8000-000000000001"],
+  buyerIds: ["user-1"],
   appointmentId: "0190a000-0000-7000-8000-000000000003",
   userId: "0190a000-0000-7000-8000-000000000002",
   customer: {

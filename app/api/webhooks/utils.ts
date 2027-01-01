@@ -1916,7 +1916,6 @@ export async function handleDisputeCreated(
             created.status,
             disputeId,
             recordedDeductionPaise(created.status, amount, deducted),
-            dueAt,
           );
           stagedNotification = outcomeNotice.notification;
           stagedDisputeEmails = outcomeNotice.emails;
@@ -1963,7 +1962,6 @@ export async function handleDisputeCreated(
           amountPaise: amount,
           currency: SETTLEMENT_CURRENCY,
           reason,
-          respondBy: dueAt ? new Date(dueAt * 1000) : null,
           dashboardUrl,
         });
       },
@@ -2946,7 +2944,6 @@ async function stageDisputeUpdatedNotification(
   disputeId: string,
   /** What the bank took, null while it is not known. */
   takenPaise: number | null,
-  respondBy?: number | null,
 ): Promise<{
   notification: StagedTrigger | null;
   emails: StagedRecipientEmail[];
@@ -2956,8 +2953,7 @@ async function stageDisputeUpdatedNotification(
   const disputeEmail = (
     userId: string,
     notice:
-      | { kind: "OPENED"; respondBy: Date | null }
-      | { kind: "RESOLVED"; outcome: string | undefined },
+      { kind: "OPENED" } | { kind: "RESOLVED"; outcome: string | undefined },
   ) =>
     stageDisputeNoticeEmail(tx, {
       userId,
@@ -2993,7 +2989,6 @@ async function stageDisputeUpdatedNotification(
     );
     const emails = await disputeEmail(disputePayment.userId, {
       kind: "OPENED",
-      respondBy: respondBy ? new Date(respondBy * 1000) : null,
     });
     return { notification: notifications?.[0]?.staged ?? null, emails };
   }
@@ -3189,7 +3184,6 @@ export async function handleDisputeUpdated(
           mappedStatus,
           disputeId,
           updateData.deductedAmountPaise,
-          respondBy,
         );
 
         return {
