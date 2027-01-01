@@ -32,6 +32,7 @@ import { SponsorLimitError } from "@/lib/booking/booking-rule-error";
 import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
+import { ownClashSentence } from "@/lib/booking/allocation/own-clash";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -102,7 +103,11 @@ export async function allocate(
     }
     return {
       success: false,
-      error: allocationFailureCopy(error, errorCode, httpStatus),
+      error:
+        (await ownClashSentence(error, {
+          userId: request.actorUserId,
+          zone: request.viewer,
+        })) ?? allocationFailureCopy(error, errorCode, httpStatus),
       errorCode,
       httpStatus,
       // #1206 — a shortage refusal carries the count the client needs to

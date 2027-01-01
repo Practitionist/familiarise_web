@@ -12,6 +12,7 @@ export const signedIn = {
     learnerProfileId?: string;
     /** When the session began, which decides whether step-up passes; now when unset. */
     signedInAt?: Date;
+    timezone?: string;
   },
 };
 

@@ -9,7 +9,10 @@ import {
   liveOccurrenceWhere,
   SCHEDULING_INTERVAL_MS,
 } from "@/lib/appointments/occurrences";
-import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
+import {
+  AllocationConflictError,
+  HostBusyError,
+} from "@/utils/scheduling-engine/errors";
 import {
   bookingIsFrozen,
   DISPUTE_FREEZE_REFUSAL,
@@ -275,7 +278,7 @@ export async function probeConfirmedOverlap(
   const intervals = mergeContiguousIntervals(slotStrings);
   if (intervals.length === 0) return;
   const relationField = `${eventType}Id`;
-  let taken: { startsAt: Date } | null;
+  let taken: { startsAt: Date; appointmentId: string } | null;
   try {
     taken = await prisma.appointmentOccurrence.findFirst({
       where: {
@@ -301,7 +304,7 @@ export async function probeConfirmedOverlap(
           ],
         } as Prisma.AppointmentWhereInput,
       },
-      select: { startsAt: true },
+      select: { startsAt: true, appointmentId: true },
     });
   } catch (error) {
     reportSentryError(error, {
@@ -313,10 +316,13 @@ export async function probeConfirmedOverlap(
     return;
   }
   if (taken) {
-    throw new AllocationConflictError(
+    throw new HostBusyError(
       "One of the times you picked is already booked. Pick another time and try again.",
-      "SLOT_TAKEN",
-      { takenStartsAt: taken.startsAt.toISOString() },
+      {
+        appointmentId: taken.appointmentId,
+        at: taken.startsAt,
+        expertProfileId,
+      },
     );
   }
 }

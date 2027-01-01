@@ -82,7 +82,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 **Trigger:** CO-04 (checkout), HM-27 (allocate), TR-05 (trial), CO-21 (request).
 
-**Expect:** allocate: "One of these times was just booked. Pick another time and try again." (toast "That time was just taken — pick another"); request and trial: "Someone else is booking that time right now. Pick another time or try again."; checkout toast title from `SLOT_JUST_TAKEN_MESSAGE`.
+**Expect:** allocate: "One of these times was just booked. Pick another time and try again." (toast "That time is taken — pick another"), or, when the expert's own booking held the time already, its name and hours ("… is taken by your class “X”. Pick another time."); request and trial: "Someone else is booking that time right now. Pick another time or try again."; checkout toast title from `SLOT_JUST_TAKEN_MESSAGE`.
 
 **Probe further:** "Someone else is booking that time right now" is also used for a time that is already **booked** (not in progress). Is "right now" true? Compare with the checkout title.
 

@@ -7,6 +7,7 @@ import { intervalStartsOf } from "@/lib/appointments/occurrences";
 import { allocate } from "@/lib/booking/allocation";
 import { CONFLICT_WITH } from "@/lib/booking/validate-conflict-view";
 import prisma from "@/lib/prisma";
+import { describeViewerZone } from "@/lib/time/viewer-zone";
 import type {
   AllocationResult,
   EventType,
@@ -124,6 +125,7 @@ export async function settleWithAllocator<T extends SlotConflictResult>(
   picked: PickedTimes,
   perTime: T,
   deadline: RequestDeadline,
+  asker: { id: string; timezone?: string | null },
 ): Promise<{ data: T } | { response: NextResponse }> {
   const result = await allocate({
     eventType: picked.eventType,
@@ -134,6 +136,8 @@ export async function settleWithAllocator<T extends SlotConflictResult>(
     allowPartial: picked.stored,
     excludeRescheduleRequestId: picked.proposalId,
     deadline,
+    actorUserId: asker.id,
+    viewer: describeViewerZone({ userTimezone: asker.timezone ?? null }),
   });
   if (!result.success && undecided(result)) {
     const held = result.httpStatus === 409;

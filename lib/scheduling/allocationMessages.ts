@@ -501,7 +501,7 @@ const ALLOCATION_ERROR_TOASTS: Record<
   // ILLEGAL_TRANSITION and RESCHEDULE_STATE_CHANGED are deliberately absent:
   // both 409s route to requestChangedElsewhere() (qa-1702, #1705).
   SLOT_TAKEN: {
-    title: "That time was just taken — pick another",
+    title: "That time is taken — pick another",
     variant: "destructive",
   },
   LOCK_CONTENTION: {
