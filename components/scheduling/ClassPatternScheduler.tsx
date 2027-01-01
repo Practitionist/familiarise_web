@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
 import { fromZonedTime } from "date-fns-tz";
 
+import { MovePatternDate } from "@/components/scheduling/MovePatternDate";
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -25,6 +26,16 @@ import {
   openWeeklyTimes,
   rowsFromOpenTimes,
 } from "@/lib/booking/class-pattern-open-hours";
+import { fullClassDays } from "@/lib/booking/class-day-counts";
+import {
+  changedSeries,
+  datesToProject,
+  seriesClashes,
+  type DateChange,
+  type DateChanges,
+} from "@/lib/booking/class-pattern-changes";
+import { lastInstantBefore } from "@/lib/booking/entitlement";
+import { classRunLine } from "@/lib/appointments/class-progress";
 import { eventLeadMs } from "@/lib/booking/event-time-rules";
 import {
   atomIndex,
@@ -32,7 +43,7 @@ import {
   SINGLE_SESSION_STATE_LABEL,
 } from "@/lib/scheduling/single-session-options";
 import { useAvailabilityWindow } from "@/lib/scheduling/use-availability-window";
-import { formatDateTimeLabel } from "@/lib/time/display";
+import { formatDateLabel, formatDateTimeLabel } from "@/lib/time/display";
 import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { z } from "zod";
@@ -47,6 +58,8 @@ const SaveRefusalSchema = z.object({
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PREVIEW_DAYS = 28;
 const HALF_HOUR_MS = 30 * 60_000;
+const NO_CHANGES: DateChanges = new Map();
+const NONE_KEPT: readonly (Date | string)[] = [];
 
 function timeLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -82,6 +95,10 @@ export interface ClassPatternSchedulerProps {
   sessionsPerWeek: number;
   /** The class already has sessions (re-planning an unsold class). */
   hasSessions: boolean;
+  /** Starts of the sessions a new plan leaves in place: given, or starting within 24 hours. */
+  keptStarts?: readonly (Date | string)[];
+  /** The dates the class already has, which the allocator keeps a new plan inside. */
+  period?: { start?: Date; end?: Date };
   /**
    * "schedule" places an unsold class through the allocator; "retime" moves a
    * sold class's sessions that are 24 hours or more away through the series
@@ -107,9 +124,11 @@ export function ClassPatternScheduler({
   expertId,
   zone,
   sessionMinutes,
-  totalSessions,
+  totalSessions: planSessions,
   sessionsPerWeek,
   hasSessions,
+  keptStarts = NONE_KEPT,
+  period,
   mode = "schedule",
   appointmentId,
   ownHoursOnly = false,
@@ -117,11 +136,17 @@ export function ClassPatternScheduler({
   onUseCalendar,
 }: Readonly<ClassPatternSchedulerProps>) {
   const { toast } = useToast();
+  // The allocator takes exactly the sessions a new plan does not keep.
+  const totalSessions = Math.max(0, planSessions - keptStarts.length);
   const now = useNowTick(60_000);
   const notBeforeMs =
     now.getTime() + eventLeadMs(mode === "retime" ? "retime" : "makeup");
   const [startDate, setStartDate] = useState(() =>
-    formatInViewerZone(new Date(notBeforeMs), zone, "yyyy-MM-dd"),
+    formatInViewerZone(
+      new Date(Math.max(notBeforeMs, period?.start?.getTime() ?? 0)),
+      zone,
+      "yyyy-MM-dd",
+    ),
   );
   const phase = startDatePhase(startDate, zone);
   const times = useMemo(() => dayTimes(phase), [phase]);
@@ -140,6 +165,17 @@ export function ClassPatternScheduler({
   const rows = ownRows ?? suggestedRows;
   const setRows = (change: (all: PatternRow[]) => PatternRow[]) =>
     setOwnRows(change(rows));
+  // One date at a time, by the instant the pattern gives it. A sold class has its own doors for that.
+  const [changes, setChanges] = useState<DateChanges>(NO_CHANGES);
+  const changesDates = mode === "schedule";
+  const change = (patternMs: number, next: DateChange | null) =>
+    setChanges((all) => {
+      const copy = new Map(all);
+      if (next) copy.set(patternMs, next);
+      else copy.delete(patternMs);
+      return copy;
+    });
+  const [moving, setMoving] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [confirmOutside, setConfirmOutside] = useState(false);
   const [keyFor] = useState(createSubmissionKeys);
@@ -150,24 +186,34 @@ export function ClassPatternScheduler({
     MAX_CLASS_SESSIONS_PER_DAY,
     sessionMinutes,
   );
-  const { starts, collisions } = useMemo(
-    () =>
-      problem
-        ? { starts: [], collisions: [] }
-        : projectPattern(
-            { startDate, rows, zone },
-            { count: totalSessions, sessionMinutes, notBeforeMs },
-          ),
-    [
-      problem,
-      startDate,
-      rows,
-      zone,
-      totalSessions,
-      sessionMinutes,
-      notBeforeMs,
-    ],
-  );
+  const { series, starts, collisions } = useMemo(() => {
+    if (problem) return { series: [], starts: [], collisions: [] };
+    const projected = projectPattern(
+      { startDate, rows, zone },
+      {
+        count: datesToProject(totalSessions, changes),
+        sessionMinutes,
+        notBeforeMs,
+      },
+    );
+    const dates = changedSeries(projected.starts, totalSessions, changes);
+    return {
+      series: dates,
+      starts: dates.flatMap(({ startMs }) =>
+        startMs === null ? [] : [new Date(startMs)],
+      ),
+      collisions: projected.collisions,
+    };
+  }, [
+    problem,
+    changes,
+    startDate,
+    rows,
+    zone,
+    totalSessions,
+    sessionMinutes,
+    notBeforeMs,
+  ]);
   // A clock change that runs two rows together blocks Save until the host moves one.
   const collision = collisions.at(0);
 
@@ -195,6 +241,7 @@ export function ClassPatternScheduler({
       moving: mode === "retime",
       replanning: mode === "schedule" && hasSessions,
     },
+    proposals: true,
     enabled: starts.length > 0,
   });
   const atoms = useMemo(
@@ -222,12 +269,43 @@ export function ClassPatternScheduler({
     }
   }, [openTimes, atoms, readFromMs, sessionMinutes, notBeforeMs, zone]);
 
+  const clashes = useMemo(
+    () =>
+      seriesClashes(
+        [...keptStarts, ...starts].map((start) => new Date(start).getTime()),
+        { sessionMinutes, zone },
+      ),
+    [keptStarts, starts, sessionMinutes, zone],
+  );
+  const outsidePeriod = (start: Date): string | null => {
+    const day = (at: Date) => formatDateLabel(at, { zone });
+    if (period?.start && start < period.start) {
+      return `Before this class's first day, ${day(period.start)}`;
+    }
+    const endMs = start.getTime() + sessionMinutes * 60_000;
+    return period?.end && endMs > period.end.getTime()
+      ? `After this class's last day, ${day(lastInstantBefore(period.end))}`
+      : null;
+  };
   const labelled = starts.map((start) => {
+    const refused = clashes.get(start.getTime()) ?? outsidePeriod(start);
+    if (refused) {
+      return {
+        start,
+        label: refused,
+        checked: true,
+        blocking: true,
+        ownDates: true,
+        outside: false,
+        outsideCoHost: false,
+      };
+    }
     const unchecked = {
       start,
       label: "Checked when you save",
       checked: false,
       blocking: false,
+      ownDates: false,
       outside: false,
       outsideCoHost: false,
     };
@@ -244,15 +322,19 @@ export function ClassPatternScheduler({
     return {
       start,
       checked: true,
-      label: SINGLE_SESSION_STATE_LABEL[option.state],
+      label: [SINGLE_SESSION_STATE_LABEL[option.state], option.proposed]
+        .filter(Boolean)
+        .join(" · "),
       blocking: !option.selectable,
+      ownDates: false,
       outside: option.state === "outside-hours",
       outsideCoHost: option.state === "outside-cohost-hours",
     };
   });
   const blockedCount = labelled.filter((row) => row.blocking).length;
   const coHostCount = labelled.filter((row) => row.outsideCoHost).length;
-  const busyCount = blockedCount - coHostCount;
+  const ownDatesCount = labelled.filter((row) => row.ownDates).length;
+  const busyCount = blockedCount - coHostCount - ownDatesCount;
   const outsideCount = labelled.filter((row) => row.outside).length;
   const uncheckedCount = labelled.filter((row) => !row.checked).length;
   const fitCount =
@@ -260,6 +342,8 @@ export function ClassPatternScheduler({
   // Nothing read yet: the host's hours are unknown, so Save asks first.
   const asksFirst = outsideCount > 0 || unread;
   const short = !problem && starts.length < totalSessions;
+  const runLine =
+    starts.length > 0 ? classRunLine([...keptStarts, ...starts], zone) : null;
 
   const save = async () => {
     setSaving(true);
@@ -327,8 +411,29 @@ export function ClassPatternScheduler({
     }
   };
 
+  // The class's other sessions, which the date being moved may not take.
+  const otherTimes = [...keptStarts, ...starts]
+    .map((start) => new Date(start).getTime())
+    .filter((startMs) => startMs !== moving);
+
+  if (keptStarts.length > 0 && totalSessions === 0) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        Every session of this class has been given or starts within 24 hours, so
+        none can be planned again.
+      </p>
+    );
+  }
   return (
     <div className="flex flex-col gap-4">
+      {keptStarts.length > 0 && (
+        <p className="text-sm text-muted-foreground">
+          {keptStarts.length === 1
+            ? "1 session of this class stays: it has been given or starts"
+            : `${keptStarts.length} sessions of this class stay: they have been given or start`}{" "}
+          within 24 hours. This plans the other {totalSessions}.
+        </p>
+      )}
       <div className="grid gap-4 md:grid-cols-[16rem_1fr]">
         <div className="space-y-1">
           <Label htmlFor="class-start-date">First possible day</Label>
@@ -446,6 +551,9 @@ export function ClassPatternScheduler({
                   ? [`${coHostCount} outside a co-host's hours`]
                   : []),
                 `${busyCount} clash`,
+                ...(ownDatesCount > 0
+                  ? [`${ownDatesCount} to change below`]
+                  : []),
                 `${uncheckedCount} not checked`,
               ].join(" · ")}
             </span>
@@ -468,31 +576,101 @@ export function ClassPatternScheduler({
             </span>
           )}
         </div>
+        {runLine && (
+          <p
+            aria-live="polite"
+            className="border-b px-3 py-2 text-sm text-muted-foreground"
+          >
+            {runLine}
+          </p>
+        )}
         <ol className="max-h-72 divide-y overflow-y-auto text-sm">
-          {labelled.map(({ start, label, blocking }, index) => (
-            <li
-              key={start.toISOString()}
-              className={cn(
-                "flex items-center justify-between px-3 py-1.5",
-                blocking && "bg-destructive/5",
-              )}
-            >
-              <span>
-                <span className="mr-2 tabular-nums text-muted-foreground">
-                  {index + 1}.
-                </span>
-                {formatDateTimeLabel(start, { zone })}
-              </span>
-              <span
+          {series.map(({ patternMs, startMs }) => {
+            const planned = formatDateTimeLabel(new Date(patternMs), { zone });
+            const index = starts.findIndex((at) => at.getTime() === startMs);
+            const row = index === -1 ? null : labelled[index];
+            const changed = startMs !== patternMs;
+            return (
+              <li
+                key={patternMs}
                 className={cn(
-                  "text-xs",
-                  blocking ? "text-destructive" : "text-muted-foreground",
+                  "flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-1.5",
+                  row?.blocking && "bg-destructive/5",
                 )}
               >
-                {label}
-              </span>
-            </li>
-          ))}
+                {row ? (
+                  <span>
+                    <span className="mr-2 tabular-nums text-muted-foreground">
+                      {index + 1}.
+                    </span>
+                    {formatDateTimeLabel(row.start, { zone })}
+                    {changed && (
+                      <span className="block text-xs text-muted-foreground">
+                        Moved from {planned}
+                      </span>
+                    )}
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">
+                    <s>{planned}</s>
+                    <span className="block text-xs">
+                      Skipped. A date is added at the end.
+                    </span>
+                  </span>
+                )}
+                <span className="ml-auto flex items-center gap-1">
+                  {row && (
+                    <span
+                      className={cn(
+                        "text-xs",
+                        row.blocking
+                          ? "text-destructive"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {row.label}
+                    </span>
+                  )}
+                  {changesDates && !changed && (
+                    <>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-10"
+                        aria-label={`Move ${planned}`}
+                        onClick={() => setMoving(patternMs)}
+                      >
+                        Move
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        className="min-h-10"
+                        aria-label={`Skip ${planned}`}
+                        onClick={() => change(patternMs, { kind: "skip" })}
+                      >
+                        Skip
+                      </Button>
+                    </>
+                  )}
+                  {changesDates && changed && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="min-h-10"
+                      aria-label={`Undo the change to ${planned}`}
+                      onClick={() => change(patternMs, null)}
+                    >
+                      Undo
+                    </Button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
         </ol>
         {collision && (
           <p
@@ -547,6 +725,39 @@ export function ClassPatternScheduler({
           </Button>
         </div>
       </div>
+      {moving !== null && (
+        <MovePatternDate
+          from={formatDateTimeLabel(new Date(moving), { zone })}
+          picker={{
+            expertId,
+            sessionMinutes,
+            zone,
+            event: { classId, replanning: hasSessions },
+            staying: otherTimes.map((startMs) => ({
+              startMs,
+              endMs: startMs + sessionMinutes * 60_000,
+            })),
+            fullDays: {
+              zone,
+              days: fullClassDays(
+                otherTimes.map((startMs) => ({
+                  id: String(startMs),
+                  startsAt: new Date(startMs),
+                })),
+                zone,
+              ),
+            },
+            ownHoursOnly,
+            allowedStart: period?.start,
+            allowedEnd: period?.end,
+          }}
+          onMove={(to) => {
+            change(moving, { kind: "move", to });
+            setMoving(null);
+          }}
+          onClose={() => setMoving(null)}
+        />
+      )}
       <ConfirmDialog
         open={confirmOutside}
         onOpenChange={setConfirmOutside}

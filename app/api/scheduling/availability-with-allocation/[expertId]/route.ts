@@ -1,3 +1,4 @@
+import { readProposedTimes } from "@/lib/booking/proposed-times";
 import { ownSeatWhere } from "@/lib/booking/seat-clash";
 import { z } from "zod";
 import * as Sentry from "@sentry/nextjs";
@@ -270,6 +271,7 @@ export async function GET(
     // A picker that lets the host go outside their own hours must still know
     // which of that time a co-host has closed.
     const wantsCoHostClosed = searchParams.get("coHostClosed") === "1";
+    const wantsProposals = searchParams.get("proposals") === "1";
     const requestedMentorshipId = searchParams.get("mentorshipId");
     // The purpose picks the lead time the cells honour (`leadMsFor`), so the
     // grid never paints free what the writer for that purpose refuses.
@@ -303,6 +305,7 @@ export async function GET(
       includeAppointmentDetailsRequested ||
       requestedLearnerUserId ||
       requestedMentorshipId ||
+      wantsProposals ||
       webinarId ||
       classId
         ? await getSession()
@@ -344,6 +347,13 @@ export async function GET(
       webinarId: plansEvent ? webinarId : null,
       classId: plansEvent ? classId : null,
     };
+
+    // A proposed time names a learner, so it goes only to the expert and staff;
+    // anyone else asking gets the grid without it.
+    const showsProposals =
+      wantsProposals &&
+      !!session?.user?.id &&
+      (isOwningExpert || isPrivileged(session.user.role));
 
     let includeAppointmentDetails = false;
     if (includeAppointmentDetailsRequested) {
@@ -693,7 +703,7 @@ export async function GET(
       expertId,
       learnerUserId,
       { startsAt: startDate, endsAt: endDate },
-      plannedEvent,
+      { ...plannedEvent, proposals: showsProposals },
     );
     // A soft-deleted expert is refused before the 304, so no poller keeps
     // a stale green grid for them.
@@ -720,6 +730,7 @@ export async function GET(
           quotaFold: quotaSubject?.fold ?? null,
           excludedAppointmentId,
           coHostClosed: wantsCoHostClosed,
+          proposals: showsProposals,
         })
       : null;
     const ifNoneMatchHeader =
@@ -1370,9 +1381,21 @@ export async function GET(
     }
 
     return NextResponse.json(
-      quotaSource
-        ? { data, quota: quotaSource.quota, leadMs }
-        : { data, leadMs },
+      {
+        data,
+        ...(quotaSource ? { quota: quotaSource.quota } : {}),
+        leadMs,
+        ...(showsProposals
+          ? {
+              proposals: await readProposedTimes(
+                prisma,
+                expertId,
+                { startsAt: startDate, endsAt: endDate },
+                now,
+              ),
+            }
+          : {}),
+      },
       {
         status: 200,
         headers: {

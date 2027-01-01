@@ -271,3 +271,62 @@ describe("seat liveness in the allocator search", () => {
     },
   );
 });
+
+// ---------------------------------------------------------------------------
+// A learner who is an expert too is busy with what they host and co-host, so the
+// search leaves that time out instead of picking it and being refused.
+// ---------------------------------------------------------------------------
+
+describe("the learner's own hosted time in the allocator search", () => {
+  /** A webinar the learner hosts, or co-hosts for someone else, and the learner. */
+  async function learnerOnStage(as: "host" | "co-host" | "invited") {
+    const learner = await seedDualRole();
+    const host = as === "host" ? learner : await seedHost();
+    const webinar = await seedWebinar({ capacity: 5, host });
+    // Not every event carries a seat row for its host, so the plan decides.
+    await prisma.appointmentParticipant.deleteMany({
+      where: { appointmentId: webinar.appointmentId },
+    });
+    if (as !== "host") {
+      const { webinarPlanId } = await prisma.webinar.findFirstOrThrow({
+        where: { appointment: { id: webinar.appointmentId } },
+        select: { webinarPlanId: true },
+      });
+      const invitation = await prisma.collaborator.create({
+        data: {
+          expertProfileId: learner.expertProfileId,
+          collaboratorType: "WEBINAR",
+          webinarPlanId,
+          role: "CO_HOST",
+          tier: "PRESENTER",
+          revenueShareBps: 1000,
+        },
+      });
+      if (as === "co-host") {
+        await prisma.collaborator.update({
+          where: { id: invitation.id },
+          data: { status: "ACCEPTED" },
+        });
+      }
+    }
+    return { learner, webinar };
+  }
+
+  it.each([
+    ["host", true],
+    ["co-host", true],
+    ["invited", false],
+  ] as const)("a webinar the learner %ss", async (as, busy) => {
+    const { learner, webinar } = await learnerOnStage(as);
+    const expert = await seedHost();
+    const nextHour = new Date(webinar.endsAt.getTime() + 60 * 60_000);
+    const found = await search(
+      expert,
+      { startsAt: webinar.startsAt, endsAt: nextHour },
+      learner.userId,
+    );
+    expect(found).toEqual([
+      (busy ? webinar.endsAt : webinar.startsAt).getTime(),
+    ]);
+  });
+});

@@ -41,6 +41,8 @@ export interface GridAtomInput {
   hostClosed?: boolean;
   /** The signed-in buyer's own session covers it. */
   viewerBusy?: boolean;
+  /** "Proposed to Charlotte", on the host's own read. */
+  proposed?: string;
   slotId?: string;
   dateInISO?: string;
   availabilityWindowId?: string;

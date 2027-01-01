@@ -18,7 +18,10 @@ vi.mock("../../hooks/use-toast", () => ({
 }));
 
 vi.mock("../../hooks/scheduling/useCalendarData", () => ({
-  useCalendarData: () => calendarData,
+  useCalendarData: (options: Record<string, unknown>) => {
+    calendarOptions = options;
+    return calendarData;
+  },
 }));
 
 vi.mock("../../hooks/scheduling/useScheduling", () => ({
@@ -84,6 +87,8 @@ function openDays(): Map<number, ServerCell> {
 
 const toastMock = vi.hoisted(() => vi.fn());
 let calendarData: Record<string, unknown>;
+/** What the grid last asked its data hook for. */
+let calendarOptions: Record<string, unknown> = vi.hoisted(() => ({}));
 let allocation: Record<string, unknown>;
 /** What the grid last handed the allocation hook. */
 let allocationOptions: Record<string, unknown> = vi.hoisted(() => ({}));
@@ -99,6 +104,7 @@ beforeEach(() => {
     eventSlots: [],
     eventTentativeSlots: [],
     eventOccurrences: [],
+    proposals: [],
     mentorshipMeta: null,
     quota: null,
     loading: false,
@@ -430,7 +436,72 @@ describe("UnifiedCalendar hover ghost", () => {
       .getByTestId("grid-blocks")
       .querySelector("[data-ghost]");
     expect(ghost).toHaveAttribute("data-ghost", "blocked");
-    expect(ghost?.textContent).toBe("Doesn't fit here");
+    expect(ghost?.textContent).toBe(
+      "No room for a 1 hour session: 12:00 pm is marked “Closed”",
+    );
+  });
+
+  it("a cell that picks an earlier start says the whole range before the click, and again after it", () => {
+    // 11:30 is the last free half-hour before lunch, so a click takes 11:00.
+    renderGrid();
+    const cell = cellButton(at(12, 11, 30));
+    expect(cell).toHaveAccessibleName(
+      /^Open · Wed.*11:30.*\. Picks 11:00 am – 12:00 pm$/,
+    );
+    expect(cell.title).toContain("Picks 11:00 am – 12:00 pm");
+    expect(cell.title).not.toContain("Open to book");
+    fireEvent.click(cell);
+    const group = (allocation.toggleSlot as Mock).mock.calls[0][1] as {
+      startTime: Date;
+    }[];
+    expect(group[0].startTime.getTime()).toBe(at(12, 11));
+    expect(
+      within(screen.getByTestId("session-tray")).getByRole("status"),
+    ).toHaveTextContent(/^Picked Wed.*11:00 am – 12:00 pm\. /);
+  });
+
+  it.each([
+    ["a booking", { bookingStatus: "fully-booked" }, "Booked"],
+    [
+      "a co-host's closed time",
+      { outsideCoHostHours: true },
+      "Outside a co-host's hours",
+    ],
+  ])(
+    "a start cut short by %s says so on the cell and on the click",
+    (_what, busy, state) => {
+      const cells = openDays();
+      const mark = (startMs: number, extra: object) =>
+        cells.set(startMs, {
+          ...(cells.get(startMs) as ServerCell),
+          ...extra,
+        });
+      mark(at(12, 9, 30), { bookingStatus: "fully-booked" });
+      mark(at(12, 10, 30), busy);
+      calendarData.serverCells = cells;
+      renderGrid();
+      const cell = cellButton(at(12, 10));
+      const reason = `No room for a 1 hour session: 10:30 am is marked “${state}”`;
+      expect(cell.getAttribute("aria-label")).toMatch(
+        new RegExp(`\\. ${reason}$`),
+      );
+      fireEvent.click(cell);
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          title: "Not enough time here",
+          description: `${reason}. Pick another time.`,
+        }),
+      );
+    },
+  );
+
+  it("a cell whose pick the plan would refuse promises nothing", () => {
+    allocation.canAddSlot = () => false;
+    renderGrid();
+    expect(cellButton(at(12, 10)).getAttribute("aria-label")).not.toContain(
+      "Picks",
+    );
   });
 
   it("clears when the pointer leaves the grid", () => {
@@ -957,7 +1028,7 @@ describe("UnifiedCalendar ways forward", () => {
       expect(lunch).not.toHaveAttribute("aria-disabled");
       expect(lunch).toHaveAttribute("data-slot-state", "unavailable");
       expect(lunch.getAttribute("title")).toContain(
-        "Click to place a session here, for this booking only.",
+        "Picks 12:00 pm – 1:00 pm. For this booking only.",
       );
 
       fireEvent.click(lunch);
@@ -1703,5 +1774,71 @@ describe("UnifiedCalendar learner's grid", () => {
     const [keys] = lastPainted();
     expect(keys.has("fullyBooked")).toBe(true);
     expect(keys.has("notAvailable")).toBe(false);
+  });
+});
+
+describe("UnifiedCalendar proposed times", () => {
+  const proposal = (startMs: number, name = "Charlotte Reed") => ({
+    startMs,
+    endMs: startMs + 2 * ATOM,
+    title: "Career chat",
+    to: name,
+  });
+  const outline = () =>
+    Array.from(
+      screen.getByTestId("grid-blocks").querySelectorAll("[data-proposed]"),
+    );
+
+  it("outlines the time, names who it was offered to, and leaves it free to pick", () => {
+    calendarData.proposals = [proposal(at(12, 10))];
+    renderGrid();
+
+    expect(outline().map((piece) => piece.textContent)).toEqual([
+      "Proposed to Charlotte Reed · 10:00 am – 11:00 am",
+    ]);
+    const cell = cellButton(at(12, 10));
+    expect(cell).toHaveAttribute("data-slot-state", "available");
+    expect(cell.getAttribute("aria-label")).toMatch(
+      /^Open · Proposed to Charlotte Reed · Wed/,
+    );
+    expect(cell.title).toContain("It isn't held, so you can still pick it.");
+    fireEvent.click(cell);
+    expect(allocation.toggleSlot).toHaveBeenCalledTimes(1);
+    // Inside the open hours the grid says it; no second line above.
+    expect(screen.queryByTestId("proposed-outside-hours")).toBeNull();
+  });
+
+  it("is an outline without words over time that is taken since", () => {
+    const cells = openDays();
+    for (const startMs of [at(12, 10), at(12, 10, 30)]) {
+      cells.set(
+        startMs,
+        serverCell(startMs, { bookingStatus: "fully-booked" }),
+      );
+    }
+    calendarData.serverCells = cells;
+    calendarData.proposals = [proposal(at(12, 10))];
+    renderGrid();
+    expect(outline().map((piece) => piece.textContent)).toEqual([""]);
+  });
+
+  it("says in one line above the grid which proposed times are outside the open hours", () => {
+    calendarData.proposals = [
+      proposal(at(12, 6)),
+      proposal(at(13, 10), "Priya Shah"),
+      // Another week's proposal belongs to that week's view.
+      proposal(at(20, 6)),
+    ];
+    renderGrid();
+    expect(screen.getByTestId("proposed-outside-hours")).toHaveTextContent(
+      "Proposed outside your open hours: Wed, 12 Jun · 6:00 am – 7:00 am to Charlotte Reed; Thu, 13 Jun · 10:00 am – 11:00 am to Priya Shah. They aren't held.",
+    );
+  });
+
+  it("a learner's grid asks for no proposals", () => {
+    renderGrid({ mode: "select", showExpertLegend: false });
+    expect(calendarOptions.showProposals).toBe(false);
+    renderGrid({ mode: "select", showExpertLegend: true });
+    expect(calendarOptions.showProposals).toBe(true);
   });
 });

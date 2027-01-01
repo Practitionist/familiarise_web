@@ -52,6 +52,8 @@ export interface AtomContext {
   justTakenStarts: ReadonlySet<number>;
   /** The client's requested times (allocate grid), by atom start. */
   requestedStarts: ReadonlySet<number>;
+  /** What each half-hour the expert has proposed for a move says ("Proposed to Charlotte"); never held. */
+  proposedStarts?: ReadonlyMap<number, string>;
   /** This booking's sessions a reschedule in progress leaves in place, by atom start. */
   stayingStarts?: ReadonlySet<number>;
   nowMs: number;
@@ -102,6 +104,8 @@ export interface AtomState {
   isStaying: boolean;
   isTentative: boolean;
   isRequested: boolean;
+  /** Who this time has been proposed to, in words; null when it has not. */
+  proposed: string | null;
   /** Closed time a session of this booking may run over; whether one may start there is `atomIsClosedStart`. */
   isClosedPickable: boolean;
   /** Booked time the published hours do not cover, that has not ended; the server says so only to the host. */
@@ -187,6 +191,7 @@ export function describeAtom(
     isStaying: isThisEvent && ctx.stayingStarts?.has(startMs) === true,
     isTentative,
     isRequested: ctx.requestedStarts.has(startMs),
+    proposed: ctx.proposedStarts?.get(startMs) ?? null,
     isClosedPickable:
       !server &&
       !isThisEvent &&

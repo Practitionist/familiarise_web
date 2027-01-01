@@ -9,9 +9,15 @@ import {
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
 import {
+  proposedLabel,
+  type ProposedTime,
+} from "@/lib/scheduling/proposed-times";
+import {
   draftEventLabel,
+  type CellPosition,
   type CellView,
 } from "@/lib/scheduling/week-grid-model";
+import { ATOM_MS } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { timeRange } from "@/lib/time/time-range";
 
@@ -159,4 +165,53 @@ export function buildGridBlocks(
     close();
   }
   return blocks;
+}
+
+/** One day column's share of a proposed time, drawn as an outline over the cells. */
+export interface ProposedPiece {
+  key: string;
+  dayIndex: number;
+  fromRow: number;
+  toRow: number;
+  /** "Proposed to Charlotte · 10:00 am – 11:00 am"; null where a block already writes over these rows. */
+  label: string | null;
+}
+
+/** The shown week's proposed times as outlines, one per day column each touches. */
+export function buildProposedPieces(
+  times: readonly ProposedTime[],
+  positions: ReadonlyMap<number, CellPosition>,
+  blocks: readonly Pick<GridBlock, "dayIndex" | "fromRow" | "toRow">[],
+  zone: string,
+): ProposedPiece[] {
+  return times.flatMap((time, index) => {
+    const pieces: ProposedPiece[] = [];
+    for (let at = time.startMs; at < time.endMs; at += ATOM_MS) {
+      const position = positions.get(at);
+      if (!position) continue;
+      const last = pieces.at(-1);
+      if (last?.dayIndex === position.day) {
+        last.toRow = position.row + 1;
+        continue;
+      }
+      pieces.push({
+        key: `${index}:${at}`,
+        dayIndex: position.day,
+        fromRow: position.row,
+        toRow: position.row + 1,
+        label: `${proposedLabel(time)} · ${timeRange(new Date(time.startMs), new Date(time.endMs), zone, { clock: "grid" })}`,
+      });
+    }
+    return pieces.map((piece) => ({
+      ...piece,
+      label: blocks.some(
+        (block) =>
+          block.dayIndex === piece.dayIndex &&
+          block.fromRow < piece.toRow &&
+          block.toRow > piece.fromRow,
+      )
+        ? null
+        : piece.label,
+    }));
+  });
 }

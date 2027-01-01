@@ -21,7 +21,10 @@ vi.mock("@/hooks/use-now-tick", () => ({
   useNowTick: () => new Date("2027-03-01T12:00:00.000Z"),
 }));
 
-import { ClassPatternScheduler } from "@/components/scheduling/ClassPatternScheduler";
+import {
+  ClassPatternScheduler,
+  type ClassPatternSchedulerProps,
+} from "@/components/scheduling/ClassPatternScheduler";
 
 const SAVED = "2027-03-15T10:00:00.000Z";
 const fetchMock = vi.fn();
@@ -44,12 +47,23 @@ function gridAnswer(url: string) {
             outsideCoHostHours: coHostClosed.current,
           },
         ],
+        "2027-03-22": [
+          {
+            startsAt: "2027-03-22T10:00:00.000Z",
+            endsAt: "2027-03-22T10:30:00.000Z",
+            bookingStatus: "available",
+          },
+        ],
       },
     }),
   };
 }
 
-function renderScheduler(hasSessions: boolean, ownHoursOnly?: boolean) {
+function renderScheduler(
+  hasSessions: boolean,
+  ownHoursOnly?: boolean,
+  extra: Partial<ClassPatternSchedulerProps> = {},
+) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -65,6 +79,7 @@ function renderScheduler(hasSessions: boolean, ownHoursOnly?: boolean) {
         hasSessions={hasSessions}
         ownHoursOnly={ownHoursOnly}
         onSaved={vi.fn()}
+        {...extra}
       />
     </QueryClientProvider>,
   );
@@ -172,4 +187,62 @@ it("someone acting for the host cannot save a time outside the host's hours; the
   renderScheduler(false);
   await screen.findByText(/You can still schedule them/);
   expect(saveButton()).toBeEnabled();
+});
+
+it("plans only what the sessions already given or starting within a day leave, and names the class's first and last day", async () => {
+  renderScheduler(true, false, {
+    totalSessions: 4,
+    keptStarts: ["2027-02-22T10:00:00.000Z", "2027-03-01T20:00:00.000Z"],
+  });
+
+  expect(
+    await screen.findByText(
+      "2 sessions of this class stay: they have been given or start within 24 hours. This plans the other 2.",
+    ),
+  ).toBeVisible();
+  expect(screen.getByText("2 of 2 sessions")).toBeVisible();
+  // Mondays 15 and 22 March are new; 22 February was the first one given.
+  expect(
+    screen.getByText("First session Mon, 22 Feb · last session Mon, 22 Mar"),
+  ).toBeVisible();
+
+  fireEvent.click(screen.getByRole("button", { name: "Schedule 2 sessions" }));
+  await waitFor(() =>
+    expect(
+      fetchMock.mock.calls.some(([url]) => String(url).endsWith("/allocate")),
+    ).toBe(true),
+  );
+  const [, init] =
+    fetchMock.mock.calls.find(([url]) => String(url).endsWith("/allocate")) ??
+    [];
+  expect(JSON.parse(init.body).slots).toEqual([
+    SAVED,
+    "2027-03-22T10:00:00.000Z",
+  ]);
+});
+
+it("names a time the expert has already proposed to a learner", async () => {
+  fetchMock.mockImplementation(async (url: string) => {
+    const answer = gridAnswer(String(url));
+    return {
+      ...answer,
+      json: async () => ({
+        ...(await answer.json()),
+        proposals: [
+          {
+            startsAt: SAVED,
+            endsAt: "2027-03-15T11:00:00.000Z",
+            title: "Career chat",
+            with: "Charlotte Reed",
+          },
+        ],
+      }),
+    };
+  });
+  renderScheduler(true);
+  expect(
+    await screen.findByText("Open · Proposed to Charlotte Reed"),
+  ).toBeVisible();
+  expect(saveButton()).toBeEnabled();
+  expect(gridUrls().at(-1)).toContain("proposals=1");
 });

@@ -51,6 +51,7 @@ vi.mock("../../../lib/auth-server", () => ({
 
 import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { allocate } from "../../../lib/booking/allocation";
+import { keptByReplan } from "../../../lib/booking/kept-by-replan";
 import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
 const PLAN_SESSIONS = 6;
@@ -345,6 +346,77 @@ describe("a re-plan keeps the booking row", () => {
     const replayed = await save(classId, wholePlan, { idempotencyKey: key });
     expect(replayed).toMatchObject({ success: true });
     expect(await sessionsOf(classId)).toEqual(after);
+  });
+
+  it("a series with one date moved and one skipped for a later one is judged date by date, like any other list", async () => {
+    const host = await seedHost();
+    const classId = await seedDraftClass(host);
+    await save(classId, sessionsOn([3, 4, 5, 6, 7, 8]));
+    const before = await sessionsOf(classId);
+
+    // Day 6 is skipped for day 9, and day 7 moves to the afternoon.
+    const changed = [
+      ...sessionsOn([3, 4, 5]),
+      ...sessionsOn([7], 15),
+      ...sessionsOn([8, 9]),
+    ];
+    const { schedulingPeriodEndsAt } = await prisma.class.findUniqueOrThrow({
+      where: { id: classId },
+      select: { schedulingPeriodEndsAt: true },
+    });
+    const daysPastTheEnd =
+      Math.ceil(
+        ((schedulingPeriodEndsAt?.getTime() ?? 0) - Date.now()) /
+          (24 * HOUR_MS),
+      ) + 2;
+    const tooLate = [...changed.slice(0, -2), ...sessionsOn([daysPastTheEnd])];
+    expect(await save(classId, tooLate)).toMatchObject({ success: false });
+    expect(await sessionsOf(classId)).toEqual(before);
+
+    expect(await save(classId, changed)).toMatchObject({ success: true });
+    expect((await sessionsOf(classId)).map((row) => row.startsAt)).toEqual(
+      changed.filter((_, i) => i % 2 === 0),
+    );
+  });
+
+  it("a class under way is planned again by the count the grid asks for, and keeps the session given and the one within a day", async () => {
+    const host = await seedHost();
+    const classId = await seedDraftClass(host);
+    await save(classId, sessionsOn([3, 4, 5, 6, 7, 8]));
+    const [given, tonight] = await sessionsOf(classId);
+    const halfHour = Math.ceil(Date.now() / (HOUR_MS / 2)) * (HOUR_MS / 2);
+    for (const [row, startMs] of [
+      [given, halfHour - 48 * HOUR_MS],
+      [tonight, halfHour + 10 * HOUR_MS],
+    ] as const) {
+      await prisma.appointmentOccurrence.update({
+        where: { id: row.id },
+        data: {
+          startsAt: new Date(startMs),
+          endsAt: new Date(startMs + HOUR_MS),
+        },
+      });
+    }
+
+    const kept = keptByReplan(await sessionsOf(classId), new Date());
+    expect(kept.map((row) => row.id)).toEqual([given.id, tonight.id]);
+    const days = [10, 11, 12, 13, 14];
+    // One more, the count that leaves tonight's session out, is refused.
+    expect(
+      await save(classId, sessionsOn(days.slice(0, PLAN_SESSIONS - 1))),
+    ).toMatchObject({ success: false, errorCode: "VALIDATION_ERROR" });
+
+    const planned = await save(
+      classId,
+      sessionsOn(days.slice(0, PLAN_SESSIONS - kept.length)),
+    );
+
+    expect(planned).toMatchObject({ success: true });
+    const after = await sessionsOf(classId);
+    expect(after).toHaveLength(PLAN_SESSIONS);
+    expect(after.map((row) => row.id)).toEqual(
+      expect.arrayContaining([given.id, tonight.id]),
+    );
   });
 
   it("a free request answered by hand is confirmed on its own booking row, and the seats it held are confirmed with it", async () => {

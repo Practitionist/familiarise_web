@@ -123,6 +123,7 @@ function calendarData() {
     eventSlots: [MOVING, MOVING + ATOM, STAYING, STAYING + ATOM].map(atom),
     eventTentativeSlots: [],
     eventOccurrences: OCCURRENCES,
+    proposals: [],
     mentorshipMeta: null,
     quota: null,
     leadMs: null,
@@ -231,7 +232,7 @@ describe("a session of this booking that is not being moved", () => {
 
     expect(mockToggleSlot).not.toHaveBeenCalled();
     expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Not enough consecutive slots" }),
+      expect.objectContaining({ title: "Not enough time here" }),
     );
   });
 

@@ -100,9 +100,11 @@ function Harness({
   lead,
   movingSessions,
   sessionMinutes = 60,
+  showProposals,
 }: Readonly<{
   client: QueryClient;
   sessionMinutes?: number;
+  showProposals?: boolean;
   initial?: DayListPick[];
   timesNeeded?: number;
   onChange?: (next: DayListPick[]) => void;
@@ -132,6 +134,7 @@ function Harness({
         focusAt={focusAt}
         lead={lead}
         movingSessions={movingSessions}
+        showProposals={showProposals}
         value={value}
         onChange={(next) => {
           onChange?.(next);
@@ -648,4 +651,47 @@ it("keeps a pick on the next page while that page is still loading", async () =>
 
   expect(changes).toEqual([]);
   expect(screen.queryByText(/no longer free/)).toBeNull();
+});
+
+describe("times the expert has proposed", () => {
+  const proposed = (startsAt: string, endsAt: string) => ({
+    startsAt: new Date(startsAt).toISOString(),
+    endsAt: new Date(endsAt).toISOString(),
+    title: "Career chat",
+    with: "Charlotte Reed",
+  });
+
+  beforeEach(() => {
+    fetchMock.mockResolvedValue({
+      ...grid(),
+      json: async () => ({
+        ...(await grid().json()),
+        proposals: [
+          proposed("2026-11-02T09:30:00Z", "2026-11-02T10:30:00Z"),
+          proposed("2026-11-03T06:00:00Z", "2026-11-03T07:00:00Z"),
+        ],
+      }),
+    });
+  });
+
+  it("are named on the expert's list, stay free, and the one outside the open hours is said above", async () => {
+    await mount({ showProposals: true });
+    expect(String(fetchMock.mock.calls[0][0])).toContain("proposals=1");
+    const nine = screen.getByRole("button", { name: /^9:00 am – 10:00 am/ });
+    expect(nine).toHaveTextContent(
+      "Proposed to Charlotte Reed. It isn't held, so you can still pick it.",
+    );
+    expect(nine).toBeEnabled();
+    expect(
+      screen.getByRole("button", { name: /^2:00 pm – 3:00 pm/ }),
+    ).not.toHaveTextContent("Proposed");
+    expect(screen.getByTestId("proposed-outside-hours")).toHaveTextContent(
+      "Proposed outside your open hours: Tue, 3 Nov · 6:00 am – 7:00 am to Charlotte Reed. It isn't held.",
+    );
+  });
+
+  it("are not asked for on a learner's list", async () => {
+    await mount();
+    expect(String(fetchMock.mock.calls[0][0])).not.toContain("proposals");
+  });
 });

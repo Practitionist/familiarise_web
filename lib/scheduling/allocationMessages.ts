@@ -290,13 +290,11 @@ export const slotUnavailable = (isBooked: boolean): AllocationToast => ({
     : "This slot is not available.",
 });
 
-export const notEnoughConsecutive = (
-  requiredSlots: number,
-  availableHere: number,
-): AllocationToast => ({
+/** `reason` names the half-hour in the way, as the cell does. */
+export const noRoomForSession = (reason: string): AllocationToast => ({
   variant: "destructive",
-  title: "Not enough consecutive slots",
-  description: `Each session requires ${(requiredSlots * 30) / 60} hours (${requiredSlots} consecutive slots). Only ${availableHere} available here.`,
+  title: "Not enough time here",
+  description: `${reason}. Pick another time.`,
 });
 
 // --- selection progress ---

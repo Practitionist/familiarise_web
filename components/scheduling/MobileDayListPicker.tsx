@@ -25,6 +25,11 @@ import {
   type DayListPick,
   type DayListRules,
 } from "@/lib/scheduling/day-list";
+import {
+  PROPOSED_HINT,
+  proposedOutsideHoursNote,
+} from "@/lib/scheduling/proposed-times";
+import { ProposedOutsideHours } from "@/components/scheduling/ProposedOutsideHours";
 import type { JustTakenReason } from "@/lib/scheduling/week-grid-model";
 import { SLOT_STATUS_TOKENS } from "@/lib/scheduling/interval-status-tokens";
 import { useJustTaken } from "@/lib/scheduling/use-just-taken";
@@ -56,6 +61,8 @@ export interface MobileDayListPickerProps {
   lead?: GridLead;
   /** The sessions being moved; a new time may overlap their own. */
   movingSessions?: readonly DayListPick[];
+  /** The expert's own list: also name the times already proposed to a learner. */
+  showProposals?: boolean;
   /** Whole-session picks, ISO. */
   value: DayListPick[];
   onChange: (next: DayListPick[]) => void;
@@ -127,6 +134,7 @@ export function MobileDayListPicker({
   focusAt,
   lead,
   movingSessions,
+  showProposals,
   value,
   onChange,
   className,
@@ -171,11 +179,26 @@ export function MobileDayListPicker({
     mentorshipId,
     releasingIds,
     lead,
+    proposals: showProposals,
     // Midnight moves the window; keep the list instead of a skeleton.
     keepPrevious: true,
   });
   const cells = query.data?.data;
   const isPreviousAnswer = query.isPlaceholderData;
+  const proposals = query.data?.proposals;
+  const proposedOutside = useMemo(() => {
+    if (!cells || !proposals?.length) return null;
+    const published = new Set(
+      Object.values(cells)
+        .flat()
+        .map((cell) => Date.parse(cell.startsAt)),
+    );
+    return proposedOutsideHoursNote(proposals, {
+      window: { startMs: range.start.getTime(), endMs: range.end.getTime() },
+      isPublished: (startMs) => published.has(startMs),
+      zone,
+    });
+  }, [cells, proposals, range, zone]);
   const quota = query.data?.quota ?? null;
   const leadMs = query.data?.leadMs ?? null;
 
@@ -365,6 +388,8 @@ export function MobileDayListPicker({
             </button>
           </div>
 
+          <ProposedOutsideHours note={proposedOutside} />
+
           <div
             role="radiogroup"
             aria-label="Day"
@@ -432,6 +457,11 @@ export function MobileDayListPicker({
                       )}
                     >
                       {start.label}
+                      {start.proposed && (
+                        <span className="block text-xs font-normal">
+                          {start.proposed}. {PROPOSED_HINT}
+                        </span>
+                      )}
                       {conflict && !full && (
                         <span className="block text-xs font-normal">
                           {conflict === "overlap"

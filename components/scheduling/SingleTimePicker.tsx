@@ -341,6 +341,7 @@ export function SingleTimePicker({
     overOwnSeats,
     event,
     lead,
+    proposals: audience === "host",
     bypassRef,
   });
   // A refusal overrides only a grid answer read before it.
@@ -771,7 +772,7 @@ export function SingleTimePicker({
                             type="button"
                             aria-pressed={selected}
                             aria-disabled={!option.selectable || undefined}
-                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`}
+                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}${option.proposed ? `. ${option.proposed}` : ""}`}
                             data-state={option.state}
                             onClick={() => pick(option)}
                             className={timeClass(option, selected)}
@@ -783,6 +784,11 @@ export function SingleTimePicker({
                               tag && <span className="text-xs">{tag}</span>
                             )}
                           </button>
+                          {option.proposed && (
+                            <p className={cn("text-xs", tokens.muted)}>
+                              {option.proposed}, not held
+                            </p>
+                          )}
                         </div>
                       );
                     })}

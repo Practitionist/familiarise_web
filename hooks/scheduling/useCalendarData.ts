@@ -25,6 +25,7 @@ import {
   type AvailabilityFreshnessState,
 } from "@/lib/labels/availability-freshness";
 import type { GridQuota } from "@/lib/scheduling/grid-quota";
+import type { ProposedTime } from "@/lib/scheduling/proposed-times";
 import type {
   OverlapDetail,
   ServerCell,
@@ -66,6 +67,8 @@ export interface UseCalendarDataOptions {
   releasingOccurrenceIds?: readonly string[];
   /** The writer the grid is drawn for; its lead time decides "too soon". */
   lead?: GridLead;
+  /** Also read the times this expert has proposed for a move; only the expert's own grid asks. */
+  showProposals?: boolean;
 }
 
 export type { BookableInterval, OverlapDetail, ServerCell };
@@ -204,6 +207,7 @@ export interface RawSlotData {
 }
 
 const NO_OVERLAPS: OverlapDetail[] = [];
+const NO_PROPOSALS: readonly ProposedTime[] = [];
 const ATOM = 30 * 60 * 1000;
 
 /** Plain copy only; the raw cause goes to the console and Sentry, never the screen. */
@@ -219,6 +223,8 @@ interface CalendarData {
   /** This event's own sessions released for a reschedule ("Being moved"). */
   eventTentativeSlots: BookableInterval[];
   eventOccurrences: EventOccurrence[];
+  /** Times proposed for a move and not answered yet, in the loaded window. */
+  proposals: readonly ProposedTime[];
   mentorshipMeta: MentorshipMeta | null;
   /** The plan's weekly/day limit for the mentorship being booked, if any. */
   quota: GridQuota | null;
@@ -266,6 +272,7 @@ export function useCalendarData(
     weekStartsOn = 0,
     releasingOccurrenceIds,
     lead,
+    showProposals = false,
   } = options;
   const leadPurpose = lead?.purpose;
   const leadUnpaid = lead?.unpaid === true;
@@ -276,6 +283,8 @@ export function useCalendarData(
 
   const [expertDetails, setExpertDetails] = useState<ExpertData | null>(null);
   const [rawSlots, setRawSlots] = useState<RawSlotData[]>([]);
+  const [proposals, setProposals] =
+    useState<readonly ProposedTime[]>(NO_PROPOSALS);
   const [quota, setQuota] = useState<GridQuota | null>(null);
   const [leadMs, setLeadMs] = useState<number | null>(null);
   const [cellsWindow, setCellsWindow] = useState<{
@@ -445,6 +454,7 @@ export function useCalendarData(
             classId: eventType === "class" ? eventId : undefined,
             mentorshipId: eventType === "mentorship" ? eventId : undefined,
             releasing,
+            proposals: showProposals,
             lead: leadPurpose
               ? { purpose: leadPurpose, unpaid: leadUnpaid }
               : undefined,
@@ -480,6 +490,7 @@ export function useCalendarData(
           endMs: endDate.getTime(),
         });
         setQuota(data.quota ?? null);
+        setProposals(data.proposals?.length ? data.proposals : NO_PROPOSALS);
         setLeadMs(data.leadMs ?? null);
         setAvailabilityError(null);
         return { changed: true };
@@ -532,6 +543,7 @@ export function useCalendarData(
       releasing,
       leadPurpose,
       leadUnpaid,
+      showProposals,
     ],
   );
 
@@ -733,6 +745,7 @@ export function useCalendarData(
     eventSlots,
     eventTentativeSlots,
     eventOccurrences,
+    proposals,
     mentorshipMeta,
     quota,
     leadMs,

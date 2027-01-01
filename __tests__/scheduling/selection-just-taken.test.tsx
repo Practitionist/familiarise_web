@@ -95,6 +95,7 @@ function calendarData(cells: ServerCell[], eventSlotsFailed = false) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
+    proposals: [],
     mentorshipMeta: null,
     quota: null,
     loading: false,

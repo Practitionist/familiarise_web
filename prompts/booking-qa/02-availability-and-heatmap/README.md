@@ -22,5 +22,5 @@ Availability editing edge cases and the scheduling grid (heat map) on every page
 - The availability PUT has no stale-write guard (HM-12); `SETTINGS_CHANGED` covers only booking-mode settings.
 - "Rebook" is the free rebook of an **outage-voided** session, not a rebook of a completed consultation (HM-46).
 - `references/availability.md` §9 calls the phone button "Auto-schedule in my open hours"; the code says "Auto-schedule this week" / "Auto-schedule" (HM-49).
-- `notEnoughConsecutive` reads "Each session requires 1 hours (2 consecutive slots)" for a 60-min plan (HM-31).
+- `noRoomForSession` names the session length and what is in the way (HM-31).
 - Trial lengths are 30 or 60 minutes on every new save; only a plan saved earlier with another length (45 exists) can still create off-grid occupancy ("Partly taken", HM-26).

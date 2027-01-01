@@ -119,7 +119,12 @@ describe("the learner grid poll", () => {
     const cached = client.getQueryData<{ data: unknown }>(
       availabilityQueryKey("cp-1", START, END, "UTC"),
     );
-    expect(cached).toEqual({ data: grid, quota: null, leadMs: null });
+    expect(cached).toEqual({
+      data: grid,
+      quota: null,
+      leadMs: null,
+      proposals: [],
+    });
     expect(seen.at(-1)).toBe(cached?.data);
 
     visibility = "hidden";

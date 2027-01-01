@@ -156,6 +156,18 @@ it("adds only the missing sessions of a class, and keeps the scheduled ones out 
   ]);
 });
 
+it("names the class's first and last day, the picks included", () => {
+  partClass();
+  expect(
+    screen.getByText("First session Tue, 1 Apr · last session Wed, 2 Apr"),
+  ).toBeVisible();
+  picker.next = [APRIL(8)];
+  press("pick");
+  expect(
+    screen.getByText("First session Tue, 1 Apr · last session Tue, 8 Apr"),
+  ).toBeVisible();
+});
+
 it("a full day is not offered once the picks fill it", () => {
   partClass();
   picker.next = [APRIL(1, 14)];

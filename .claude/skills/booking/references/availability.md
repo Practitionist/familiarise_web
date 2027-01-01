@@ -258,7 +258,11 @@ without detail) the body carries none of these keys, so a draft is busy time
 and nothing more, pinned in
 `__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
-revalidated into place. A free cell outside an accepted co-host's published hours is flagged
+revalidated into place. With `proposals=1` the same viewer also gets
+`proposals`, the times the expert has proposed for a move and the learner can
+still accept (`lib/booking/proposed-times.ts`): outlined, never held, and folded
+into the tag only for a grid that asks (`docs/calendar/02-picking-a-session.md`).
+A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published

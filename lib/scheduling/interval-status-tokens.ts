@@ -398,6 +398,13 @@ export const REQUESTED_OUTLINE = {
     "border-2 border-slot-this-booking-border bg-slot-this-booking-fill",
 } as const;
 
+/**
+ * The outline of a time the expert has proposed and the learner has not answered.
+ * It has no fill, so the cell's own state shows through and stays pickable.
+ */
+export const PROPOSED_OUTLINE_CLASS =
+  "border-2 border-dotted border-foreground";
+
 /** The "N fit" count's text: the open family's tone that clears 4.5:1 on every header tint, in both themes. */
 export const FIT_COUNT_TEXT_CLASS = "text-slot-open-text";
 

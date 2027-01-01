@@ -336,3 +336,21 @@ it("shows a host a co-host's closed time as its own state that cannot be picked"
   fireEvent.click(time(/^3:00 pm to 4:00 pm, outside a co-host's hours/));
   expect(onPick).not.toHaveBeenCalled();
 });
+
+it("tells a host which free time is already proposed to a learner, and still takes it", () => {
+  const onPick = vi.fn();
+  mockMonth = {
+    "2026-11-04": atoms(9, 12).map((cell, i) =>
+      i < 2 ? { ...cell, proposed: "Proposed to Charlotte Reed" } : cell,
+    ),
+  };
+  render(<Harness audience="host" purpose="makeup" onPick={onPick} />);
+  const nine = time(/^9:00 am to 10:00 am, free\. Proposed to Charlotte Reed$/);
+  expect(
+    screen.getAllByText("Proposed to Charlotte Reed, not held"),
+  ).toHaveLength(2);
+  fireEvent.click(nine);
+  expect(onPick).toHaveBeenCalledWith(
+    expect.objectContaining({ startsAt: "2026-11-04T09:00:00.000Z" }),
+  );
+});

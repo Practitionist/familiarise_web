@@ -75,12 +75,15 @@ import {
   savedClassSession,
   selectionDropped,
   slotUnavailable,
-  notEnoughConsecutive,
+  noRoomForSession,
 } from "@/lib/scheduling/allocationMessages";
 import { useToast } from "@/hooks/use-toast";
-import { classProgress } from "@/lib/appointments/class-progress";
+import { classProgress, classRunDays } from "@/lib/appointments/class-progress";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import { atomsOfRows, keptByReplan } from "@/lib/booking/kept-by-replan";
 import {
   FIT_COUNT_TEXT_CLASS,
+  PROPOSED_OUTLINE_CLASS,
   isFreeStatusKey,
   isOccupiedStatusKey,
   paintKeyFor,
@@ -104,7 +107,15 @@ import {
   type TimePickerFocus,
 } from "@/lib/scheduling/time-picker-focus";
 import { cn } from "@/utils/tailwind";
-import { buildGridBlocks } from "@/lib/scheduling/grid-blocks";
+import {
+  buildGridBlocks,
+  buildProposedPieces,
+} from "@/lib/scheduling/grid-blocks";
+import {
+  proposedByAtom,
+  proposedOutsideHoursNote,
+} from "@/lib/scheduling/proposed-times";
+import { ProposedOutsideHours } from "@/components/scheduling/ProposedOutsideHours";
 import {
   pickDraftKey,
   readPickDraft,
@@ -117,6 +128,7 @@ import {
   atomIsPlaceableAfterStart,
   buildWeekCells,
   describeAtom,
+  stateLabelOf,
   expandToSession,
   ownSessionsNeedingAttention,
   fitLabel,
@@ -176,7 +188,7 @@ import {
   type GhostPiece,
   type GridFocus,
 } from "@/components/scheduling/WeekGrid";
-import { timeRange } from "@/lib/time/time-range";
+import { timeRange, timeRangeParts } from "@/lib/time/time-range";
 import { type DisplayZone } from "@/lib/time/use-display-zone";
 
 function getSlotsPerCall(sessionDurationInHours?: number): number {
@@ -277,19 +289,19 @@ function classFooterText(
     selectedSlots: CalendarInterval[];
     sessionDurationInHours?: number;
     totalSessions?: number;
-    pastEventSlotCount: number;
+    /** Sessions a new plan keeps: the given ones, and those starting within 24 hours. */
+    doneSessions: number;
+    imminentSessions: number;
     /** Sessions the class keeps while the grid adds the missing ones. */
     scheduledSessions: number;
   }>,
 ): string {
-  const slotsPerSession = getSlotsPerCall(params.sessionDurationInHours);
   return computeClassFooter({
     selectedSlots: params.selectedSlots,
     sessionDurationInHours: params.sessionDurationInHours,
     totalSessions: params.totalSessions,
-    pastCompletedSessions: Math.floor(
-      params.pastEventSlotCount / slotsPerSession,
-    ),
+    pastCompletedSessions: params.doneSessions,
+    imminentSessions: params.imminentSessions,
     scheduledSessions: params.scheduledSessions,
   });
 }
@@ -432,6 +444,8 @@ function computeClassFooter(params: {
   sessionDurationInHours?: number;
   totalSessions?: number;
   pastCompletedSessions?: number;
+  /** Sessions starting too soon to be planned again; they stay like the given ones. */
+  imminentSessions?: number;
   scheduledSessions?: number;
 }): string {
   const {
@@ -439,6 +453,7 @@ function computeClassFooter(params: {
     sessionDurationInHours,
     totalSessions,
     pastCompletedSessions = 0,
+    imminentSessions = 0,
     scheduledSessions = 0,
   } = params;
   const slotsPerSession = getSlotsPerCall(sessionDurationInHours);
@@ -446,8 +461,12 @@ function computeClassFooter(params: {
     selectedSlots,
     slotsPerSession,
   );
-  const totalScheduled = scheduled + pastCompletedSessions;
+  const totalScheduled = scheduled + pastCompletedSessions + imminentSessions;
   const durationText = formatDurationLabel((sessionDurationInHours || 1) * 60);
+  const soon =
+    imminentSessions > 0
+      ? `${imminentSessions} starting within 24 hours`
+      : null;
 
   // The grid adds to a partly scheduled class: count against the whole plan.
   if (scheduledSessions > 0 && typeof totalSessions === "number") {
@@ -464,11 +483,11 @@ function computeClassFooter(params: {
   if (typeof totalSessions === "number" && totalSessions > 0) {
     const remaining = totalSessions - totalScheduled;
     if (pastCompletedSessions > 0 && scheduled === 0) {
-      return `${sessionsPhrase(pastCompletedSessions)} done · pick ${remaining} more (${durationText} each)`;
+      return `${sessionsPhrase(pastCompletedSessions)} done${soon ? `, ${soon}` : ""} · pick ${remaining} more (${durationText} each)`;
     }
     if (remaining > 0) {
       return pastCompletedSessions > 0
-        ? `${totalScheduled} of ${totalSessions} (${pastCompletedSessions} done + ${scheduled} new) · ${remaining} to go`
+        ? `${totalScheduled} of ${totalSessions} (${pastCompletedSessions} done${soon ? ` + ${soon}` : ""} + ${scheduled} new) · ${remaining} to go`
         : `${scheduled} picked · ${remaining} to go (${durationText} each)`;
     }
     return `All ${sessionsPhrase(totalSessions)} picked`;
@@ -726,6 +745,7 @@ export function UnifiedCalendar({
     eventSlots,
     eventTentativeSlots,
     eventOccurrences,
+    proposals,
     mentorshipMeta,
     quota,
     leadMs,
@@ -755,6 +775,7 @@ export function UnifiedCalendar({
     lead,
     // Only the expert's own allocate surface may ask for overlap detail.
     includeAppointmentDetails: mode === "allocate",
+    showProposals: audience === "host",
   });
 
   const effectiveSchedulingTz =
@@ -886,15 +907,27 @@ export function UnifiedCalendar({
         sessionsPerWeek,
         mode,
       );
-  const pastConfirmedSlotCount = classAdds
-    ? 0
-    : resolvePastConfirmedSlotCount(
-        entitlement,
-        eventType,
-        slotsPerCallForCycle,
-        pastEventSlotCount,
-        mode,
-      );
+  // A class planned again keeps what the server keeps; an add keeps every session.
+  const keptSessions = useMemo(
+    () =>
+      classPlan !== null && !classAdds
+        ? keptByReplan(eventOccurrences, new Date(matrixNowMs))
+        : [],
+    [classPlan, classAdds, eventOccurrences, matrixNowMs],
+  );
+  const keptDone = keptSessions.filter(
+    (session) => new Date(session.endsAt).getTime() <= matrixNowMs,
+  ).length;
+  const pastConfirmedSlotCount =
+    classPlan !== null
+      ? atomsOfRows(keptSessions)
+      : resolvePastConfirmedSlotCount(
+          entitlement,
+          eventType,
+          slotsPerCallForCycle,
+          pastEventSlotCount,
+          mode,
+        );
   const topUp =
     mode === "allocate" && entitlement
       ? !hasReschedule && entitlement.held > 0
@@ -980,13 +1013,22 @@ export function UnifiedCalendar({
     [eventTentativeSlots],
   );
   // On a reschedule only the sessions being moved may be picked over; a class
-  // taking its missing sessions keeps every scheduled one.
+  // taking its missing sessions keeps every scheduled one, and a class planned
+  // again those too close to move.
   const stayingStarts = useMemo(() => {
     if (classAdds) return eventStarts;
+    if (keptSessions.length > 0) return stayingSessionStarts(keptSessions, []);
     return mode === "select" && releasingOccurrenceIds
       ? stayingSessionStarts(eventOccurrences, releasingOccurrenceIds)
       : EMPTY_STARTS;
-  }, [classAdds, eventStarts, mode, releasingOccurrenceIds, eventOccurrences]);
+  }, [
+    classAdds,
+    keptSessions,
+    eventStarts,
+    mode,
+    releasingOccurrenceIds,
+    eventOccurrences,
+  ]);
   const selectedStarts = useMemo(
     () => startsOf(selectedSlots),
     [selectedSlots],
@@ -1011,6 +1053,8 @@ export function UnifiedCalendar({
     return starts;
   }, [requestedSlots]);
 
+  const proposedStarts = useMemo(() => proposedByAtom(proposals), [proposals]);
+
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
   // Closed time may be taken only where the plan's own limits leave room.
@@ -1031,6 +1075,7 @@ export function UnifiedCalendar({
       selectedStarts,
       justTakenStarts: EMPTY_STARTS,
       requestedStarts,
+      proposedStarts,
       stayingStarts,
       nowMs: matrixNowMs,
       allowedStartMs,
@@ -1045,6 +1090,7 @@ export function UnifiedCalendar({
       tentativeStarts,
       selectedStarts,
       requestedStarts,
+      proposedStarts,
       stayingStarts,
       matrixNowMs,
       allowedStartMs,
@@ -1272,6 +1318,10 @@ export function UnifiedCalendar({
       ),
     [weekCells.matrix, gridZone, audience],
   );
+  const proposedPieces = useMemo(
+    () => buildProposedPieces(proposals, weekCells.positions, blocks, gridZone),
+    [proposals, weekCells.positions, blocks, gridZone],
+  );
   const dayFits = useMemo(
     () => weekDayFits(weekCells.matrix, slotLimits.slotsPerSession),
     [weekCells.matrix, slotLimits.slotsPerSession],
@@ -1322,6 +1372,17 @@ export function UnifiedCalendar({
     cellsWindow !== null &&
     cellsWindow.startMs <= visibleWeek.start.getTime() &&
     cellsWindow.endMs >= visibleWeek.end.getTime();
+
+  const proposedOutside = proposedOutsideHoursNote(proposals, {
+    window: {
+      startMs: visibleWeek.start.getTime(),
+      endMs: visibleWeek.end.getTime(),
+    },
+    isPublished: (startMs) =>
+      serverCells.has(startMs) &&
+      serverCells.get(startMs)?.outsidePublishedHours !== true,
+    zone: gridZone,
+  });
 
   // The legend explains what is painted, so it is told looks, not states.
   const paintedCounts = useMemo(() => {
@@ -1517,6 +1578,98 @@ export function UnifiedCalendar({
     [selectedSlots, slotLimits.slotsPerSession],
   );
 
+  /** A session's half-hour starts as one range on the grid's clock. */
+  const sessionRange = useCallback(
+    (starts: readonly number[]) =>
+      timeRange(
+        new Date(starts[0]),
+        new Date(starts[starts.length - 1] + ATOM_MS),
+        gridZone,
+        { clock: "grid" },
+      ),
+    [gridZone],
+  );
+
+  /** Why no session starts at this free time: the next half-hour in its way, and what the key calls it. */
+  const noRoomAt = useCallback(
+    (startMs: number): string => {
+      const size = slotLimits.slotsPerSession;
+      let next = startMs + ATOM_MS;
+      while (
+        next < startMs + (size - 1) * ATOM_MS &&
+        isExpandableAtom(next, true)
+      ) {
+        next += ATOM_MS;
+      }
+      const { from } = timeRangeParts(
+        new Date(next),
+        new Date(next + ATOM_MS),
+        gridZone,
+        { clock: "grid" },
+      );
+      const state = stateLabelOf(
+        describeAtom(next, next + ATOM_MS, atomContext),
+      );
+      return `No room for a ${formatDurationLabel(size * 30)} session: ${from} is marked “${state}”`;
+    },
+    [slotLimits.slotsPerSession, isExpandableAtom, atomContext, gridZone],
+  );
+
+  // What a click on each free cell does, so its name says the range and not only the half-hour.
+  const pickNotes = useMemo(() => {
+    const notes = new Map<number, string>();
+    const size = Math.max(1, slotLimits.slotsPerSession || 1);
+    if (mode === "view" || selectedSlots.length >= requiredSlots) return notes;
+    // The plan's limits are per scheduling day, so one answer serves a day.
+    const takes = new Map<string, boolean>();
+    const dayTakes = (starts: readonly number[]) => {
+      const day = ScheduleCalculationService.dayKey(
+        new Date(starts[0]),
+        effectiveSchedulingTz ?? undefined,
+      );
+      const known = takes.get(day);
+      if (known !== undefined) return known;
+      const group = starts.map((startMs) => ({
+        startTime: new Date(startMs),
+        endTime: new Date(startMs + ATOM_MS),
+        isAvailable: true,
+        isBooked: false,
+      }));
+      const answer = canAddSlot(group[0], group);
+      takes.set(day, answer);
+      return answer;
+    };
+    for (const [startMs, cell] of weekCells.byStart) {
+      if (!isFreeStatusKey(cell.statusKey) && !atomIsClosedStart(cell)) {
+        continue;
+      }
+      const starts = expandToSession(
+        startMs,
+        size,
+        (at) => at === startMs || isExpandableAtom(at, at > startMs),
+      );
+      if (starts.length < size) notes.set(startMs, noRoomAt(startMs));
+      else if (dayTakes(starts)) {
+        notes.set(startMs, `Picks ${sessionRange(starts)}`);
+      }
+    }
+    return notes;
+  }, [
+    mode,
+    selectedSlots.length,
+    requiredSlots,
+    slotLimits.slotsPerSession,
+    effectiveSchedulingTz,
+    canAddSlot,
+    weekCells,
+    isExpandableAtom,
+    noRoomAt,
+    sessionRange,
+  ]);
+
+  // The pick just made, read out with the count.
+  const [lastPick, setLastPick] = useState<number | null>(null);
+
   // What a click on the hovered or focused cell would place, drawn as a ghost.
   const [previewStart, setPreviewStart] = useState<number | null>(null);
   const ghost = useMemo<GhostPiece[]>(() => {
@@ -1551,7 +1704,7 @@ export function UnifiedCalendar({
           fits: false,
           startMs: previewStart,
           endMs: previewStart + size * ATOM_MS,
-          label: "Doesn't fit here",
+          label: noRoomAt(previewStart),
         },
       ];
     }
@@ -1581,7 +1734,7 @@ export function UnifiedCalendar({
     }
     return pieces.map((piece) => ({
       ...piece,
-      label: `New session · ${timeRange(new Date(starts[0]), new Date(starts[starts.length - 1] + ATOM_MS), gridZone, { clock: "grid" })}`,
+      label: `New session · ${sessionRange(starts)}`,
     }));
   }, [
     mode,
@@ -1591,7 +1744,8 @@ export function UnifiedCalendar({
     slotLimits.slotsPerSession,
     buildAutoExpandGroup,
     canAddSlot,
-    gridZone,
+    noRoomAt,
+    sessionRange,
   ]);
 
   const handleCellActivate = useCallback(
@@ -1626,7 +1780,9 @@ export function UnifiedCalendar({
         return;
       }
       if (cell.isStaying) {
-        toast(classAdds ? savedClassSession() : otherSessionOfBooking());
+        if (classAdds) toast(savedClassSession());
+        else if (keptSessions.length > 0) toast(sessionTooSoon());
+        else toast(otherSessionOfBooking());
         return;
       }
       // The request's own hold may be picked up to the allocate lead; a
@@ -1718,15 +1874,19 @@ export function UnifiedCalendar({
       }
 
       if (isSelected) {
+        setLastPick(null);
         removeSlots(sessionAtomsAt(cell.startMs));
         return;
       }
       const group = buildAutoExpandGroup(slot);
       const needed = slotLimits.slotsPerSession;
       if (needed > 1 && group.length < needed) {
-        toast(notEnoughConsecutive(needed, group.length));
+        toast(noRoomForSession(noRoomAt(cell.startMs)));
         return;
       }
+      setLastPick(
+        canAddSlot(slot, group) ? group[0].startTime.getTime() : null,
+      );
       toggleSlot(slot, group);
     },
     [
@@ -1748,6 +1908,9 @@ export function UnifiedCalendar({
       outsideHoursAllowed,
       placingOutside,
       classAdds,
+      keptSessions,
+      canAddSlot,
+      noRoomAt,
     ],
   );
 
@@ -1836,7 +1999,11 @@ export function UnifiedCalendar({
   const tooltipOf = useCallback(
     (cell: CellView): CellTooltip | null => {
       if (cell.isThisEvent) {
-        const staying = classAdds ? "Stays as scheduled" : "Not being moved";
+        const tooSoon =
+          keptSessions.length > 0
+            ? "Starts within 24 hours, so it stays"
+            : "Not being moved";
+        const staying = classAdds ? "Stays as scheduled" : tooSoon;
         const action = cell.isStaying ? staying : "Click to change this time";
         return {
           title: SLOT_STATUS_TOKENS.thisEvent.label,
@@ -1854,7 +2021,7 @@ export function UnifiedCalendar({
       }
       return null;
     },
-    [eventType, classAdds],
+    [eventType, classAdds, keptSessions],
   );
 
   const pageWeek = useCallback((direction: -1 | 1) => {
@@ -1996,13 +2163,24 @@ export function UnifiedCalendar({
     entitlement !== null &&
     entitlement.rescheduling === 0 &&
     entitlement.cycle.nextBatch === 0;
-  const nothingToPlace = weeksFull
-    ? "Every session that can be scheduled now already has a time."
-    : null;
-  const owedSessions = weeksFull
+  // Every session of the plan is given or too close to move.
+  const classFixed =
+    classPlan !== null &&
+    !classAdds &&
+    keptSessions.length > 0 &&
+    keptSessions.length >= classPlan.total;
+  const nothingToPlace = (() => {
+    if (weeksFull) {
+      return "Every session that can be scheduled now already has a time.";
+    }
+    return classFixed
+      ? "Every session of this class has been given or starts within 24 hours, so none can be planned again."
+      : null;
+  })();
+  const owedSessions = nothingToPlace
     ? 0
     : Math.round(requiredSlots / slotsPerSession);
-  const neededSessions = weeksFull ? 0 : Math.max(1, owedSessions);
+  const neededSessions = nothingToPlace ? 0 : Math.max(1, owedSessions);
   const missingSessions = neededSessions - pickedSessions;
   // The server places part of a mentorship's week and keeps the rest to be
   // placed later, except while released sessions are being re-placed.
@@ -2045,12 +2223,36 @@ export function UnifiedCalendar({
     return null;
   })();
 
+  const lastPickText =
+    lastPick === null
+      ? ""
+      : `Picked ${formatDayLabel(new Date(lastPick), { zone: gridZone })}, ${sessionRange([lastPick, lastPick + (slotsPerSession - 1) * ATOM_MS])}. `;
+
   const showTray = mode !== "view";
   const sessionHours =
     eventType === "consultation" || eventType === "webinar"
       ? durationInHours
       : sessionDurationInHours;
   const sessionLength = formatDurationLabel((sessionHours || 1) * 60);
+  // Picks for a whole new plan replace the sessions that are not kept.
+  const classRun = (() => {
+    if (classPlan === null) return null;
+    const replaces = !classAdds && pickedSessions > 0;
+    const staying = replaces
+      ? keptSessions
+      : eventOccurrences.filter(
+          (row) => !row.isTentative && !isDeadOccurrence(row),
+        );
+    return classRunDays(
+      [
+        ...staying.map((row) => row.startsAt),
+        ...splitIntoSessions(selectedSlots, slotsPerSession).map(
+          (session) => session.start,
+        ),
+      ],
+      effectiveSchedulingTz ?? gridZone,
+    );
+  })();
   const contextBarChips: ContextChip[] = [
     ...(contextChips ?? []),
     isRecurringEventType(eventType) && sessionsPerWeek
@@ -2070,6 +2272,19 @@ export function UnifiedCalendar({
               : bookingDatesLabel(eventType),
             value: formatAllowedRange(gridZone, allowedStart, allowedEnd),
             emphasis: true,
+          },
+        ]
+      : []),
+    ...(classRun
+      ? [
+          {
+            key: "run",
+            label: "First and last session",
+            value:
+              classRun.first === classRun.last
+                ? classRun.first
+                : `${classRun.first} – ${classRun.last}`,
+            title: "The picks that are not saved yet are counted.",
           },
         ]
       : []),
@@ -2232,7 +2447,11 @@ export function UnifiedCalendar({
           selectedSlots,
           sessionDurationInHours,
           totalSessions: classAdds ? classAdds.total : slotLimits.totalSessions,
-          pastEventSlotCount: classAdds ? 0 : pastEventSlotCount,
+          doneSessions:
+            classPlan === null
+              ? Math.floor(pastEventSlotCount / slotsPerSession)
+              : keptDone,
+          imminentSessions: keptSessions.length - keptDone,
           scheduledSessions: classAdds ? classAdds.scheduled : 0,
         });
       }
@@ -2431,6 +2650,19 @@ export function UnifiedCalendar({
                       Heavy line: where this booking&apos;s dates start and end
                     </p>
                   )}
+                  {proposedPieces.length > 0 && (
+                    <p className="flex items-center gap-2 text-xs text-muted-foreground">
+                      <span
+                        aria-hidden
+                        className={cn(
+                          "h-3.5 w-3.5 shrink-0 rounded-sm",
+                          PROPOSED_OUTLINE_CLASS,
+                        )}
+                      />
+                      Dotted outline: a time already proposed to a learner. It
+                      isn&apos;t held
+                    </p>
+                  )}
                 </SlotKeyButton>
               )}
               {mode === "allocate" && (
@@ -2449,6 +2681,10 @@ export function UnifiedCalendar({
 
           {view === "week" ? (
             <div className="flex min-h-0 flex-1 flex-col">
+              <ProposedOutsideHours
+                note={proposedOutside}
+                className="mb-1 shrink-0"
+              />
               {allDead && weekLoaded && (
                 <p
                   role="status"
@@ -2479,6 +2715,8 @@ export function UnifiedCalendar({
                 audience={audience}
                 refreshing={refreshing}
                 tooltipOf={tooltipOf}
+                pickNotes={pickNotes}
+                proposed={proposedPieces}
                 onActivate={handleCellActivate}
                 onFocusChange={setGridFocus}
                 onPageWeek={pageWeek}
@@ -2575,7 +2813,7 @@ export function UnifiedCalendar({
             status={statusNotes}
             liveText={
               nothingToPlace ??
-              `${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`
+              `${lastPickText}${pickedSessions} of ${neededSessions} ${neededSessions === 1 ? "time" : "times"} picked`
             }
             actions={
               showAllocationButtons && mode === "allocate" ? (
@@ -2599,7 +2837,9 @@ export function UnifiedCalendar({
                     variant="outline"
                     size="sm"
                     onClick={() => autoAllocate(availableSlots)}
-                    disabled={isAllocating || nothingFits || weeksFull}
+                    disabled={
+                      isAllocating || nothingFits || nothingToPlace !== null
+                    }
                     title={autoScheduleHint}
                   >
                     <Zap className="mr-2 h-4 w-4" />

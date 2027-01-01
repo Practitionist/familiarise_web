@@ -1,6 +1,8 @@
 // A class's sessions counted against its plan, for the host's list row, the
 // details header and the scheduling grid.
 
+import { formatDayLabel } from "@/lib/time/display";
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { isDeadOccurrence, isOccurrenceOver } from "./occurrences";
 import type { OccurrenceVM } from "./view-model";
 
@@ -27,6 +29,33 @@ export function classProgress(
   ).length;
   const total = Math.max(planSessions, scheduled);
   return { total, scheduled, toPlace: total - scheduled };
+}
+
+/** The days of a class's first and last session, each with its year when they differ; null while it has none. */
+export function classRunDays(
+  starts: readonly (Date | string | number)[],
+  zone: string,
+): { first: string; last: string } | null {
+  if (starts.length === 0) return null;
+  const times = starts.map((start) => new Date(start).getTime());
+  const ends = [Math.min(...times), Math.max(...times)].map(
+    (ms) => new Date(ms),
+  );
+  const years = ends.map((end) => formatInViewerZone(end, zone, "yyyy"));
+  const [first, last] = ends.map((end, i) => {
+    const day = formatDayLabel(end, { zone });
+    return years[0] === years[1] ? day : `${day} ${years[i]}`;
+  });
+  return { first, last };
+}
+
+/** "First session Mon 4 Jan · last session Mon 29 Mar", said beside a class's plan. */
+export function classRunLine(
+  starts: readonly (Date | string | number)[],
+  zone: string,
+): string | null {
+  const run = classRunDays(starts, zone);
+  return run && `First session ${run.first} · last session ${run.last}`;
 }
 
 /**

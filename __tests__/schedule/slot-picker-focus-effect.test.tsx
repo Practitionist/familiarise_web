@@ -100,6 +100,7 @@ function setCalendarData(overrides: Record<string, unknown> = {}) {
     eventTentativeSlots: [],
     weeklyConfirmedCallCounts: {},
     eventOccurrences: [],
+    proposals: [],
     mentorshipMeta: null,
     quota: null,
     loading: false,

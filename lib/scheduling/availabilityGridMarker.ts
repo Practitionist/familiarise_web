@@ -82,6 +82,13 @@ export interface AvailabilityGridMarker {
    */
   nextHoldExpiry: Date | null;
   /**
+   * The times the expert has proposed for a move in the window that can still be
+   * accepted, read only for a grid that shows them: how many, and their requests'
+   * last write. One that lapses by the clock leaves the count.
+   */
+  proposedTimeCount?: number;
+  proposalsUpdatedAt?: Date | null;
+  /**
    * Item 2 — the primary expert's active scheduleType and userId,
    * returned alongside the ETag probe so the availability route only loads the
    * active availability window relation (weekly OR custom) on a cache miss.
@@ -121,6 +128,8 @@ export interface AvailabilityGridWindow {
 export interface AvailabilityGridMarkerOptions {
   webinarId?: string | null;
   classId?: string | null;
+  /** The grid shows the times this expert has proposed for a move. */
+  proposals?: boolean;
 }
 
 /** How long an unanswered request holds its time, in seconds. */
@@ -138,6 +147,7 @@ export async function readAvailabilityGridMarker(
   const learnerKey = learnerUserId ?? NO_ROW_ID;
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
+  const proposerKey = options?.proposals ? expertId : NO_ROW_ID;
   const consultationHold = requestHoldSeconds("CONSULTATION");
   const mentorshipHold = requestHoldSeconds("MENTORSHIP");
   const rows = await db.$queryRaw<AvailabilityGridMarker[]>`
@@ -252,6 +262,21 @@ export async function readAvailabilityGridMarker(
             AND o."endsAt" > ${window.startsAt}
        )
     ),
+    -- Times proposed for a move hold nothing and write no occurrence row.
+    proposed AS (
+      SELECT rr."updatedAt"
+        FROM "RescheduleRequest" rr
+        JOIN "RescheduleProposedTime" t ON t."rescheduleRequestId" = rr.id
+       WHERE rr.status = 'PENDING_REVIEW'
+         AND rr."initiatorRole" = 'EXPERT'
+         AND rr."expiresAt" > now()
+         AND t."startsAt" < ${window.endsAt}
+         AND t."endsAt" > ${window.startsAt}
+         AND EXISTS (
+           SELECT 1 FROM "AppointmentOccurrence" o
+            WHERE o."appointmentId" = rr."appointmentId"
+              AND o."expertProfileId" = ${proposerKey})
+    ),
     window_slots AS (
       SELECT o."updatedAt"
         FROM "AppointmentOccurrence" o
@@ -287,6 +312,8 @@ export async function readAvailabilityGridMarker(
          JOIN reach r ON r.id = p."appointmentId") AS "paymentsUpdatedAt",
       (SELECT max(ws."updatedAt") FROM window_slots ws) AS "slotsUpdatedAt",
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
+      (SELECT count(*) FROM proposed)::int AS "proposedTimeCount",
+      (SELECT max(pr."updatedAt") FROM proposed pr) AS "proposalsUpdatedAt",
       (SELECT max(cb."updatedAt")
          FROM "Collaborator" cb
          JOIN calendars co ON co.id = cb."expertProfileId") AS "collaboratorsUpdatedAt",
@@ -396,6 +423,8 @@ export interface AvailabilityGridEtagKey {
   horizonBucket?: number | null;
   /** The answer also carries co-hosts' closed time beyond the host's hours. */
   coHostClosed?: boolean;
+  /** The answer also names the times this expert has proposed for a move. */
+  proposals?: boolean;
 }
 
 const THIRTY_MIN_MS = 30 * 60 * 1000;
@@ -482,6 +511,11 @@ export function availabilityGridEtag(
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
     ...(key.coHostClosed ? ["c:1"] : []),
+    ...(key.proposals
+      ? [
+          `p:${marker.proposedTimeCount ?? 0}/${iso(marker.proposalsUpdatedAt ?? null)}`,
+        ]
+      : []),
     ...(typeof key.horizonBucket === "number"
       ? [`h:${key.horizonBucket}`]
       : []),

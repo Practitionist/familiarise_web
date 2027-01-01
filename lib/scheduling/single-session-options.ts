@@ -49,6 +49,8 @@ export interface SingleSessionOption {
   state: SingleSessionState;
   /** Taken by the signed-in buyer's own session, so waiting for it is pointless. */
   viewerBusy?: boolean;
+  /** "Proposed to Charlotte": the host offered it for a move; it stays selectable. */
+  proposed?: string;
   /** Whether the option can be chosen at all. */
   selectable: boolean;
   /** Set when the host has not published it either, on a start a co-host closed. */
@@ -99,6 +101,7 @@ interface HostAtom {
   coHostClosed: boolean;
   /** Taken by the signed-in viewer's own session. */
   viewerBusy: boolean;
+  proposed?: string;
 }
 
 /** Each half-hour the grid answer names, keyed by its start. */
@@ -125,6 +128,7 @@ export function atomIndex(
           coHostClosed:
             seen?.coHostClosed === true || cell.outsideCoHostHours === true,
           viewerBusy: seen?.viewerBusy === true || cell.viewerBusy === true,
+          proposed: seen?.proposed ?? cell.proposed,
         });
       }
     }
@@ -137,7 +141,7 @@ function coverOf(
   startMs: number,
   endMs: number,
 ): HostAtom {
-  const cover = {
+  const cover: HostAtom = {
     published: true,
     booked: false,
     coHostClosed: false,
@@ -149,6 +153,7 @@ function coverOf(
     if (atom?.booked) cover.booked = true;
     if (atom?.coHostClosed) cover.coHostClosed = true;
     if (atom?.viewerBusy) cover.viewerBusy = true;
+    cover.proposed ??= atom?.proposed;
   }
   return cover;
 }
@@ -188,11 +193,13 @@ export function singleSessionOptions(input: {
     }
     let state: SingleSessionState;
     let outsideHostHours = false;
+    let proposed: string | undefined;
     if (startMs < input.notBeforeMs) {
       state = "too-soon";
     } else {
       const cover = coverOf(input.atoms, startMs, endMs);
       outsideHostHours = cover.coHostClosed && !cover.published;
+      proposed = cover.proposed;
       if (cover.booked) state = "taken";
       else if (cover.coHostClosed) state = "outside-cohost-hours";
       else state = cover.published ? "free" : "outside-hours";
@@ -203,6 +210,7 @@ export function singleSessionOptions(input: {
       state,
       selectable: state === "free" || state === "outside-hours",
       ...(outsideHostHours ? { outsideHostHours } : {}),
+      ...(proposed ? { proposed } : {}),
     });
   }
   return options;

@@ -18,6 +18,7 @@ import {
   classProgress,
   classScheduledLine,
 } from "@/lib/appointments/class-progress";
+import { keptByReplan } from "@/lib/booking/kept-by-replan";
 
 /**
  * One of the page's two views. Out of sight it keeps its size rather than its
@@ -40,6 +41,17 @@ function TimingsView({
       {children}
     </div>
   );
+}
+
+/** What saving a weekly pattern does to a class with some sessions scheduled. */
+function patternReplacesLine(scheduled: number, kept: number): string {
+  const replaced = scheduled - kept;
+  const other = "Picking times yourself keeps them and adds the rest.";
+  if (replaced === 0) {
+    return "The sessions given or starting within 24 hours stay. A weekly pattern plans the rest.";
+  }
+  const sessions = replaced === 1 ? "session" : "sessions";
+  return `Saving a weekly pattern replaces the ${replaced} ${sessions} ${kept > 0 ? "still to come" : "already scheduled"}. ${other}`;
 }
 
 /**
@@ -80,6 +92,16 @@ export function ManageTimingsClient({
       ? progress
       : null;
   const opensOnCalendar = partly !== null;
+  // What a new plan leaves in place, as the allocator counts it.
+  const [openedAt] = useState(() => new Date());
+  const kept = isClass
+    ? keptByReplan(
+        (subject.slots ?? []).flatMap((slot) =>
+          slot.endsAt ? [{ ...slot, endsAt: slot.endsAt }] : [],
+        ),
+        openedAt,
+      )
+    : [];
   const [calendarView, setCalendarView] = useState(!isClass || opensOnCalendar);
   const [calendarOpened, setCalendarOpened] = useState(calendarView);
   const [patternOpened, setPatternOpened] = useState(!calendarView);
@@ -129,7 +151,7 @@ export function ManageTimingsClient({
       <p className="text-muted-foreground">
         {calendarView
           ? "The scheduled sessions stay. Pick times for the ones still missing."
-          : `Saving a weekly pattern replaces the ${partly.scheduled} sessions already scheduled. Picking times yourself keeps them and adds the rest.`}
+          : patternReplacesLine(partly.scheduled, kept.length)}
       </p>
     </div>
   );
@@ -156,6 +178,8 @@ export function ManageTimingsClient({
               }
               sessionsPerWeek={subject.sessionsPerWeek ?? 1}
               hasSessions={(subject.slots?.length ?? 0) > 0}
+              keptStarts={kept.map((session) => session.startsAt)}
+              period={{ start: subject.allowedStart, end: subject.allowedEnd }}
               ownHoursOnly={actsForHost}
               onSaved={goBack}
               onUseCalendar={() => show(true)}
