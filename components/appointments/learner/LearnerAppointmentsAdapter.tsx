@@ -741,6 +741,8 @@ export function useLearnerAppointmentsAdapter(options?: {
             refetchType: "none",
           });
         }
+        // Empties the router's kept pages, so Back asks the server and shows the released seat.
+        router.refresh();
         return;
       }
       closeDialog();
