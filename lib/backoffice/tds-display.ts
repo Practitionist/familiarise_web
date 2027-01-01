@@ -38,7 +38,10 @@ export const TDS_QUARTER_CSV_COLUMNS: CsvColumn<TdsQuarterRow>[] = [
     cell: (row) => PAN_VERIFIED_CSV.get(row.isPanVerified),
   },
   { header: "Section", cell: (row) => joined(row.sections) },
-  { header: "Gross credited", cell: (row) => csvRupees(row.creditedPaise) },
+  {
+    header: "Credited after refunds",
+    cell: (row) => csvRupees(row.creditedPaise),
+  },
   { header: "TDS withheld", cell: (row) => csvRupees(row.tdsPaise) },
   { header: "Challan", cell: (row) => joined(row.challans) },
   { header: "Certificate", cell: (row) => joined(row.certificates) },

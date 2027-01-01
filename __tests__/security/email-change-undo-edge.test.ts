@@ -35,6 +35,7 @@ it.each([
   ["user/email-change", 401],
   ["user/email-change/confirm", 401],
   ["privacy/keep-account", "passes"],
+  ["privacy/keep-address", "passes"],
   ["privacy/export-link", "passes"],
   ["users/me/erasure-requests/withdraw", "passes"],
   ["user/privacy/export", 401],

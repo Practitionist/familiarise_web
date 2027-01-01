@@ -348,6 +348,9 @@ describe("security notice email", () => {
     const undone = (erasure: "none" | "stopped" | "under-way") =>
       render({ kind: "email-change-undone", erasure });
     expect(undone("none")).not.toContain("erase");
+    expect(render({ kind: "email-moved-by-support" })).toContain(
+      "Our support team moved your account",
+    );
     expect(undone("stopped")).toContain("We stopped that request");
     expect(undone("under-way")).toContain("has already started");
   });

@@ -98,7 +98,10 @@ import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  GST_CUTOFF_SELECT,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import {
   attemptTrigger,
   notifyRefundProcessed,
@@ -1185,9 +1188,9 @@ async function reverseFreeCreditSettlement(
     where: { id: input.paymentId },
     select: {
       id: true,
+      ...GST_CUTOFF_SELECT,
       originalAmountPaise: true,
       taxAmountPaise: true,
-      createdAt: true,
       legs: { select: { source: true, amountPaise: true } },
       earnings: {
         select: {
@@ -1440,7 +1443,7 @@ async function reverseFreeCreditSettlement(
   );
   const taxPaise = payment.taxAmountPaise ?? 0;
   const gstRev =
-    taxPaise > 0 && isPastGstCreditNoteCutoff(payment.createdAt)
+    taxPaise > 0 && (await isPastConsumerGstCutoff(tx, payment))
       ? 0
       : stage(taxPaise, basis.gstReversedPaise);
   // PLATFORM_FEE is the residual plug (cascade Step 9 convention): positive →

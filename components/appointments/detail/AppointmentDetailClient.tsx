@@ -1597,7 +1597,9 @@ export function AppointmentDetailClient({
                         quote,
                         queryClient,
                       }).then((outcome) => {
-                        if (outcome !== "requoted") refreshDetail();
+                        // A released seat may not read this booking; the page says so.
+                        if (outcome === "left") router.refresh();
+                        if (outcome === "closed") refreshDetail();
                         return outcome;
                       }),
                   }
