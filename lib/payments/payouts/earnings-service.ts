@@ -1135,10 +1135,7 @@ async function resolvePlannedWalletAndOverage(
   let orgOverageSurchargePaise = 0;
   const nominalTotal =
     (payment.originalAmountPaise ?? 0) + (payment.taxAmountPaise ?? 0);
-  if (
-    typeof db.overageEvent?.findMany === "function" &&
-    (overageAccrualPaise > 0 || wallet > nominalTotal)
-  ) {
+  if (overageAccrualPaise > 0 || wallet > nominalTotal) {
     orgOverageSurchargePaise = await orgOverageSurchargeOnPayment(
       db,
       payment.id,
@@ -1626,14 +1623,10 @@ async function resolveBookingJournalDebits(
   overageAccrualPaise: number;
   hasWalletSurcharge: boolean;
 }> {
-  const liveLegs =
-    typeof tx.paymentLeg?.findMany === "function"
-      ? await tx.paymentLeg.findMany({
-          where: { paymentId: payment.id },
-          select: { source: true, amountPaise: true },
-        })
-      : undefined;
-  const legs = Array.isArray(liveLegs) ? liveLegs : (preplanned?.legs ?? []);
+  const legs = await tx.paymentLeg.findMany({
+    where: { paymentId: payment.id },
+    select: { source: true, amountPaise: true },
+  });
   const orgId = payment.organizationId ?? null;
   let overageAccrualPaise = 0;
   let hasWalletSurcharge = false;
@@ -1697,10 +1690,7 @@ async function resolveOverageSurchargeForCredits(
   preplanned?: PreplannedEarningsContext | null,
 ): Promise<number> {
   if (overageAccrualPaise <= 0 && !hasWalletSurcharge) return 0;
-  if (
-    typeof tx.overageEvent?.findMany === "function" &&
-    (!preplanned || preplanned.orgOverageSurchargePaise === 0)
-  ) {
+  if (!preplanned || preplanned.orgOverageSurchargePaise === 0) {
     return orgOverageSurchargeOnPayment(tx, paymentId);
   }
   return preplanned?.orgOverageSurchargePaise ?? 0;
