@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Share = {
   amountPaise: number;
+  cancelledPaise?: number;
   credit: boolean;
   taken: "refunded" | "pending" | "owed" | null;
 };
@@ -70,6 +71,7 @@ vi.mock("../../components/scheduling/SingleTimePicker", () => ({
 }));
 
 import type { ClassSessionRow } from "../../components/appointments/detail/ClassSessionControls";
+import { GiveUpSessionSchema } from "../../schemas/seat-leave";
 import { useClassSessionMoves } from "../../components/appointments/detail/ClassSessionMove";
 
 const row = (n: number, startsAt: string, edit = {}): ClassSessionRow => ({
@@ -393,6 +395,44 @@ describe("the learner", () => {
       amountPaise: 100_000,
       credit: false,
     });
+  });
+
+  it("who has not paid is offered a lower charge, never ₹0.00, and confirms that figure", async () => {
+    offer({
+      amountPaise: 0,
+      cancelledPaise: 131_924,
+      credit: false,
+      taken: null,
+    });
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: "Can't make it? Pay ₹1,319.24 less",
+      }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog.textContent).toContain(
+      "₹1,319.24 of your extra charge is cancelled",
+    );
+    expect(dialog.textContent).not.toContain("₹0");
+    fireEvent.click(screen.getByRole("button", { name: "Pay ₹1,319.24 less" }));
+    await waitFor(() => expect(posted()).toHaveLength(1));
+    expect(
+      GiveUpSessionSchema.parse(JSON.parse(String(posted()[0][1]?.body))),
+    ).toEqual({ amountPaise: 0, cancelledPaise: 131_924, credit: false });
+  });
+
+  it("who has not paid reads what came off their charge once taken", async () => {
+    offer({
+      amountPaise: 0,
+      cancelledPaise: 131_924,
+      credit: false,
+      taken: "refunded",
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("s2").textContent).toContain(
+        "₹1,319.24 taken off your extra charge",
+      ),
+    );
   });
 
   it("is offered nothing on a free seat, and nothing again once taken", async () => {

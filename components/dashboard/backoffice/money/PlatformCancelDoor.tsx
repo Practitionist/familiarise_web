@@ -64,7 +64,7 @@ function RefundLine({
     <p className="text-sm">
       Refunds <span className="font-medium tabular-nums">{amount}</span>
       {quote.wholeEvent
-        ? ` across ${quote.attendeeCount ?? 0} paid attendees.`
+        ? ` across ${quote.attendeeCount ?? 0} paid attendees.${refundDetailLines(quote, "learners")}`
         : `${refundTermsNote(quote)}${refundDetailLines(quote)}`}
       {quote.creditRestoresInFull ? " The credits come back in full." : ""}
       {quote.sessionsAwaitingResult ? ` ${awaitingResultLine(quote)}` : ""}

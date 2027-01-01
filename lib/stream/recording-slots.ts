@@ -1,3 +1,4 @@
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt, type SeatTimes } from "@/lib/booking/seat-session";
 
 import {
@@ -1441,10 +1442,15 @@ export async function loadRecordingViews(
       unusedRelations(kinds, identity.expertProfileId !== null),
     ),
   });
+  const orders = await atSessionPrice(
+    prisma,
+    rows.flatMap((row) => governingBooking(row).payments ?? []),
+  );
   const drafts = rows.flatMap((row) => {
     const held = governingBooking(row);
     const seat = held.participants?.[0];
-    const payments = held.payments ?? [];
+    const own = new Set(held.payments?.map((p) => p.id));
+    const payments = orders.filter((p) => own.has(p.id));
     const holdsSeat = holdsRecordingSeat(
       seat && {
         ...seat,

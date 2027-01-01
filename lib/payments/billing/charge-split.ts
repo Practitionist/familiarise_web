@@ -6,6 +6,7 @@ import {
   SESSIONS_REMOVED,
   transitionOverage,
 } from "@/lib/payments/billing/overage-transitions";
+import { prorate } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
 
 export const splitChargeSelect = {
@@ -36,6 +37,33 @@ export interface RemovedPart {
   marginalPaise: number;
 }
 
+type Amounts = Pick<
+  RemovedPart,
+  "basePaise" | "surchargePaise" | "marginalPaise"
+>;
+function sharesOf(charge: Amounts, partOf: (paise: number) => number): Amounts {
+  const basePaise = partOf(charge.basePaise);
+  const surchargePaise = partOf(charge.surchargePaise);
+  const taxPaise = partOf(
+    charge.marginalPaise - charge.basePaise - charge.surchargePaise,
+  );
+  return {
+    basePaise,
+    surchargePaise,
+    marginalPaise: basePaise + surchargePaise + taxPaise,
+  };
+}
+/** `paise` of the charge in all, to the paisa. */
+function amountOf(charge: Amounts, paise: number): Amounts {
+  const upTo = (amount: number) => prorate(amount, paise, charge.marginalPaise);
+  const basePaise = upTo(charge.basePaise);
+  return {
+    basePaise,
+    surchargePaise: upTo(charge.basePaise + charge.surchargePaise) - basePaise,
+    marginalPaise: paise,
+  };
+}
+
 /**
  * The event of the removed part, which its credit note names: the charge itself when nothing of it is left, else a
  * reversed event split off it, so what stays on the charge is what the sessions still past the limit cost.
@@ -43,7 +71,8 @@ export interface RemovedPart {
 export async function splitCharge(
   tx: Tx,
   charge: SplitCharge,
-  partOf: ((paise: number) => number) | null,
+  /** Null is all of it; a share is taken of each amount it is made of, and an amount of money divides over them. */
+  partOf: ((paise: number) => number) | { paise: number } | null,
   /** Its charge has no payment of its own to name, or keeps it for what the member still pays. */
   unnamedPayment: boolean,
 ): Promise<RemovedPart> {
@@ -81,12 +110,10 @@ export async function splitCharge(
     if (off.count !== 1) throw changed();
     return { ...charge, overageEventId: charge.id, whole: true };
   }
-  const basePaise = partOf(charge.basePaise);
-  const surchargePaise = partOf(charge.surchargePaise);
-  const taxPaise = partOf(
-    charge.marginalPaise - charge.basePaise - charge.surchargePaise,
-  );
-  const marginalPaise = basePaise + surchargePaise + taxPaise;
+  const { basePaise, surchargePaise, marginalPaise } =
+    typeof partOf === "function"
+      ? sharesOf(charge, partOf)
+      : amountOf(charge, partOf.paise);
   const { count } = await tx.overageEvent.updateMany({
     where: asRead,
     data: {
