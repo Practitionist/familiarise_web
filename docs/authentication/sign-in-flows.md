@@ -106,7 +106,7 @@ The `purge-unverified-users` job runs daily at 03:35 UTC and takes up to 200 acc
 | Address never verified                      | 7 days  | A password and no other method |
 | Verified, `onboardingCompleted` still false | 30 days | Any                            |
 
-It deletes only a `USER` account that has no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts leave by the same rule.
+It deletes only a `USER` account with no profile, booking, payment, invoice, referral or credit, membership, erasure request, grievance, support case, report or product purchase. A verified account is also spared while an invitation to its address is pending. The delete repeats these conditions, so a user who verifies, finishes or books mid-run survives. A date of birth refused as under 18 is never stored, so those accounts leave by the same rule. One its owner chose to keep stays 12 months more. An account that something keeps is [erased after 12 months unused](../compliance/07-contacts-invitations-and-sign-in-data.md#unfinished-accounts-nobody-uses).
 
 Consent records outlive a verified account, withdrawn and under a pseudonym, and so does its session access log, without the user link. Stored mail to the address is redacted, and a newsletter subscription confirmed before the account existed stays; one linked to the account ends with it. Everything else goes. Uploaded files are staged with the delete as an erasure `STORAGE` step, which the erasure retry sweep repeats until they are confirmed gone.
 
@@ -134,7 +134,7 @@ Consent records outlive a verified account, withdrawn and under a pseudonym, and
 | The account is an operator                      | Refused, `STAFF_PASSWORD_SIGN_IN_ONLY`, both at linking and at session creation           |
 | The email domain is enforced by an organisation | Refused, `SSO_REQUIRED` ([SSO](./sso.md))                                                 |
 
-**Enforced by** `socialIdentityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
+**Enforced by** `identityPolicy` (`user.validateUserInfo`), which runs before any row is written, on the redirect and on the ID-token route. An address on a domain that enforces SSO is refused there too, and at email sign-up, so no unusable account is left behind.
 
 There is no `trustedProviders`: a trusted provider would link into an existing account on its email claim alone. To add a provider, add it to `AUTH_PROVIDERS` in `lib/auth-providers.ts`, add its icon in `components/auth/auth-icons.tsx` and set `<ID>_CLIENT_ID` and `<ID>_CLIENT_SECRET`. Only add one that asserts a verified email, and decide in `lib/auth/identity-policy.ts` whether it runs the mailboxes it vouches for. LinkedIn does not, so it never links by email alone.
 
@@ -297,10 +297,13 @@ sequenceDiagram
   A-)M: password changed
 ```
 
+- The `callbackUrl` a visitor came to sign in with goes through the reset: `/auth/forgot-password` asks with it in `redirectTo`, the mail link carries it, and `/auth/reset-password` hands it back to sign-in. Each step keeps only a path on this site (`resetReturnPath()` in `lib/navigation/auth-return.ts`).
 - A completed reset verifies an unverified address, because it proves the inbox, and clears that address's sign-in wait.
 - Because the check runs before the token is consumed, a refused password does not burn the link.
 - An operator's first reset is their invitation: the mail says "set your password" and no "password changed" notice follows.
 - `POST /change-password` needs a fresh session and the breach check. The Settings form asks to sign out other devices and keeps this one, whose new session keeps the original sign-in time. A "password changed" notice follows. The same form offers "I don't remember it", which requests a reset link for the signed-in address, because `/auth/forgot-password` turns signed-in visitors away.
+
+A change of email has [its own page](./email-change.md).
 
 The app resets by a 6-digit code instead of a link, and changes the password in one call that checks the current one first ([the app's API](../api/mobile-v1.md)).
 

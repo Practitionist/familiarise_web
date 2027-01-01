@@ -23,6 +23,15 @@
  * the next undelivered session starts, and how much has already been consumed.
  */
 
+import {
+  atSessionPrice,
+  type PaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
+import { quotePayers } from "@/lib/payments/billing/plan-payers-read";
+import {
+  payersShare,
+  type PlanPayers,
+} from "@/lib/payments/operations/plan-payers";
 import { Prisma, type OccurrenceOutcome } from "@prisma/client";
 
 import prisma, { type Db, type Tx } from "@/lib/prisma";
@@ -104,6 +113,8 @@ export type BookingRefundContext = {
   /** The single SUCCEEDED payment funding this booking (zero-amount credit-funded included), if any. */
   paidPayment: {
     id: string;
+    /** Its member pays it whole: the amounts here are of the session's price, and all that goes back is theirs. */
+    paidByMember: PaidByMember | null;
     /** Gross captured — the base the policy percentage applies to. */
     amountPaise: number;
     /** #1161 — free_ (credit-funded) detection for the restoration rail. */
@@ -168,6 +179,8 @@ export type BookingRefundContext = {
   removedShortPaise: number;
   /** A plan's sessions a platform problem voided and no refund paid by name; 0 for any other booking. */
   outageVoids: number;
+  /** Who else pays for a mentorship's extra sessions; absent when its payment is the whole price. */
+  payers: PlanPayers | undefined;
   /** A plan's sessions the expert confirmedly missed and no refund paid by name; 0 for any other booking. */
   expertAbsentVoids: number;
   /** Every session of the plan the cancel prices in full: each outage, and each the expert missed. */
@@ -261,6 +274,7 @@ export async function resolveBookingRefundContext(
           // #1161 — free_ detection: a fully-credit-funded payment refunds as
           // credit restoration, which the amount-based tier math cannot see.
           paymentIntent: true,
+          organizationId: true,
           originalAmountPaise: true,
           goodwillCoveredPaise: true,
           refunds: {
@@ -298,7 +312,7 @@ export async function resolveBookingRefundContext(
     },
   });
 
-  const payments = row?.payments ?? [];
+  const payments = await atSessionPrice(db, row?.payments ?? []);
   const payment = payments[0];
   // More than one SUCCEEDED payment for one PAYER should be unreachable:
   // `@@unique([userId, appointmentId])` means one row per payer per
@@ -327,6 +341,7 @@ export async function resolveBookingRefundContext(
   const paidPayment = payment
     ? {
         id: payment.id,
+        paidByMember: payment.paidByMember ?? null,
         amountPaise: Number(payment.amountPaise),
         paymentIntent: payment.paymentIntent,
         listPricePaise: Number(payment.originalAmountPaise),
@@ -431,6 +446,10 @@ export async function resolveBookingRefundContext(
     row?.mentorship && payment
       ? await readPlanAdvancesPaise(db, payment.id)
       : 0;
+  const payers =
+    row?.mentorship && payment?.organizationId
+      ? await quotePayers(db, payment.id)
+      : undefined;
   const sessionsTotal = row?.mentorship
     ? sessionsTotalOf(row.mentorship)
     : null;
@@ -444,10 +463,11 @@ export async function resolveBookingRefundContext(
       ? Math.max(
           0,
           sessionShareOf(
-            Number(payment.amountPaise),
+            payers?.salePaise ?? Number(payment.amountPaise),
             sessionsRefunded,
             sessionsTotal ?? 0,
-          ) -
+          ) +
+            payersShare(payers?.charges ?? [], []).settledPaise -
             (await readRemovedSessionsPaise(db, payment.id)) -
             Number(payment.goodwillCoveredPaise),
         )
@@ -509,6 +529,7 @@ export async function resolveBookingRefundContext(
     scheduledStarts,
     quotedAtMs: nowMs,
     alreadyRefundedPaise,
+    payers,
     removedShortPaise,
     outageVoids: notByName(outageVoidIds),
     expertAbsentVoids: notByName(absentVoidIds),

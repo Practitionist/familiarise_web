@@ -10,6 +10,17 @@ import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 export type PayoutFailureNoticeKind =
   "BAD_ACCOUNT" | "RETRYING" | "RETRIES_EXHAUSTED" | "OTHER";
 
+/** The first word of a stored failure reason: the payout held practice money, from before the go-live moment. */
+export const BEFORE_GO_LIVE_CODE = "BEFORE_GO_LIVE";
+
+/** Whether a payout failed for practice money, by its stored reason. */
+export const failedForPracticeMoney = (reason: string | null | undefined) =>
+  reason?.startsWith(BEFORE_GO_LIVE_CODE) ?? false;
+
+/** What the expert or the organisation reads about a payout that held practice money. */
+export const PRACTICE_PAYOUT_WORDS =
+  "This payout held money from practice bookings, paid before our payments went live. Practice bookings aren't paid out. Anything else in it goes out with the next weekly payout.";
+
 const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 
@@ -142,6 +153,64 @@ export function disputeFeeSentMessage(
   organisation: boolean,
 ): string {
   return `We sent ${organisation ? "your organisation" : "you"} ${rupees(sentPaise)} by bank transfer: a bank fee on a disputed payment that had been taken from a payout and is no longer owed.`;
+}
+
+/** Staff ruled again that our own problem lost a session, so the pay taken back for it is the payee's again. */
+export function sessionPayGivenBackMessage(given: {
+  sessionWhen: string;
+  organisation: boolean;
+  /** What had come off what they are paid. */
+  givenPaise: number;
+  /** What of it they had already paid, for us to send. */
+  toSendPaise: number;
+}): string {
+  const { sessionWhen, organisation, givenPaise, toSendPaise } = given;
+  const whose = organisation ? "your expert’s" : "your";
+  const theirs = organisation ? "your organisation’s" : "yours";
+  const next =
+    toSendPaise > 0
+      ? `We’ll send ${toSendPaise === givenPaise ? "it" : `${rupees(toSendPaise)} of it`} by bank transfer, less anything owed to us by then.`
+      : "It no longer comes off your next payouts.";
+  return `We’ve corrected our record: a problem on our side stopped ${whose} session on ${sessionWhen}. The ${rupees(givenPaise)} we took back for it is ${theirs} again. ${next}`;
+}
+
+/** Staff ruled again that a session was lost on the expert's side, so its pay is not the payee's. */
+export function sessionPayTakenMessage(taken: {
+  sessionWhen: string;
+  organisation: boolean;
+  /** What they owe us for it now. */
+  owedPaise: number;
+  /** What comes off pay not sent yet, or off money we had still to send them. */
+  unsentPaise: number;
+}): string {
+  const { sessionWhen, organisation, owedPaise, unsentPaise } = taken;
+  const what = organisation
+    ? `your expert’s session on ${sessionWhen} was missed or cut short on their side, so your organisation isn’t paid for it`
+    : `your session on ${sessionWhen} was missed or cut short on your side, so you aren’t paid for it`;
+  const unsent =
+    unsentPaise > 0
+      ? ` ${rupees(unsentPaise)} comes off money we hadn’t sent yet.`
+      : "";
+  const owed =
+    owedPaise > 0
+      ? ` ${organisation ? "Your organisation owes" : "You owe"} us ${rupees(owedPaise)}. We take it from your next payouts${organisation ? "" : ", and each payout still sends you at least ₹250"}.`
+      : "";
+  return `We’ve corrected our record: ${what}.${unsent}${owed}`;
+}
+
+/** Staff sent back pay for a session, or a returned fee and pay together, the payee had already paid. */
+export function returnedMoneySentMessage(
+  sentPaise: number,
+  organisation: boolean,
+  /** What of it a later correction made owed again, before the transfer was recorded. */
+  owedAgainPaise = 0,
+): string {
+  const who = organisation ? "your organisation" : "you";
+  const sent = `We sent ${who} ${rupees(sentPaise)} by bank transfer`;
+  if (owedAgainPaise > 0) {
+    return `${sent}. Our record of the session changed again after we sent it, so ${who} ${organisation ? "owes" : "owe"} us ${rupees(owedAgainPaise)} again. We take it from ${organisation ? "its" : "your"} next payouts.`;
+  }
+  return `${sent}: money ${who} had already paid us that is no longer owed.`;
 }
 
 /** The Earnings page's one line while the expert owes the platform money. */

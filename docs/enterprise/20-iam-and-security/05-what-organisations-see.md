@@ -85,6 +85,26 @@ One webinar or class can seat people from several organisations and people buyin
 
 For its own members' seats in sessions hosted elsewhere, Appointments › Everyone shows the member, the session title, the date and whether they attended. It names no other attendee and says nothing else about the host. Every checkout and registration page for a webinar or class says: "This is a group session; other participants may attend from other organisations or independently." No consent record rides on that line.
 
+## Who joined, for the host organisation
+
+`/dashboard/organization/[orgId]/appointments/participants/{webinars|classes}/[eventId]` lists everyone who joined one webinar or class. It opens from Offerings, in the menu of the offering. It is the expert's own roster (`components/events/EventRoster.tsx`) on the same routes, and only the **host** has it: the organisation on the event's plan (`hostsGroupEvent`). An organisation that only pays for seats, another organisation and a member without the role all get "not found", on the page and from each route.
+
+| Role                  | Reads the list | Email addresses       | Removes a person | Is told where a refund goes |
+| --------------------- | -------------- | --------------------- | ---------------- | --------------------------- |
+| Owner, maintainer     | Yes            | Whole                 | Yes              | Yes                         |
+| Manager               | Yes            | `a***@school.example` | Yes              | Yes                         |
+| Support               | Yes            | `a***@school.example` | No               | No                          |
+| Billing admin, member | No             | None                  | No               | No                          |
+
+- **Keys.** Read: `catalog.manage` or `operations.read`. Remove: `catalog.manage` or `appointments.actForOrg.cancel`. Whole addresses: `dataExports.people`, whose holders may already export people's data. They are in `lib/enterprise/host-roster.ts`, and the server masks the rest (`rosterReach`).
+- **No price.** The answer carries no amount. Before a removal, a manager sees whether its refund goes to the learner, to the learner's credits or to the organisation that paid, which is not named.
+- **Someone who also gives the session** (its own expert, or an accepted presenter) reads what the expert's page shows.
+- **Removal** asks for a reason and is logged as `EVENT_LEARNER_REMOVED`. One that support has not decided on reads "Removal under review", and only support lets a person back ([removal](../../booking/27-leaving-removal-and-freezes.md#3-organiser-removal)). Pay held meanwhile is on the payout pages.
+
+### Why a sponsor has no such list
+
+**Decided** 31 December 2026 by the owner. The host needs the list to run its session. A sponsor would learn from it whether its own people came, so that list comes later, and members must be told first that their organisation sees their attendance.
+
 ## The quality aggregate
 
 `GET /api/organizations/[orgId]/feedback-summary` (`quality.read`) is the one place a rating reaches an organisation: averages of its learners' per-call ratings, all time, last 30 days and per expert, by name. A rating removed by moderation, or put down to a platform fault, is left out. Nothing is shown below **5 different people**, not even the count. Hidden groups must themselves reach 5 people, so that subtraction reveals nobody, and the 30-day figure is withheld when 1 to 4 people answered only outside it. The floor is a constant in code that no organisation can lower. The arithmetic is in [the org quality signal](../../feedback/02-org-quality-signal.md).
@@ -148,6 +168,7 @@ The rejected alternative is to send every field and let the page choose what to 
 | `__tests__/dashboard/org-library-everyone-scope.test.ts`      | Library Everyone: ownership rule and ignored filters                     |
 | `__tests__/security/org-appointment-detail-ownership.test.ts` | The session page checks the booking and the viewer                       |
 | `__tests__/security/org-sponsor-event-visibility.test.ts`     | Only the sponsor's own seats                                             |
+| `__tests__/db/enterprise/org-host-roster.db.test.ts`          | Who joined: the host's roles, masked addresses, nothing for anyone else  |
 | `__tests__/security/org-support-threads-sensitive.test.ts`    | Sensitive complaints are counted, not listed                             |
 | `__tests__/security/novu-payload-allowlist.test.ts`           | Roster notifications carry no content                                    |
 | `__tests__/stream/recording-operator-access.test.ts`          | The call export names nothing that reaches the media                     |
@@ -161,6 +182,7 @@ A new field on an organisation-facing list is a change to this rule. Add it to a
 - `lib/data/document-library.ts`, `recording-library.ts`, `org-sponsored-seats.ts`
 - `app/dashboard/organization/[orgId]/appointments/`, `app/dashboard/organization/[orgId]/messages/page.tsx`
 - `app/api/organizations/[orgId]/support-threads/route.ts`, `app/api/organizations/[orgId]/feedback-summary/route.ts`, `app/api/organizations/[orgId]/stream/`
+- `lib/enterprise/host-roster.ts`, `lib/booking/org-seat-removal.ts`, `lib/api/participants/group-participants-route.ts`
 - `lib/enterprise/quality-thresholds.ts`, `lib/booking/participants.ts`, `lib/booking/org-actor.ts`
 
 ## Deprecated & Superseded Approaches

@@ -11,6 +11,11 @@ import { formatCurrencyAmount } from "@/utils/formatting";
 /** The quote a cancel click carries back, so the server charges what was shown. */
 export type ShownCancelQuote = {
   estimatedRefundPaise: number;
+  /** The booking's member pays it whole, so all that goes back is theirs; read by the dialog, never sent. */
+  paidByMember?: boolean;
+  /** What goes back to a member for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
   creditRestoresInFull?: boolean;
   /** False when the dialog showed an unpaid booking. */
   expectedPaid?: boolean;
@@ -36,6 +41,12 @@ export function shownQuoteBody(quote: ShownCancelQuote | undefined) {
   if (!quote) return {};
   return {
     expectedRefundPaise: quote.estimatedRefundPaise,
+    ...(quote.memberRefundPaise === undefined
+      ? {}
+      : { expectedMemberRefundPaise: quote.memberRefundPaise }),
+    ...(quote.memberCancelledPaise === undefined
+      ? {}
+      : { expectedMemberCancelledPaise: quote.memberCancelledPaise }),
     ...(quote.creditRestoresInFull === undefined
       ? {}
       : { expectedCreditRestoresInFull: quote.creditRestoresInFull }),
@@ -106,6 +117,12 @@ export function applyRefundRequote(
                   outageSessions: requote.outageSessions,
                   outageRefundPaise: requote.outageRefundPaise,
                 }),
+            ...(requote.memberRefundPaise === undefined
+              ? {}
+              : {
+                  memberRefundPaise: requote.memberRefundPaise,
+                  memberCancelledPaise: requote.memberCancelledPaise,
+                }),
             // The server only re-quotes a paid booking.
             ...(prior.expectedPaid === undefined ? {} : { expectedPaid: true }),
           }
@@ -116,12 +133,17 @@ export function applyRefundRequote(
 
 /** The sentence naming a re-quoted refund, shared by the dialog and the toast. */
 export function refundNowSentence(
-  requote: Pick<RefundQuoteChanged, "refundPaise" | "creditRestoresInFull">,
+  requote: Pick<
+    RefundQuoteChanged,
+    "refundPaise" | "creditRestoresInFull" | "memberRefundPaise"
+  >,
   currency: string,
 ): string {
+  // Only a booking its member paid whole gives its payer nothing and the member something.
+  const paise = requote.refundPaise || (requote.memberRefundPaise ?? 0);
   return requote.creditRestoresInFull
     ? "It now returns your credits in full."
-    : `It is now ${formatCurrencyAmount(requote.refundPaise, currency)}.`;
+    : `It is now ${formatCurrencyAmount(paise, currency)}.`;
 }
 
 /** The toast for a cancel the server re-quoted: it names the new amount. */

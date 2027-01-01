@@ -8,8 +8,13 @@ import {
   BOOKING_FROZEN_DISPUTE_WHERE,
   SETTLED_AGAINST,
 } from "@/lib/payments/dispute-status";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
+import {
+  practiceWalletPaise,
+  readWalletReserve,
+} from "@/lib/payments/wallet-practice-money";
 
 /**
  * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
@@ -104,14 +109,44 @@ export async function walletHolds(
   return holds;
 }
 
-/** The total of {@link walletHolds}: nothing else may spend it. */
-export async function heldForOpenDisputesPaise(
+/** The total of {@link walletHolds}, for the page that says why it is held. */
+export async function disputeHeldPaise(
   db: PrismaLike,
   organizationId: string,
   balancePaise: number,
 ): Promise<number> {
   const holds = await walletHolds(db, organizationId, balancePaise);
   return [...holds.values()].reduce((sum, paise) => sum + paise, 0);
+}
+
+/**
+ * What a refund of the wallet to its cards leaves in it, each paisa once: {@link disputeHeldPaise}, practice money and
+ * the credit staff granted (`grantedPaise`). Credit granted before the go-live moment is part of the practice money.
+ */
+export async function keptFromCardRefundPaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+  grantedPaise: number,
+): Promise<number> {
+  const disputed = await disputeHeldPaise(db, organizationId, balancePaise);
+  const reserve = await readWalletReserve(db, organizationId);
+  return (
+    disputed +
+    (reserve ? reserve.practicePaise + reserve.grantedPaise : grantedPaise)
+  );
+}
+
+/** What no debit may spend: {@link disputeHeldPaise}, and practice money from before the go-live moment. */
+export async function heldForOpenDisputesPaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+): Promise<number> {
+  return (
+    (await disputeHeldPaise(db, organizationId, balancePaise)) +
+    (await practiceWalletPaise(db, organizationId))
+  );
 }
 
 /** What each dispute on the organisation's own money holds of its wallet, and still leaves its wallet owing, for its pages. */
@@ -149,6 +184,49 @@ export interface DisputePause {
   awaitingAmount: boolean;
 }
 
+/**
+ * Whether an invoice due again still owes money its bank took: it asks for more than our own refunds since the last
+ * loss put back on it, less what each refund's credit note took off.
+ */
+async function owesBankLoss(
+  db: PrismaLike,
+  invoiceId: string,
+  owedPaise: number,
+): Promise<boolean> {
+  const loss = await db.ledgerTransaction.findFirst({
+    // Posted by `loseInvoicePayment`.
+    where: { invoiceId, idempotencyKey: { startsWith: "invoice-chargeback:" } },
+    orderBy: { postedAt: "desc" },
+    select: { postedAt: true },
+  });
+  if (!loss) return false;
+  const refunded = await db.ledgerEntry.aggregate({
+    where: {
+      direction: "CREDIT",
+      transaction: {
+        invoiceId,
+        kind: "INVOICE_REFUND",
+        postedAt: { gt: loss.postedAt },
+      },
+    },
+    _sum: { amountPaise: true },
+  });
+  const noted = await db.creditNote.aggregate({
+    where: {
+      invoiceId,
+      status: "ISSUED",
+      gatewayRefundId: { not: null },
+      createdAt: { gt: loss.postedAt },
+    },
+    _sum: { totalPaise: true, unreversedTaxPaise: true },
+  });
+  const putBackPaise =
+    sumPaise(refunded._sum.amountPaise) -
+    sumPaise(noted._sum.totalPaise) -
+    sumPaise(noted._sum.unreversedTaxPaise);
+  return owedPaise > putBackPaise;
+}
+
 /** Why new bookings on the organisation's money wait for a lost dispute; null when none does. */
 export async function readDisputePause(
   db: PrismaLike,
@@ -171,15 +249,33 @@ export async function readDisputePause(
       invoices: {
         where: {
           status: { in: ["ISSUED", "OVERDUE"] },
-          receipts: { some: { returnedPaise: { gt: 0 } } },
+          receipts: {
+            some: {
+              returnedPaise: { gt: 0 },
+              disputes: {
+                some: {
+                  status: { in: SETTLED_AGAINST },
+                  deductedAmountPaise: { gt: 0 },
+                },
+              },
+            },
+          },
         },
         orderBy: { dueDate: "asc" },
-        select: { invoiceNumber: true },
+        select: { id: true, invoiceNumber: true, totalPaise: true },
       },
     },
   });
   if (!org) return null;
-  const { paymentDisputes: decided, invoices } = org;
+  const { paymentDisputes: decided } = org;
+  // A payment we refunded can make an invoice due again too, and that pauses nothing.
+  const owed = await outstandingPaiseByInvoice(db, org.invoices);
+  const invoices: typeof org.invoices = [];
+  for (const invoice of org.invoices) {
+    if (await owesBankLoss(db, invoice.id, owed.get(invoice.id) ?? 0)) {
+      invoices.push(invoice);
+    }
+  }
   const walletPaise = decided.some((d) => d.deductedAmountPaise !== null)
     ? (await readWalletDebt(db, organizationId)).disputePaise
     : 0;

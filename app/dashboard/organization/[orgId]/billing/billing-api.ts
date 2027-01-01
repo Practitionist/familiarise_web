@@ -10,6 +10,7 @@ export const billingSummarySchema = z.object({
   dunningSuspended: z.boolean().default(false),
   /** Wallet money on hold while the bank decides about a top-up. */
   walletHeldPaise: z.number().default(0),
+  walletPracticePaise: z.number().default(0),
   /** Why a lost dispute pauses new bookings: what is owed again, or an amount the bank has not given. */
   disputePause: z
     .object({
@@ -22,6 +23,8 @@ export const billingSummarySchema = z.object({
   fundingSource: funding.nullable(),
   monthToDate: z.object({ net: z.number(), paymentCount: z.number() }),
   outstanding: z.object({ amount: z.number(), invoiceCount: z.number() }),
+  /** Credit earlier invoices left; the next one uses it by itself. */
+  unusedCreditPaise: z.number().default(0),
   nextToPay: z
     .object({
       id: z.string(),
@@ -83,6 +86,8 @@ const orgInvoiceSchema = z.object({
   totalPaise: z.number(),
   outstandingPaise: z.number(),
   status: invoiceStatus,
+  /** Its credit notes settled it and no money came for it. */
+  settledByCreditNote: z.boolean().default(false),
   issuedAt: z.string().nullable(),
   dueDate: z.string(),
   paidAt: z.string().nullable(),
@@ -101,6 +106,16 @@ const invoicesPage = z.object({
     years: z.array(z.number()).default([]),
   }),
 });
+
+const creditUses = z
+  .array(
+    z.object({
+      invoiceId: z.string(),
+      invoiceNumber: z.string(),
+      amountPaise: z.number(),
+    }),
+  )
+  .default([]);
 
 const invoiceDetailSchema = z.object({
   invoice: orgInvoiceSchema.extend({
@@ -131,6 +146,21 @@ const invoiceDetailSchema = z.object({
         effectiveTo: z.string().nullable(),
       })
       .nullable(),
+    /** Earlier invoices' credit that paid part of it, and its own credit that paid later ones. */
+    creditTaken: creditUses,
+    creditGiven: creditUses,
+    /** The money that came for it, once it is settled with a credit note on it. */
+    receivedPaise: z.number().nullish(),
+    /** Its own credit that went back by bank transfer. */
+    creditSent: z
+      .array(
+        z.object({
+          amountPaise: z.number(),
+          reference: z.string(),
+          sentOn: z.string(),
+        }),
+      )
+      .default([]),
     creditNotes: z.array(
       z.object({
         id: z.string(),

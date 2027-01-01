@@ -36,7 +36,9 @@ vi.mock("../../lib/auth-helpers", () => ({
   requireBackofficeSurface: (surface: string) => mockGate(surface),
 }));
 vi.mock("../../lib/payments/payouts", () => ({}));
-vi.mock("../../lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("../../lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
 }));
 vi.mock("../../lib/prisma", () => ({

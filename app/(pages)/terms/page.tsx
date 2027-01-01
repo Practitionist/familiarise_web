@@ -8,6 +8,7 @@ import { PolicyPage } from "../_policy/PolicyPage";
 import { POLICY_BOX } from "../_policy/styles";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/terms" },
   title: `${PAGE_META.terms.title} | Familiarise`,
   description: PAGE_META.terms.description,
 };

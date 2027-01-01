@@ -633,6 +633,8 @@ async function stageNotices(
         invoiceNumber: invoice.invoiceNumber,
         orgName: org.name,
         totalPaise: invoice.totalPaise,
+        creditPaise: invoice.credit?.creditPaise,
+        toPayPaise: invoice.credit?.toPayPaise,
         currency: SETTLEMENT_CURRENCY,
         dueDate: invoice.dueDate.toISOString(),
         dashboardUrl,
@@ -647,13 +649,19 @@ async function stageNotices(
       orgName: org.name,
       kind: "INVOICE_ISSUED",
       amountPaise: invoice.totalPaise,
+      creditTaken: invoice.credit?.taken,
+      owedPaise: invoice.credit?.toPayPaise,
       currency: SETTLEMENT_CURRENCY,
       invoiceId: invoice.invoiceId,
       invoiceNumber: invoice.invoiceNumber,
       dueDate: invoice.dueDate,
       dashboardUrl,
     })) ?? [];
-  return { bells, emails };
+  const settled = invoice.credit?.settled;
+  return {
+    bells: [...bells, ...(settled?.bells ?? [])],
+    emails: [...emails, ...(settled?.emails ?? [])],
+  };
 }
 
 /** After commit: tells operations about a draft only the platform can issue, as the renewal job does. */

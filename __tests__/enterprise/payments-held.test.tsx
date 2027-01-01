@@ -10,7 +10,9 @@ const show = (over: Partial<Parameters<typeof PaymentsHeld>[0]>) =>
       walletFrozen={false}
       dunningSuspended={false}
       walletHeldPaise={0}
+      walletPracticePaise={0}
       disputePause={null}
+      fundingSource="WALLET"
       help="Write to us"
       {...over}
     />,
@@ -40,6 +42,18 @@ it.each([
   );
 });
 
+it("asks an organisation without a wallet for a bank transfer, and shows how to reach us", () => {
+  const owed = { invoiceNumbers: ["INV-7"], awaitingAmount: false };
+  const { container } = show({
+    fundingSource: "INVOICE",
+    disputePause: { ...owed, walletPaise: 3_500_000 },
+  });
+  expect(container).toHaveTextContent(
+    "Your bank took back money you had paid us, so new bookings are paused. To start them again, send us ₹35,000 by bank transfer and pay invoice INV-7. Ask us where to send it. Sessions already booked still happen.Write to us",
+  );
+  expect(container).not.toHaveTextContent("to your wallet");
+});
+
 it("names no amount while the bank has not given one", () => {
   const { container } = show({
     disputePause: { walletPaise: 0, invoiceNumbers: [], awaitingAmount: true },
@@ -55,4 +69,11 @@ it("says what a dispute still open holds in the wallet, and nothing when none do
   unmount();
   show({});
   expect(screen.queryByText(/on hold/)).toBeNull();
+});
+
+it("says what of the wallet is practice money, and that money added now can be spent", () => {
+  const { container } = show({ walletPracticePaise: 600_000 });
+  expect(container).toHaveTextContent(
+    "₹6,000 in your wallet is practice money. It was added before our payments went live, so it can’t pay for a booking. Money you add now can.",
+  );
 });

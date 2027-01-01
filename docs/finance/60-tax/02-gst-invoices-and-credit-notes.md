@@ -3,7 +3,7 @@ title: GST, tax invoices and credit notes
 type: reference
 audience: engineers changing checkout tax, invoices, credit notes or the GST register, and finance staff reading them
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # GST, tax invoices and credit notes
@@ -165,7 +165,7 @@ A refund never deletes or rewrites an invoice: a credit note beside it reverses 
 
 For example, half of Priya's ₹1,180.00 is refunded: the note is ₹590.00 (59,000 paise), with ₹90.00 of tax and ₹500.00 taxable.
 
-**Organisation.** `mintRefundCreditNote` credits only the invoiced part (the `INVOICE_ACCRUAL` and `OVERAGE_INVOICE_ACCRUAL` legs) and only against an issued invoice; a `DRAFT` accrual is netted on its leg instead. The tax is the booking's own line's (`InvoiceLineItem.taxPaise`), because one export invoice can hold zero-rated and taxed bookings. It is capped by what earlier notes left of that booking and of the invoice (`bookingCreditRoom`, under a row lock), and restores any purchase-order draw. An earlier note counts its total plus the tax it left unreversed (`unreversedTaxPaise`), so a commercial note on one booking cannot eat another's room. `mintInvoiceRefundCreditNote` covers a gateway refund of an invoice payment, a void and a member-paid overage (which is always commercial). Each note is idempotent on its one trigger. The note does not change the invoice status; the gateway refund of an invoice payment moves it to `REFUNDED` once the notes cover its total.
+**Organisation.** `mintRefundCreditNote` credits only the invoiced part (the `INVOICE_ACCRUAL` and `OVERAGE_INVOICE_ACCRUAL` legs) and only against an issued invoice; a `DRAFT` accrual is netted on its leg instead. The tax is the booking's own line's (`InvoiceLineItem.taxPaise`), because one export invoice can hold zero-rated and taxed bookings. It is capped by what earlier notes left of that booking and of the invoice (`bookingCreditRoom`, under a row lock), and restores any purchase-order draw. An earlier note counts its total plus the tax it left unreversed (`unreversedTaxPaise`), so none eats another booking's room. `mintInvoiceRefundCreditNote` covers a gateway refund of an invoice payment, a void, an organisation's refunded extra charge and a member's overage base (always commercial). Each is idempotent on its trigger. A note leaves the invoice's status; a gateway refund of its payment makes it `REFUNDED` once notes cover its total. On a paid invoice it leaves [credit for the next one](../50-b2b/07-credit-on-a-paid-invoice.md).
 
 **The section 34(2) cutoff.** A note can reduce output tax only until the earlier of 30 November after the financial year of the supply and the filing of the annual return. The code checks only 30 November (`gstCreditNoteCutoff`, end of day in India), because it does not track the return. After it, a refund gets a commercial note: base only, no tax, reason prefixed "Commercial credit note (past the CGST s.34(2) time limit)", and the refund journal reverses no `GST_PAYABLE`, so the platform bears the tax. A supply on 17 October 2026 has a cutoff of 30 November 2027, 23:59 IST; a ₹590.00 refund after it issues a note for ₹500.00.
 
@@ -175,14 +175,14 @@ The cascade pins one clock (`cascadeNow`) across the note and the ledger's GST r
 
 `gst-outward-register-export` runs in hourly slices from 04:45 to 22:45 UTC on the 2nd of each month (10:15 IST on the 2nd to 04:15 IST on the 3rd), for the previous India month, ahead of the 11th GSTR-1 deadline. Every slice repeats the whole export:
 
-1. **Heals** up to 25 payments of the period with no invoice, oldest first, and warns if any were minted.
+1. **Heals** up to 25 payments of the period with no invoice, oldest first, and warns if any were minted. The run's summary counts those still without one (`withoutInvoice`); once issued, each is in its issue month's file.
 2. **Reads** every personal invoice, issued organisation invoice (not `DRAFT`, `VOID` or `CANCELLED`) and credit note, leaving out commercial notes (they reverse no tax; their count is warned).
 3. **Uploads** the CSV to the private `org-invoices` bucket at `compliance/gst/<first day>_<last day>.csv`, overwriting.
 4. **Stamps** `gstr1ExportedAt` on exactly the uploaded documents, only after the upload and only where null. A document issued after the read waits for a later file.
 
 The header is fixed for the accountant's import template: `doc_type,doc_number,doc_date,buyer_type,buyer_gstin,place_of_supply,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,sac_code,original_invoice_number,payment_id,supply_date`. No PAN, bank detail or address. It warns on a document with no place of supply, heads that do not reconcile, and a B2C document of ₹50,000 or more without the recipient's address and state.
 
-The lock is fail-closed and the job is financial (`FINANCIAL_JOB_NAMES`), because two runs could both take a number for one payment. A missing register is recoverable; a gap is not. Without the supplier identity the file would understate B2C supplies, so the run decides first (`platformSupplierForJob()`): unset skips, malformed throws.
+The lock is fail-closed and the job is financial (`FINANCIAL_JOB_NAMES`), because two runs could both take a number for one payment. Without the supplier identity the file would understate B2C supplies, so the run decides first (`platformSupplierForJob()`): unset skips, malformed throws.
 
 An administrator downloads a month from `GET /api/admin/compliance/gst-register?period=2026-10` (`compliance.manage` and `lists.export`), a ten-minute signed URL, or 404 if the job has not produced it. To rebuild a month, call `/api/cleanup/gst-outward-register-export?period=YYYY-MM` with the cron secret; a malformed value answers 400 `INVALID_PERIOD`.
 
@@ -196,7 +196,7 @@ The e-invoice follows: `formatDocDate` (`lib/compliance/irp-payload.ts`) files t
 
 **Decided** 20 November 2026 by the owner. **Enforced by** `formatInvoiceDate`, the one formatter every surface uses; numbering, due-date arithmetic and the cutoff are already reckoned in India time.
 
-An Indian GST document is dated in the supplier's calendar. Rendering in each surface's own zone made one invoice print two different days.
+An Indian GST document is dated in the supplier's calendar.
 
 | Considered               | Why not                                                     |
 | ------------------------ | ----------------------------------------------------------- |
@@ -232,7 +232,7 @@ IRN is mandatory from ₹5 crore aggregate turnover (since 1 August 2023), and a
 | A missed invoice is healed                              | `healConsumerInvoices`                  | `__tests__/payments/consumer-invoice-healer.test.ts`                   | Set the GSTIN, or mint one older than 90 days by hand |
 | Credit notes never exceed their invoice                 | Cumulative cap under a row lock         | `__tests__/payments/currency-and-tax-gates.test.ts`                    | Review the `SystemEvent`                              |
 | Past the cutoff a note carries no tax                   | `isPastGstCreditNoteCutoff`             | `__tests__/compliance/gst-credit-note-cutoff.test.ts`                  | None needed                                           |
-| A row is stamped only after the upload                  | Upload-then-stamp order in the export   | `__tests__/compliance/gst-register-upload-then-stamp.test.ts`          | Re-run; the file is overwritten                       |
+| Only an uploaded document is stamped, after the upload  | Upload-then-stamp order, by document id | `__tests__/db/backoffice/statutory-exports.db.test.ts`                 | Re-run; the file is overwritten                       |
 | A document's date is its India date on every surface    | `formatInvoiceDate`                     | `__tests__/enterprise/invoice-dates-india-time.test.tsx`               | None needed; a cached PDF re-renders after 24 hours   |
 
 ## Where in code

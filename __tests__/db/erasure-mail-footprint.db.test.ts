@@ -70,6 +70,54 @@ function queuedBatch(
 }
 
 describe("erasure mailing footprint", () => {
+  it("replaces the address on the person's invitations and closes an open one", async () => {
+    const { userId } = await seedUser();
+    const { userId: inviterId } = await seedUser();
+    const organization = await prisma.organization.create({
+      data: { name: "Invites", slug: `invites-${randomUUID()}` },
+    });
+    const email = `asha-${randomUUID()}@db-tier.example.invalid`;
+    const other = `ravi-${randomUUID()}@db-tier.example.invalid`;
+    const invite = (
+      status: "PENDING" | "ACCEPTED" | "EXPIRED",
+      to: string,
+      acceptedBy?: string,
+    ) =>
+      prisma.invitation.create({
+        data: {
+          organizationId: organization.id,
+          email: to,
+          role: "MANAGER",
+          status,
+          expiresAt: new Date(Date.now() + 86_400_000),
+          inviterId,
+          userId: acceptedBy ?? null,
+        },
+      });
+    await invite("PENDING", email.toUpperCase());
+    await invite("EXPIRED", email);
+    // Accepted before the account moved to its present address.
+    await invite("ACCEPTED", `earlier-${email}`, userId);
+    await invite("PENDING", other);
+
+    await prisma.$transaction((tx) =>
+      scrubMailFootprintTx(tx, { userId, email }),
+    );
+
+    const marker = erasedRecipientMarker(email);
+    const rows = await prisma.invitation.findMany({
+      where: { organizationId: organization.id },
+      select: { email: true, status: true },
+      orderBy: { createdAt: "asc" },
+    });
+    expect(rows).toEqual([
+      { email: marker, status: "CANCELED" },
+      { email: marker, status: "EXPIRED" },
+      { email: marker, status: "ACCEPTED" },
+      { email: other, status: "PENDING" },
+    ]);
+  });
+
   it("matches the address letter for letter, whatever its case, and touches nobody whose address only looks alike", async () => {
     const run = randomUUID().slice(0, 8);
     const email = `a_b%c-${run}@db-tier.example.invalid`;

@@ -194,6 +194,12 @@ const UNGUARDED: Record<string, string> = {
   "PUT /api/plans/webinars/[webinarPlanId]": RETIRED,
   "DELETE /api/plans/webinars/[webinarPlanId]": RETIRED,
   "GET /api/profiles/expert": PUBLIC_PAGE,
+  "POST /api/privacy/export-link":
+    "The random token mailed to the account's own address is the key.",
+  "POST /api/privacy/keep-account":
+    "The random token mailed to the account's own address is the key.",
+  "POST /api/privacy/keep-address":
+    "The random token mailed to the account's own address is the key.",
   "GET /api/programs/stats": PUBLIC_PAGE,
   "GET /api/referrals/code/check/[code]":
     "Checks a referral code before sign-up, limited by address.",
@@ -208,6 +214,9 @@ const UNGUARDED: Record<string, string> = {
   "GET /api/user/content/subdomains": REFERENCE,
   "GET /api/user/content/tags": REFERENCE,
   "GET /api/user/content/topics": REFERENCE,
+  "POST /api/user/email-change/undo":
+    "The random token mailed to the replaced address is the key.",
+  "POST /api/user/email-change/undo/request": FORM,
   "GET /api/user/experts": PUBLIC_PAGE,
   "GET /api/user/experts/[id]": PUBLIC_PAGE,
   "GET /api/user/experts/meta": PUBLIC_PAGE,

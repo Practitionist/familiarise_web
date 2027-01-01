@@ -1,5 +1,5 @@
 /**
- * What an org invoice still owes, and the one ISSUED/OVERDUE → PAID transition.
+ * The one ISSUED/OVERDUE → PAID transition of an org invoice.
  * The gateway webhook and the admin bank-transfer door both settle through
  * `settleOrgInvoicePaid`, so the downstream of a paid invoice cannot drift.
  */
@@ -20,11 +20,19 @@ import {
   attemptStaged,
   type StagedRecipientEmail,
 } from "@/lib/email/send-to-recipients";
+import { billingNoticeUrl } from "@/lib/payments/billing/credit-notices";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { notifyOrgInvoicePaid } from "@/lib/novu/org-workflows";
-import type { PrismaLike, Tx } from "@/lib/prisma";
+import {
+  hasPaidAnInvoice,
+  invoiceOutstandingPaise,
+  outstandingPaiseByInvoice,
+  readCreditUses,
+} from "@/lib/payments/billing/invoice-balance";
+import type { Tx } from "@/lib/prisma";
 import { raiseTakenMoney } from "@/lib/payments/dispute-taken-twice";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
+import { walletDebtRepaymentKey } from "@/lib/payments/ledger/wallet-debt";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   hasUnappliedReceipt,
@@ -33,64 +41,13 @@ import {
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   captureInstant,
+  captureStamp,
   type CaptureTimeEvidence,
 } from "@/lib/payments/webhooks/capture-time";
 import { unappliedCaptureKey } from "@/lib/payments/webhooks/unapplied-capture";
-import { getAppUrl } from "@/lib/url";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const PAYABLE_STATUSES = ["ISSUED", "OVERDUE"] as const;
-
-/** Per invoice: total less issued credit notes and what is left of its receipts, never below zero. */
-export async function outstandingPaiseByInvoice(
-  db: PrismaLike,
-  invoices: { id: string; totalPaise: number }[],
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
-  if (invoices.length === 0) return out;
-  const ids = invoices.map((i) => i.id);
-  // Aggregations bypass the money extension, hence sumPaise.
-  const credits = await db.creditNote.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids }, status: "ISSUED" },
-    _sum: { totalPaise: true },
-  });
-  const receipts = await db.organizationInvoiceReceipt.groupBy({
-    by: ["invoiceId"],
-    where: { invoiceId: { in: ids } },
-    _sum: { amountPaise: true, returnedPaise: true },
-  });
-  const credited = new Map(
-    credits.map((c) => [c.invoiceId, sumPaise(c._sum.totalPaise)]),
-  );
-  const received = new Map(
-    receipts.map((r) => [
-      r.invoiceId,
-      sumPaise(r._sum.amountPaise) - sumPaise(r._sum.returnedPaise),
-    ]),
-  );
-  for (const inv of invoices) {
-    const owed =
-      inv.totalPaise -
-      (credited.get(inv.id) ?? 0) -
-      (received.get(inv.id) ?? 0);
-    out.set(inv.id, Math.max(0, owed));
-  }
-  return out;
-}
-
-/** What `/pay` charges and what a capture must equal to settle the invoice. */
-export async function invoiceOutstandingPaise(
-  db: PrismaLike,
-  invoiceId: string,
-): Promise<number> {
-  const invoice = await db.organizationInvoice.findUniqueOrThrow({
-    where: { id: invoiceId },
-    select: { id: true, totalPaise: true },
-  });
-  const owed = await outstandingPaiseByInvoice(db, [invoice]);
-  return owed.get(invoiceId) ?? 0;
-}
 
 /** Row-locks a payable invoice; false when it is no longer ISSUED or OVERDUE. */
 export async function lockPayableInvoice(
@@ -127,14 +84,19 @@ export async function settleOrgInvoicePaid(
     providerPaymentId: string | null;
     /** What the invoice.paid webhook names as the payment. */
     paymentRef: string;
+    /** Its credit notes took off the last of it, so no notice says that money arrived. */
+    byCreditNote?: boolean;
   },
 ): Promise<SettledOrgInvoice | null> {
-  const { invoiceId, paidAt } = args;
+  const { invoiceId, paidAt, byCreditNote = false } = args;
   const claimed = await tx.organizationInvoice.updateMany({
     where: { id: invoiceId, status: { in: [...PAYABLE_STATUSES] } },
     data: {
       status: "PAID",
       paidAt,
+      // The next GET …/pdf regenerates, so it no longer reads as unpaid.
+      pdfStoragePath: null,
+      pdfGeneratedAt: null,
       ...(args.providerPaymentId
         ? {
             providerPaymentId: args.providerPaymentId,
@@ -152,13 +114,22 @@ export async function settleOrgInvoicePaid(
       invoiceNumber: true,
       totalPaise: true,
       organizationId: true,
-      organization: { select: { name: true } },
+      organization: { select: { name: true, status: true } },
     },
   });
   const organizationId = invoice.organizationId;
   const received = await tx.organizationInvoiceReceipt.aggregate({
     where: { invoiceId },
     _sum: { amountPaise: true, returnedPaise: true },
+  });
+  const receivedPaise =
+    sumPaise(received._sum.amountPaise) - sumPaise(received._sum.returnedPaise);
+  const { taken: creditTaken } = (await readCreditUses(tx, [invoiceId]))(
+    invoiceId,
+  );
+  const credited = await tx.creditNote.aggregate({
+    where: { invoiceId, status: "ISSUED" },
+    _sum: { totalPaise: true },
   });
 
   await dispatchWebhookEvent({
@@ -168,9 +139,9 @@ export async function settleOrgInvoicePaid(
     payload: {
       invoiceId,
       invoiceNumber: invoice.invoiceNumber,
-      paidPaise:
-        sumPaise(received._sum.amountPaise) -
-        sumPaise(received._sum.returnedPaise),
+      paidPaise: receivedPaise,
+      creditPaise: creditTaken.reduce((sum, use) => sum + use.amountPaise, 0),
+      creditNotePaise: sumPaise(credited._sum.totalPaise),
       currency: SETTLEMENT_CURRENCY,
       paymentId: args.paymentRef,
       settledAt: paidAt.toISOString(),
@@ -178,7 +149,11 @@ export async function settleOrgInvoicePaid(
   });
 
   const orgName = invoice.organization.name;
-  const dashboardUrl = `${getAppUrl()}/dashboard/organization/${organizationId}/billing/invoices/${invoiceId}`;
+  const dashboardUrl = billingNoticeUrl(
+    organizationId,
+    invoice.organization.status,
+    `/invoices/${invoiceId}`,
+  );
   const bells =
     (await notifyOrgInvoicePaid(
       organizationId,
@@ -188,6 +163,7 @@ export async function settleOrgInvoicePaid(
         totalPaise: invoice.totalPaise,
         currency: SETTLEMENT_CURRENCY,
         paidAt: paidAt.toISOString(),
+        ...(byCreditNote && { byCreditNote, receivedPaise }),
         dashboardUrl,
       },
       { tx, entityRef: `orgInvoice:${invoiceId}` },
@@ -204,6 +180,9 @@ export async function settleOrgInvoicePaid(
           orgName,
           kind: "INVOICE_PAID",
           amountPaise: invoice.totalPaise,
+          receivedPaise,
+          creditTaken,
+          settledByCreditNote: byCreditNote,
           currency: SETTLEMENT_CURRENCY,
           invoiceId,
           invoiceNumber: invoice.invoiceNumber,
@@ -219,12 +198,23 @@ export async function settleOrgInvoicePaid(
     },
     data: { chargeStatus: "CHARGED" },
   });
+  // Real money on any paid invoice releases the pay of everything not billed or already paid for. An invoice that
+  // credit notes alone settled releases its own pay; one that practice money covered releases none.
+  const realMoney = await hasPaidAnInvoice(tx, organizationId);
+  const byNotesAlone = receivedPaise <= 0 && creditTaken.length === 0;
   const trustReleaseWhere = {
     payment: {
       organizationId,
       OR: [
-        { billableToOrgInvoiceId: invoiceId },
-        { billableToOrgInvoiceId: null },
+        ...(realMoney || byNotesAlone
+          ? [{ billableToOrgInvoiceId: invoiceId }]
+          : []),
+        ...(realMoney
+          ? [
+              { billableToOrgInvoiceId: null },
+              { billableToOrgInvoice: { status: "PAID" as const } },
+            ]
+          : []),
       ],
     },
     status: "PENDING_TRUST" as const,
@@ -247,15 +237,90 @@ export async function settleOrgInvoicePaid(
 }
 
 /**
+ * Settles every unpaid invoice of the organisation whose credit notes leave nothing to pay. The last step of a
+ * transaction that can credit an issued invoice, once its charges and journals are written. The outbox relays send
+ * the notices.
+ */
+export async function settleCreditedInvoices(
+  tx: Tx,
+  organizationId: string | null,
+): Promise<void> {
+  if (!organizationId) return;
+  const credited = await tx.organizationInvoice.findMany({
+    where: {
+      organizationId,
+      status: { in: [...PAYABLE_STATUSES] },
+      creditNotes: { some: { status: "ISSUED" } },
+    },
+    orderBy: { id: "asc" },
+    select: { id: true, totalPaise: true },
+  });
+  const owed = await outstandingPaiseByInvoice(tx, credited);
+  for (const { id: invoiceId } of credited) {
+    // Read again once held: a payment or a bank's loss may have moved it meanwhile.
+    if (
+      owed.get(invoiceId) !== 0 ||
+      !(await lockPayableInvoice(tx, invoiceId)) ||
+      (await invoiceOutstandingPaise(tx, invoiceId)) > 0
+    ) {
+      continue;
+    }
+    const settled = await settleOrgInvoicePaid(tx, {
+      invoiceId,
+      paidAt: new Date(),
+      providerPaymentId: null,
+      paymentRef: `credit-note:${invoiceId}`,
+      byCreditNote: true,
+    });
+    if (!settled)
+      throw new Error(`Invoice ${invoiceId} left PAYABLE under lock`);
+    await tx.orgAuditLog.create({
+      data: {
+        organizationId,
+        actorOrgMembershipId: null,
+        category: "INVOICE",
+        action: AUDIT_ACTIONS.INVOICE.INVOICE_SETTLED_BY_CREDIT_NOTE,
+        description: `Invoice ${settled.invoiceNumber} settled by credit note: nothing is left to pay`,
+        details: { invoiceId },
+      },
+    });
+  }
+}
+
+/** The same for the organisation a booking's payment names. */
+export async function settleInvoicesCreditedFor(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  const { organizationId } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { organizationId: true },
+  });
+  await settleCreditedInvoices(tx, organizationId);
+}
+
+/**
  * PAID → ISSUED: the bank took back a payment on a lost dispute, so the invoice
  * is due again under its own due date, and dunning starts from its first notice.
  * Its overage charges are owed with it; experts' pay already released stays
- * released. An invoice still owed for another reason keeps its state.
+ * released. An invoice still owed for another reason keeps its state. Answers whether it is due again.
  */
 export async function reopenInvoiceTx(
   tx: Tx,
   invoiceId: string,
-): Promise<void> {
+): Promise<boolean> {
+  // Held first, so an invoice issued now can't take credit this one is about to need.
+  const held = await tx.organizationInvoice.updateMany({
+    where: { id: invoiceId, status: "PAID" },
+    data: { updatedAt: new Date() },
+  });
+  // Its own unused credit can cover what the bank took; then nothing is due.
+  if (
+    held.count === 0 ||
+    (await invoiceOutstandingPaise(tx, invoiceId)) === 0
+  ) {
+    return false;
+  }
   const reopened = await tx.organizationInvoice.updateMany({
     where: { id: invoiceId, status: "PAID" },
     data: {
@@ -270,7 +335,7 @@ export async function reopenInvoiceTx(
       pdfGeneratedAt: null,
     },
   });
-  if (reopened.count === 0) return;
+  if (reopened.count === 0) return false;
   await tx.overageEvent.updateMany({
     where: {
       overageBehavior: "CHARGE_ORG",
@@ -279,6 +344,7 @@ export async function reopenInvoiceTx(
     },
     data: { chargeStatus: "ACCRUED" },
   });
+  return true;
 }
 
 /** After commit: attempt the paid invoice's staged bell and owner email. */
@@ -481,6 +547,14 @@ export async function applyOrgInvoiceCapture(
     gatewayPaymentId,
     payableSince: invoice.createdAt,
   });
+  // Also tells staff of a payment that may be from before the go-live moment and is not proven.
+  const stampedAt = await captureStamp(tx, {
+    evidence: args.captureTime,
+    orderId: gatewayOrderId,
+    gatewayPaymentId,
+    payable: invoice,
+    now: paidAt,
+  });
   await tx.organizationInvoiceReceipt.create({
     data: {
       organizationId: invoice.organizationId,
@@ -489,8 +563,8 @@ export async function applyOrgInvoiceCapture(
       method: "GATEWAY",
       reference: gatewayPaymentId,
       // The India day the gateway took the money, as UTC midnight for the DATE column;
-      // the settlement day only when the gateway gave no time at all.
-      receivedOn: istCalendarDay(capturedAt ?? paidAt),
+      // without one, the settlement day, never after the go-live moment when it may be from before it.
+      receivedOn: istCalendarDay(capturedAt ?? stampedAt),
     },
   });
   // An invoice paid again after a lost dispute has its first payment's journal already.
@@ -570,14 +644,19 @@ export async function recordBankTransferReceipt(
   if (invoice.status === "PAID" || invoice.status === "REFUNDED") {
     throw new OpsRefusal(
       "INVOICE_ALREADY_PAID",
-      "This invoice is already paid.",
+      "Nothing is left to pay on this invoice.",
     );
   }
   const duplicate = await tx.organizationInvoiceReceipt.findUnique({
     where: { organizationId_reference: { organizationId, reference: utr } },
     select: { invoiceId: true },
   });
-  if (duplicate) {
+  // A transfer staff recorded for a lost top-up is spent as well.
+  const paidDebt = await tx.ledgerTransaction.findUnique({
+    where: { idempotencyKey: walletDebtRepaymentKey(utr) },
+    select: { id: true },
+  });
+  if (duplicate || paidDebt) {
     throw new OpsRefusal(
       "RECEIPT_DUPLICATE_UTR",
       "This UTR is already recorded for this organisation.",

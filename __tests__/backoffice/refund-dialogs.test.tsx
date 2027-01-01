@@ -30,6 +30,7 @@ import { POST as share } from "@/app/api/admin/refunds/unrecorded-share/route";
 import { POST as closeShare } from "@/app/api/admin/refunds/unrecorded-share/close/route";
 import { POST as liftHold } from "@/app/api/admin/earnings/top-up-hold/route";
 import { POST as feeSent } from "@/app/api/admin/dispute-fee-credits/route";
+import { POST as creditSent } from "@/app/api/admin/invoice-credits/route";
 import { POST as settleReceivable } from "@/app/api/admin/gateway-receivables/route";
 import { POST as deduction } from "@/app/api/admin/disputes/[disputeId]/deduction/route";
 
@@ -126,6 +127,77 @@ describe("the refund dialog", () => {
     });
   });
 
+  it("names what the learner’s own payment gives back beside an organisation’s refund, for the amount typed", async () => {
+    const asked = vi.fn();
+    await open({}, payment(300_000, { paymentIntent: "org_wallet_1" }), {
+      result: {},
+    });
+    serve({
+      [`/api/admin/payments/${PAY}`]: payment(300_000),
+      [ISSUE]: (url: URL) => {
+        asked(Object.fromEntries(url.searchParams));
+        return { memberRefundPaise: 30_000, memberCancelledPaise: 0 };
+      },
+    });
+    fireEvent.click(screen.getByLabelText(/Another amount/));
+    type("Amount in rupees", "1500");
+    expect(
+      await screen.findByText(
+        /₹300\.00 the learner paid for a session past their programme's limit goes back to their card\./,
+      ),
+    ).toBeInTheDocument();
+    expect(asked).toHaveBeenLastCalledWith({
+      paymentId: PAY,
+      amountPaise: "150000",
+    });
+  });
+
+  it("takes a refund from the learner’s own payment where they pay the whole booking", async () => {
+    const own = {
+      amountPaise: 131_924,
+      paymentIntent: "order_own",
+      refunds: [],
+      disputes: [],
+      awaitsMember: false,
+    };
+    await open(
+      {},
+      payment(0, { paymentIntent: "org_invoice_1", memberPays: own }),
+    );
+    fireEvent.click(screen.getByLabelText(/Everything left, ₹1,319\.24/));
+    expect(
+      screen.getByText("the card, bank or UPI they paid with"),
+    ).toBeInTheDocument();
+    await confirm("Refund ₹1,319.24");
+    await waitFor(() =>
+      expect(bodyOf(issue).parse(sent()[0].body)).toMatchObject({
+        paymentId: PAY,
+      }),
+    );
+  });
+
+  it("sends nothing while that learner has not paid", async () => {
+    await open(
+      {},
+      payment(0, {
+        paymentIntent: "org_invoice_1",
+        memberPays: {
+          amountPaise: 0,
+          paymentIntent: "org_invoice_1",
+          refunds: [],
+          disputes: [],
+          awaitsMember: true,
+        },
+      }),
+    );
+    fireEvent.click(screen.getByLabelText(/Everything left/));
+    await confirm("Refund ₹0");
+    expect(
+      await screen.findByText(/has not paid their extra charge yet/),
+    ).toBeInTheDocument();
+    expect(sent()).toHaveLength(0);
+  });
+
   it("forgets the typed REFUND when the amount changes, so a word only ever confirms what is sent", async () => {
     await open({ presetAmountRupees: "15000" });
     type(/to confirm/, "REFUND");
@@ -220,6 +292,34 @@ describe("the refund dialog", () => {
     expect(bodyOf(issue).parse(sent()[0].body)).toMatchObject({
       amountPaise: 50_000,
       purpose: "GOODWILL",
+    });
+  });
+
+  it("goodwill chosen for a plan is not the reason of the next payment looked up", async () => {
+    const other = PAY.replace("aa", "cc");
+    const call = {
+      ...payment(300_000, { paymentIntent: "org_wallet_1" }),
+      id: other,
+    };
+    const asked = vi.fn();
+    serve({
+      [`/api/admin/payments/${PAY}`]: plan,
+      [`/api/admin/payments/${other}`]: call,
+      [ISSUE]: (url: URL) => {
+        asked(Object.fromEntries(url.searchParams));
+        return { memberRefundPaise: 30_000, memberCancelledPaise: 0 };
+      },
+    });
+    renderConsole(<RefundDoorDialog door="issue" onClose={vi.fn()} />);
+    type("Payment number", PAY);
+    fireEvent.click(screen.getByLabelText(/Another amount/));
+    type("Amount in rupees", "1500");
+    fireEvent.click(await screen.findByLabelText(/Goodwill/));
+    type("Payment number", other);
+    expect(await screen.findByText(/₹300\.00 the learner paid/)).toBeVisible();
+    expect(asked).toHaveBeenLastCalledWith({
+      paymentId: other,
+      amountPaise: "150000",
     });
   });
 
@@ -400,6 +500,35 @@ describe("the refunds left for a person", () => {
       rail: "EXPERT",
       payeeId: ROW,
       amountPaise: 354_000,
+      bankReference: "HDFC0001234567",
+      sentOn: "2026-12-02",
+    });
+  });
+
+  it("records the transfer of an organisation's unused credit through its own door", async () => {
+    openNeeds(
+      [
+        need("org-credit", {
+          paymentId: null,
+          orgCredit: {
+            organizationId: ROW,
+            name: "Wipro",
+            amountPaise: 680_000,
+          },
+        }),
+      ],
+      { "POST /api/admin/invoice-credits": {} },
+    );
+    await waitFor(() => expect(screen.getByText("Wipro")).toBeInTheDocument());
+    press("I sent it");
+    type("Bank reference (UTR)", "HDFC0001234567");
+    type("Date you sent it", "2026-12-02");
+    type("Reason", "sent from our bank account");
+    await confirm("I sent ₹6,800.00");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(bodyOf(creditSent).parse(sent()[0].body)).toMatchObject({
+      organizationId: ROW,
+      amountPaise: 680_000,
       bankReference: "HDFC0001234567",
       sentOn: "2026-12-02",
     });

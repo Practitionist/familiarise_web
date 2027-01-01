@@ -94,7 +94,6 @@ export {
   notifyOrgWalletLow,
   notifyOrgPayoutCompleted,
   notifyOrgPayoutFailed,
-  notifyOrgProgramExhausted,
   notifyOrgProgramCapNear,
   notifyOrgProgramOverageDue,
   notifyOrgSeatAssigned,

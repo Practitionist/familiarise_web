@@ -35,7 +35,7 @@ export type TClassPlanDetailsData = Omit<
       faqs: true;
     };
   }>,
-  "classes" | "pricePaise"
+  "classes" | "pricePaise" | "certificateProvided"
 > & {
   // pricePaise is number at runtime via the extended client
   pricePaise: number;

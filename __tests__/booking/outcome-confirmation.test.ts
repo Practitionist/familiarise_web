@@ -70,6 +70,10 @@ const mockStandingFinding = vi.hoisted(() =>
 vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (finding: unknown) => mockStandingFinding(finding),
 }));
+// Where a corrected ruling's money goes is on real Postgres (`corrected-fault.db.test.ts`).
+vi.mock("../../lib/booking/corrected-ruling", () => ({
+  followSessionRuling: async () => undefined,
+}));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));

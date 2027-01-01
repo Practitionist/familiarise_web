@@ -109,7 +109,7 @@ const registerOrg = (seat: Seat, status: "ISSUED" | "DRAFT") =>
 /** The ₹2,400 booking of four sessions on an invoice of its own. */
 async function invoicedSeat(
   status: "ISSUED" | "DRAFT" = "ISSUED",
-  seed = seedJournalledSeat,
+  seed: (rail: "INVOICE_ACCRUAL") => Promise<Seat> = seedJournalledSeat,
 ) {
   const seat = await seed("INVOICE_ACCRUAL");
   await registerOrg(seat, status);
@@ -120,7 +120,16 @@ async function invoicedSeat(
 
 const bill = (seat: Seat) =>
   rollupOrgInvoiceAccruals({ organizationId: seat.orgId });
-const fail = (seat: Seat) => handleOverageMemberFailure(seat.sideOrder);
+/** The gateway says the charge's current order failed: a refund of the booking may have replaced the first one. */
+const fail = async ({ sideId }: Seat) =>
+  handleOverageMemberFailure(
+    (
+      await prisma.payment.findUniqueOrThrow({
+        where: { id: sideId },
+        select: { paymentIntent: true },
+      })
+    ).paymentIntent,
+  );
 const payLate = (seat: Seat) =>
   handleOverageMemberSuccess(
     seat.sideOrder,
@@ -358,7 +367,10 @@ describe("the member pays after all", () => {
       notes: [[invoiceId, BASE]],
       receivablePaise: CARVED,
     });
-    await voidToRebill(seat, invoiceId!);
+    // Its note settled it, so there is nothing to void and nothing to bill again.
+    await expect(voidToRebill(seat, invoiceId!)).rejects.toMatchObject({
+      code: "INVOICE_PAID_USE_REFUND",
+    });
     expect((await bill(seat)).invoiceId).toBeNull();
   });
 
@@ -467,7 +479,7 @@ describe("the booking's invoice is voided to bill again", () => {
 describe("half the booking is refunded at the moment the charge fails", () => {
   const nextBill = async (seat: Seat) => (await bill(seat)).totalPaise;
 
-  it("the refund has read the charge as still unpaid and holds the booking: the failing charge waits and counts it", async () => {
+  it("the refund has read the charge as still unpaid and holds the booking: one of them waits, and half is owed", async () => {
     const seat = await invoicedSeat();
     const parked = gate();
     afterLowering.park = () => parked.park();
@@ -478,6 +490,8 @@ describe("half the booking is refunded at the moment the charge fails", () => {
     await untilLockWaiter();
     parked.open();
     await Promise.all([refund, failing]);
+    // Either may be the one the database stops and tries again; a charge the refund reached first waits for its new order.
+    if ((await stateOf(seat)).charge === "PENDING") await fail(seat);
     expect(await nextBill(seat)).toBe(BASE / 2);
   });
 

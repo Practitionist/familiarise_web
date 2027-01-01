@@ -26,6 +26,7 @@ import { BEFORE_RESIGNING, CTA, FAQS, TALKS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/use-cases/career-switchers" },
   title: "Career Switch Guidance in India | Familiarise",
   description:
     "Talk 1:1 with someone who has made the move you’re thinking about, before you resign. Compare routes, see prices in rupees, and get a full refund if you cancel 24 hours ahead.",

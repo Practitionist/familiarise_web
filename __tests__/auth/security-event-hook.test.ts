@@ -345,6 +345,14 @@ describe("security notice email", () => {
     expect(render(events[5])).toContain("locked until 3:45 PM IST");
     expect(render(events[6])).toContain("from 203.0.113.7");
     expect(render(events[7])).toContain("not available until 3:45 PM IST");
+    const undone = (erasure: "none" | "stopped" | "under-way") =>
+      render({ kind: "email-change-undone", erasure });
+    expect(undone("none")).not.toContain("erase");
+    expect(render({ kind: "email-moved-by-support" })).toContain(
+      "Our support team moved your account",
+    );
+    expect(undone("stopped")).toContain("We stopped that request");
+    expect(undone("under-way")).toContain("has already started");
   });
 
   it("tells another administrator whose second factor was reset, from where, and what to do if it was not them", () => {

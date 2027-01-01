@@ -32,6 +32,10 @@ function securityBellKind(
     case "backup-code-used":
     case "two-factor-locked":
     case "payout-account-changed":
+    case "sso-identity-unlinked":
+    case "email-changed":
+    case "email-moved-by-support":
+    case "email-change-undone":
       return "SECURITY_UPDATE";
   }
 }
@@ -46,6 +50,14 @@ function securityBellMessage(event: SecurityEvent): string | undefined {
       return "Two-factor authentication was temporarily locked after repeated failed attempts.";
     case "two-factor-recovery-unavailable":
       return "Email recovery of your two-factor sign-in was refused because your password changed recently.";
+    case "sso-identity-unlinked":
+      return "Your old company sign-in was removed and every device was signed out.";
+    case "email-changed":
+      return "The email of your account was changed and every device was signed out.";
+    case "email-moved-by-support":
+      return "Support moved your account to another email, and every device was signed out.";
+    case "email-change-undone":
+      return "The change of your account's email was undone and every device was signed out.";
     default:
       return undefined;
   }

@@ -2,38 +2,16 @@
  * An admin's correction of an organisation's wallet, on real Postgres: money added or taken once however often it is
  * sent, never below zero, with the books and one trail behind it, and nobody but an admin with a fresh sign-in.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 
+import "./harness-wallet-doors";
 import prisma from "../../../lib/prisma";
 import { post, signInAs } from "../harness-operator";
 import { signedIn } from "../harness-signed-in";
 import { raceBehindLock, settledValues } from "../seed";
 import { seedSponsorOrg } from "./harness-sponsor";
-
-vi.mock("../../../lib/auth-server", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).authServerMock(),
-);
-vi.mock("next/headers", async () =>
-  (
-    await vi.importActual<typeof import("../harness-signed-in")>(
-      "../harness-signed-in",
-    )
-  ).nextHeadersMock(),
-);
-vi.mock("next/headers.js", () => ({ headers: async () => new Headers() }));
-vi.mock("../../../lib/backoffice/money-limit", async () =>
-  (
-    await vi.importActual<typeof import("../booking/harness-edges")>(
-      "../booking/harness-edges",
-    )
-  ).moneyBudgetMock(),
-);
 
 import { POST } from "../../../app/api/admin/billing-accounts/[billingAccountId]/wallet-adjustment/route";
 

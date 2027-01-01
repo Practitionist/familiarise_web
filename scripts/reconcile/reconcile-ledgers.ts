@@ -3,9 +3,13 @@
 import prisma, { type Tx } from "@/lib/prisma";
 import { z } from "zod";
 import type { Prisma } from "@prisma/client";
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
+import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
+import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
+import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
   latestDriftFreezeIds,
   releaseReconciledWalletFreezes,
@@ -47,6 +51,8 @@ export const RECONCILE_FINDING_KINDS = [
   "CREDIT_POOL_CONSUMED_DRIFT",
   "OVERAGE_COUNT_DRIFT",
   "OVERAGE_CHARGESTATUS_INTEGRITY",
+  // A booking its member pays whole was cancelled and nothing of their charge went back.
+  "MEMBER_CHARGE_AFTER_CANCEL",
   "REFUND_BOOKING_COHERENCE",
   "REVERSED_EARNING_WITHOUT_REFUND_TXN",
   "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
@@ -333,6 +339,23 @@ async function stepWalletBalance(ctx: StepCtx): Promise<void> {
   ctx.findings.push(...findings);
 }
 
+/**
+ * The charges whose session still counts as past the limit: all that stand, and one its member was refunded by hand,
+ * for the session was not given back.
+ */
+const COUNTED_OVERAGE = {
+  OR: [
+    { chargeStatus: { not: "REVERSED" } },
+    {
+      chargeStatus: "REVERSED",
+      overageBehavior: "CHARGE_MEMBER",
+      chargeFailureReason: null,
+      payment: { paymentStatus: "SUCCEEDED" },
+      bookingUtilization: { reversedAt: null },
+    },
+  ],
+} satisfies Prisma.OverageEventWhereInput;
+
 // --- (E): per ProgramAssignment engagement / credit-pool / overage meters (set-based) ---
 async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
   const liveAssignments = await ctx.db.programAssignment.findMany({
@@ -382,10 +405,7 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
       }),
       ctx.db.overageEvent.groupBy({
         by: ["programAssignmentId"],
-        where: {
-          programAssignmentId: { in: slice },
-          chargeStatus: { notIn: ["REVERSED"] },
-        },
+        where: { programAssignmentId: { in: slice }, ...COUNTED_OVERAGE },
         _count: { _all: true },
       }),
     ]);
@@ -534,6 +554,90 @@ async function stepOverageIntegrity(ctx: StepCtx): Promise<void> {
   }
 }
 
+/** A cancelled booking whose own payment is ₹0 because its member pays it whole, with no refund made or owed for it. */
+async function stepMemberChargeAfterCancel(ctx: StepCtx): Promise<void> {
+  const charges = await ctx.db.overageEvent.findMany({
+    ...pageOptions(),
+    relationLoadStrategy: "join",
+    where: {
+      ...pageWhere(ctx),
+      ...(ctx.opts.organizationId && {
+        programAssignment: {
+          program: { contract: { organizationId: ctx.opts.organizationId } },
+        },
+      }),
+      overageBehavior: "CHARGE_MEMBER",
+      chargeStatus: { in: ["PENDING", "CHARGED"] },
+      basePaise: { gt: 0 },
+      bookingUtilization: {
+        payment: {
+          amountPaise: 0,
+          refundOwedKey: null,
+          refunds: { none: {} },
+          appointment: {
+            occurrences: { none: { completionStatus: "COMPLETED" } },
+            OR: [
+              { consultation: { status: "CANCELLED" } },
+              { webinar: { status: "CANCELLED" } },
+              { class: { status: "CANCELLED" } },
+            ],
+          },
+        },
+      },
+    },
+    select: {
+      id: true,
+      marginalPaise: true,
+      chargeStatus: true,
+      paymentId: true,
+      programAssignmentId: true,
+      programAssignment: {
+        select: {
+          program: {
+            select: { contract: { select: { organizationId: true } } },
+          },
+        },
+      },
+      bookingUtilization: {
+        select: {
+          payment: {
+            select: {
+              id: true,
+              userId: true,
+              appointment: {
+                select: { consultation: { select: { cancelledById: true } } },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+  recordPage(ctx, charges);
+  for (const charge of charges) {
+    const { payment } = charge.bookingUtilization;
+    // A learner who cancels too late gets nothing back, by the policy.
+    if (payment.appointment?.consultation?.cancelledById === payment.userId) {
+      continue;
+    }
+    ctx.findings.push({
+      kind: "MEMBER_CHARGE_AFTER_CANCEL",
+      programAssignmentId: charge.programAssignmentId,
+      organizationId: charge.programAssignment.program.contract.organizationId,
+      expectedPaise: 0,
+      actualPaise: charge.marginalPaise,
+      deltaPaise: charge.marginalPaise,
+      details: {
+        overageEventId: charge.id,
+        chargeStatus: charge.chargeStatus,
+        bookingPaymentId: payment.id,
+        memberPaymentId: charge.paymentId,
+        note: "The booking was cancelled, its own payment is ₹0 because its member pays for it, and no refund was made or is owed. Once the member has paid, refund the booking's payment and their money goes back. While they have not, wait: the charge lapses after 14 days, and the booking's payment is refunded then.",
+      },
+    });
+  }
+}
+
 // --- (G): per OrganizationPayout total vs claimed earnings ---
 async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
   const ATTACHMENT_EXPECTED_STATUSES = [
@@ -554,18 +658,38 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
     select: {
       id: true,
       organizationId: true,
+      status: true,
       netPayoutPaise: true,
+      clawbackAmountPaise: true,
       earnings: {
         select: { orgSharePaise: true, refundedAmountPaise: true },
       },
     },
   });
   recordPage(ctx, payouts);
+  // A paid payout's shares fall below it by exactly what was booked on it since: the clawback, the tax given back with
+  // it, and the pay the platform bore when the bank confirmed it late. A corrected ruling moves money, never a share.
+  const paidIds = payouts.flatMap((p) =>
+    p.status === "COMPLETED" ? [p.id] : [],
+  );
+  const taxGivenBack = await readTaxGivenBackWithShares(ctx.db, paidIds);
+  const borneAgain = await readBorneAgain(ctx.db, paidIds);
   for (const p of payouts) {
-    const expected = p.earnings.reduce(
+    const sharesPaise = p.earnings.reduce(
       (acc, e) => acc + e.orgSharePaise - e.refundedAmountPaise,
       0,
     );
+    const booked = {
+      clawbackPaise:
+        p.status === "COMPLETED" ? sumPaise(p.clawbackAmountPaise) : 0,
+      taxGivenBackPaise: taxGivenBack.get(p.id) ?? 0,
+      borneByPlatformPaise: borneAgain.get(p.id) ?? 0,
+    };
+    const expected =
+      sharesPaise +
+      booked.clawbackPaise +
+      booked.taxGivenBackPaise +
+      booked.borneByPlatformPaise;
     if (expected !== p.netPayoutPaise) {
       ctx.findings.push({
         kind: "ORG_PAYOUT_TOTAL_MISMATCH",
@@ -576,7 +700,9 @@ async function stepPayoutTotals(ctx: StepCtx): Promise<void> {
         deltaPaise: p.netPayoutPaise - expected,
         details: {
           earningsCount: p.earnings.length,
-          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
+          sharesPaise,
+          ...booked,
+          note: "OrganizationPayout.netPayoutPaise diverges from sum(orgShare - refunds) of attached earnings plus, on a COMPLETED one, what is booked as taken back since: its clawback, the tax given back with it and the pay the platform bore on a late confirmation. Only PENDING/APPROVED/PROCESSING/COMPLETED payouts are checked: FAILED, REVERSED and CANCELLED payouts release their earnings back to READY with orgPayoutId cleared, so a zero-earnings total on those is the designed outcome, not drift (#1471).",
         },
       });
     }
@@ -666,7 +792,8 @@ async function stepSeatCounts(ctx: StepCtx): Promise<void> {
 async function stepRefundCoherence(ctx: StepCtx): Promise<void> {
   const utilizations = await ctx.db.bookingUtilization.findMany({
     ...pageOptions(),
-    where: pageWhere(ctx),
+    // A booking the member paid for holds none of the cap, so none can leak.
+    where: { ...pageWhere(ctx), payment: orgFundedLegsWhere() },
     select: {
       id: true,
       paymentId: true,
@@ -1184,6 +1311,8 @@ function inspectOverageEventLedgerState(
   ev: MemberOverageEventRow,
   txnKeys: Set<string>,
   recarveReversalAmounts: Map<string, number>,
+  /** What each paid charge gave back for sessions never held, on events of their own. */
+  returnedParts: Map<string, number>,
   creditNoteByOverageEventId: Map<
     string,
     { id: string; subtotalPaise: number | bigint }
@@ -1212,14 +1341,18 @@ function inspectOverageEventLedgerState(
     });
 
   if (ev.chargeStatus === "CHARGED") {
+    const paidPaise = ev.marginalPaise + (returnedParts.get(ev.id) ?? 0);
     if (ev.payment?.paymentStatus !== "SUCCEEDED") {
       flag("CHARGED member overage without a SUCCEEDED side-payment.");
     } else if (!hasTxn) {
       flag(
         "CHARGED member overage but no overage:<sidePaymentId> ledger txn — the capture was never journaled.",
       );
-    } else if (ev.payment.amountPaise !== ev.marginalPaise) {
-      flag("Side-payment amount diverges from the event's marginalPaise.");
+    } else if (ev.payment.amountPaise !== paidPaise) {
+      flag(
+        "Side-payment amount diverges from the event's marginalPaise and the parts it gave back.",
+        paidPaise,
+      );
     } else if (!ev.settledAt) {
       flag("CHARGED member overage missing settledAt.");
     }
@@ -1287,7 +1420,8 @@ async function loadRecarveCreditNotes(
   if (recarveEventIds.length === 0) return creditNoteByOverageEventId;
 
   const notes = await db.creditNote.findMany({
-    where: { overageEventId: { in: recarveEventIds } },
+    // A note a booking's refund made has a journal of its own.
+    where: { overageEventId: { in: recarveEventIds }, overageRefundId: null },
     select: { id: true, overageEventId: true, subtotalPaise: true },
   });
   for (const cn of notes) {
@@ -1296,6 +1430,36 @@ async function loadRecarveCreditNotes(
     }
   }
   return creditNoteByOverageEventId;
+}
+
+/** The parts of charges given back after they were paid, for sessions never held; read only for a charge below its payment. */
+async function partsNeverHeldOf(
+  db: SnapshotTx,
+  events: MemberOverageEventRow[],
+): Promise<Map<string, number>> {
+  const returned = new Map<string, number>();
+  const lowered = events.filter(
+    (e) =>
+      e.chargeStatus === "CHARGED" &&
+      e.payment &&
+      e.payment.amountPaise > e.marginalPaise,
+  );
+  if (lowered.length === 0) return returned;
+  const parts = await db.overageEvent.findMany({
+    where: {
+      // One cancelled before the member paid was never in the payment.
+      settledAt: { not: null },
+      OR: lowered.map((e) => ({
+        batchKey: { startsWith: `${GIVEN_BACK_KEY_PREFIX}${e.id}:` },
+      })),
+    },
+    select: { batchKey: true, marginalPaise: true },
+  });
+  for (const { batchKey, marginalPaise } of parts) {
+    const id = batchKey?.split(":")[1] ?? "";
+    returned.set(id, (returned.get(id) ?? 0) + marginalPaise);
+  }
+  return returned;
 }
 
 // --- (Q) #775/#782/#1900 — CHARGE_MEMBER overage settlement coherence ---
@@ -1374,11 +1538,13 @@ async function stepOverageSettlement(ctx: StepCtx): Promise<void> {
     ctx.db,
     recarveReversalAmounts,
   );
+  const returnedParts = await partsNeverHeldOf(ctx.db, memberEvents);
   for (const ev of memberEvents) {
     inspectOverageEventLedgerState(
       ev,
       txnKeys,
       recarveReversalAmounts,
+      returnedParts,
       creditNoteByOverageEventId,
       ctx.findings,
     );
@@ -1789,6 +1955,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
       );
     },
   ],
+  ["memberChargeAfterCancel", stepMemberChargeAfterCancel],
 ];
 
 const countsSchema = z.object({

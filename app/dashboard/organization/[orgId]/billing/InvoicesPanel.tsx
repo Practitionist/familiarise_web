@@ -62,7 +62,8 @@ function InvoiceDetailLine({ inv }: Readonly<{ inv: OrgInvoice }>) {
   else if (inv.paidAt) {
     when = (
       <>
-        paid <ZonedDay at={inv.paidAt} />
+        {inv.settledByCreditNote ? "settled" : "paid"}{" "}
+        <ZonedDay at={inv.paidAt} />
       </>
     );
   } else if (inv.issuedAt) when = `sent ${shortDate(inv.issuedAt)}`;

@@ -3,6 +3,12 @@
  * goes through `refundBookingPayment`; this only prices a ladder override.
  */
 
+import {
+  answeredRefund,
+  asPersonRefunds,
+  memberPartOfPrice,
+  readPaidByMember,
+} from "@/lib/payments/billing/paid-by-member";
 import { seatJoinedAt } from "@/lib/booking/seat-session";
 import { storedSessionsSold } from "@/lib/booking/class-series";
 import { occurrenceRefundKey } from "@/lib/booking/seat-session-refund";
@@ -99,12 +105,23 @@ export async function ladderOverrideAmount(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    payers: ctx.payers,
     isMentorship: !!appointment.mentorshipId,
     isExpertInitiated: true,
     isFreeCreditFunded: false,
     grossPaise: ctx.paidPayment.amountPaise,
     refundablePaise: ctx.paidPayment.refundablePaise,
   });
+  const { paidByMember } = ctx.paidPayment;
+  if (paidByMember) {
+    // The tier is of the session's price; what is sent is the same share of the member's money.
+    const inTheirMoney = (paise: number) =>
+      memberPartOfPrice(paidByMember, paise).refundPaise;
+    return {
+      amountPaise: inTheirMoney(quote.refundPaise),
+      proratedBasePaise: inTheirMoney(quote.proratedBasePaise),
+    };
+  }
   return {
     amountPaise: quote.refundPaise,
     proratedBasePaise: quote.proratedBasePaise,
@@ -235,6 +252,47 @@ async function classSessionLeftPaise(
   return share.outstandingPaise;
 }
 
+/** A booking its member pays whole has no session of its own payment to refund. */
+async function assertNotPaidByMember(
+  payment: Parameters<typeof readPaidByMember>[1][number],
+): Promise<void> {
+  if ((await readPaidByMember(prisma, [payment])).size === 0) return;
+  throw new OpsRefusal(
+    "MEMBER_PAID_SEAT",
+    "The learner paid for this place themselves. Refund an amount of what they paid, without naming a session.",
+  );
+}
+
+/** The live seat the payment funds; one that left still takes the retry of its session refund that failed at the bank, which the writer caps. */
+async function seatTakingSession(
+  appointmentId: string,
+  { id: paymentId, userId }: { id: string; userId: string },
+  sessionKey: string,
+) {
+  const seatOf = (live: boolean) =>
+    prisma.appointmentParticipant.findFirst({
+      where: {
+        appointmentId,
+        userId,
+        ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
+        OR: [{ paymentId }, { paymentId: null }],
+      },
+      select: {
+        id: true,
+        createdAt: true,
+        holdStartedAt: true,
+        sessionsSold: true,
+      },
+    });
+  const live = await seatOf(true);
+  if (live) return live;
+  const failedPaise = await failedSessionRefundPaise(prisma, {
+    paymentId,
+    key: sessionKey,
+  });
+  return failedPaise === null ? null : seatOf(false);
+}
+
 /** The occurrence must sit on the payment's booking under a live seat it funds, or one a failed session refund names. */
 async function assertSessionOnPayment(
   paymentId: string,
@@ -246,6 +304,8 @@ async function assertSessionOnPayment(
     where: { id: paymentId, deletedAt: null },
     select: {
       appointmentId: true,
+      id: true,
+      paymentIntent: true,
       userId: true,
       amountPaise: true,
       createdAt: true,
@@ -261,36 +321,12 @@ async function assertSessionOnPayment(
       appointment: { select: { classId: true } },
     },
   });
-  const onBooking =
-    !!payment?.appointmentId &&
-    occurrence?.appointmentId === payment.appointmentId;
-  const seatOf = (live: boolean) =>
-    onBooking && payment?.appointmentId
-      ? prisma.appointmentParticipant.findFirst({
-          where: {
-            appointmentId: payment.appointmentId,
-            userId: payment.userId,
-            ...(live ? { status: { in: LIVE_PARTICIPANT_STATUSES } } : {}),
-            OR: [{ paymentId }, { paymentId: null }],
-          },
-          select: {
-            id: true,
-            createdAt: true,
-            holdStartedAt: true,
-            sessionsSold: true,
-          },
-        })
+  const seat =
+    payment?.appointmentId &&
+    occurrence?.appointmentId === payment.appointmentId
+      ? await seatTakingSession(payment.appointmentId, payment, sessionKey)
       : null;
-  // A seat that left still takes the retry of its session refund that failed at the bank; the writer caps it.
-  let seat = await seatOf(true);
-  if (
-    !seat &&
-    onBooking &&
-    (await failedSessionRefundPaise(prisma, { paymentId, key: sessionKey })) !==
-      null
-  ) {
-    seat = await seatOf(false);
-  }
+  if (payment) await assertNotPaidByMember(payment);
   if (!seat || !payment || !occurrence) {
     throw new OpsRefusal(
       "SESSION_NOT_ON_PAYMENT",
@@ -365,6 +401,7 @@ export async function assertSessionRefundable(args: {
       amountPaise: true,
       status: true,
       purpose: true,
+      metadata: true,
     },
   });
   if (!prior || prior.status === "FAILED" || prior.status === "CANCELLED") {
@@ -388,11 +425,16 @@ export async function refundablePaymentPaise(
 ): Promise<number> {
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
-    select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+    select: {
+      id: true,
+      amountPaise: true,
+      paymentIntent: true,
+      ...REFUNDABLE_BALANCE_SELECT,
+    },
   });
-  return payment
-    ? refundableBalancePaise(Number(payment.amountPaise), payment)
-    : 0;
+  if (!payment) return 0;
+  const money = await asPersonRefunds(prisma, payment);
+  return refundableBalancePaise(money.amountPaise, money);
 }
 
 /** The most a non-replay refund run may send: what the door's pricing cleared. */
@@ -479,11 +521,14 @@ export async function refundUnderKeyOr(
   if (!row || !RETURNED_REFUND_STATUSES.has(row.status)) throw err;
   assertRefundReplayMatches(row, request);
   const recorded = SETTLED_OWED_METADATA.safeParse(row.metadata);
+  const answer = await answeredRefund(prisma, row);
   return {
     refundId: row.id,
-    amountRefundedPaise: Number(row.amountPaise),
-    rail: fundingRailForIntent(row.payment.paymentIntent),
-    status: row.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    amountRefundedPaise: answer.amountPaise,
+    rail: answer.toMember
+      ? "GATEWAY"
+      : fundingRailForIntent(row.payment.paymentIntent),
+    status: answer.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
     ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
   };
 }

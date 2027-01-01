@@ -82,6 +82,7 @@ export const moneyResultExtensions = {
     amountPaise: f("amountPaise"),
     returnedPaise: f("returnedPaise"),
   },
+  invoiceCreditUse: { amountPaise: f("amountPaise") },
   invoiceLineItem: {
     unitPricePaise: f("unitPricePaise"),
     taxPaise: fn("taxPaise"),

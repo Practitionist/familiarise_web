@@ -120,6 +120,7 @@ const tx = {
       return { count: 0 };
     }),
   },
+  verification: { deleteMany: vi.fn(async () => ({ count: 0 })) },
   passkey: {
     deleteMany: vi.fn(async function () {
       return { count: 0 };

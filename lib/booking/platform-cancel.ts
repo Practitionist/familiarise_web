@@ -7,7 +7,7 @@
 
 import { NextResponse } from "next/server";
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import {
   resolveBookingRefundContext,
@@ -15,6 +15,10 @@ import {
 } from "@/lib/booking/cancellation-scope";
 import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
+import {
+  type MemberReturn,
+  planPricing,
+} from "@/lib/payments/billing/plan-payers-read";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   classSeriesLedgers,
@@ -23,6 +27,7 @@ import {
 import {
   chargeOn,
   readBookingCommittedRefunds,
+  refundCharges,
 } from "@/lib/backoffice/session-refund-charges";
 import type { RefundCharge } from "@/lib/support/money-policy";
 
@@ -84,6 +89,12 @@ function creditComesBackWhole(
   }).creditRestoresInFull;
 }
 
+/** What our cancel takes off a booking's payment: the figure confirmed, or all that is left of a price its member paid. */
+const cancelledPricePaise = (
+  { paidByMember }: NonNullable<BookingRefundContext["paidPayment"]>,
+  confirmed: ConfirmedQuote,
+): number => paidByMember?.leftPaise ?? confirmed.expectedRefundPaise;
+
 /** What the cancel gives back, per payment: money, or the referral credit a seat or call paid in credit gets back. */
 async function cancelReturns(
   appointmentId: string,
@@ -134,7 +145,7 @@ async function cancelReturns(
       paymentId: paidPayment.id,
       newPaise: inCredit
         ? await creditStillUsedPaise(prisma, paidPayment.id)
-        : confirmed.expectedRefundPaise,
+        : cancelledPricePaise(paidPayment, confirmed),
     },
   ];
 }
@@ -151,10 +162,36 @@ export async function platformCancelCharges(
   const committed = await prisma.$transaction((tx) =>
     readBookingCommittedRefunds(tx, appointmentId),
   );
-  return returns.map(({ paymentId, newPaise }) => {
+  const charges: RefundCharge[] = [];
+  for (const { paymentId, newPaise } of returns) {
     const on = committed.get(paymentId);
-    return on
-      ? chargeOn(paymentId, on, newPaise, "all")
-      : { paymentId, newPaise, priorPaise: 0 };
+    if (!on) charges.push({ paymentId, newPaise, priorPaise: 0 });
+    else if (!on.hasPaidCharges) {
+      charges.push(chargeOn(paymentId, on, newPaise, "all"));
+    } else {
+      charges.push(
+        ...(await prisma.$transaction(async (tx) =>
+          refundCharges(
+            tx,
+            { paymentId, newPaise, pays: "all" },
+            { on, member: await planMembersPart(tx, paymentId) },
+          ),
+        )),
+      );
+    }
+  }
+  return charges;
+}
+
+/** What our cancel of a running mentorship gives its members back for the sessions past the limit it leaves unheld; none on any other booking. */
+async function planMembersPart(
+  tx: Tx,
+  paymentId: string,
+): Promise<MemberReturn[]> {
+  const payment = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { id: true, amountPaise: true, organizationId: true },
   });
+  const pricing = await planPricing(tx, payment);
+  return pricing.memberReturns((await pricing.atClose()).memberParts);
 }

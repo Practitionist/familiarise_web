@@ -1,18 +1,26 @@
-import type { Prisma } from "@prisma/client";
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
+import { verificationsOf } from "@/lib/auth/verification-rows";
+import {
+  announceDormantAccounts,
+  eraseDueDormantAccount,
+} from "@/lib/auth/dormant-accounts";
 import {
   detachSessionAccessLogs,
   endSessions,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
+import { UNFINISHED_ACCOUNT_TTL_DAYS } from "@/lib/auth/unfinished-account";
 import {
-  UNFINISHED_ACCOUNT_TTL_DAYS,
-  UNVERIFIED_ACCOUNT_TTL_DAYS,
-} from "@/lib/auth/unfinished-account";
+  daysBefore,
+  NOTHING_ATTACHED,
+  unfinishedUserPurgeWhere,
+  unverifiedUserPurgeWhere,
+} from "@/lib/auth/unfinished-account-rules";
 import { checkConsent, withdrawConsent } from "@/lib/compliance/dpdp";
 import { scrubMailFootprintTx } from "@/lib/compliance/erasure/mail-footprint";
 import { stageRemovedAccountFilesTx } from "@/lib/compliance/erasure/request-completion";
 import { derivePseudonym } from "@/lib/compliance/erasure/scrub-user";
+import { createRunReport } from "@/lib/email/send-report";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { removeSubscriber } from "@/lib/novu/subscriber";
 import { reportSentryMessage } from "@/lib/observability/report";
@@ -20,71 +28,21 @@ import { reportSentryMessage } from "@/lib/observability/report";
 export const DEFAULT_PURGE_LIMIT = 200;
 /** No new deletion starts after this; the rest waits for the next run. */
 const START_BUDGET_MS = 16_000;
+const DORMANT_NOTICES_PER_RUN = 50;
 
-const daysBefore = (now: Date, days: number) =>
-  new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-
-/**
- * A consumer that nothing hangs off: no profile, booking, payment, invoice,
- * referral or referral credit, membership, open waiting place, erasure request,
- * grievance, support ticket, report or product purchase. A referral code counts
- * once somebody used it, and an erasure request unless it was taken back.
- */
-const NOTHING_ATTACHED: Prisma.UserWhereInput = {
-  role: "USER",
-  erasedAt: null,
-  expertProfile: { is: null },
-  learnerProfile: { is: null },
-  staffProfile: { is: null },
-  adminProfile: { is: null },
-  orgWorkspaceProfile: { is: null },
-  payments: { none: {} },
-  consumerInvoices: { none: {} },
-  appointmentParticipations: { none: {} },
-  referralCredits: { none: {} },
-  referral: { is: null },
-  NOT: { referralCode: { is: { referrals: { some: {} } } } },
-  orgMemberships: { none: {} },
-  eventWaitlists: { none: { status: { in: ["WAITING", "NOTIFIED"] } } },
-  windowBackupInterests: {
-    none: { status: { in: ["WAITING", "NOTIFIED"] } },
-  },
-  erasureRequests: { none: { status: { not: "WITHDRAWN" } } },
-  dpdpGrievances: { none: {} },
-  supportCasesSubmitted: { none: {} },
-  supportCasesRequested: { none: {} },
-  reportsSubmitted: { none: {} },
-  reportsReceived: { none: {} },
-  digitalProductPurchases: { none: {} },
-  digitalProductReports: { none: {} },
-};
-
-/**
- * A never-verified account created with a password more than 7 days ago, with no
- * other sign-in method. Re-applied in the delete itself, so a user who verifies
- * mid-run is never removed.
- */
-export function unverifiedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
-  return {
-    ...NOTHING_ATTACHED,
-    emailVerified: false,
-    createdAt: { lt: daysBefore(now, UNVERIFIED_ACCOUNT_TTL_DAYS) },
-    accounts: { every: { providerId: "credential" } },
-  };
-}
-
-/**
- * A verified account, whatever its sign-in method, that did not finish onboarding
- * within 30 days of creation. A date of birth refused as under 18 is never stored,
- * so those accounts are among them.
- */
-export function unfinishedUserPurgeWhere(now: Date): Prisma.UserWhereInput {
-  return {
-    ...NOTHING_ATTACHED,
-    emailVerified: true,
-    onboardingCompleted: false,
-    createdAt: { lt: daysBefore(now, UNFINISHED_ACCOUNT_TTL_DAYS) },
-  };
+/** Frees an address held only by a sign-up nobody verified; an account with anything attached stays. */
+export async function freeUnverifiedAddress(
+  tx: Tx,
+  email: string,
+): Promise<void> {
+  await tx.user.deleteMany({
+    where: {
+      ...NOTHING_ATTACHED,
+      email,
+      emailVerified: false,
+      accounts: { every: { providerId: "credential" } },
+    },
+  });
 }
 
 /** Verified, unfinished accounts past the window whose address has a pending invitation. */
@@ -142,6 +100,7 @@ async function deleteUnfinishedUser(id: string, now: Date): Promise<boolean> {
         data: { subjectPseudonymousId: derivePseudonym(id) },
       });
     }
+    await tx.verification.deleteMany({ where: verificationsOf(id) });
     const sessions = await endSessions(tx, { userId: id }, "REVOKED");
     const { count } = await tx.user.deleteMany({ where });
     // Rolls the consent and session writes back with it.
@@ -164,12 +123,16 @@ export interface PurgeUnverifiedUsersResult {
   scanned: number;
   purged: number;
   failed: number;
+  /** Accounts unused for 12 months that were mailed their 14 days, and those erased after them. */
+  dormantAnnounced: number;
+  dormantErased: number;
 }
 
 /**
  * The `purge-unverified-users` registry job: frees addresses squatted by a
  * sign-up nobody verified, and removes accounts whose owner never finished
- * onboarding. Failures are reported once per run.
+ * onboarding, and erases, after notice, those something kept but nobody uses.
+ * Failures are reported once per run.
  */
 export async function purgeUnverifiedUsers(
   opts: { limit?: number; now?: Date } = {},
@@ -215,6 +178,23 @@ export async function purgeUnverifiedUsers(
         await removeSubscriber(id).catch(() => subscriberFailures.push(id));
       }
 
+      const report = createRunReport();
+      const announced = await announceDormantAccounts(now, {
+        limit: DORMANT_NOTICES_PER_RUN,
+        invited,
+        report,
+      });
+      // Last: one erasure can use the rest of the run.
+      const due =
+        Date.now() - startedAt < START_BUDGET_MS / 2
+          ? await eraseDueDormantAccount(now)
+          : { erased: 0, failure: null };
+      failures.push(
+        ...announced.failures,
+        ...(due.failure ? [due.failure] : []),
+      );
+      report.flush();
+
       if (failures.length > 0 || subscriberFailures.length > 0) {
         reportSentryMessage("UNVERIFIED_USER_PURGE_FAILURES", {
           subsystem: "auth",
@@ -232,6 +212,8 @@ export async function purgeUnverifiedUsers(
         scanned: candidates.length,
         purged,
         failed: failures.length,
+        dormantAnnounced: announced.announced,
+        dormantErased: due.erased,
       };
     },
   );

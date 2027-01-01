@@ -25,6 +25,7 @@ import {
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
 import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   istMonthKey,
@@ -38,6 +39,7 @@ import {
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -170,7 +172,7 @@ export async function getOrgAnalytics(
     programTotal,
     assignmentsByMember,
     recentWallet,
-    outstandingInvoiceAgg,
+    unpaidInvoices,
     paidInvoiceAgg,
     pastDueInvoiceCount,
     earningsAggregate,
@@ -232,21 +234,22 @@ export async function getOrgAnalytics(
           }>,
         ),
     org.billingAccount?.fundingSource === "INVOICE" && baId
-      ? prisma.organizationInvoice.aggregate({
+      ? prisma.organizationInvoice.findMany({
           where: {
             billingAccountId: baId.id,
             status: { in: ["ISSUED", "OVERDUE"] },
           },
-          _sum: { totalPaise: true },
-          _count: { _all: true },
+          select: { id: true, totalPaise: true },
         })
-      : Promise.resolve(null),
+      : Promise.resolve([]),
     org.billingAccount?.fundingSource === "INVOICE" && baId
       ? prisma.organizationInvoice.aggregate({
           where: {
             billingAccountId: baId.id,
             status: "PAID",
             paidAt: { gte: thirtyDaysAgo },
+            // One that credit or credit notes settled brought no money.
+            receipts: { some: {} },
           },
           _sum: { totalPaise: true },
           _count: { _all: true },
@@ -265,7 +268,7 @@ export async function getOrgAnalytics(
     isHostOrgsEnabled() && org.canHost
       ? prisma.organizationEarnings.groupBy({
           by: ["status"],
-          where: { organizationId: orgId },
+          where: { organizationId: orgId, payment: realPaymentWhere() },
           _sum: { orgSharePaise: true, refundedAmountPaise: true },
           _count: { _all: true },
         })
@@ -363,6 +366,8 @@ export async function getOrgAnalytics(
       orderBy: { createdAt: "desc" },
     }),
   ]);
+  const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const outstandingPaise = [...owed.values()].reduce((a, b) => a + b, 0);
 
   const memberTotal = memberAggregate.reduce(
     (acc, s) => acc + s._count._all,
@@ -500,11 +505,11 @@ export async function getOrgAnalytics(
     invoices:
       org.billingAccount?.fundingSource === "INVOICE"
         ? {
-            outstandingCount: outstandingInvoiceAgg?._count._all ?? 0,
-            // #780 — _sum bypasses the result extension: bigint until sumPaise'd.
-            outstandingPaise: sumPaise(outstandingInvoiceAgg?._sum.totalPaise),
+            outstandingCount: unpaidInvoices.length,
+            outstandingPaise,
             pastDueCount: pastDueInvoiceCount,
             paidLast30dCount: paidInvoiceAgg?._count._all ?? 0,
+            // _sum bypasses the result extension: bigint until sumPaise'd.
             paidLast30dPaise: sumPaise(paidInvoiceAgg?._sum.totalPaise),
           }
         : null,

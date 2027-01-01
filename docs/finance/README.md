@@ -54,11 +54,11 @@ How money gets in, is recorded, goes back or is paid out. New here: read the [mo
 
 ### 40-payouts
 
-[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md), [failed and lost payouts](40-payouts/07-failed-and-lost-payouts.md), [when Familiarise also approves an organisation payout](40-payouts/08-familiarise-check-on-organisation-payouts.md), [bank checks of a payout account](40-payouts/09-bank-checks-of-a-payout-account.md), [an error before a payout is sent](40-payouts/10-an-error-before-a-payout-is-sent.md).
+[How payouts work](40-payouts/01-how-payouts-work.md), [earnings lifecycle](40-payouts/02-earnings-lifecycle.md), [expert payouts](40-payouts/03-expert-payouts.md), [RazorpayX](40-payouts/04-razorpayx.md), [organisation payouts and clawbacks](40-payouts/05-org-payouts-and-clawbacks.md), [TDS withholding](40-payouts/06-tds-withholding.md), [failed and lost payouts](40-payouts/07-failed-and-lost-payouts.md), [when Familiarise also approves an organisation payout](40-payouts/08-familiarise-check-on-organisation-payouts.md), [bank checks of a payout account](40-payouts/09-bank-checks-of-a-payout-account.md), [an error before a payout is sent](40-payouts/10-an-error-before-a-payout-is-sent.md), [practice money and the go-live moment](40-payouts/11-practice-money-and-the-go-live-moment.md).
 
 ### 50-b2b
 
-[Funding rails](50-b2b/01-funding-rails-and-permutations.md), [wallet and top-ups](50-b2b/02-wallet-and-top-ups.md), [rate cards and overage](50-b2b/03-rate-cards-and-overage.md), [invoices and dunning](50-b2b/04-invoices-purchase-orders-and-dunning.md), [worked examples](50-b2b/05-worked-examples.md), [unpaid member charges](50-b2b/06-unpaid-member-charges.md).
+[Funding rails](50-b2b/01-funding-rails-and-permutations.md), [wallet and top-ups](50-b2b/02-wallet-and-top-ups.md), [rate cards and overage](50-b2b/03-rate-cards-and-overage.md), [invoices and dunning](50-b2b/04-invoices-purchase-orders-and-dunning.md), [worked examples](50-b2b/05-worked-examples.md), [unpaid member charges](50-b2b/06-unpaid-member-charges.md), [credit on a paid invoice](50-b2b/07-credit-on-a-paid-invoice.md).
 
 ### 60-tax
 

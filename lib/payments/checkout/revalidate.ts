@@ -11,7 +11,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
-import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
+import { invoiceCreditLimitPaise } from "@/lib/payments/checkout/org-funding";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -21,6 +21,9 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { tellingSponsorOfLimit } from "@/lib/payments/checkout/limit-refused-notice";
+import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
+import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 
 /**
@@ -56,11 +59,11 @@ export interface OrgFundingRead {
   fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE";
   /** The account actually read — null once the org has none. */
   billingAccountId: string | null;
-  /** INVOICE credit ceiling folded with the unverified-org governance cap. */
+  /** The INVOICE credit limit at this read; the booking transaction reads and checks its own. */
   creditEffectiveLimit: number | null;
 }
 
-export async function revalidateInsideLock(
+async function revalidateTx(
   data: CheckoutInput,
   userId: string,
   // Program funding this org-sponsored booking; null for
@@ -120,7 +123,6 @@ export async function revalidateInsideLock(
     // from what this read returns.
     let freshOrgFunding: OrgFundingRead | null = null;
     if (orgContext) {
-      const now = new Date();
       const org = await tx.organization.findUnique({
         where: { id: orgContext.organizationId },
         select: { status: true, canSponsor: true },
@@ -165,23 +167,13 @@ export async function revalidateInsideLock(
           { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
         );
       }
-      // Same fold as the pre-lock gate (#687): the explicit ceiling, capped by
-      // the governance ceiling while the org is unverified. Recomputed rather
-      // than carried, because `creditLimitPaise` is editable at any moment too — and
-      // the in-transaction re-check compares the org's accrual against exactly
-      // this number, so a stale one is a credit-limit hole, not a cosmetic one.
-      const freshGovernanceLimit =
-        org.status === "ACTIVE" ? null : getInvoiceCreditLimitPaise();
-      const freshExplicitLimit = billingAccount?.creditLimitPaise ?? null;
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,
-        creditEffectiveLimit:
-          freshExplicitLimit === null
-            ? freshGovernanceLimit
-            : freshGovernanceLimit === null
-              ? freshExplicitLimit
-              : Math.min(freshExplicitLimit, freshGovernanceLimit),
+        creditEffectiveLimit: invoiceCreditLimitPaise(
+          billingAccount?.creditLimitPaise ?? null,
+          org.status,
+        ),
       };
       const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },
@@ -206,22 +198,14 @@ export async function revalidateInsideLock(
         const assignment = await tx.programAssignment.findFirst({
           where: {
             id: orgContext.programAssignmentId,
-            status: "ACTIVE",
-            periodStart: { lte: now },
-            periodEnd: { gte: now },
-            program: {
-              status: "ACTIVE",
-              OR: [
-                { coveredPlanTypes: { isEmpty: true } },
-                { coveredPlanTypes: { has: orgContext.appointmentType } },
-              ],
-              contract: {
+            ...coveringSeatWhere(
+              {
+                orgMembershipId: orgContext.callerMembershipId,
                 organizationId: orgContext.organizationId,
-                status: "ACTIVE",
-                effectiveFrom: { lte: now },
-                OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
+                planType: orgContext.appointmentType,
               },
-            },
+              new Date(),
+            ),
           },
           select: { id: true },
         });
@@ -229,6 +213,15 @@ export async function revalidateInsideLock(
           throw new Error(
             "Your program assignment changed while this booking was in progress. Please refresh and try again.",
           );
+        }
+        if (
+          data.appointmentType === "MENTORSHIP" &&
+          freshOrgFunding.fundingSource !== "PERSONAL"
+        ) {
+          await assertMentorshipFitsLimit(tx, {
+            programAssignmentId: assignment.id,
+            planId: data.planId,
+          });
         }
       }
       if (ENABLE_DUNNING_SUSPEND) {
@@ -537,3 +530,11 @@ export async function revalidateInsideLock(
     return freshOrgFunding;
   }, txOptions);
 }
+
+/** The checks again under the lock; a mentorship that no longer fits its sponsor's limit is told to the sponsor. */
+export const revalidateInsideLock = (
+  ...args: Parameters<typeof revalidateTx>
+): Promise<OrgFundingRead | null> =>
+  tellingSponsorOfLimit(args[3]?.programAssignmentId, () =>
+    revalidateTx(...args),
+  );

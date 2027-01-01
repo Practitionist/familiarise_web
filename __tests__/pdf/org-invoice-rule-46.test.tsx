@@ -42,6 +42,7 @@ const invoice = (heads: {
   status: "ISSUED",
   subtotalPaise: 10_000_000,
   totalPaise: 11_800_000,
+  creditTaken: [],
   untaxedPaise: 0,
   lutNumber: null,
   hsnCode: "999293",
@@ -87,6 +88,58 @@ it("an inter-state invoice names the place of supply, the IGST rate and no rever
       "IGST @ 18%",
     ]),
   );
+});
+
+it("one settled by credit note names the note and ₹0.00 received, and never says paid", async () => {
+  const lines = await linesOf({
+    ...invoice({
+      placeOfSupply: "29",
+      igstPaise: 1_800_000,
+      cgstPaise: 0,
+      sgstPaise: 0,
+    }),
+    status: "PAID",
+    paidAt: new Date("2027-02-10T05:00:00Z"),
+    credited: {
+      byCreditNote: true,
+      receivedPaise: 0,
+      notes: [{ creditNoteNumber: "WIPRO-CN-1", totalPaise: 11_800_000 }],
+    },
+  });
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      "SETTLED BY CREDIT NOTE",
+      "Settled: 10 Feb 2027",
+      "Credit note WIPRO-CN-1",
+      "-₹1,18,000.00",
+      "Received",
+      "₹0.00",
+    ]),
+  );
+  expect(lines.join(" ")).not.toMatch(/paid/i);
+});
+
+it("credit from an earlier invoice is a line under a total that does not change, with the total after it", async () => {
+  const heads = {
+    placeOfSupply: "29",
+    igstPaise: 1_800_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+  };
+  expect(await linesOf(invoice(heads))).not.toContain("Total after credit");
+  const lines = await linesOf({
+    ...invoice(heads),
+    creditTaken: [{ invoiceNumber: "WIPRO-2026-000", amountPaise: 1_180_000 }],
+  });
+  const total = lines.indexOf("Total");
+  expect(lines.slice(total, total + 6)).toEqual([
+    "Total",
+    "₹1,18,000.00",
+    "Credit from earlier invoices (WIPRO-2026-000)",
+    "-₹11,800.00",
+    "Total after credit",
+    "₹1,06,200.00",
+  ]);
 });
 
 it("an intra-state invoice prints each half at 9%", async () => {

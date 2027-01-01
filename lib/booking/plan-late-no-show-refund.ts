@@ -9,6 +9,10 @@
  * any other refund. A plan paid wholly in referral credit is returned whole or
  * not at all, so one session of several goes to an operator.
  */
+import {
+  type MemberReturn,
+  planPricing,
+} from "@/lib/payments/billing/plan-payers-read";
 import { coverWithGoodwill } from "@/lib/payments/operations/goodwill-cost";
 import { goodwillRoomPaise } from "./plan-advances";
 import type { Tx } from "@/lib/prisma";
@@ -120,6 +124,26 @@ export async function queuePartialCreditReturn(
   }
 }
 
+/** What one session a closed plan had counted as held is worth to its payment, and to a member who paid for an extra one. */
+export async function lateSessionShare(
+  tx: Tx,
+  payment: { id: string; amountPaise: number; organizationId: string | null },
+  session: Omit<Parameters<typeof planSessionPaise>[0], "amountPaise">,
+): Promise<{ sharePaise: number; member: MemberReturn[] }> {
+  const pricing = await planPricing(tx, payment);
+  const readAs = (reading: "held" | "owed") =>
+    pricing.atClose(new Map([[session.sessionId, reading]]));
+  const before = await readAs("held");
+  const after = await readAs("owed");
+  return {
+    sharePaise:
+      planSessionPaise({ ...session, amountPaise: pricing.salePaise }) +
+      after.adjustPaise -
+      before.adjustPaise,
+    member: pricing.memberReturns(after.memberParts),
+  };
+}
+
 /**
  * Stamps what each payment owes for the session on the ruling's transaction. While another refund still owns a payment's
  * marker this throws its refusal, so the ruling writes nothing and is tried again once that refund is done.
@@ -143,6 +167,7 @@ export async function oweLateNoShowRefundTx(
     },
     select: {
       id: true,
+      organizationId: true,
       amountPaise: true,
       paymentIntent: true,
       refundOwedKey: true,
@@ -174,8 +199,7 @@ export async function oweLateNoShowRefundTx(
     ) {
       continue;
     }
-    const sharePaise = planSessionPaise({
-      amountPaise: payment.amountPaise,
+    const { sharePaise } = await lateSessionShare(tx, payment, {
       sessionsTotal: args.sessionsTotal,
       sessionId: args.occurrenceId,
       sessions,

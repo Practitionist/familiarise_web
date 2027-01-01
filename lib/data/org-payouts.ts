@@ -5,6 +5,7 @@
 import type { OrganizationPayout, OrgRole } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
+import { failedForPracticeMoney } from "@/lib/dashboard/payout-failure-words";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
@@ -19,6 +20,7 @@ import {
   payoutAccountChangedAt,
   payoutAccountHold,
 } from "@/lib/payments/payouts/payout-requirements";
+import { payablePaymentWhere } from "@/lib/payments/go-live";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
@@ -40,8 +42,9 @@ export type PayoutApproval =
   | { how: "type-address" }
   | { how: "someone-else"; names: string[] };
 
-/** Why a payout failed, for the ones the organisation can do something about. */
+/** Why a payout failed, for the ones the page has its own words for. */
 function failedBecause(reason: string | null) {
+  if (failedForPracticeMoney(reason)) return "practice";
   if (reason?.startsWith("PAYOUT_ACCOUNT_CHANGED")) return "account-changed";
   if (reason?.startsWith("PAYOUT_ACCOUNT_")) return "account";
   return "other";
@@ -182,7 +185,7 @@ export async function readPayoutReadiness(orgId: string) {
         organizationId: orgId,
         status: "READY",
         orgPayoutId: null,
-        payment: NO_MONEY_OWED_PAYMENT,
+        payment: { ...NO_MONEY_OWED_PAYMENT, AND: [payablePaymentWhere()] },
       },
       _sum: { orgSharePaise: true, refundedAmountPaise: true },
       _count: true,

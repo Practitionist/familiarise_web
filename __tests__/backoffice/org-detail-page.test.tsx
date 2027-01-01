@@ -20,6 +20,7 @@ import {
 } from "vitest";
 import * as React from "react";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -124,6 +125,8 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     },
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,
+    walletDebtPaise: 0,
+    unusedCreditPaise: 0,
     ssoProviders: [],
     openLicence: [],
     ...over,
@@ -161,6 +164,10 @@ const SECTIONS: Record<string, unknown> = {
         invoiceNumber: "ACME/26-27/0007",
         status: "OVERDUE",
         totalPaise: 1_800_000,
+        outstandingPaise: 1_800_000,
+        settledByCreditNote: false,
+        creditTaken: [],
+        creditSent: [],
         currency: "INR",
         issuedAt: LATE.toISOString(),
         dueDate: LATE.toISOString(),
@@ -515,6 +522,16 @@ describe("the Overview", () => {
       "href",
       "/dashboard/admin/organizations/org-1?tab=invoices",
     );
+  });
+
+  it("says how much credit the next invoice will use, only when there is some", () => {
+    renderPage();
+    expect(screen.queryByText("Unused credit")).toBeNull();
+    cleanup();
+    renderPage(organisation({ unusedCreditPaise: 680_000 }));
+    expect(
+      screen.getByText("₹6,800.00, used on their next invoice"),
+    ).toBeInTheDocument();
   });
 
   it("says in words what the organisation may do, with no Can label", () => {

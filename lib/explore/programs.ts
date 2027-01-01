@@ -69,7 +69,10 @@ type ProgramCollaborator = {
 };
 
 // pricePaise reaches here as number (extended-client read → JSON), never bigint
-export type ClassPlanProgram = Omit<PrismaClassPlan, "pricePaise"> & {
+export type ClassPlanProgram = Omit<
+  PrismaClassPlan,
+  "pricePaise" | "certificateProvided"
+> & {
   pricePaise: number;
   classes: ClassInstance[];
   type: "class";
@@ -79,7 +82,10 @@ export type ClassPlanProgram = Omit<PrismaClassPlan, "pricePaise"> & {
   collaborators?: ProgramCollaborator[];
 };
 
-export type WebinarPlanProgram = Omit<PrismaWebinarPlan, "pricePaise"> & {
+export type WebinarPlanProgram = Omit<
+  PrismaWebinarPlan,
+  "pricePaise" | "certificateProvided"
+> & {
   pricePaise: number;
   webinars?: WebinarInstance[];
   type: "webinar";

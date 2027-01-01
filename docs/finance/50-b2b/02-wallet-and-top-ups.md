@@ -145,7 +145,7 @@ A capture on another order, for another amount, or for a row with no order id is
 
 ## Spending: `walletDebit`
 
-A wallet checkout first reads the freeze state inside the booking transaction, then debits with one conditional statement:
+A wallet checkout reads the freeze state inside the booking transaction, then debits [the organisation's own part](01-funding-rails-and-permutations.md#the-gates-checkout-applies) with one conditional statement:
 
 ```
 UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount
@@ -154,7 +154,7 @@ UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount
 
 Because the check and the decrement are one statement, two bookings cannot both spend the last rupee. The loser matches no row and `WALLET_INSUFFICIENT_FUNDS` (402) rolls the booking back. The error reports only the requested amount, because reading the balance back would add a query inside a transaction that runs on one connection.
 
-`walletDebit` and `walletCredit` move only the cache. A `walletCredit` caller must post the `Cr WALLET` line in the same transaction, or `WALLET_BALANCE_DRIFT` freezes the wallet. For a checkout debit the `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing.
+`walletDebit` and `walletCredit` move only the cache. A `walletCredit` caller must post the `Cr WALLET` line in the same transaction, or `WALLET_BALANCE_DRIFT` freezes the wallet. For a checkout debit the `Dr WALLET` line is posted by the same transaction inside the `booking:<paymentId>` journal, and `assertWalletDebitJournaled` rolls the whole checkout back with `WALLET_DEBIT_UNJOURNALED` if that line is missing. A booking its member pays whole took nothing, so it has no such line.
 
 ## The freeze
 
@@ -164,13 +164,13 @@ A checkout on a frozen wallet throws `WalletFrozenError` (409).
 
 ## When the bank disputes a top-up
 
-A dispute on a top-up is a case like any other ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). **The wallet pays first.** While the bank has not decided, or has not said how much it took, up to the disputed amount is held from the whole balance, whichever top-up it came from, less what other open disputes hold and less credit we granted. `walletHolds` works it out at every spend, so money added meanwhile fills it. `walletDebit` and an operator's debit never go below it, under the wallet's row lock, which a dispute takes as it opens. `refund-remaining` skips a top-up only while its dispute is open.
+A dispute on a top-up is a case like any other ([how it goes, with an example](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). **The wallet pays first.** While the bank has not decided, or has not said how much it took, up to the disputed amount is held from the whole balance, whichever top-up it came from, less what other open disputes hold and less credit we granted. `walletHolds` works it out at every spend, so money added meanwhile fills it. `walletDebit` and an operator's debit never go below it, under the wallet's row lock, which a dispute takes as it opens. `refund-remaining` skips a top-up only while its dispute is open.
 
-If the dispute is lost, the money leaves the whole balance at once, except granted credit, under `chargeback:<disputeId>`, and only what the wallet could not cover is owed. The balance never goes below zero. New bookings on the organisation's money wait while it owes any of it, or while the amount is not known, and its next top-ups pay it first, before any other shortfall. Sessions already booked still happen and their experts are still paid.
+If the dispute is lost, the money leaves the whole balance at once, except granted credit, under `chargeback:<disputeId>`, and only what the wallet could not cover is owed. New bookings on the organisation's money wait while it owes any of it, or while the amount is not known, and its next top-ups pay it first, before any other shortfall.
+
+An organisation that no longer pays from its wallet cannot top up, so it pays by bank transfer and an admin records it (`debt-repayments`, below): `wallet-debt-repayment:<UTR>`, `Dr CASH / Cr ORG_RECEIVABLE`.
 
 `readWalletDebt` replays the journals to tell what is owed. So when the top-up that paid a lost dispute is itself refunded, the debt and the pause come back, while a refund of other spent money pauses nothing.
-
-**Example.** IIT Madras adds ₹50,000.00 and spends ₹35,000.00. Its bank disputes the top-up: ₹15,000.00 is held. The bank wins: ₹15,000.00 leaves the wallet and ₹35,000.00 is owed. The next top-up of ₹40,000.00 pays the ₹35,000.00, bookings start again, and ₹5,000.00 reaches the wallet.
 
 `WalletTopUp.returnedPaise` counts what went back by refund or by loss, never above the amount. A refund that lands after the bank already took the top-up back is paid twice, so it is booked as owed by the gateway and not to the wallet.
 
@@ -186,23 +186,24 @@ topup-refund:<gatewayRefundId>
 The wallet can only give back what its cache holds. Anything already spent is booked as `topup-refund-shortfall:<gatewayRefundId>`, `Dr ORG_RECEIVABLE / Cr WALLET`, and the next top-up pays it. No `Refund` row is written. The key names the gateway refund, not the payment, because Razorpay allows several partial refunds per payment.
 
 - **The admin door** returns the organisation's own top-up money to the card, newest `CONFIRMED` top-ups first. It refuses a drifted wallet (409 `WALLET_DRIFTED`), freezes spend for the run and lifts the freeze only if this run set it and only operator-granted credit is left. Each refund carries the key `wallet-refund:<billingAccountId>:<topUpId>`. It stops at the first gateway failure and answers 207 naming that top-up. A pending refund moves the balance only when it settles, so the answer reports what this run newly sent (`committedPaise`, `committedPendingPaise`); a lost reply counts as pending. Refunds an earlier run sent are reused, not repeated.
-- **A refund made at the gateway** (the Razorpay dashboard, for example) is found by its `gatewayPaymentId` on the webhook and booked there.
+- **A refund made at the gateway** is found by its `gatewayPaymentId` on the webhook and booked there.
 
 **Operator-granted credit stays.** `grantedWalletCreditPaise` is the net of the organisation's `WALLET_ADJUSTMENT` lines. It was never paid by card, so the door treats it as spent last, holds it back and reports it as `retainedGrantedCreditPaise`. It reads balance and granted credit in one snapshot before each refund. The figure is the lifetime net, so a grant already spent still holds back that much of a later top-up, and an operator refunds any such remainder by hand. With ₹10,000.00 (1,000,000 paise) in the wallet, of which ₹3,000.00 was granted, the door refunds ₹7,000.00 and leaves ₹3,000.00.
 
 ## Operator doors
 
-All three need `payments.manage`, a step-up sign-in and a reason ([admin money doors](../70-operations/02-admin-money-doors.md)).
+All need `payments.manage`, a step-up sign-in and a reason ([admin money doors](../70-operations/02-admin-money-doors.md)).
 
 | Door under `/api/admin/billing-accounts/[billingAccountId]/` | Effect                                                                                                                                                                                                                         | Refusals                                                                      |
 | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
 | `wallet-adjustment`                                          | A signed correction: credit `Dr PLATFORM_PROMO / Cr WALLET`, debit `Dr WALLET / Cr PLATFORM_FEE`, keyed `walletadj:<account>:<key>`, at most once a key: the account row is locked first, so a second press answers `replayed` | Money-ops throttle; 409 `WALLET_INSUFFICIENT_FUNDS`, `IDEMPOTENCY_KEY_REUSED` |
 | `unfreeze`                                                   | Lifts a freeze                                                                                                                                                                                                                 | 409 `NOT_FROZEN` or `WALLET_STILL_DRIFTED`                                    |
 | `refund-remaining`                                           | Returns top-up money to the card                                                                                                                                                                                               | Typed `REFUND` confirmation, money-ops throttle; 409 `WALLET_DRIFTED`         |
+| `debt-repayments`                                            | Records a bank transfer for a top-up a lost dispute took back, once per bank reference and never more than that debt                                                                                                           | Typed `APPROVE` from ₹10,000.00; 409 `EXCEEDS_OWED` or `REFERENCE_REUSED`     |
 
-An admin corrects a wallet from the organisation's page: the **Wallet** panel on its Overview shows the balance, and **Correct it** adds money or takes some out, with the balance it leaves and a reason, and the word APPROVE from ₹10,000 on screen (`OrgWallet`, `components/dashboard/backoffice/organizations/OrgWallet.tsx`). The balance never goes below zero.
+An admin corrects a wallet from the organisation's page: the **Wallet** panel on its Overview shows the balance, and **Correct it** adds money or takes some out, with the balance it leaves and a reason, and the word APPROVE from ₹10,000 on screen (`OrgWallet`, `components/dashboard/backoffice/organizations/OrgWallet.tsx`).
 
-`adjustWallet` moves the cache and the journal together, so it cannot repair a drift. Use it to give or take real value, never to correct the cache.
+`adjustWallet` moves the cache and the journal together, so it cannot repair a drift.
 
 ## Low-balance alert
 

@@ -48,6 +48,7 @@ const mockPrisma = vi.hoisted(() => ({
     ),
   },
   organizationInvoiceReceipt: { groupBy: vi.fn(async () => []) },
+  invoiceCreditUse: { findMany: vi.fn(async () => []) },
   // Nothing was parked on any order.
   parkedCapture: { findMany: vi.fn(async () => []) },
   $transaction: vi.fn(),
@@ -230,6 +231,8 @@ function invoiceWorld(init: {
   const tx = {
     organizationInvoice: {
       findFirst: vi.fn(async () => row()),
+      // No settled invoice here has a credit note on it.
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async () => row()),
       findUniqueOrThrow: vi.fn(async () => row()),
       updateMany,
@@ -275,6 +278,9 @@ function invoiceWorld(init: {
     creditNote: {
       // No member paid an overage on it.
       findMany: vi.fn(async () => []),
+      aggregate: vi.fn(async () => ({
+        _sum: { totalPaise: BigInt(init.creditedPaise ?? 0) },
+      })),
       groupBy: vi.fn(async () =>
         init.creditedPaise
           ? [
@@ -291,6 +297,13 @@ function invoiceWorld(init: {
           cgstPaise: 0,
           sgstPaise: 0,
         };
+      }),
+    },
+    // No credit of another invoice paid it, and it lent none.
+    invoiceCreditUse: {
+      findMany: vi.fn(async () => []),
+      updateMany: vi.fn(async function () {
+        return { count: 0 };
       }),
     },
     ledgerTransaction: {
@@ -385,6 +398,7 @@ beforeEach(() => {
   mockReadHolding.mockResolvedValue({ kind: "empty" });
   mockPrisma.creditNote.groupBy.mockResolvedValue([]);
   mockPrisma.organizationInvoiceReceipt.groupBy.mockResolvedValue([]);
+  mockPrisma.invoiceCreditUse.findMany.mockResolvedValue([]);
 });
 
 describe("platform void", () => {
@@ -431,7 +445,7 @@ describe("platform void", () => {
     mockRemaining.mockResolvedValue(118_000);
     mockMint.mockResolvedValue({ creditNoteId: "cn-1" });
 
-    const out = await voidOrgInvoice(tx, {
+    const { voided: out } = await voidOrgInvoice(tx, {
       organizationId: "org-1",
       invoiceId: "inv-1",
       mode: "FORGIVE",
@@ -477,7 +491,7 @@ describe("platform void", () => {
     mockRemaining.mockResolvedValue(118_000);
     mockMint.mockResolvedValue({ creditNoteId: "cn-1" });
 
-    const out = await voidOrgInvoice(tx, {
+    const { voided: out } = await voidOrgInvoice(tx, {
       organizationId: "org-1",
       invoiceId: "inv-1",
       mode: "REBILL",
@@ -562,6 +576,8 @@ describe("bank transfer receipts", () => {
       totalPaise: 118_000,
       providerPaymentOrderId: "order_before_bank",
     });
+    // No reference was recorded for a lost top-up.
+    raw.ledgerTransaction.findUnique.mockResolvedValue(null);
     const base = {
       organizationId: "org-1",
       invoiceId: "inv-1",
@@ -838,6 +854,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -897,6 +914,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -1005,6 +1023,7 @@ describe("/pay", () => {
       },
       creditNote: mockPrisma.creditNote,
       organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+      invoiceCreditUse: mockPrisma.invoiceCreditUse,
     };
     mockPrisma.$transaction.mockImplementation(
       async (run: (tx: typeof transactionTx) => unknown) => run(transactionTx),
@@ -1261,6 +1280,7 @@ describe("/pay", () => {
           orgAuditLog: { create: vi.fn() },
           creditNote: mockPrisma.creditNote,
           organizationInvoiceReceipt: mockPrisma.organizationInvoiceReceipt,
+          invoiceCreditUse: mockPrisma.invoiceCreditUse,
         }),
     );
 

@@ -8,6 +8,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { FundingBuilder } from "./_components/FundingBuilder";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/funding" },
   title: "How Funding Works | Familiarise for Business",
   description:
     "Seats or a shared credit pool, four ways to pay, and your own rule for what happens at the limit.",

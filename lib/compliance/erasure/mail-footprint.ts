@@ -11,6 +11,7 @@
  * counts and for support to trace a message, with no address or content.
  */
 
+import { forgetMovedAddressTx } from "@/lib/auth/company-address-record";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -33,6 +34,7 @@ export const ERASED_BATCH_REVIEW = "review:erased_recipient";
 type MailTx = Pick<
   Tx,
   | "newsletterMailingListMember"
+  | "invitation"
   | "emailOutbox"
   | "emailBatchOutbox"
   | "consentArtifact"
@@ -88,10 +90,16 @@ export async function scrubMailFootprintTx(
     keepNewsletter?: boolean;
   },
 ): Promise<MailFootprintScrub> {
+  await forgetMovedAddressTx(tx, input.userId);
   const email = normaliseEmail(input.email);
   const sameAddress = equalsIgnoringCase(email);
   const theirs = {
-    OR: [{ deliveryUserId: input.userId }, { recipient: sameAddress }],
+    OR: [
+      { deliveryUserId: input.userId },
+      { recipient: sameAddress },
+      // Direct mail about the account, some of it sent to an address it has left or never took.
+      { deliveryUserId: null, entityRef: `user:${input.userId}` },
+    ],
   };
 
   const newsletter = input.keepNewsletter
@@ -126,6 +134,15 @@ export async function scrubMailFootprintTx(
       textBody: null,
       headers: Prisma.DbNull,
     },
+  });
+  // An open invitation has nobody left to accept it; the others stay as the organisation's record.
+  await tx.invitation.updateMany({
+    where: { status: "PENDING", email: sameAddress },
+    data: { status: "CANCELED", email: marker },
+  });
+  await tx.invitation.updateMany({
+    where: { OR: [{ userId: input.userId }, { email: sameAddress }] },
+    data: { email: marker },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
   // body is about the person, so it is redacted too; a queued one has nothing left to send.

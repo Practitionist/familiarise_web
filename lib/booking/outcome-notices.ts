@@ -62,6 +62,10 @@ import {
   sessionRefundSpent,
 } from "./seat-session";
 import { SESSION_HOSTS_SELECT, sessionHostUserIds } from "./session-hosts";
+import {
+  atSessionPrice,
+  inPayersMoney,
+} from "@/lib/payments/billing/paid-by-member";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { PERSONA_PROFILE_SELECT, personaProfileIds } from "@/lib/auth/personas";
 
@@ -138,11 +142,15 @@ const PARTIES_SELECT = {
   },
 } satisfies Prisma.AppointmentSelect;
 
-const readPartiesRow = (appointmentId: string) =>
-  prisma.appointment.findUnique({
+async function readPartiesRow(appointmentId: string) {
+  const row = await prisma.appointment.findUnique({
     where: { id: appointmentId },
     select: PARTIES_SELECT,
   });
+  return (
+    row && { ...row, payments: await atSessionPrice(prisma, row.payments) }
+  );
+}
 
 /** The row as the client returns it: money columns are numbers at this boundary. */
 export type OutcomePartiesRow = NonNullable<
@@ -189,10 +197,11 @@ const ORGANISATION_LEGS = new Set<string>([
 
 /** Where a refund of these payments goes: the learner's own legs (card, referral credit), the organisation's, or both. */
 export function refundDestinationOf(
-  payments: readonly Pick<SeatPayment, "legs">[],
+  payments: readonly Pick<SeatPayment, "legs" | "paidByMember">[],
 ): RefundDestination {
   const funded = payments
-    .flatMap((p) => p.legs)
+    // The member's own payment gives it back where they paid all of the booking.
+    .flatMap((p) => (p.paidByMember ? [] : p.legs))
     .filter((l) => l.amountPaise > 0);
   const organisation = funded.some((l) => ORGANISATION_LEGS.has(l.source));
   const own =
@@ -240,7 +249,8 @@ function seatRefundOf(
   let priorRefund: PriorRefund | null = null;
   if (spent.length > 0) priorRefund = moving ? "processing" : "refunded";
   const paise = owed.reduce(
-    (sum, p) => sum + refundableBalancePaise(Number(p.amountPaise), p),
+    (sum, p) =>
+      sum + inPayersMoney(p, refundableBalancePaise(Number(p.amountPaise), p)),
     0,
   );
   const currency = SETTLEMENT_CURRENCY;

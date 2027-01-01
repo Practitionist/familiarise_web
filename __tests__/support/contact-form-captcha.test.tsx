@@ -12,6 +12,7 @@ const mockCaptcha = vi.hoisted(() => ({
   theme: "light" as const,
   containerRef: () => undefined,
   reset: vi.fn(),
+  retry: vi.fn(),
 }));
 vi.mock("@/components/auth/Turnstile", async () => ({
   ...(await vi.importActual<typeof import("@/components/auth/Turnstile")>(
@@ -20,12 +21,14 @@ vi.mock("@/components/auth/Turnstile", async () => ({
   useTurnstile: () => mockCaptcha,
   TurnstileWidget: () => null,
 }));
+const nav = vi.hoisted(() => ({ query: "" }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("category=grievance"),
+  useSearchParams: () => new URLSearchParams(nav.query),
 }));
 
 const fetchMock = vi.fn();
 beforeEach(() => {
+  nav.query = "category=grievance";
   fetchMock.mockReset();
   global.fetch = fetchMock as unknown as typeof fetch;
   mockCaptcha.token = null;
@@ -36,7 +39,7 @@ const fill = (label: string, value: string) =>
     target: { value },
   });
 
-function submitGrievance() {
+function submitMessage() {
   const { container } = render(<ContactForm />);
   fill("First name", "Outside");
   fill("Last name", "Customer");
@@ -53,7 +56,7 @@ describe("ContactForm Turnstile", () => {
       ok: true,
       json: async () => ({ ok: true, referenceNumber: "FAM-2026-000042" }),
     });
-    submitGrievance();
+    submitMessage();
 
     await screen.findByText(/FAM-2026-000042/);
     expect(fetchMock.mock.calls[0][1].headers).toMatchObject({
@@ -71,7 +74,7 @@ describe("ContactForm Turnstile", () => {
       ok: false,
       json: async () => ({ error: "The security check didn't pass." }),
     });
-    submitGrievance();
+    submitMessage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "The security check didn't pass.",
@@ -80,11 +83,25 @@ describe("ContactForm Turnstile", () => {
   });
 
   it("sends nothing until the check has a token", async () => {
-    submitGrievance();
+    submitMessage();
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Wait for the security check",
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("shows a message's reference without promising a receipt", async () => {
+    nav.query = "";
+    mockCaptcha.token = "contact-token";
+    fetchMock.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: true, referenceNumber: "MSG-0A1B2C3D" }),
+    });
+    submitMessage();
+
+    await screen.findByText(/MSG-0A1B2C3D/);
+    expect(screen.getByText(/Keep this reference/)).toBeInTheDocument();
+    expect(screen.queryByText(/receipt/)).toBeNull();
   });
 });

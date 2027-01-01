@@ -6,12 +6,17 @@ import {
   type OrgSection,
 } from "@/lib/backoffice/org-detail-schemas";
 import { BOOKING_TITLE_SELECT, bookingTitleOf } from "@/lib/data/booking-title";
+import {
+  readCreditedSettlements,
+  readCreditUses,
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import prisma from "@/lib/prisma";
 
 /**
- * The organisation page's list tabs. Each is read when its tab is opened, in
- * one statement: the ten newest rows, with an id tie-break.
+ * The organisation page's list tabs. Each is read when its tab is opened: the
+ * ten newest rows, with an id tie-break.
  */
 
 const TAKE = ORG_SECTION_ROWS;
@@ -89,12 +94,25 @@ async function readInvoices(orgId: string): Promise<SectionBody<"invoices">> {
       dueDate: true,
     },
   });
+  const owed = await outstandingPaiseByInvoice(prisma, rows);
+  const creditOf = await readCreditUses(
+    prisma,
+    rows.map((row) => row.id),
+  );
+  const credited = await readCreditedSettlements(
+    prisma,
+    rows.map((row) => row.id),
+  );
   return {
     rows: rows.map((row) => ({
       id: row.id,
       invoiceNumber: row.invoiceNumber,
       status: row.status,
       totalPaise: Number(row.totalPaise),
+      outstandingPaise: owed.get(row.id) ?? 0,
+      settledByCreditNote: credited.get(row.id)?.byCreditNote ?? false,
+      creditTaken: creditOf(row.id).taken,
+      creditSent: creditOf(row.id).sent,
       currency: SETTLEMENT_CURRENCY,
       issuedAt: row.issuedAt?.toISOString() ?? null,
       dueDate: row.dueDate.toISOString(),

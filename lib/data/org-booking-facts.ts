@@ -1,12 +1,13 @@
 /** What one booking's operator page says besides the booking itself. */
+import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import prisma from "@/lib/prisma";
 
-/** The program that paid for it, for `programs.read`. */
+/** The program that paid for it, for `programs.read`; none when the member paid. */
 export async function readBookingProgram(orgId: string, appointmentId: string) {
   const use = await prisma.bookingUtilization.findFirst({
     relationLoadStrategy: "join",
     where: {
-      payment: { appointmentId },
+      payment: { appointmentId, ...orgFundedLegsWhere() },
       programAssignment: {
         program: { contract: { organizationId: orgId } },
       },

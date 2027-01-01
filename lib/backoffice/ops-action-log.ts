@@ -26,7 +26,11 @@ import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
 import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal, refusalCode } from "./ops-refusal-error";
-import { NO_REASON_GIVEN, opsReasonSchema } from "./ops-reason";
+import {
+  NO_REASON_GIVEN,
+  opsReasonSchema,
+  opsReasonWithoutEmailSchema,
+} from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
 
 export interface OpsActionInput {
@@ -163,7 +167,7 @@ type TxDoor<B> = {
     onRollback: OnRollback,
   ) => Promise<OpsDoorResult>;
 };
-/** Writes the door's row as REQUESTED with `detail`; a door calls it before an irreversible step, which a failed write stops. */
+/** Writes the door's row as REQUESTED with `detail`; a door calls it before an irreversible step, which a failed write stops. A second call replaces the detail. */
 export type RecordOpsIntent = (detail: Prisma.InputJsonObject) => Promise<void>;
 
 type GatewayDoor<B> = {
@@ -213,6 +217,8 @@ interface OpsActionOptions<B> {
   }) => Promise<void>;
   /** Whether this body must carry a reason; a body that need not, and sends none, is logged with NO_REASON_GIVEN. Absent: every body must. */
   reasonRequired?: (body: B) => boolean;
+  /** Refuses a reason that holds an email address. */
+  reasonWithoutEmail?: boolean;
 }
 
 const SERIALIZABLE_TX = {
@@ -237,7 +243,11 @@ export function withOpsAction<S extends z.ZodRawShape>(
   door: Door<Body<S>>,
   options: OpsActionOptions<Body<S>> = {},
 ): OpsRouteHandler {
-  const base = z.object(shape).extend({ reason: opsReasonSchema });
+  const base = z.object(shape).extend({
+    reason: options.reasonWithoutEmail
+      ? opsReasonWithoutEmailSchema
+      : opsReasonSchema,
+  });
   const schema = options.strictBody ? base.strict() : base;
   type Ctx = OpsDoorContext<Body<S>>;
   const actionFor = (body: Body<S>) =>
@@ -375,35 +385,34 @@ async function runGatewayDoor<B>(
 ): Promise<OpsDoorResult> {
   const target = door.target(ctx);
   let intent: Prisma.InputJsonObject | null = null;
-  const recordIntent: RecordOpsIntent = async (detail) => {
-    await recordOpsAction(
-      prisma,
-      row({ target, response: {} }, { status: "REQUESTED", ...detail }),
-    );
-    intent = detail;
-  };
-  // An intent row is settled in place, only while it is still REQUESTED; otherwise the one row is written now.
-  const settle = async (input: OpsActionInput) => {
+  // An intent row changes in place, only while it is still REQUESTED; with none, the one row is written now.
+  const write = async (input: OpsActionInput) => {
     if (!intent) {
       await recordOpsAction(prisma, input);
       return;
     }
-    const settled = await prisma.opsActionLog.updateMany({
+    const written = await prisma.opsActionLog.updateMany({
       where: { id: input.id, after: { path: ["status"], equals: "REQUESTED" } },
       data: {
         after: { ...intent, ...(isJsonObject(input.after) ? input.after : {}) },
       },
     });
-    if (settled.count !== 1) {
+    if (written.count !== 1) {
       throw new Error(`ops action ${input.id} has no REQUESTED row to settle`);
     }
+  };
+  const recordIntent: RecordOpsIntent = async (detail) => {
+    await write(
+      row({ target, response: {} }, { status: "REQUESTED", ...detail }),
+    );
+    intent = detail;
   };
   let result: OpsDoorResult;
   try {
     result = await door.run(ctx, recordIntent);
   } catch (err) {
     // The call may have moved money before it threw; the row says it was tried.
-    await settle(
+    await write(
       row(
         { target, response: {} },
         {
@@ -422,7 +431,7 @@ async function runGatewayDoor<B>(
     ...(isJsonObject(result.after) ? result.after : {}),
   };
   // The money already moved; a lost audit row pages rather than failing the answer.
-  await settle(row(result, after)).catch((logErr: unknown) =>
+  await write(row(result, after)).catch((logErr: unknown) =>
     reportSentryError(logErr, { subsystem: "admin", op: "ops-log" }),
   );
   return result;

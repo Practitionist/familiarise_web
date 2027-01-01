@@ -47,6 +47,10 @@ const ACCEPT_FAILURE_COPY: Record<string, string> = {
     "That time has been taken since it was proposed, so the booking did not move. Decline it to keep the original time.",
   NO_AVAILABILITY:
     "That time is no longer in the expert's open hours, so the booking did not move. Decline it to keep the original time.",
+  PROGRAM_CAP_EXHAUSTED:
+    "The organisation paying for this booking has used up its limit for now, so the booking did not move. Decline it to keep the original time.",
+  ORGANISATION_PAYMENT_FAILED:
+    "The organisation's payment for this booking did not go through, so the booking did not move. Try again later, or decline it to keep the original time.",
   // The allocator's answer for a held lock and for a spent request budget alike: no write started.
   LOCK_CONTENTION:
     "We couldn't confirm these times just now, so nothing was changed. Please try again in a moment.",

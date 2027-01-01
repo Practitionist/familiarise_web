@@ -149,6 +149,34 @@ export async function unsubscribeForWithdrawnConsent(
 }
 
 /**
+ * The account's live subscription follows its email. An address with a row of its own keeps the
+ * choice made there, and the old address is unsubscribed.
+ */
+export async function moveAccountSubscription(
+  tx: NewsletterTx,
+  input: { userId: string; from: string; to: string; now: Date },
+): Promise<void> {
+  const to = normalizeNewsletterEmail(input.to);
+  const taken = await tx.newsletterMailingListMember.findUnique({
+    where: { email: to },
+    select: { id: true },
+  });
+  await tx.newsletterMailingListMember.updateMany({
+    where: {
+      email: normalizeNewsletterEmail(input.from),
+      userId: input.userId,
+      status: NewsletterMailingListMemberStatus.SUBSCRIBED,
+    },
+    data: taken
+      ? {
+          status: NewsletterMailingListMemberStatus.UNSUBSCRIBED,
+          unsubscribedAt: input.now,
+        }
+      : { email: to },
+  });
+}
+
+/**
  * Records `MARKETING_COMMS` consent for a confirmed sign-up, on the account when
  * one is linked and on the address's pseudonymous subject otherwise; a live grant is reused.
  */

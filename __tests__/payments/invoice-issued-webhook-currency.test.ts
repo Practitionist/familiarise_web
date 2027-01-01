@@ -92,6 +92,8 @@ const mockPartiesRead = vi.hoisted(() => ({
 const mockSubscriptions = vi.hoisted(() => vi.fn());
 const mockTx = vi.hoisted(() => ({
   organization: mockPartiesRead,
+  // The organisation has no credit of earlier invoices.
+  creditNote: { findMany: vi.fn(async () => []) },
   billingSubscription: {
     updateMany: vi.fn(async function () {
       return { count: 1 };
@@ -171,6 +173,7 @@ it("a manual invoice issued on creation names INR beside its total", async () =>
         return {};
       }),
     },
+    creditNote: { findMany: vi.fn(async () => []) },
   } as unknown as Tx;
 
   await createOrgInvoice(tx, {
@@ -196,6 +199,7 @@ it("a draft issued by the platform names INR beside its total", async () => {
   const tx = {
     organization: mockPartiesRead,
     invoiceLineItem: { findMany: vi.fn(async () => []) },
+    creditNote: { findMany: vi.fn(async () => []) },
     organizationInvoice: {
       findFirst: vi.fn(async function () {
         return {

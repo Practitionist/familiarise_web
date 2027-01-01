@@ -23,12 +23,23 @@ const opsActionLogCreate = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    account: { findMany: async () => [] },
+    $queryRaw: async () => [],
+    verification: { findFirst: async () => null },
+    user: { findUnique: async () => null },
+    appointmentParticipant: { findFirst: async () => null },
+    payment: { findFirst: async () => null },
+    consumerInvoice: { findFirst: async () => null },
+    expertEarnings: { findFirst: async () => null },
+    expertPayout: { findFirst: async () => null },
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       deleteMany: (...a: unknown[]) => sessionDeleteMany(...a),
     },
     opsActionLog: {
       create: (...a: unknown[]) => opsActionLogCreate(...a),
+      findMany: async () => [],
+      findFirst: async () => null,
     },
   },
 }));
@@ -97,7 +108,18 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
     expect(sessionFindMany.mock.calls[0][0].select).toEqual(
       SESSION_PUBLIC_SELECT,
     );
-    await expect(res.json()).resolves.toEqual({ sessions: [] });
+    await expect(res.json()).resolves.toEqual({
+      sessions: [],
+      companySignIn: null,
+      addressMoves: [],
+      addressCheck: {
+        onCompanyAddress: false,
+        needsOwnFacts: false,
+        ownFacts: [],
+        moveObjectedAt: null,
+      },
+      addressMoveRequest: null,
+    });
   });
 
   it("passes the surface refusal through", async () => {

@@ -7,6 +7,9 @@ export const CancelAppointmentSchema = z.object({
   notes: z.string().optional(),
   /** The refund the dialog showed; a different server quote answers 409, as does its absence on a paid 1:1 booking or plan. */
   expectedRefundPaise: z.number().int().nonnegative().optional(),
+  /** What the dialog said goes back to the member for an extra session, and what they are no longer asked for one; none is nothing. */
+  expectedMemberRefundPaise: z.number().int().nonnegative().optional(),
+  expectedMemberCancelledPaise: z.number().int().nonnegative().optional(),
   /** The credits rail's all-or-nothing answer the dialog showed. */
   expectedCreditRestoresInFull: z.boolean().optional(),
   /** False when the dialog showed an unpaid booking; a capture since then answers 409. */
@@ -26,6 +29,9 @@ export const RefundQuoteChangedSchema = z.object({
   /** Plan sessions a platform problem took and their part of `refundPaise`, as the preview names them. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** What goes back to the member's own card for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise: z.number().optional(),
+  memberCancelledPaise: z.number().optional(),
 });
 export type RefundQuoteChanged = z.infer<typeof RefundQuoteChangedSchema>;
 
@@ -159,6 +165,11 @@ const CancelRefundQuoteSchema = z.object({
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions: z.number().optional(),
   outageRefundPaise: z.number().optional(),
+  /** What goes back to the member's own card for an extra session, and what they are no longer asked for one. */
+  memberRefundPaise: z.number().optional(),
+  memberCancelledPaise: z.number().optional(),
+  /** The booking's organisation paid nothing for it: all that goes back is the member's. */
+  paidByMember: z.boolean().optional(),
   /** Plan sessions that have ended and wait for their result: no part of the estimate, settled by that result. */
   sessionsAwaitingResult: z.number().optional(),
 });

@@ -47,6 +47,9 @@ Every journey comes from one address, so the fixture clears the rate limits' cou
 | `take-and-leave-a-webinar-seat.spec.ts`     | Takes a free webinar seat, finds it and leaves it.                                                                                 | The seat `CONFIRMED`, then `CANCELLED`, with no refund.                                                       |
 | `join-a-free-class.spec.ts`                 | Takes a free class seat and finds its sessions.                                                                                    | A confirmed seat for every session, on a zero-amount payment.                                                 |
 | `accept-an-organisation-invitation.spec.ts` | An owner invites a person, who signs in and accepts.                                                                               | An `ACTIVE` membership and an `ACCEPTED` invitation.                                                          |
+| `sign-in-with-a-work-account.spec.ts`       | An owner proves a domain and adds the organisation's sign-in service, an admin approves it, and a colleague joins through it.      | One onboarded account with that service's link only, and a learner membership.                                |
+| `accessibility-check.spec.ts`               | Reads a small page of its own with pale and with readable text.                                                                    | Nothing: it tests the check itself.                                                                           |
+| `public-pages-are-accessible.spec.ts`       | Opens the password reset pages and Explore.                                                                                        | Nothing: axe reads the page.                                                                                  |
 | `support-case-answered.spec.ts`             | Opens a support case; staff reply; reads the answer.                                                                               | The case, its two messages and its assignee.                                                                  |
 | `back-office-access.spec.ts`                | Staff open the back office; others are refused.                                                                                    | The learner is not an operator; a session only after the code.                                                |
 
@@ -92,6 +95,10 @@ The sheet has one button, "Pay now". It pays the order and hands the page what R
 
 The stand-in refuses an unknown id, a currency other than INR and a refund above the captured amount, and it answers a repeated idempotency key with the refund it already made. It proves our side of the exchange only. That Razorpay itself behaves this way is checked with a test payment on the deploy preview.
 
+## Signing in with a work account
+
+The app believes that the organisation's sign-in service is at `login.e2e.example.invalid`. `identity-provider-to-stand-in.mjs`, loaded before the server starts, sends the server's calls for that host to `identity-provider.ts` and answers its DNS questions: a public address, so the guard against private hosts runs, and the TXT records that a journey published with `publishTxt`. `support/test.ts` does the same for the browser. The stand-in knows one person, who is signed in there already. Like Okta, it says that an email is verified on `/userinfo` only. Real providers are tried by hand, with [the connection guide](../enterprise/20-iam-and-security/06-connect-okta-or-entra.md#test-it).
+
 ## Running them
 
 In CI, the `Browser journeys` job of `.github/workflows/ci.yaml` runs them on every code change. It reads no secret and is not a required check, so a red journey does not block a merge. Read it before you merge anyway.
@@ -105,7 +112,7 @@ scripts/dev/e2e-local.sh sign-in.spec.ts --headed
 
 A spec named this way runs in whichever of the two runs has it, and the other run passes with no tests, so check the count when you type a name.
 
-The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100, 8079 and 8081). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
+The script starts its own Postgres and Redis, builds the app and removes the containers afterwards. It overwrites this checkout's `.next` directory, and only one run fits on a machine at a time (ports 3100, 8079, 8081 and 8082). Because it builds the app, the owner or CI runs it, not an agent. `playwright test --list` needs none of this, but it too refuses a shell whose database or Redis variables name another machine.
 
 When a journey fails in CI, the job log prints the page as the journey last saw it, and the `browser-journeys` artifact holds the trace. Open it with `npx playwright show-trace <trace.zip>`.
 
@@ -117,7 +124,7 @@ tests/e2e/
 ├── local/          journeys before GST registration (*.spec.ts)
 ├── organisations/  journeys that need it: organisation billing (*.spec.ts)
 ├── screens/        one helper per screen; selectors live only here
-└── support/        environment and guard, fixture, database and ledger, Redis and Razorpay stand-ins, the shared `test`
+└── support/        environment and guard, fixture, database and ledger, Redis, Razorpay and identity provider stand-ins, the shared `test`
 ```
 
 A new journey takes its people from `support/people.ts`, drives screens only through `screens/`, and imports `test` and `expect` from `support/test.ts`.
@@ -132,6 +139,10 @@ A journey says what a person does and reads. It does not say how the page looks.
 - **A redesign that keeps the journey** changes the screen helper only, in the same pull request as the design. The spec stays as it is.
 - **A redesign that changes the journey** (a new step, a removed one, a different outcome) changes the spec first, and the pull request description says that the journey changed and why.
 - A red journey is never fixed by deleting it, skipping it or loosening what it asserts.
+
+## Accessibility
+
+`expectAccessible(page)` (`support/accessibility.ts`) runs [axe](https://github.com/dequelabs/axe-core) on the page, against WCAG 2.2 A and AA, once its entrance animations have ended: text that is still fading in has no contrast to judge. The public pages also ask for reduced motion and wait for their results, because a skeleton has nothing to read. `accessibility-check.spec.ts` proves that the check waits and still finds text that is too light. The sign-in, sign-up, verification, onboarding and gate steps call it inside their journeys, so it also reads an error state and the second onboarding step. It runs here and not in jsdom, which has no colours to measure. Axe finds missing names, poor contrast and broken structure. It does not find a confusing order or an unhelpful message.
 
 ## When a browser test is the wrong tool
 

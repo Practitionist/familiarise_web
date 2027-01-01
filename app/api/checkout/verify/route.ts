@@ -366,7 +366,8 @@ export async function GET(req: NextRequest) {
           );
         }
         console.warn(
-          `Failed to sync payment status from Razorpay for ${paymentIntent}:`,
+          "Failed to sync payment status from Razorpay:",
+          paymentIntent,
           syncError,
         );
       }

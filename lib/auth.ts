@@ -35,7 +35,7 @@ import {
 import { reportAuthLogToSentry } from "@/lib/auth/auth-logger";
 import { browserCookies } from "@/lib/auth/browser-cookies";
 import { corePolicy } from "@/lib/auth/core-policy";
-import { socialIdentityPolicy } from "@/lib/auth/identity-policy";
+import { identityPolicy } from "@/lib/auth/identity-policy";
 import { verificationPassword } from "@/lib/auth/verification-password";
 import {
   codeRefusedLater,
@@ -79,17 +79,24 @@ import { authRateLimit } from "@/lib/auth/rate-limit";
 import { betterAuthTrustedOrigins } from "@/lib/auth/trusted-origins";
 import { stripSessionToken } from "@/lib/auth/strip-session-token";
 import { notifySecurityEvents } from "@/lib/auth/security-event-hook";
+import { revokeSessionById } from "@/lib/auth/session-revoke";
 import {
-  revokeAllUserSessions,
-  revokeSessionById,
-} from "@/lib/auth/session-revoke";
+  endSessionsWithinRequest,
+  noteSignInStart,
+  noteWritten,
+  passesGateLater,
+  pendingPassword,
+  signInGate,
+} from "@/lib/auth/sign-in-gate";
 import {
   endReasonForPath,
   recordSessionEnds,
   recordSessionStart,
+  recordSignIn,
   sessionSnapshot,
   stampSessionEnds,
 } from "@/lib/auth/session-access-log";
+import { resetReturnPath } from "@/lib/navigation/auth-return";
 import { previewSocialSignIn } from "@/lib/auth/preview-social-sign-in";
 import { socialProviderConfig } from "@/lib/auth/social-providers";
 import {
@@ -118,6 +125,9 @@ const staffAc = defaultAc.newRole({
 });
 
 const ID_TOKEN_PATHS = new Set(["/sign-in/social", "/link-social"]);
+
+/** The provider's ID token names the person and is needed only by the checks at sign-in, so no row keeps it. */
+const WITHOUT_ID_TOKEN = { data: { idToken: null } };
 
 export const auth = betterAuth({
   secret: process.env.BETTER_AUTH_SECRET,
@@ -216,6 +226,7 @@ export const auth = betterAuth({
       if (ctx.path?.startsWith("/sso/saml2")) {
         throw new APIError("NOT_FOUND");
       }
+      await noteSignInStart(ctx.path);
       // sign-in/sso resolves `organizationSlug` through the organization
       // plugin's model, which is not mounted, so the adapter would throw a
       // 500 (and an auth-error Sentry event) on a junk parameter. Our client
@@ -275,7 +286,7 @@ export const auth = betterAuth({
         return bcrypt.compare(password, hash);
       },
     },
-    sendResetPassword: async ({ user, token }) => {
+    sendResetPassword: async ({ user, url, token }) => {
       // A new operator's first "reset" is their invitation: the account was
       // created with a random password (lib/auth/operators.ts), so the email
       // says "set your password" until they have enrolled 2FA.
@@ -285,13 +296,16 @@ export const auth = betterAuth({
       };
       // Better Auth starts this callback before the response; the send itself
       // begins only after it, so timing cannot reveal the account.
+      const mayMail = await passesGateLater();
       void scheduleAfter(async () => {
+        if (!(await mayMail())) return;
         // Loaded on send so the email stack stays out of every route's auth graph.
         const { sendPasswordResetEmail } = await import("@/lib/email");
         await sendPasswordResetEmail({
           email: user.email,
           name: user.name || "User",
           token,
+          callbackUrl: resetReturnPath(url),
           userId: user.id,
           invite: isBackofficeRole(role) && twoFactorEnabled !== true,
         });
@@ -303,6 +317,7 @@ export const auth = betterAuth({
     // the current session via `revokeOtherSessions: true` instead.)
     revokeSessionsOnPasswordReset: true,
     onPasswordReset: async ({ user }, request) => {
+      await endSessionsWithinRequest(user.id);
       await signInThrottle.clear(user.email, networkPrefix(request?.headers));
       await onPasswordReset(user);
     },
@@ -337,7 +352,7 @@ export const auth = betterAuth({
       // users set an unverified email could take over any account. Without
       // it, BetterAuth only auto-links when the provider asserts
       // email_verified AND the local user's email is verified
-      // (requireLocalEmailVerified, default true), and socialIdentityPolicy
+      // (requireLocalEmailVerified, default true), and identityPolicy
       // narrows that to a provider that runs the mailbox itself.
     },
     // OAuth tokens are encrypted with the Better Auth secret; nothing in the
@@ -397,7 +412,7 @@ export const auth = betterAuth({
   },
 
   user: {
-    validateUserInfo: socialIdentityPolicy,
+    validateUserInfo: identityPolicy,
     additionalFields: {
       role: {
         type: "string",
@@ -452,8 +467,7 @@ export const auth = betterAuth({
         // device's new one.
         after: async (user, ctx) => {
           if (isTwoFactorEnrolment(user, ctx?.path)) {
-            const { ended } = await revokeAllUserSessions(prisma, user.id);
-            await stampSessionEnds(ended);
+            await endSessionsWithinRequest(user.id);
             await sendSecurityEventEmail(user, { kind: "authenticator-added" });
           }
         },
@@ -476,6 +490,10 @@ export const auth = betterAuth({
     session: {
       create: {
         before: async (session, ctx) => {
+          // A password change writes the password first and opens this session last.
+          if (ctx?.path === "/change-password") {
+            await endSessionsWithinRequest(session.userId);
+          }
           const user = await prisma.user.findUnique({
             where: { id: session.userId },
             select: { email: true, role: true, twoFactorEnabled: true },
@@ -529,11 +547,13 @@ export const auth = betterAuth({
           };
         },
         after: async (session, ctx) => {
+          await noteWritten.session(session);
           const live = await recordSessionStart(
             sessionSnapshot(session),
             ctx?.headers ?? ctx?.request?.headers,
           );
           await refuseErasedSession(session, live);
+          await recordSignIn(session.userId);
         },
       },
       // Every Better Auth delete (sign-out, an expired cookie, its revoke
@@ -579,8 +599,13 @@ export const auth = betterAuth({
     },
     account: {
       create: {
-        before: async (account) => {
-          if (account.providerId === "credential") return;
+        before: async (account, ctx) => {
+          if (account.providerId === "credential") {
+            // A sign-up's password opens nothing before the emailed code, which is mailed after the gate.
+            return account.password && ctx?.path !== "/sign-up/email"
+              ? { data: { password: pendingPassword(account.password) } }
+              : undefined;
+          }
           const user = await prisma.user.findUnique({
             where: { id: account.userId },
             select: { role: true, email: true },
@@ -601,8 +626,10 @@ export const auth = betterAuth({
               throw refusal;
             }
           }
+          return WITHOUT_ID_TOKEN;
         },
         after: async (account) => {
+          await noteWritten.link(account);
           if (await removeErasedAccountLink(account)) return;
           await notifyAccountLinked(account);
         },
@@ -610,8 +637,14 @@ export const auth = betterAuth({
       update: {
         before: async (account) => {
           await assertSsoAccountUpdate(account);
+          if (!account.password) return WITHOUT_ID_TOKEN;
+          const password = await noteWritten.password(account.password);
+          return { data: { ...WITHOUT_ID_TOKEN.data, password } };
         },
       },
+    },
+    verification: {
+      create: { after: async (row, ctx) => noteWritten.token(row, ctx) },
     },
   },
 
@@ -665,8 +698,10 @@ export const auth = betterAuth({
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
           const refused = await codeRefusedLater();
+          const mayMail = await passesGateLater();
           void scheduleAfter(async () => {
-            if (!refused()) await sendVerificationCode(email, otp);
+            if (!refused() && (await mayMail()))
+              await sendVerificationCode(email, otp);
           }, "auth:verification-code");
         }
       },
@@ -799,6 +834,7 @@ export const auth = betterAuth({
         session: publicSession(session),
       };
     }),
+    signInGate, // After every plugin that writes
     browserCookies(), // Must be last
   ],
 });

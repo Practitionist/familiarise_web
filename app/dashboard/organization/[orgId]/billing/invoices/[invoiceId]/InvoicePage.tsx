@@ -23,7 +23,8 @@ import {
   fetchOrgDetails,
   orgDetailsQueryKey,
 } from "@/lib/api/organizations/org-details";
-import { longDay, rupees, termLabel } from "@/lib/dashboard/org-commerce/days";
+import { formatCurrencyAmount } from "@/utils/formatting";
+import { longDay, termLabel } from "@/lib/dashboard/org-commerce/days";
 import {
   orgApi,
   refusalText,
@@ -49,7 +50,36 @@ import { payBlockedReason } from "../../InvoicesPanel";
 import { usePayInvoice } from "../../usePayInvoice";
 import { ZonedDay } from "../../ZonedDay";
 
+/** A statement of money keeps its paise. */
+const rupees = (paise: number) => formatCurrencyAmount(paise, "INR");
+
 const link = "min-h-6 font-medium text-foreground underline underline-offset-4";
+
+/** Credit that moved between this invoice and others, one line for each. */
+function CreditUses({
+  orgId,
+  uses,
+  sign,
+  preposition,
+}: Readonly<{
+  orgId: string;
+  uses: OrgInvoiceDetail["creditTaken"];
+  sign: "−" | "+";
+  preposition: "from" | "on";
+}>) {
+  return uses.map((use) => (
+    <span key={use.invoiceId} className="block">
+      {sign}
+      {rupees(use.amountPaise)} {preposition}{" "}
+      <Link
+        className={link}
+        href={`/dashboard/organization/${orgId}/billing/invoices/${use.invoiceId}`}
+      >
+        invoice {use.invoiceNumber}
+      </Link>
+    </span>
+  ));
+}
 
 function Lines({
   orgId,
@@ -85,6 +115,21 @@ function Lines({
             { label: "Before tax", value: rupees(invoice.subtotalPaise) },
             { label: "GST", value: rupees(tax) },
             { label: "Total", value: rupees(invoice.totalPaise) },
+            ...(invoice.creditTaken.length > 0
+              ? [
+                  {
+                    label: "Credit from earlier invoices",
+                    value: (
+                      <CreditUses
+                        orgId={orgId}
+                        uses={invoice.creditTaken}
+                        sign="−"
+                        preposition="from"
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...invoice.creditNotes.map((note) => ({
               label: `Credit note ${note.creditNoteNumber}`,
               value: (
@@ -106,6 +151,38 @@ function Lines({
                 </>
               ),
             })),
+            ...(typeof invoice.receivedPaise === "number"
+              ? [{ label: "Received", value: rupees(invoice.receivedPaise) }]
+              : []),
+            ...(invoice.creditSent.length > 0
+              ? [
+                  {
+                    label: "Credit sent back by bank transfer",
+                    value: invoice.creditSent.map((sent) => (
+                      <span key={sent.reference} className="block">
+                        {rupees(sent.amountPaise)} on {longDay(sent.sentOn)},
+                        reference {sent.reference}
+                      </span>
+                    )),
+                  },
+                ]
+              : []),
+            // It is owed with the rest once the invoice is due again.
+            ...(isPayable(invoice.status) && invoice.creditGiven.length > 0
+              ? [
+                  {
+                    label: "Credit already used",
+                    value: (
+                      <CreditUses
+                        orgId={orgId}
+                        uses={invoice.creditGiven}
+                        sign="+"
+                        preposition="on"
+                      />
+                    ),
+                  },
+                ]
+              : []),
             ...(isPayable(invoice.status)
               ? [
                   {
@@ -240,7 +317,8 @@ export function InvoicePage({
             )}
             {invoice.paidAt && (
               <span>
-                Paid <ZonedDay at={invoice.paidAt} />
+                {invoice.settledByCreditNote ? "Settled" : "Paid"}{" "}
+                <ZonedDay at={invoice.paidAt} />
               </span>
             )}
           </>

@@ -22,6 +22,8 @@ import { POST as checkout } from "@/app/api/checkout/route";
 import { POST as claimProduct } from "@/app/api/digital-products/[productId]/claim/route";
 import { POST as buyProduct } from "@/app/api/digital-products/[productId]/purchase/route";
 import { POST as rebook } from "@/app/api/incidents/remedies/[remedyId]/rebook/route";
+import { POST as payOrgInvoice } from "@/app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route";
+import { POST as topUpWallet } from "@/app/api/organizations/[orgId]/billing-account/wallet/top-ups/route";
 import { POST as payOverage } from "@/app/api/overage/[overageEventId]/order/route";
 import { POST as requestApproval } from "@/app/api/scheduling/request-for-approval/route";
 import { POST as requestTrial } from "@/app/api/trials/route";
@@ -42,6 +44,8 @@ const params = Promise.resolve({
   productId: "p1",
   remedyId: "r1",
   overageEventId: "o1",
+  orgId: "org1",
+  invoiceId: "i1",
 });
 
 const DOORS: [string, () => Promise<Response>][] = [
@@ -53,6 +57,11 @@ const DOORS: [string, () => Promise<Response>][] = [
   ["a free product claim", () => claimProduct(post(), { params })],
   ["a member's overage payment", () => payOverage(post(), { params })],
   ["a rebooked session", () => rebook(post(), { params })],
+  [
+    "an organisation's invoice payment",
+    () => payOrgInvoice(post(), { params }),
+  ],
+  ["an organisation's wallet top-up", () => topUpWallet(post(), { params })],
 ];
 
 beforeEach(() => {

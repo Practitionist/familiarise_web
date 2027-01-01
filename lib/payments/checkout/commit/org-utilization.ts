@@ -7,8 +7,10 @@ import {
   isWalletFrozen,
   WalletFrozenError,
 } from "@/lib/payments/wallet-freeze";
+import { lockOrgMoney } from "@/lib/payments/wallet-dispute";
 import {
   recordBookingUtilization,
+  recordMemberPaidBooking,
   ProgramAssignmentLimitError,
 } from "@/lib/api/organizations/program-helpers";
 import {
@@ -57,13 +59,8 @@ export async function recordCheckoutUtilization(
     if (await isWalletFrozen(tx, billingAccountId)) {
       throw new WalletFrozenError(billingAccountId);
     }
-    await walletDebit(tx, {
-      billingAccountId,
-      amountPaise: amount,
-      reason: "BOOKING",
-      paymentId: payment.id,
-      orgMembershipId: callerMembershipId ?? undefined,
-    });
+    // The account before the programme's meter, the order a refund to the wallet locks them in.
+    if (organizationId) await lockOrgMoney(tx, organizationId);
   }
 
   if (programAssignmentId && isOrgSponsoredPayment) {
@@ -97,6 +94,31 @@ export async function recordCheckoutUtilization(
     });
   }
 
+  // The appointments this sale counts, so a replay on the same payment counts them once:
+  // one for a consultation or webinar, one per session for a class.
+  let appointmentIds: string[] = [];
+  if (validatedData.appointmentType === "CLASS") {
+    appointmentIds = classEngagementIds;
+  } else if (createdAppointment) {
+    appointmentIds = [createdAppointment.id];
+  }
+
+  // No organisation leg was written above, so the member paid: the limit is not used.
+  if (
+    programAssignmentId &&
+    engagementsForCap !== null &&
+    !isOrgSponsoredPayment
+  ) {
+    await recordMemberPaidBooking(tx, {
+      programAssignmentId,
+      paymentId: payment.id,
+      engagements: engagementsForCap,
+      priceAtBookingPaise: amount,
+      appointmentIds,
+    });
+    return { capNearBell, overageBell };
+  }
+
   if (programAssignmentId && engagementsForCap !== null) {
     let utilizationResult: Awaited<
       ReturnType<typeof recordBookingUtilization>
@@ -116,29 +138,14 @@ export async function recordCheckoutUtilization(
         paymentId: payment.id,
         engagementsConsumed: engagementsForCap,
         priceAtBookingPaise: amount,
-        // PR-1e (G3) — the helper's set-diff idempotency guard only
-        // arms itself when the caller NAMES the appointments.
-        // Omitting them left every checkout debit unguarded, so a
-        // replay against the same Payment (retried webhook, resumed
-        // order) incremented the meter a second time.
-        // CONSULTATION/WEBINAR are one engagement on the appointment
-        // just created; CLASS meters one per class session, which is
-        // exactly the occurrence set handleClassCheckout counted.
-        appointmentIds:
-          validatedData.appointmentType === "CLASS"
-            ? classEngagementIds
-            : createdAppointment
-              ? [createdAppointment.id]
-              : [],
+        appointmentIds,
       });
     } catch (err) {
       if (err instanceof ProgramAssignmentLimitError) {
-        // The assignee + org operators are told the programme is
-        // spent. This is the one bell that belongs on the ROLLBACK
-        // path — the refusal IS the news — so it is rung from the
-        // retry wrapper's catch rather than after a commit that
-        // never happens.
-        exhaustedBell.programAssignmentId = programAssignmentId;
+        // The sponsor is told after the rollback: the refusal is the news.
+        if (err.limitUsedUp) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
 
         // #1458 — a stable code, because the message-preservation
         // list below never matched this sentence and the buyer got
@@ -210,14 +217,12 @@ export async function recordCheckoutUtilization(
     //     and the gateway webhook transitions it → CHARGED.
     //   - BLOCK behavior: never reaches here (helper already threw).
     //     The circuit-breaker veto is the only BLOCK decision here.
-    if (utilizationResult.wasOverage && isOrgSponsoredPayment) {
+    if (utilizationResult.wasOverage) {
       // #778 elegance — extracted to recordOverageAtCheckout (resolves
       // the behaviour via computeOverage, enforces the circuit breaker,
       // persists the OverageEvent + CHARGE_MEMBER side-Payment /
       // CHARGE_ORG accrual leg). Throws PROGRAM_CAP_EXHAUSTED (402) on
-      // the breaker veto. PERSONAL-funded bookings already charge the
-      // member's gateway directly, so only org-sponsored payments run
-      // checkout overage settlement.
+      // the breaker veto.
       overageBell = await recordOverageAtCheckout({
         tx,
         programAssignmentId,
@@ -234,8 +239,46 @@ export async function recordCheckoutUtilization(
         userId,
         organizationId,
         paymentGateway: validatedData.paymentGateway,
+        walletPaysAfter: true,
+      }).catch((err: unknown) => {
+        // The ceiling on extra charges refused it, which the sponsor hears as well.
+        if (
+          err instanceof Error &&
+          "code" in err &&
+          err.code === "PROGRAM_CAP_EXHAUSTED"
+        ) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
+        throw err;
       });
     }
   }
+  if (isOrgWalletPayment && billingAccountId) {
+    await debitWalletLeg(tx, {
+      billingAccountId,
+      paymentId: payment.id,
+      orgMembershipId: callerMembershipId ?? undefined,
+    });
+  }
   return { capNearBell, overageBell };
+}
+
+/** The wallet gives what its leg holds once the member's part is off it and a charge to the organisation is on it. */
+async function debitWalletLeg(
+  tx: Tx,
+  booking: {
+    billingAccountId: string;
+    paymentId: string;
+    orgMembershipId?: string;
+  },
+): Promise<void> {
+  const { amountPaise } = await tx.paymentLeg.findUniqueOrThrow({
+    where: {
+      paymentId_source: { paymentId: booking.paymentId, source: "WALLET" },
+    },
+    select: { amountPaise: true },
+  });
+  if (amountPaise > 0) {
+    await walletDebit(tx, { ...booking, amountPaise, reason: "BOOKING" });
+  }
 }

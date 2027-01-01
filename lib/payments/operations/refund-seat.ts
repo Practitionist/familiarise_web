@@ -19,6 +19,7 @@ import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
 export type SeatPolicy = {
@@ -97,6 +98,8 @@ export async function settleRefundSeatTx(
       endsSeat: true,
       payment: {
         select: {
+          id: true,
+          paymentIntent: true,
           amountPaise: true,
           userId: true,
           appointmentId: true,
@@ -112,7 +115,7 @@ export async function settleRefundSeatTx(
   const intent = stored ?? opts.fallbackIntent;
   // A refund no booking door asked for (a dashboard refund, a capture auto-refund) leaves the seat alone.
   if (!intent) return KEEP_SEAT;
-  const { payment } = row;
+  const [payment] = await atSessionPrice(tx, [row.payment]);
   const returnedPaise =
     payment.refunds
       .filter((r) => r.status === RefundStatus.SUCCEEDED)

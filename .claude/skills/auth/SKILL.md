@@ -9,15 +9,16 @@ The design is in `docs/authentication/README.md`; read the page it names for you
 
 ## For this task, read this
 
-| Task                                         | Read                                                         |
-| -------------------------------------------- | ------------------------------------------------------------ |
-| Hooks, plugins, session lifetimes, tables    | `docs/authentication/architecture.md`                        |
-| A way in, a code, linking, passkeys, step-up | `docs/authentication/sign-in-flows.md`                       |
-| Limits, Turnstile, the mail cap              | `docs/authentication/rate-limiting-and-abuse.md`             |
-| Organisation SSO                             | `docs/authentication/sso.md`                                 |
-| Staff accounts and lost second factors       | `docs/authentication/staff-onboarding.md`                    |
-| What a customer is told                      | `docs/authentication/errors.md`, `lib/labels/auth-errors.ts` |
-| The app's sign-in, `/api/mobile/v1`          | `docs/api/mobile-v1.md`                                      |
+| Task                                         | Read                                                              |
+| -------------------------------------------- | ----------------------------------------------------------------- |
+| Hooks, plugins, session lifetimes, tables    | `docs/authentication/architecture.md`                             |
+| A way in, a code, linking, passkeys, step-up | `docs/authentication/sign-in-flows.md`                            |
+| Limits, Turnstile, the mail cap              | `docs/authentication/rate-limiting-and-abuse.md`                  |
+| Organisation SSO                             | `docs/authentication/sso.md`                                      |
+| Connecting or testing Okta or Entra          | `docs/enterprise/20-iam-and-security/06-connect-okta-or-entra.md` |
+| Staff accounts and lost second factors       | `docs/authentication/staff-onboarding.md`                         |
+| What a customer is told                      | `docs/authentication/errors.md`, `lib/labels/auth-errors.ts`      |
+| The app's sign-in, `/api/mobile/v1`          | `docs/api/mobile-v1.md`                                           |
 
 ## Rules
 
@@ -29,7 +30,8 @@ The design is in `docs/authentication/README.md`; read the page it names for you
 6. **A session token never reaches a JSON body or a readable header.** The one exception is `signedInAnswer` in `lib/mobile/v1/auth-answer.ts`.
 7. **A failed session read is a 503, never a sign-out.**
 8. **Staff use password plus authenticator, or a passkey.** No SMS, no email code, no social sign-in (owner decision).
-9. **A throw inside a `before` hook skips every `after` hook.** Count a failure where you throw it.
+9. **An email changes only through `lib/auth/email-change.ts`**, which proves the new address, tells the old one and ends every session (`docs/authentication/email-change.md`).
+10. **A throw inside a `before` hook skips every `after` hook.** Count a failure where you throw it.
 
 ## The app's doors
 
@@ -52,4 +54,6 @@ Keep `better-auth` and every `@better-auth/*` package on one version. Read the a
 npx vitest run __tests__/auth __tests__/sso __tests__/mobile
 ```
 
-`email-otp-verification.real-instance.test.ts` and `oidc-round-trip.test.ts` run a real Better Auth instance, and `__tests__/db/mobile-auth-doors.db.test.ts` runs the site's own configuration behind the middleware; extend those instead of mocking the library. On a preview, Turnstile uses Cloudflare's always-pass test keys and Google returns through the dev site.
+`email-otp-verification.real-instance.test.ts` and `oidc-round-trip.test.ts` run a real Better Auth instance, and `__tests__/db/mobile-auth-doors.db.test.ts` runs the site's own configuration behind the middleware, and `__tests__/db/enterprise/sso-sign-in.db.test.ts` through an organisation's provider (`__tests__/db/sso-harness.ts`); extend those instead of mocking the library. On a preview, Turnstile uses Cloudflare's always-pass test keys and Google returns through the dev site.
+
+A new page under `app/auth/` needs its own `title` (`__tests__/seo/page-metadata.test.ts`); the layout keeps it out of search. The browser journeys run axe on these pages.

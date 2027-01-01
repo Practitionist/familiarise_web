@@ -91,7 +91,6 @@ import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
   confirmTopUp,
-  walletCredit,
   walletDebit,
   WalletInsufficientFundsError,
 } from "@/lib/api/organizations/wallet";
@@ -110,10 +109,18 @@ import {
 } from "@/lib/payments/receipt-dispute";
 import type { ReceiptDisputeNotices } from "@/lib/payments/receipt-dispute-notices";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
+import {
+  attemptCreditNotices,
+  type CreditNotices,
+} from "@/lib/payments/billing/credit-notices";
+import { invoiceOutstandingPaise } from "@/lib/payments/billing/invoice-balance";
+import { billRefundedTwice } from "@/lib/payments/billing/refunded-twice";
 import { invoiceRefundDebits } from "@/lib/payments/billing/org-invoice-journal";
 import {
   applyOrgInvoiceCapture,
   attemptSettledInvoiceNotices,
+  settleCreditedInvoices,
+  type SettledOrgInvoice,
   takeInvoiceRefundTx,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
@@ -748,6 +755,9 @@ export async function handleRefundCreated(
   // `tx`, attempted after commit. A retry re-runs the callback, so reset.
   let stagedEmails: StagedRecipientEmail[] = [];
   let unmatched: UnmatchedRefundEvent | null = null;
+  // An invoice due again because its money went back twice: its notice, and what other credit paid at once.
+  let creditNotices: CreditNotices | null = null;
+  let settledByCredit: SettledOrgInvoice | null = null;
   const result = await withSerializableRetry(() =>
     prisma.$transaction(
       async (tx) => {
@@ -755,6 +765,8 @@ export async function handleRefundCreated(
         // A retried attempt must not inherit a bell staged by the aborted one.
         stagedNotification = null;
         unmatched = null;
+        creditNotices = null;
+        settledByCredit = null;
         // A refund of a parked capture is that capture's own, whatever row its order names.
         const parked = providerPaymentId
           ? await findParkedCapture(tx, providerPaymentId)
@@ -933,18 +945,7 @@ export async function handleRefundCreated(
             toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
-              // Per-refund idempotency — keyed on the LEDGER JOURNAL, not the
-              // credit note. The journal (`invoice-refund:<refundId>`) is the
-              // one write that happens for EVERY booked refund, while
-              // mintInvoiceRefundCreditNote legitimately returns null for DRAFT/
-              // unissued invoices — a CN-only probe let redeliveries of those
-              // re-run the audit log and (pre-#1128-fix) double the wallet
-              // credit. postLedgerTxn's own idempotency stays as the second
-              // layer; this probe just short-circuits before any side effects.
-              // (The old invoice-status guard collapsed distinct refunds: the
-              // first partial flipped the invoice REFUNDED and every later
-              // partial was skipped wholesale — real cash left via the gateway
-              // with no credit note, no wallet credit, no journal.)
+              // Once per refund, by its journal: an unissued invoice gets no credit note, so the note can't tell.
               const alreadyBooked = await tx.ledgerTransaction.findUnique({
                 where: { idempotencyKey: `invoice-refund:${refundId}` },
                 select: { id: true },
@@ -955,6 +956,15 @@ export async function handleRefundCreated(
                 );
                 return;
               }
+              // Held first, so an invoice issued now can't use credit this refund is about to return.
+              await tx.organizationInvoice.updateMany({
+                where: { id: invoice.id },
+                data: { updatedAt: new Date() },
+              });
+              const owedBeforePaise = await invoiceOutstandingPaise(
+                tx,
+                invoice.id,
+              );
               // What a lost dispute already took back is not refunded again: that part is owed back by the gateway.
               const bookedPaise = await takeInvoiceRefundTx(tx, {
                 gatewayPaymentId: providerPaymentId,
@@ -972,13 +982,25 @@ export async function handleRefundCreated(
                 reason: `Invoice ${invoice.invoiceNumber} refund`,
               });
 
+              const onCredit = await billRefundedTwice(tx, invoice, {
+                refundId,
+                amountPaise: bookedPaise,
+                owedBeforePaise,
+              });
+              creditNotices = onCredit.notices;
+              settledByCredit = onCredit.settled;
               // Flip to REFUNDED only once cumulative credit notes cover the
-              // invoice total; partial refunds keep it PAID.
+              // invoice total and none of its money went elsewhere as credit;
+              // partial refunds keep it PAID.
               const remainingCredit = await remainingOrgInvoiceCreditPaise(
                 tx,
                 invoice,
               );
-              if (remainingCredit <= 0 && invoice.status !== "REFUNDED") {
+              if (
+                remainingCredit <= 0 &&
+                !onCredit.staysOpen &&
+                invoice.status !== "REFUNDED"
+              ) {
                 await tx.organizationInvoice.updateMany({
                   where: { id: invoice.id, status: invoice.status },
                   data: { status: "REFUNDED" },
@@ -1017,23 +1039,8 @@ export async function handleRefundCreated(
                     err,
                   ),
                 );
-              // Balanced reversal journal. The credit side goes wherever the
-              // value went: back to GATEWAY_CLEARING when the gateway returns the money, or
-              // to the org's WALLET when the refund is granted as in-app credit
-              // (fundingSource WALLET). The debit side comes from invoiceRefundDebits.
-              //
-              // #1128 (doctrine §1) — no swallow: a failed journal or wallet
-              // credit propagates, the tx rolls back and the CN is never minted
-              // without its money truth. The stuck-event sweeper re-drives the
-              // errored row and the `invoice-refund:<refundId>` key keeps that safe.
-              const ba = await tx.billingAccount.findFirst({
-                where: { ownerOrgId: invoice.organizationId },
-                select: { id: true, fundingSource: true },
-              });
-              const creditAsWallet =
-                !!ba &&
-                ba.fundingSource === "WALLET" &&
-                !!invoice.organizationId;
+              // Every refund here left through the gateway, so no wallet is credited, however the organisation pays now.
+              // A failed journal rolls the credit note back; the event is run again and its key keeps that safe.
               await postLedgerTxn(tx, {
                 idempotencyKey: `invoice-refund:${refundId}`,
                 kind: "INVOICE_REFUND",
@@ -1046,32 +1053,13 @@ export async function handleRefundCreated(
                     amountPaise: bookedPaise,
                     creditNoteId,
                   })),
-                  creditAsWallet
-                    ? {
-                        account: {
-                          kind: "WALLET",
-                          organizationId: invoice.organizationId,
-                        },
-                        direction: "CREDIT",
-                        amountPaise: bookedPaise,
-                      }
-                    : {
-                        account: gatewayCashAccount(),
-                        direction: "CREDIT",
-                        amountPaise: bookedPaise,
-                      },
+                  {
+                    account: gatewayCashAccount(),
+                    direction: "CREDIT",
+                    amountPaise: bookedPaise,
+                  },
                 ],
               });
-              if (creditAsWallet && ba) {
-                // Cache mirror of the Cr WALLET leg above — written only after
-                // the journal succeeded so the two can never diverge here.
-                await walletCredit(tx, {
-                  billingAccountId: ba.id,
-                  amountPaise: bookedPaise,
-                  reason: "REFUND",
-                  notes: `Invoice ${invoice.invoiceNumber} refund (${refundId})`,
-                });
-              }
               console.log(
                 `💸 Invoice refund ${refundId} booked for invoice ${invoice.id}`,
               );
@@ -1502,6 +1490,8 @@ export async function handleRefundCreated(
     ),
   );
   if (unmatched) await recordUnmatchedRefundEvent(unmatched);
+  if (creditNotices) await attemptCreditNotices(creditNotices);
+  if (settledByCredit) await attemptSettledInvoiceNotices(settledByCredit);
   await attemptStaged(stagedNotification);
   await attemptStagedEmails(
     stagedEmails,
@@ -2678,6 +2668,7 @@ export async function settleLostDispute(
       amountPaise: salePaise,
       reason: `chargeback lost (dispute ${disputeId})`,
     });
+    await settleCreditedInvoices(tx, disputedPayment?.organizationId ?? null);
   }
 
   // A lost chargeback on a standalone sale revokes the entitlement it granted.

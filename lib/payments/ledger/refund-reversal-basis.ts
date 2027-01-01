@@ -17,6 +17,8 @@ export async function refundReversalBasis(
   paymentId: string,
   share: (paise: number) => number,
   completes: boolean,
+  /** The discount that stands in for what members pay leaves with their own part, not with a share of the refund. */
+  forMembers?: { bookedPaise: number; leftPaise: number },
 ): Promise<RefundReversalBasis> {
   const entries = await tx.ledgerEntry.findMany({
     where: {
@@ -47,7 +49,13 @@ export async function refundReversalBasis(
   if (remaining > 0) {
     discountBackPaise = completes
       ? remaining
-      : Math.min(share(Math.max(booked, 0)), remaining);
+      : Math.max(
+          0,
+          Math.min(
+            share(Math.max(booked - (forMembers?.bookedPaise ?? 0), 0)),
+            remaining - (forMembers?.leftPaise ?? 0),
+          ),
+        );
   }
   return {
     discountBackPaise,

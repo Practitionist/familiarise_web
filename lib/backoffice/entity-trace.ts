@@ -24,6 +24,7 @@ import {
   type TraceSourceReport,
 } from "./entity-trace-types";
 import { isId } from "@/schemas/common/id";
+import { readCreditedSettlements } from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type {
@@ -1008,6 +1009,7 @@ export async function readEntityTrace(args: {
     ),
   ];
   if (billedOn.length > 0) {
+    const credited = await readCreditedSettlements(prisma, billedOn);
     await t.read(
       "invoice",
       TRACE_ROW_CAP,
@@ -1031,6 +1033,7 @@ export async function readEntityTrace(args: {
           amountPaise: inv.totalPaise,
           currency: SETTLEMENT_CURRENCY,
         };
+        const byCreditNote = credited.get(inv.id)?.byCreditNote ?? false;
         return [
           ...makeRow(
             "invoice",
@@ -1038,13 +1041,15 @@ export async function readEntityTrace(args: {
             "issued",
             inv.issuedAt ?? inv.createdAt,
             {
-              status: `Organisation invoice ${inv.invoiceNumber} (now ${enumWords(inv.status)})`,
+              status: `Organisation invoice ${inv.invoiceNumber} (now ${byCreditNote ? "settled by credit note" : enumWords(inv.status)})`,
               ...money,
               detail: "The payment was billed on this invoice",
             },
           ),
           ...makeRow("invoice", inv.id, "paid", inv.paidAt, {
-            status: "Organisation invoice paid",
+            status: byCreditNote
+              ? "Organisation invoice settled by credit note"
+              : "Organisation invoice paid",
             ...money,
           }),
         ];

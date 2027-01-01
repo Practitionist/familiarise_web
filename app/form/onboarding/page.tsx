@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import { getSession } from "@/lib/auth-server";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
 import { canAddExpertIdentity } from "@/utils/onboarding-shared";
 import { OnboardingWizard } from "./OnboardingWizard";
+
+export const metadata: Metadata = {
+  title: "Set up your account | Familiarise",
+  robots: { index: false, follow: false },
+};
 
 /**
  * The layout has already run `requireNotOnboarded`; this reads the same

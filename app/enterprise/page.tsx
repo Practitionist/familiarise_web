@@ -10,6 +10,7 @@ import { BusinessPage, Rows } from "./_components/business";
 import { TwoViews } from "./_components/TwoViews";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise" },
   title: "Familiarise for Business | Expert Sessions for Your Team",
   description:
     "Your people choose an expert outside the company and talk one-to-one. You decide who’s covered and how much there is to spend.",

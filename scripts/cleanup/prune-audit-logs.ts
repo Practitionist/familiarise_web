@@ -11,6 +11,7 @@ import type {
 import { z } from "zod";
 import { AUDIT_ACTIONS } from "../../lib/enterprise/audit-actions";
 import type { BackofficeSurface } from "../../lib/auth/backoffice-permissions";
+import { MOVE_ROW_MAY_GO } from "@/lib/auth/company-address-record";
 import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { deleteBoundedPage } from "@/lib/cron/run-deadline";
 import { yearsBefore } from "@/lib/cron/retention-cutoff";
@@ -60,6 +61,7 @@ const OPS_SURFACE_WINDOW: Record<BackofficeSurface, "money" | "other"> = {
   "users.read": "other",
   "users.verify": "other",
   "users.moderate": "other",
+  "users.unlinkSso": "other",
   "blog.review": "other",
   "team.read": "other",
   "recordings.read": "other",
@@ -336,6 +338,7 @@ async function pruneAuditLogsUnlocked(
       surface: { in: OTHER_OPS_SURFACES },
       createdAt: { lt: cutoff2y },
       executedProposal: { is: null },
+      ...MOVE_ROW_MAY_GO,
       ...(newestTransition ? { id: { not: newestTransition.id } } : {}),
     });
   result.bookingHistoryDeleted = await page(

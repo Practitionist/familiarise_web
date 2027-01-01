@@ -115,6 +115,7 @@ const tx = {
   $queryRaw: lockReads(),
   account: { deleteMany: none() },
   passkey: { deleteMany: none() },
+  verification: { deleteMany: none() },
   erasureRequest: { updateManyAndReturn: mockRequest },
   streamRevocationOutbox: mockRetryTable,
 };

@@ -40,6 +40,11 @@ export type ConductRemovalReasonInput = z.infer<
   typeof ConductRemovalReasonSchema
 >;
 
+/** Why an organisation's manager removes a learner with a refund: kept in its activity log, not shown to the learner. */
+export const ManagerRemovalReasonSchema = z.object({
+  reason: z.string().trim().min(1).max(CONDUCT_REMOVAL_NOTE_MAX),
+});
+
 /** The body of a conduct removal: who, and why. Shared by the roster, chat and in-room routes. */
 export const ConductRemovalBodySchema = z
   .object({ targetUserId: z.string().trim().min(1).max(64) })

@@ -9,6 +9,7 @@
  * too, where the member paid their own card and must see the amount.
  */
 
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
 export type PaymentFunding = "ORG" | "SELF" | "CREDITS";
@@ -273,10 +274,93 @@ export interface RefundRailAmounts {
   /** Plan sessions a platform problem took, returned in full, and their part of the estimate. */
   outageSessions?: number;
   outageRefundPaise?: number;
+  /** Beside the estimate: a member's own extra charge, back to their card, or no longer asked. */
+  memberRefundPaise?: number;
+  memberCancelledPaise?: number;
+  /** The booking's organisation paid nothing for it: all that goes back is the member's. */
+  paidByMember?: boolean;
 }
 
-/** The part of a quoted refund that is for sessions a platform problem took; empty when there is none. */
-export function outageRefundLine(
+/** What a refund line names: the booking's own refund, or what the member who paid for all of it gets back. */
+export const goesBackPaise = (
+  quote: Pick<
+    RefundRailAmounts,
+    "estimatedRefundPaise" | "memberRefundPaise" | "paidByMember"
+  >,
+): number =>
+  quote.paidByMember
+    ? (quote.memberRefundPaise ?? 0)
+    : quote.estimatedRefundPaise;
+
+/** A member's charge for a booking they had not paid yet, once the booking is refunded. */
+export interface UnpaidCharge {
+  cancelledPaise: number;
+  leftToPayPaise: number;
+}
+
+/** What becomes of it, said to the member or of them: nothing is left to pay, or how much less; empty when nothing changed. */
+export function unpaidChargeLine(
+  { cancelledPaise, leftToPayPaise }: UnpaidCharge,
+  payerIs: "you" | "learner" = "you",
+): string {
+  if (cancelledPaise <= 0) return "";
+  const [subject, whose] =
+    payerIs === "you" ? ["You", "your"] : ["They", "their"];
+  const cancelled = formatCurrencyAmount(cancelledPaise, SETTLEMENT_CURRENCY);
+  return leftToPayPaise > 0
+    ? `${cancelled} of ${whose} extra charge is cancelled, and ${formatCurrencyAmount(leftToPayPaise, SETTLEMENT_CURRENCY)} is left to pay.`
+    : `${subject} no longer need to pay ${whose} extra charge of ${cancelled}.`;
+}
+
+const MEMBER_WORDS = {
+  you: {
+    paid: "you paid",
+    card: "your card",
+    owes: "You no longer have",
+    forSession: "for a session past your programme's limit",
+  },
+  learner: {
+    paid: "the learner paid",
+    card: "their card",
+    owes: "The learner no longer has",
+    forSession: "for a session past their programme's limit",
+  },
+  learners: {
+    paid: "learners paid",
+    card: "their cards",
+    owes: "Learners no longer have",
+    forSession: "for sessions past their programme's limit",
+  },
+};
+
+/** What a quoted refund says beside its amount: the part for sessions a platform problem took, and what a member's own charge gives back. */
+export function refundDetailLines(
+  quote: Pick<
+    RefundRailAmounts,
+    | "outageSessions"
+    | "outageRefundPaise"
+    | "memberRefundPaise"
+    | "memberCancelledPaise"
+    | "currency"
+  >,
+  /** Who it goes back to: the reader, one learner, or some of an event's. */
+  payerIs: keyof typeof MEMBER_WORDS = "learner",
+): string {
+  const payer = MEMBER_WORDS[payerIs];
+  const { forSession } = payer;
+  const { memberRefundPaise = 0, memberCancelledPaise = 0, currency } = quote;
+  const paidBack =
+    memberRefundPaise > 0
+      ? ` ${formatCurrencyAmount(memberRefundPaise, currency)} ${payer.paid} ${forSession} goes back to ${payer.card}.`
+      : "";
+  const cancelled =
+    memberCancelledPaise > 0
+      ? ` ${payer.owes} to pay ${formatCurrencyAmount(memberCancelledPaise, currency)} ${forSession}.`
+      : "";
+  return `${outageRefundLine(quote)}${paidBack}${cancelled}`;
+}
+
+function outageRefundLine(
   quote: Pick<
     RefundRailAmounts,
     "outageSessions" | "outageRefundPaise" | "currency"
@@ -315,8 +399,12 @@ const LESS_EARLIER_REFUNDS =
 
 /** A quote's terms for whoever sends the refund: its percentage, or that earlier refunds are off it. */
 export function refundTermsNote(
-  quote: Pick<RefundRailAmounts, "refundPct" | "lessEarlierRefunds">,
+  quote: Pick<
+    RefundRailAmounts,
+    "refundPct" | "lessEarlierRefunds" | "paidByMember"
+  >,
 ): string {
+  if (quote.paidByMember) return ".";
   return quote.lessEarlierRefunds
     ? `, ${LESS_EARLIER_REFUNDS}.`
     : ` (${quote.refundPct}%).`;
@@ -358,12 +446,8 @@ export function refundRailLine(
       ? "You paid with referral credits — they'll be restored to your balance."
       : "You paid with referral credits, and this cancellation falls in a partial-refund window — restoration is reviewed manually rather than returned automatically.";
   }
-  if (amounts.estimatedRefundPaise <= 0 && amounts.lessEarlierRefunds) {
-    return "Nothing more can be refunded: earlier refunds and disputes on this payment take up all that this cancellation would return.";
-  }
-  if (amounts.estimatedRefundPaise <= 0) {
-    return "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
-  }
+  const details = refundDetailLines(amounts, "you");
+  if (amounts.estimatedRefundPaise <= 0) return noRefundLine(amounts, details);
   const amount = `~${formatCurrencyAmount(amounts.estimatedRefundPaise, amounts.currency)}`;
   const base = amounts.prorated
     ? " of the price of the sessions not held yet"
@@ -371,9 +455,38 @@ export function refundRailLine(
   const terms = amounts.lessEarlierRefunds
     ? LESS_EARLIER_REFUNDS
     : `(${amounts.refundPct}%${base})`;
-  return fundingRail === "INTERNAL"
-    ? `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored; nothing was charged to you.${outageRefundLine(amounts)}`
-    : `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${outageRefundLine(amounts)}`;
+  if (fundingRail !== "INTERNAL") {
+    return `You'll be refunded ${amount} ${terms}. Refunds reach your original payment method in 5–7 working days.${details}`;
+  }
+  const charged = amounts.memberRefundPaise
+    ? ""
+    : "; nothing was charged to you";
+  return `Your organisation is credited ${amount} ${terms}. Your organisation's balance is restored${charged}.${details}`;
+}
+
+const TAKEN_UP =
+  "earlier refunds and disputes on this payment take up all that this cancellation would return.";
+
+/** Nothing goes back to the booking's payer, though a member's own extra charge still may (`details`). */
+function noRefundLine(
+  {
+    lessEarlierRefunds,
+    paidByMember,
+  }: Pick<RefundRailAmounts, "lessEarlierRefunds" | "paidByMember">,
+  details: string,
+): string {
+  if (details && paidByMember) {
+    return `Your organisation paid nothing for this, so nothing goes back to it.${details}`;
+  }
+  if (details) {
+    const sponsor = lessEarlierRefunds
+      ? `Nothing more goes back to your organisation: ${TAKEN_UP}`
+      : "Nothing goes back to your organisation at this notice.";
+    return `${sponsor}${details}`;
+  }
+  return lessEarlierRefunds
+    ? `Nothing more can be refunded: ${TAKEN_UP}`
+    : "No refund at this notice — cancelling now returns nothing under the booking's cancellation policy.";
 }
 
 /**

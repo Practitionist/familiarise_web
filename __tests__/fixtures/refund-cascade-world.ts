@@ -89,11 +89,16 @@ export function refundCascadeTx(
     },
     organizationPayout: { update: vi.fn().mockResolvedValue({}) },
     expertPayout: { update: vi.fn().mockResolvedValue({}) },
-    organizationInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
+    organizationInvoice: {
+      findUnique: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
+    },
     creditNote: { findUnique: vi.fn().mockResolvedValue(null) },
     consumerCreditNote: { findUnique: vi.fn().mockResolvedValue(null) },
     consumerInvoice: { findUnique: vi.fn().mockResolvedValue(null) },
     overageEvent: { findMany: vi.fn().mockResolvedValue([]) },
+    // No session of the booking keeps its place in a programme's limit.
+    bookingUtilization: { findFirst: vi.fn().mockResolvedValue(null) },
     orgAuditLog: { create: vi.fn().mockResolvedValue({}) },
     paymentLeg: { upsert: vi.fn().mockResolvedValue({}) },
     ledgerTransaction: {

@@ -3,7 +3,7 @@
  */
 import { z } from "zod";
 
-import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { fetchWithReauth } from "@/lib/auth/reauth-client";
 import {
   FundingBlockerSchema,
   type FundingBlocker,
@@ -157,10 +157,11 @@ export async function getJson<S extends z.ZodTypeAny>(
 
 export async function sendJson(
   url: string,
-  method: "POST" | "PATCH" | "PUT" | "DELETE",
+  /** GET only for a read that asks for a fresh sign-in. */
+  method: "GET" | "POST" | "PATCH" | "PUT" | "DELETE",
   body?: unknown,
 ): Promise<unknown> {
-  const res = await fetchWithIdentity(url, {
+  const res = await fetchWithReauth(url, {
     method,
     ...(body !== undefined && {
       headers: { "Content-Type": "application/json" },

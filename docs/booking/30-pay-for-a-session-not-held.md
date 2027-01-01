@@ -43,6 +43,8 @@ Example: ₹1,200 for session 1 was paid and a platform problem voids session 1;
 
 A refund at a plan's end or on a cancel prices many sessions at once and names none, so it takes sent pay back as before.
 
+A ruling on one session of a closed plan can send the sponsor organisation nothing and only its member money, for a session past the limit. It goes by the same rule (`takeSharesOfClose`): lost to a platform problem, the expert keeps pay the bank already had; missed by the expert, it comes back.
+
 ### The part that earlier goodwill covered
 
 Goodwill staff already gave can use up money the refund owes. `coverWithGoodwill` takes that part from the shares by the same rule, and its key names the session. A second part of one session stays on the share its first part was left on. Example: ₹3,000 for two sessions, ₹2,400 sent to the expert, ₹2,000 of goodwill, then an outage voids one session. The learner gets the last ₹1,000 in cash and goodwill covers ₹500. Of the session's ₹1,200, ₹800 falls on the cash and ₹400 on the ₹500; the expert keeps both, and the platform bears ₹1,200 on top of the ₹1,500 of goodwill nobody owed.
@@ -60,11 +62,50 @@ The platform bears the share only while the bank has it, and the payee never owe
 
 The first failure reverses the share, and a reversal is never undone, so a late confirmation pays the platform's part into the payable instead (`bearKeptPayAgain`). Only the rest of the difference is a debt: a share reversed for the expert's own miss, or one another payout has paid.
 
-**The session is lost after the payout failed** (decided 29 December 2026 by the owner). Its share is taken back as unsent, in its own journal `kept-pay-failed:<refund>:<share>` that names the failed payout. If the bank then confirms that payout, the cause decides, as the session is ruled at that moment: the platform bears a session its own problem lost, and one the expert missed is their debt. When the platform lost a session the failed payout had paid for, that payout's shares give first, so the expert ends with what they would have had without the failure.
+**The session is lost after the payout failed** (decided 29 December 2026 by the owner). Its share is taken back as unsent, in its own journal `kept-pay-failed:<refund>:<share>` that names the failed payout. If the bank then confirms that payout, the cause decides, as the session is ruled at that moment: the platform bears a session its own problem lost, and one the expert missed is their debt. The shares of the payout that had paid for the session give first, so the expert ends with what they would have had without the failure.
 
 Example: ₹4,800 for four sessions is marked failed. Session 4 is then lost to an outage and session 3 cut short by the expert, and the bank confirms the ₹4,800. The platform bears ₹1,200 and the expert owes ₹1,200. If the bank hands it back later, both end and the expert is owed ₹2,400.
 
+The part is journalled whoever is at fault, and that payout's shares give first either way, so the ruling can still change before the bank answers.
+
 A share knows only the last payout that released it. When a second payout carried it and failed too, only a confirmation of the second one is borne.
+
+## Staff correct whose fault it was
+
+**Decided** 29 December 2026 by the owner. The refund may already have run when staff change who lost the session, or when an incident is declared over it. The money then follows the later ruling, in the ruling's own transaction, and ends as if that ruling had been the first one (`followSessionRuling`, `followCorrectedFault`). The learner's refund does not change.
+
+```mermaid
+flowchart TB
+  accTitle: Where a session's pay goes when the ruling changes
+  accDescr: When the bank already had the session's pay, a ruling that blames the platform makes the platform bear it, and one that blames the expert makes them bear it, from unsent shares first and then as a debt. The ruling can change any number of times. Pay the bank never had moves nothing.
+  Q{"Did the bank have<br/>this session's pay?"}
+  Q -->|"no"| N["Nothing moves"]
+  Q -->|"on its way"| R["The change is refused<br/>until the bank answers"]
+  Q -->|"yes"| P["Our problem:<br/>we bear it"]
+  Q -->|"yes"| E["The expert's fault:<br/>unsent shares first,<br/>then a debt"]
+  P <-->|"corrected"| E
+```
+
+Example, ₹1,200 for the session, before tax:
+
+| First ruling      | Corrected to      | What moves                                                                                 |
+| ----------------- | ----------------- | ------------------------------------------------------------------------------------------ |
+| the expert's      | ours              | A ₹1,200 debt disappears, and the platform bears it                                        |
+| the expert's      | ours              | A later payout had recovered it: staff send ₹1,200 and press **I sent it**                 |
+| the expert's      | ours              | The refund had taken a later share instead: the same ₹1,200 is sent, that share stays gone |
+| ours              | the expert's      | An unsent share of the booking gives ₹1,200                                                |
+| ours              | the expert's      | Every share was sent: the expert owes ₹1,200                                               |
+| ours, then theirs | back to the first | The same amount moves back, as often as it changes                                         |
+
+- **How it is kept.** A refund that takes such pay records it (`session-pay:<refund>`), because an earning's reversal is never undone. Each part then moves by its own journals, which name the refund, the share and the payout and carry the number of the change: `kept-pay-given-…` to the platform, `kept-pay-owed-…` to the payee. Pay the platform had kept ends with `kept-pay-corrected:`, and what the shares give is `kept-pay-taken:`. The same ruling again moves nothing.
+- **What was paid back already.** It is a credit on what they owe, and [staff send it](../finance/30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#a-returned-fee-already-paid). An unsent payout that holds the debt back is cancelled first, so money that never left is not sent by hand.
+- **Staff limits.** The pay it moves counts like a refund: above ₹5,000 on one payment, or past ₹30,000 in 24 hours with their refunds, an admin decides it ([how](../finance/70-operations/08-staff-refund-limits.md)).
+- **Tax** moves with the pay, in the current quarter ([how](../finance/40-payouts/06-tds-withholding.md#a-corrected-ruling)).
+- **The payout comes back later:** the platform's cost ends and the shares wait again. **It is confirmed late:** the ruling of that moment counts, and a later one moves it again.
+- **A consultation cancelled for the expert's absence** follows an incident found over it, when the incident covers every session the claim cancelled. The strike stays for staff to look at.
+- **An organisation's share** follows the same way.
+- The expert, or the organisation's billing people, get a bell with the session's day and the amount, and an email when they owe.
+- A session refunded before this rule recorded nothing, so correcting it from the expert's fault moves no money.
 
 ## A second refund waits for the first
 
@@ -91,10 +132,12 @@ Example: ₹1,200 and ₹800 in one ₹2,000 payout belong to two sessions ruled
 | Take-back, places and locks                 | `lib/payments/payouts/take-back-released.ts`, `unsent-payout.ts`, `cancel-open-payouts.ts`          |
 | Dates of a class seat and of a plan's weeks | `lib/payments/payouts/class-seat-pay.ts`, `lib/booking/mentorship-cycle.ts`                         |
 | Shares a failed payout hands back           | `lib/payments/payouts/returned-earnings.ts`                                                         |
+| A corrected ruling                          | `lib/payments/operations/corrected-fault.ts`, `lib/payments/payouts/session-pay.ts`                 |
 | Who bears a refund on the shares            | `lib/payments/payouts/kept-pay.ts`, `lib/payments/operations/platform-miss.ts`, `share-reversal.ts` |
 
 ## Deprecated & Superseded Approaches
 
 - **Released pay stayed with its payee.** A share that had been released was kept when its session was later ruled not held. It is now taken back while no bank has it.
 - **Sent pay always became a debt.** Every refund of a paid session came back from later payouts, whatever its cause. A session lost to a platform problem now costs the platform.
+- **A corrected ruling moved no money.** Who bore a session's pay was settled with its refund. It now follows the ruling.
 - **The organisation's share of a learner who left waited for the whole class.** It now goes by its own date.

@@ -1,7 +1,20 @@
 import {
+  unpaidChargeLine,
+  type UnpaidCharge,
+} from "@/lib/appointments/payment-display";
+import {
+  answeredRefund,
+  type PaidByMember,
+  readPaidByMember,
+  shownRefundPaise,
+  unpaidChargeAfter,
+} from "@/lib/payments/billing/paid-by-member";
+import {
   hasExtrasAhead,
   reasonWithExtras,
 } from "@/lib/booking/extra-session-seats";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { PROFILE_WITH_USER_SELECT } from "@/lib/booking/list-selects";
 import {
   flushBackupInterestNotices,
@@ -70,7 +83,7 @@ import {
   RefundGatewayError,
 } from "@/lib/payments/operations/refund";
 import { reportSentryError } from "@/lib/observability/report";
-import { recordPlanCancelQuote } from "@/lib/booking/late-outage";
+import { recordPlanCancelQuote } from "@/lib/booking/plan-cancel-quote";
 import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import {
   coverWithGoodwill,
@@ -104,6 +117,7 @@ import {
   classSeriesLedgers,
   refundWholeEventPayments,
   stampWholeEventRefundsOwed,
+  type EventSeatPlan,
   type WholeEventRefundSummary,
 } from "@/lib/payments/operations/event-refunds";
 import {
@@ -222,6 +236,8 @@ type CancelRefund = {
   requiresManualReview?: boolean;
   /** Which rail returned the money; the client words each rail differently. */
   rail?: FundingRail;
+  /** The member had not paid for the booking: what they no longer owe, and what they still do. */
+  unpaidCharge?: UnpaidCharge;
 };
 
 /** The click named no refund, or one the server no longer agrees with; nothing was committed. */
@@ -297,32 +313,39 @@ class VoidSettledElsewhereError extends Error {
 /**
  * The refund charged is the refund the dialog showed. A click made on an
  * unpaid screen (or under a capture that landed mid-cancel) never cancels a
- * paid booking, and one that names no figure cancels only a price-free one.
+ * paid booking, and one that names no figure cancels only a price-free one. What
+ * a member gets back or no longer owes is confirmed beside it; a click that names
+ * neither is one that showed none.
  */
 function assertQuoteMatchesClick(
   quote: BookingRefundQuote,
   body: CancelBody,
-  clickSawUnpaid: boolean,
-  priceFree: boolean,
-  awaiting: number,
+  click: {
+    sawUnpaid: boolean;
+    priceFree: boolean;
+    awaiting: number;
+  },
 ) {
-  if (clickSawUnpaid) {
-    throw new CancelRefundQuoteError(
-      "REFUND_QUOTE_CHANGED",
-      quote,
-      awaiting,
-      true,
-    );
-  }
+  const refuse = (code: CancelRefundQuoteError["code"]) =>
+    new CancelRefundQuoteError(code, quote, click.awaiting, click.sawUnpaid);
+  if (click.sawUnpaid) throw refuse("REFUND_QUOTE_CHANGED");
   if (body.expectedRefundPaise === undefined) {
-    if (priceFree) return;
-    throw new CancelRefundQuoteError("REFUND_QUOTE_REQUIRED", quote, awaiting);
+    if (click.priceFree) return;
+    throw refuse("REFUND_QUOTE_REQUIRED");
   }
+  const { refundPaise, cancelledPaise } = quote.member;
+  const memberMismatch =
+    (body.expectedMemberRefundPaise ?? 0) !== refundPaise ||
+    (body.expectedMemberCancelledPaise ?? 0) !== cancelledPaise;
   const creditMismatch =
     body.expectedCreditRestoresInFull !== undefined &&
     body.expectedCreditRestoresInFull !== quote.creditRestoresInFull;
-  if (body.expectedRefundPaise !== quote.refundPaise || creditMismatch) {
-    throw new CancelRefundQuoteError("REFUND_QUOTE_CHANGED", quote, awaiting);
+  if (
+    body.expectedRefundPaise !== quote.refundPaise ||
+    memberMismatch ||
+    creditMismatch
+  ) {
+    throw refuse("REFUND_QUOTE_CHANGED");
   }
 }
 
@@ -400,16 +423,29 @@ async function replayCommittedCancel(
       id: true,
       refundOwedKey: true,
       refunds: {
-        select: { dedupeKey: true, status: true, amountPaise: true },
+        select: {
+          dedupeKey: true,
+          status: true,
+          amountPaise: true,
+          metadata: true,
+        },
       },
     },
   });
-  let refund: Pick<CancelRefund, "amountRefundedPaise" | "status"> | null =
-    null;
+  let refund: Omit<CancelRefund, "refundPct"> | null = null;
   for (const p of payments) {
     const key = cancelRefundKey(appointment.id, p.id);
-    const row = p.refunds.find((r) => r.dedupeKey === key);
-    if (row?.status === "SUCCEEDED") {
+    const stored = p.refunds.find((r) => r.dedupeKey === key);
+    const row =
+      stored && (await answeredRefund(prisma, { ...stored, paymentId: p.id }));
+    if (row?.toMember) {
+      refund = {
+        amountRefundedPaise: row.amountPaise,
+        status: row.status === "PENDING" ? "PENDING" : "REFUNDED",
+        rail: "GATEWAY",
+        ...unpaidChargeOf(row.toMember),
+      };
+    } else if (row?.status === "SUCCEEDED") {
       refund = { amountRefundedPaise: row.amountPaise, status: "REFUNDED" };
     } else if (row?.status === "PENDING" || p.refundOwedKey === key) {
       refund = { amountRefundedPaise: 0, status: "PENDING" };
@@ -428,6 +464,11 @@ async function replayCommittedCancel(
     eventRefund: null,
   };
 }
+
+const unpaidChargeOf = (
+  charge: UnpaidCharge | undefined,
+): Pick<CancelRefund, "unpaidCharge"> =>
+  charge && charge.cancelledPaise > 0 ? { unpaidCharge: charge } : {};
 
 /** A failed replay read answers the original 409, which the client handles. */
 async function safeReplayCommittedCancel(
@@ -481,6 +522,8 @@ async function settleCancelRefund(
     initiatedByUserId: string;
     refundablePaise: number;
     grossPaise: number;
+    /** What the refund takes off a charge the member had not paid, and what it leaves. */
+    unpaidCharge: UnpaidCharge | undefined;
     outOfTime: () => boolean;
   },
 ): Promise<CancelRefund> {
@@ -503,6 +546,7 @@ async function settleCancelRefund(
         status: outcome.refund.status === "PENDING" ? "PENDING" : "REFUNDED",
         ...(credit ? { requiresManualReview: false } : {}),
         ...(outcome.refund.rail ? { rail: outcome.refund.rail } : {}),
+        ...unpaidChargeOf(ctx.unpaidCharge),
       };
     case "settled":
       return {
@@ -563,6 +607,8 @@ type AttendeesByRail = {
   gateway: string[];
   credits: string[];
   internal: string[];
+  /** Members who had not paid their own price yet. */
+  unpaid: { userId: string; paymentId: string }[];
   free: string[];
   /** Payment id → payer, so a failed seat refund can be told apart. */
   payerOf: Map<string, string>;
@@ -587,6 +633,20 @@ async function hasConfirmedSeat(
     },
   });
   return paid > 0;
+}
+
+/** Where a paid seat's money goes back to; a member who has not paid their own price gets none. */
+function railOf(
+  paymentIntent: string,
+  byMember: PaidByMember | undefined,
+): "gateway" | "credits" | "internal" | "unpaid" {
+  if (byMember) {
+    return byMember.charges.some((charge) => charge.paid)
+      ? "gateway"
+      : "unpaid";
+  }
+  if (isFreeCreditIntent(paymentIntent)) return "credits";
+  return isInternalFundedIntent(paymentIntent) ? "internal" : "gateway";
 }
 
 /**
@@ -619,10 +679,12 @@ async function eventAttendeesByRail(
     gateway: [],
     credits: [],
     internal: [],
+    unpaid: [],
     free: [],
     payerOf: new Map(),
   };
   const paid = new Set<string>();
+  const paidByMember = await readPaidByMember(prisma, payments);
   for (const p of payments) {
     // A seat given back earlier was already told (and refunded) when it left.
     if (!seated.has(p.userId)) continue;
@@ -636,10 +698,10 @@ async function eventAttendeesByRail(
       continue;
     paid.add(p.userId);
     out.payerOf.set(p.id, p.userId);
-    if (isFreeCreditIntent(p.paymentIntent)) out.credits.push(p.userId);
-    else if (isInternalFundedIntent(p.paymentIntent))
-      out.internal.push(p.userId);
-    else out.gateway.push(p.userId);
+    const rail = railOf(p.paymentIntent, paidByMember.get(p.id));
+    if (rail === "unpaid") {
+      out.unpaid.push({ userId: p.userId, paymentId: p.id });
+    } else out[rail].push(p.userId);
   }
   for (const seat of seats) {
     if (!paid.has(seat.userId)) out.free.push(seat.userId);
@@ -657,6 +719,7 @@ function attendeeEmailGroups(
   isClass: boolean,
   failedPaymentIds: readonly string[],
   disputedPaymentIds: readonly string[],
+  plans: ReadonlyMap<string, EventSeatPlan>,
 ) {
   const payers = (paymentIds: readonly string[]) =>
     new Set(paymentIds.flatMap((id) => a.payerOf.get(id) ?? []));
@@ -678,6 +741,17 @@ function attendeeEmailGroups(
       refundText:
         "The amount has been returned to the sponsoring organisation's balance.",
     },
+    ...a.unpaid.map(({ userId, paymentId }) => {
+      const plan = plans.get(paymentId);
+      return {
+        userIds: ok([userId]),
+        refundText:
+          (plan?.kind === "owe" &&
+            plan.member &&
+            unpaidChargeLine(plan.member)) ||
+          undefined,
+      };
+    }),
     {
       userIds: Array.from(failed),
       refundText: "Your refund is being processed.",
@@ -1090,6 +1164,7 @@ export async function POST(
                       scheduledStarts: bookingCtx.scheduledStarts,
                       nowMs: bookingCtx.quotedAtMs,
                       alreadyRefundedPaise: bookingCtx.alreadyRefundedPaise,
+                      payers: bookingCtx.payers,
                       outageVoids: bookingCtx.outageVoids,
                       expertAbsentVoids: bookingCtx.expertAbsentVoids,
                       unsettledVoid: bookingCtx.unsettledVoidIds.length > 0,
@@ -1113,14 +1188,25 @@ export async function POST(
                 (await creditStillUsedPaise(tx, paidPayment.id)) <= 0
                   ? { ...quoted, creditReturnNeedsReview: false }
                   : quoted;
-              if (quote && paidPayment)
-                assertQuoteMatchesClick(
+              if (quote && paidPayment) {
+                const member = await quoteMemberPart(
+                  tx,
+                  appointment,
+                  paidPayment,
                   quote,
-                  validatedData,
-                  captureLanded || validatedData.expectedPaid === false,
-                  isPriceFreePayment(paidPayment),
-                  bookingCtx?.awaitingVerdictIds.length ?? 0,
                 );
+                const shown = {
+                  ...quote,
+                  refundPaise: shownRefundPaise(paidPayment, quote.refundPaise),
+                  member,
+                };
+                assertQuoteMatchesClick(shown, validatedData, {
+                  sawUnpaid:
+                    captureLanded || validatedData.expectedPaid === false,
+                  priceFree: isPriceFreePayment(paidPayment),
+                  awaiting: bookingCtx?.awaitingVerdictIds.length ?? 0,
+                });
+              }
 
               // An unpaid booking's live payment dies with it: a capture landing
               // later finds EXPIRED and is parked + refunded. Expired before the
@@ -1415,6 +1501,15 @@ export async function POST(
                 // is still cancellable; matching no live slot is not a conflict.
                 allowZero: true,
               });
+              // With a refund owed, its own cascade does this after returning its share.
+              if (
+                !owed &&
+                paidPayment &&
+                appointment.mentorship &&
+                appointment.organizationId
+              ) {
+                await settleCloseWithoutRefund(tx, appointmentId);
+              }
               // Every participant of the cancelled engagement; an event keeps
               // the client seats this commit released, so it revokes only those.
               let releasedSeatUserIds: string[] | null = null;
@@ -1534,6 +1629,10 @@ export async function POST(
             initiatedByUserId: session.user.id,
             refundablePaise: paidPayment.refundablePaise,
             grossPaise: paidPayment.amountPaise,
+            unpaidCharge:
+              paidPayment.paidByMember && owed.amountPaise !== null
+                ? unpaidChargeAfter(paidPayment.paidByMember, owed.amountPaise)
+                : undefined,
             outOfTime: deadline,
           })
         : quote.creditReturnNeedsReview
@@ -1741,6 +1840,7 @@ export async function POST(
               eventRefund.failures
                 .filter((f) => f.waitsForDispute)
                 .map((f) => f.paymentId),
+              eventPlans ?? new Map(),
             )
           : [];
       const [bellResults, ...stagedEmailBatches] = await Promise.all([
@@ -1849,6 +1949,8 @@ export async function POST(
           sessionsAwaitingResult: error.sessionsAwaitingResult,
           outageSessions: error.quote.outage.sessions,
           outageRefundPaise: error.quote.outage.paise,
+          memberRefundPaise: error.quote.member.refundPaise,
+          memberCancelledPaise: error.quote.member.cancelledPaise,
         },
         { status: error.httpStatus },
       );

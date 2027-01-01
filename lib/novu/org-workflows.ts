@@ -36,7 +36,6 @@ import {
   type OrgPayoutFailedInput,
   type OrgPayoutFailedPayload,
   type OrgProgramCapNearPayload,
-  type OrgProgramExhaustedPayload,
   type OrgProgramOverageDueInput,
   type OrgProgramOverageDuePayload,
   type OrgRoleChangedPayload,
@@ -297,6 +296,10 @@ export const notifyOrgInvoiceIssued =
     OWNER_ONLY,
     (p): Partial<OrgInvoiceIssuedPayload> => ({
       total: formatNotificationMoney(p.totalPaise, p.currency),
+      ...(p.creditPaise && {
+        toPay: formatNotificationMoney(p.toPayPaise ?? 0, p.currency),
+        paidByCredit: p.toPayPaise === 0,
+      }),
       dueDate: formatInvoiceDateWithZone(p.dueDate),
       dueDateIso: p.dueDate,
     }),
@@ -308,6 +311,9 @@ export const notifyOrgInvoicePaid =
     OWNER_ONLY,
     (p, tz): Partial<OrgInvoicePaidPayload> => ({
       total: formatNotificationMoney(p.totalPaise, p.currency),
+      ...(p.byCreditNote && {
+        received: formatNotificationMoney(p.receivedPaise ?? 0, p.currency),
+      }),
       paidAt: zonedDate(p.paidAt, tz),
       paidAtIso: p.paidAt,
     }),
@@ -317,13 +323,10 @@ export const notifyOrgInvoiceOverdue =
   defineOrgRosterNotifier<OrgInvoiceOverdueInput>(
     W.ORG_INVOICE_OVERDUE,
     VISIBILITY_ROLES,
-    (p): Partial<OrgInvoiceOverduePayload> => {
-      const formatted = formatNotificationMoney(p.totalPaise, p.currency);
-      return {
-        total: formatted,
-        amount: formatted,
-      };
-    },
+    (p): Partial<OrgInvoiceOverduePayload> => ({
+      total: formatNotificationMoney(p.totalPaise, p.currency),
+      amount: formatNotificationMoney(p.owedPaise ?? p.totalPaise, p.currency),
+    }),
   );
 
 export const notifyMemberOverageTimedOut =
@@ -399,12 +402,6 @@ export const notifyOrgPayoutFailed =
       amount: formatNotificationMoney(p.amountPaise, p.currency),
       withheld: withheldMoney(p.tdsAmountPaise, p.currency),
     }),
-  );
-
-export const notifyOrgProgramExhausted =
-  defineOrgAssigneeRosterNotifier<OrgProgramExhaustedPayload>(
-    W.ORG_PROGRAM_EXHAUSTED,
-    OPERATOR_ROLES,
   );
 
 export const notifyOrgProgramCapNear =

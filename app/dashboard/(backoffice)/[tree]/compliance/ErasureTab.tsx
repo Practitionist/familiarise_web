@@ -17,6 +17,7 @@ import { usePageWithinTotal } from "@/components/dashboard/shared/paged-list-fil
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
+import { ERASURE_TARGET_DAYS } from "@/lib/backoffice/queue-predicates";
 import { OperatorTime } from "@/lib/time/operator-time";
 import type { Tone } from "@/lib/ui/tone";
 import { TYPED_CONFIRM_WORDS } from "@/lib/ui/typed-confirm";
@@ -43,6 +44,21 @@ export const erasureSchema = z.object({
   /** When the request was completed, refused or taken back. */
   completedAt: z.string().nullable(),
   reason: z.string().nullable(),
+  /** Set on a request support opened: it cannot start before this. */
+  processAfter: z.string().nullable(),
+  /** By support for a person who cannot sign in, or by the clean-up of unused accounts. */
+  openedFor: z.enum(["locked-out", "unused"]).nullable(),
+  /** Whether the mail that tells the account's owner arrived; null when they asked themselves. */
+  warning: z
+    .discriminatedUnion("state", [
+      z.object({ state: z.literal("sent") }),
+      z.object({ state: z.literal("waiting") }),
+      z.object({ state: z.literal("undelivered"), why: z.string() }),
+      z.object({ state: z.literal("unrecorded") }),
+    ])
+    .nullable(),
+  /** Why the clean-up closed a request, or could not carry it out yet. */
+  notes: z.string().nullable(),
   /** Why an open request is still open, one line per step. */
   owedSteps: z.array(z.string()),
   /** The account holder deleted their own account; nothing waits on an admin. */
@@ -197,6 +213,11 @@ function ErasureActions({
     });
     onDone();
   };
+  // The door refuses it too: until then the account's owner can stop the request.
+  const waiting =
+    erasure.status === "PENDING" &&
+    (erasure.openedFor === "unused" ||
+      (!!erasure.processAfter && new Date(erasure.processAfter) > new Date()));
   const asksFor = {
     requireReason: { label: "Reason, without personal details" },
     requireTyped: TYPED_CONFIRM_WORDS.erase,
@@ -213,21 +234,28 @@ function ErasureActions({
           {...asksFor}
         />
       ) : (
-        <ConfirmDialog
-          trigger={
-            <Button variant="destructive" className="min-h-10">
-              Erase
-            </Button>
-          }
-          title={`Erase ${user.email}?`}
-          description="Refused while money is still moving for them or they still have a live booking."
-          warning="This can't be undone. They are signed out and can't sign in again."
-          confirmLabel="Erase"
-          tone="destructive"
-          {...asksFor}
-        >
-          <ErasureScope />
-        </ConfirmDialog>
+        !waiting && (
+          <ConfirmDialog
+            trigger={
+              <Button variant="destructive" className="min-h-10">
+                Erase
+              </Button>
+            }
+            title={`Erase ${user.email}?`}
+            description="Refused while money is still moving for them or they still have a live booking."
+            warning={[
+              notWarned(erasure),
+              "This can't be undone. They are signed out and can't sign in again.",
+            ]
+              .filter(Boolean)
+              .join(" ")}
+            confirmLabel="Erase"
+            tone="destructive"
+            {...asksFor}
+          >
+            <ErasureScope />
+          </ConfirmDialog>
+        )
       )}
       {!erasure.selfService && erasure.status === "PENDING" && (
         <ConfirmDialog
@@ -254,14 +282,42 @@ function ErasureActions({
   );
 }
 
+/** What an admin must know before erasing when the account's owner may not have been told; null when they were. */
+function notWarned({ status, warning }: Erasure): string | null {
+  if (status !== "PENDING") return null;
+  switch (warning?.state) {
+    case "undelivered":
+      return `Warning not delivered: ${warning.why}. The account's owner may not know about this request.`;
+    case "waiting":
+      return "Warning not sent yet. The account's owner may not know about this request.";
+    case "unrecorded":
+      return "We no longer have a record that the warning was sent.";
+    default:
+      return null;
+  }
+}
+
+/** When we want an open request settled; our own target, so the row never calls it a deadline. */
+function ErasureTarget({ requestedAt }: Readonly<{ requestedAt: string }>) {
+  const target = new Date(
+    Date.parse(requestedAt) + ERASURE_TARGET_DAYS * 86_400_000,
+  );
+  return (
+    <span className="block">
+      {target.getTime() < Date.now()
+        ? "Past our own target of"
+        : "Our own target:"}{" "}
+      <OperatorTime value={target.toISOString()} />
+    </span>
+  );
+}
+
 /** One request: who asked, when and why, and what an open one still waits on. */
 function ErasureRow({
   erasure,
   onDone,
 }: Readonly<{ erasure: Erasure; onDone: () => void }>) {
   const open = isOpen(erasure);
-  // No response deadline for an erasure request is defined in code, so the row
-  // shows when it was asked and how long ago, and no due date.
   const who = erasure.user?.name || erasure.user?.email;
   let title = who ? `${who} wants their data erased` : "Account removed";
   if (erasure.selfService) {
@@ -283,11 +339,24 @@ function ErasureRow({
             Asked <OperatorTime value={erasure.requestedAt} />,{" "}
             {ago(erasure.requestedAt)}
           </span>
+          {open && <ErasureTarget requestedAt={erasure.requestedAt} />}
           {erasure.reason && <span className="block">“{erasure.reason}”</span>}
           {erasure.status === "WITHDRAWN" && erasure.completedAt && (
             <span className="block">
-              Taken back by the account holder{" "}
+              {erasure.notes ? "Closed" : "Taken back by the account holder"}{" "}
               <OperatorTime value={erasure.completedAt} />
+              {erasure.notes && <>. {erasure.notes}</>}
+            </span>
+          )}
+          {notWarned(erasure) && (
+            <span className="block font-medium">{notWarned(erasure)}</span>
+          )}
+          {erasure.status === "PENDING" && erasure.processAfter && (
+            <span className="block">
+              {erasure.openedFor === "unused"
+                ? "Nobody uses this account; it is erased by itself after"
+                : "Opened by support; can start after"}{" "}
+              <OperatorTime value={erasure.processAfter} />
             </span>
           )}
           {erasure.selfService && (

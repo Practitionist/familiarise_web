@@ -30,6 +30,7 @@ import {
   orgDetailsQueryKey,
 } from "@/lib/api/organizations/org-details";
 import { longDay, rupees } from "@/lib/dashboard/org-commerce/days";
+import { PRACTICE_PAYOUT_WORDS } from "@/lib/dashboard/payout-failure-words";
 import { refusalText } from "@/lib/dashboard/org-commerce/request";
 import { counted } from "../../billing/billing-words";
 import { useOrgRole, useRequireOrgAccess } from "../../useOrgRole";
@@ -177,6 +178,9 @@ function Standing({
           : "We aren’t sending bank transfers at the moment. This one is kept for you, and goes out as soon as we are."}
       </Note>
     );
+  }
+  if (payout.failedBecause === "practice") {
+    return <Note tone="plain">{PRACTICE_PAYOUT_WORDS}</Note>;
   }
   if (status === "FAILED" || status === "REVERSED") {
     const because = {

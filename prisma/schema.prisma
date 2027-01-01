@@ -118,6 +118,12 @@ model User {
   // IT Act 5–7y obligations — the erasure is selective, not destructive.
   // JIT re-creation paths must return 410 Gone when erasedAt is set.
   erasedAt       DateTime? @db.Timestamptz(3)
+  /// When a session was last created; null for an account never signed in to, or not since this was recorded.
+  lastSignInAt   DateTime? @db.Timestamptz(3)
+  /// When all of the person's sessions were last ended.
+  signInsValidFrom DateTime? @db.Timestamptz(3)
+  /// The Postgres transaction (xid8) that did it: a sign-in that began before it committed is refused.
+  signInsEndedByTx String?
   // SHA-256(userId + salt) — opaque stable id used to rewrite audit-log
   // JSON references after scrub so historical investigations still trace
   // events back to a (deterministic) actor without exposing PII.
@@ -149,6 +155,7 @@ model User {
   /// against this user) — Prisma requires the disambiguation since
   /// both edges target ErasureRequest.
   erasureRequestsProcessed       ErasureRequest[]                 @relation("ErasureRequestProcessor")
+  erasureRequestsOpened          ErasureRequest[]                 @relation("ErasureRequestOpener")
   // Disputes this admin owns (#269).
   disputesAssigned               Dispute[]                        @relation("DisputeAssignee")
   opsActions                     OpsActionLog[]
@@ -1293,6 +1300,7 @@ model Organization {
   // #778 §D — GST credit notes (Sec 34) issued against this org's invoices.
   creditNotes     CreditNote[]
   invoiceReceipts OrganizationInvoiceReceipt[]
+  invoiceCreditUses InvoiceCreditUse[]
   paymentDisputes Dispute[]
   disputeFees     DisputeFee[]
 
@@ -2426,6 +2434,9 @@ model OrganizationInvoice {
   creditNotes CreditNote[]
   voidingCreditNote CreditNote? @relation("CreditNoteVoidedInvoice")
   receipts    OrganizationInvoiceReceipt[]
+  /// Its credit that later invoices used, and earlier invoices' credit that paid part of this one.
+  creditGiven InvoiceCreditUse[] @relation("InvoiceCreditSource")
+  creditTaken InvoiceCreditUse[] @relation("InvoiceCreditTarget")
 
   /// #779 §A — DUNNING lifecycle. The dunning cron flips ISSUED→OVERDUE when
   /// dueDate passes (no new status value — OVERDUE exists), then escalates.
@@ -2480,6 +2491,32 @@ model OrganizationInvoiceReceipt {
   @@unique([organizationId, reference])
   @@index([invoiceId])
   @@index([reference])
+}
+
+/// Credit one invoice's credit notes left, and where it went: a later invoice of the same organisation, or back to it
+/// by bank transfer when no next invoice will use it. CHECK invoice_credit_use_invoice_or_transfer: exactly one. A row is
+/// never edited: `releasedAt` is set once, when the invoice it paid is voided, and the credit is free again.
+model InvoiceCreditUse {
+  id              String              @id @default(uuid(7)) @db.Uuid
+  organizationId  String              @db.Uuid
+  organization    Organization        @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  /// The invoice whose credit notes left the credit.
+  sourceInvoiceId String              @db.Uuid
+  sourceInvoice   OrganizationInvoice @relation("InvoiceCreditSource", fields: [sourceInvoiceId], references: [id], onDelete: Restrict)
+  /// The invoice it paid; null for a transfer.
+  targetInvoiceId String?              @db.Uuid
+  targetInvoice   OrganizationInvoice? @relation("InvoiceCreditTarget", fields: [targetInvoiceId], references: [id], onDelete: Restrict)
+  /// The bank's reference of the transfer that sent it back, and the day staff sent it.
+  transferReference String?   @db.VarChar(35)
+  transferredOn     DateTime? @db.Date
+  /// CHECK invoice_credit_use_amount_positive, and invoice_credit_use_two_invoices: never its own invoice.
+  amountPaise     BigInt
+  releasedAt      DateTime?           @db.Timestamptz(3)
+  createdAt       DateTime            @default(now()) @db.Timestamptz(3)
+
+  @@index([organizationId])
+  @@index([sourceInvoiceId])
+  @@index([targetInvoiceId])
 }
 
 enum InvoiceReceiptMethod {
@@ -6414,6 +6451,7 @@ enum PaymentStatus {
 model Refund {
   id                   String         @id @default(uuid(7)) @db.Uuid
   creditNote         CreditNote? @relation("CreditNoteRefund")
+  overageCreditNotes CreditNote[] @relation("CreditNoteOverageRefund")
   consumerCreditNote ConsumerCreditNote? @relation("ConsumerCreditNoteRefund")
   amountPaise          BigInt // Amount refunded in paise
   reason               String? // Reason for refund
@@ -7223,14 +7261,18 @@ model CreditNote {
   dispute         Dispute?             @relation("CreditNoteDispute", fields: [disputeId], references: [id], onDelete: Restrict)
   // #1894 — non-refund trigger: an overage base already invoiced and credited
   // back. A statutory document must name its real trigger, not borrow refundId.
-  overageEventId  String?              @unique @db.Uuid
+  overageEventId  String?              @db.Uuid
   overageEvent    OverageEvent?        @relation("CreditNoteOverage", fields: [overageEventId], references: [id], onDelete: Restrict)
+  /// The booking refund that returned part of the invoiced base; null when the member paid it late. One note per
+  /// event and refund, and at most one without a refund (partial unique `credit_note_overage_no_refund_key`).
+  overageRefundId String?              @db.Uuid
+  overageRefund   Refund?              @relation("CreditNoteOverageRefund", fields: [overageRefundId], references: [id], onDelete: Restrict)
   /// Set when the platform voided the invoice this note cancels; one per invoice.
   voidedInvoiceId String?              @unique @db.Uuid
   voidedInvoice   OrganizationInvoice? @relation("CreditNoteVoidedInvoice", fields: [voidedInvoiceId], references: [id], onDelete: Restrict)
   reason          String?
-  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for a
-  /// member-paid overage base, whose tax stays due on the invoice.
+  /// Reverses no tax, so it stays out of GSTR-1: issued past the CGST s.34(2) cutoff, or for an
+  /// overage base, whose tax its booking's own line bills.
   isCommercial    Boolean              @default(false)
 
   // #778 §D — IRP reports credit/debit notes as their own document types for
@@ -7270,6 +7312,7 @@ model CreditNote {
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 
   @@unique([organizationId, creditNoteNumber])
+  @@unique([overageEventId, overageRefundId])
   @@index([organizationId, fiscalYear])
   @@index([invoiceId])
   @@index([gstr1ExportedAt])
@@ -8876,6 +8919,15 @@ model ErasureRequest {
   processedByAdminId      String? @db.Uuid
   processedByAdmin        User?                   @relation("ErasureRequestProcessor", fields: [processedByAdminId], references: [id], onDelete: SetNull)
   notes                   String?                 @db.Text
+  /// The admin who opened the request for a person who cannot sign in; null for the person's own.
+  openedById              String? @db.Uuid
+  openedBy                User?                   @relation("ErasureRequestOpener", fields: [openedById], references: [id], onDelete: SetNull)
+  /// The daily clean-up opened it for an unused account. `openedById` cannot say so: it is also null once staff's own row is gone.
+  openedByCleanUp         Boolean                 @default(false)
+  /// A request staff or the clean-up opened is not processed before this, so its account holder can still stop it.
+  processAfter            DateTime? @db.Timestamptz(3)
+  /// Set when the clean-up closes its own request: it does not look at the account again before this.
+  retryAfter              DateTime? @db.Timestamptz(3)
   /// The address captured before the scrub that the completion notice goes to; cleared by the write that stages it.
   noticeEmail             String?                 @db.Text
   /// #1593 — the Stream revocations the scrub still owes, one outbox row each.
@@ -8884,6 +8936,7 @@ model ErasureRequest {
 
   @@index([status, requestedAt])
   @@index([processedByAdminId])
+  @@index([openedById])
   @@index([userId])
 }
 
@@ -9102,7 +9155,7 @@ enum OrgDirectoryType {
 /// into a single InvoiceLineItem on the org's renewal invoice.
 model OverageEvent {
   id                   String              @id @default(uuid(7)) @db.Uuid
-  creditNote CreditNote? @relation("CreditNoteOverage")
+  creditNotes CreditNote[] @relation("CreditNoteOverage")
   programAssignmentId  String @db.Uuid
   programAssignment    ProgramAssignment   @relation(fields: [programAssignmentId], references: [id], onDelete: Restrict)
   bookingUtilizationId String @db.Uuid

@@ -15,6 +15,8 @@ import {
 } from "@prisma/client";
 import { z } from "zod";
 
+import { creditSentSchema, creditUseSchema } from "./invoice-list-schemas";
+
 /** What `GET /api/admin/organizations/<id>/sections/<section>` reads, each on selection. */
 export const ORG_SECTIONS = [
   "members",
@@ -84,6 +86,12 @@ export const orgInvoicesSchema = z.object({
       invoiceNumber: z.string(),
       status: z.nativeEnum(OrgInvoiceStatus),
       totalPaise: z.number().int(),
+      /** What it still owes, never below zero. */
+      outstandingPaise: z.number().int().nonnegative(),
+      /** Its credit notes settled it and no money came for it. */
+      settledByCreditNote: z.boolean(),
+      creditTaken: z.array(creditUseSchema),
+      creditSent: z.array(creditSentSchema),
       currency: z.string(),
       /** Null while the invoice is a draft. */
       issuedAt: instant.nullable(),

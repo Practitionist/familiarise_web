@@ -33,6 +33,11 @@ import {
   conflictDetailsBySlot,
   findTentativeOccurrenceIdsForEvent,
 } from "@/lib/booking/validate-conflict-view";
+import {
+  readPickedTimes,
+  settleWithAllocator,
+} from "@/lib/booking/validate-final-answer";
+import { requestDeadline } from "@/lib/api/request-budget";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 
 interface ValidationResult extends SlotConflictResult {
@@ -65,6 +70,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ mentorshipId: string }> },
 ) {
+  const deadline = requestDeadline();
   try {
     const authResult = await requireApiAuth();
     if (authResult.error) return authResult.error;
@@ -123,8 +129,12 @@ export async function POST(
         );
       }
 
-      // Convert slots to Date objects
-      const slotDates = body.slots.map((slot) => new Date(slot));
+      const picked = await readPickedTimes(
+        "mentorship",
+        mentorshipId,
+        body.slots,
+      );
+      const slotDates = picked.starts.map((slot) => new Date(slot));
 
       // Exclude this mentorship's own tentative occurrences (initial request
       // holds or released reschedule occurrences) so they are not reported as
@@ -143,7 +153,7 @@ export async function POST(
       const mentorshipValidation =
         await mentorshipValidationService.validateMentorshipSlots(
           mentorshipId,
-          body.slots,
+          picked.starts,
           [],
           excludeOccurrenceIds,
         );
@@ -183,31 +193,20 @@ export async function POST(
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
-      const categorized = validationResult.isValid
-        ? {
-            conflicts: [],
-            outsideAvailability: [],
-            tooSoon: [],
-            validSlots: body.slots,
-          }
-        : categorizeValidationErrors({
-            errors: validationResult.errors,
-            slots: body.slots,
-            conflictDetails,
-            viewer,
-            resolveFallbackType: (message) =>
-              message.includes("mentorship") ? "Mentorship" : "Consultation",
-          });
-
-      const result: ValidationResult = {
-        conflicts: categorized.conflicts,
-        outsideAvailability: categorized.outsideAvailability,
-        tooSoon: categorized.tooSoon,
-        validSlots: mentorshipValidation.isValid ? categorized.validSlots : [],
+      const perTime: ValidationResult = {
+        ...categorizeValidationErrors({
+          errors: validationResult.errors,
+          slots: picked.starts,
+          conflictDetails,
+          viewer,
+          resolveFallbackType: (message) =>
+            message.includes("mentorship") ? "Mentorship" : "Consultation",
+        }),
         mentorshipValidation,
       };
 
-      return NextResponse.json({ data: result });
+      const answer = await settleWithAllocator(picked, perTime, deadline);
+      return "response" in answer ? answer.response : NextResponse.json(answer);
     } catch (validationError) {
       // Zod validation errors - return 400 Bad Request
       // The issue paths are developer detail: logged, never the user copy.

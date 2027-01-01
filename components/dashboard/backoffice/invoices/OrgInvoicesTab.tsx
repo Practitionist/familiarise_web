@@ -23,14 +23,15 @@ import {
 } from "@/lib/backoffice/invoice-list-schemas";
 import {
   ORG_INVOICE_STATUS,
-  orgInvoiceStatus,
+  orgInvoiceBadge,
 } from "@/lib/labels/backoffice-labels";
 import { OperatorTime } from "@/lib/time/operator-time";
-import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 import {
   ALL_STATUSES,
   AmountsLine,
+  CreditLines,
   INVOICE_FILTER_KEYS,
   INVOICES_ENDPOINT,
   InvoiceListView,
@@ -99,7 +100,7 @@ function InvoiceDates({ invoice }: Readonly<{ invoice: OrgInvoiceListItem }>) {
       <OperatorTime value={invoice.issuedAt ?? invoice.createdAt} kind="date" />
       {invoice.paidAt ? (
         <>
-          {" · paid "}
+          {invoice.settledByCreditNote ? " · settled " : " · paid "}
           <OperatorTime value={invoice.paidAt} kind="date" />
         </>
       ) : (
@@ -165,21 +166,25 @@ export function OrgInvoicesTab() {
                   · <InvoiceDates invoice={invoice} /> ·{" "}
                   {invoice.gstin ? `GSTIN ${invoice.gstin}` : "no GSTIN"}
                 </span>
-                <AmountsLine invoice={invoice} />
+                <AmountsLine invoice={invoice} format={formatCurrencyAmount} />
+                <CreditLines
+                  taken={invoice.creditTaken}
+                  sent={invoice.creditSent}
+                />
               </>
             }
             meta={
               <Figures
-                amount={formatCurrencyAmountDroppingZeroFraction(
+                amount={formatCurrencyAmount(
                   invoice.totalPaise,
                   invoice.currency,
                 )}
                 hint={
                   owes(invoice) &&
-                  `${formatCurrencyAmountDroppingZeroFraction(invoice.outstandingPaise, invoice.currency)} owed`
+                  `${formatCurrencyAmount(invoice.outstandingPaise, invoice.currency)} owed`
                 }
               >
-                <StatusBadge {...orgInvoiceStatus(invoice.status)} />
+                <StatusBadge {...orgInvoiceBadge(invoice)} />
               </Figures>
             }
             actions={
@@ -208,7 +213,6 @@ export function OrgInvoicesTab() {
           orgId={noting.organization.id}
           orgName={noting.organization.name}
           invoice={noting}
-          outstandingPaise={noting.outstandingPaise}
           startWith={noting.status === "DRAFT" ? "" : "transfer"}
           onDone={() =>
             void queryClient.invalidateQueries({ queryKey: [QUERY_KEY] })

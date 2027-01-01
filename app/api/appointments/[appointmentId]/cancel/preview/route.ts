@@ -1,3 +1,4 @@
+import { shownRefundPaise } from "@/lib/payments/billing/paid-by-member";
 import * as Sentry from "@sentry/nextjs";
 import { NextResponse } from "next/server";
 
@@ -28,6 +29,7 @@ import {
   fundingRailForIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
+import { quoteMemberPart } from "@/lib/payments/billing/member-charge-return";
 import { quoteBookingRefund } from "@/lib/payments/operations/cancellation-policy";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import prisma from "@/lib/prisma";
@@ -100,6 +102,8 @@ async function quoteWholeEventRefund(
   const quote = await quoteWholeEventRefunds(kind, eventId, ledgers);
   return {
     estimatedRefundPaise: quote.owedPaise,
+    memberRefundPaise: quote.members.refundPaise,
+    memberCancelledPaise: quote.members.cancelledPaise,
     /** Paid seats — the attendees who are owed something, not the roster. */
     attendeeCount: quote.seats,
     /** Paid seats whose refund a person decides. */
@@ -185,6 +189,7 @@ async function quoteIndividualBooking(
     scheduledStarts: ctx.scheduledStarts,
     nowMs: ctx.quotedAtMs,
     alreadyRefundedPaise: ctx.alreadyRefundedPaise,
+    payers: ctx.payers,
     outageVoids: ctx.outageVoids,
     expertAbsentVoids: ctx.expertAbsentVoids,
     unsettledVoid: ctx.unsettledVoidIds.length > 0,
@@ -200,6 +205,12 @@ async function quoteIndividualBooking(
     refundablePaise: ctx.paidPayment?.refundablePaise ?? 0,
   });
 
+  const member = await quoteMemberPart(
+    prisma,
+    appointment,
+    ctx.paidPayment,
+    quote,
+  );
   const fundingRail = fundingRailForIntent(bookingPayment?.paymentIntent);
   // A `free_` intent covers a ₹0 booking and a credit-funded one; only the
   // referral credit still held tells them apart.
@@ -210,10 +221,14 @@ async function quoteIndividualBooking(
   return {
     refundPct: quote.refundPct,
     lessEarlierRefunds: quote.lessEarlierRefunds,
-    estimatedRefundPaise: quote.refundPaise,
+    estimatedRefundPaise: shownRefundPaise(ctx.paidPayment, quote.refundPaise),
+    paidByMember: !!ctx.paidPayment?.paidByMember,
     // The part of the estimate for sessions a platform problem took, named to whoever cancels.
     outageSessions: quote.outage.sessions,
     outageRefundPaise: quote.outage.paise,
+    // What a member paid for a session past their programme's limit, returned beside the booking's own refund.
+    memberRefundPaise: member.refundPaise,
+    memberCancelledPaise: member.cancelledPaise,
     // Ended and not judged yet: the cancel leaves them, and their verdict settles them.
     sessionsAwaitingResult: ctx.awaitingVerdictIds.length,
     // #1500 — the dialog must say "your credit comes back in full" rather than show
@@ -272,6 +287,8 @@ async function wholeEventPreview(kind: "class" | "webinar", eventId: string) {
   return {
     refundPct: 100,
     estimatedRefundPaise: quote.estimatedRefundPaise,
+    memberRefundPaise: quote.memberRefundPaise,
+    memberCancelledPaise: quote.memberCancelledPaise,
     currency: quote.currency,
     // The whole-event rail never consults the clock, so no notice window is
     // computed for it.

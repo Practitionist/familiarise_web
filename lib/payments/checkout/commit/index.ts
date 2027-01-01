@@ -1,6 +1,6 @@
 // The only place checkout opens its booking transaction.
 
-import prisma from "@/lib/prisma";
+import prisma, { type Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
@@ -23,6 +23,7 @@ import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mento
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
   assertWithinInvoiceCreditLimit,
+  readCreditLimitPaise,
   readInvoiceExposurePaise,
 } from "@/lib/payments/checkout/org-funding";
 import { recordCheckoutUtilization } from "@/lib/payments/checkout/commit/org-utilization";
@@ -61,7 +62,6 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     organizationId,
     billingAccountId,
     fundingSource,
-    creditEffectiveLimit,
     isOrgInvoicedPayment,
     isOrgSponsoredPayment,
     isZeroAmountPayment,
@@ -108,27 +108,22 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           });
           if (organizationId) await assertNoDisputePause(tx, organizationId);
         }
-        // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
-        // tx. The pre-lock check ran on the global client before this tx, so
-        // two concurrent disjoint-slot bookings (which take different per-slot
-        // locks) could both pass it. Reading the accrual set here — the same
-        // rows this tx is about to add to — makes SSI abort one of a racing
-        // pair; the retry then sees the sibling's committed accrual.
-        if (
-          isOrgInvoicedPayment &&
-          creditEffectiveLimit !== null &&
-          organizationId
-        ) {
-          const exposure = await readInvoiceExposurePaise(tx, organizationId);
-          // Same gate as the pre-lock check, re-run inside the tx so a
-          // concurrent sibling's just-committed accrual is visible — SSI then
-          // aborts the loser of a racing pair instead of both straddling the cap.
-          assertWithinInvoiceCreditLimit(
-            exposure,
-            amount,
-            creditEffectiveLimit,
-          );
-        }
+        // Read before this booking's own accrual joins the set, so of two at once Serializable aborts one, and its
+        // retry sees the other's. A change of the limit waits for this booking, or this booking reads it.
+        const creditLimitPaise =
+          isOrgInvoicedPayment && organizationId
+            ? await readCreditLimitPaise(tx, organizationId)
+            : null;
+        const invoiceCredit =
+          creditLimitPaise !== null && organizationId
+            ? {
+                limitPaise: creditLimitPaise,
+                exposurePaise: await readInvoiceExposurePaise(
+                  tx,
+                  organizationId,
+                ),
+              }
+            : null;
 
         let createdAppointment;
         // Engagement count for enterprise cap (issue #710). One
@@ -366,6 +361,12 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             classEngagementIds,
           },
         );
+        if (invoiceCredit) {
+          await assertOwnPartFits(tx, payment.id, {
+            pricePaise: amount,
+            ...invoiceCredit,
+          });
+        }
         const { actualCreditsApplied, creditsRemainingAfter } =
           await settleCheckoutLegs(tx, input, {
             payment,
@@ -426,4 +427,21 @@ export async function commitCheckout(input: CheckoutCommitInput) {
       },
     );
   });
+}
+
+/** Within the credit limit: what is still the organisation's once the member's part is off, without the fee of a session past the programme's limit. */
+async function assertOwnPartFits(
+  tx: Tx,
+  paymentId: string,
+  credit: { pricePaise: number; exposurePaise: number; limitPaise: number },
+): Promise<void> {
+  const { amountPaise } = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: { amountPaise: true },
+  });
+  assertWithinInvoiceCreditLimit(
+    credit.exposurePaise,
+    Math.min(credit.pricePaise, amountPaise),
+    credit.limitPaise,
+  );
 }

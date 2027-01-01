@@ -179,6 +179,8 @@ function txFor(org: ReturnType<typeof wipro>) {
       }),
     },
     orgAuditLog: { create: vi.fn() },
+    // The organisation has no credit of earlier invoices.
+    creditNote: { findMany: vi.fn(async () => []) },
     // The lines that bill a booking, as the draft's own check reads them.
     invoiceLineItem: { findMany: vi.fn(async () => []) },
   };

@@ -49,18 +49,19 @@ describe("the certificate gate", () => {
     const signed = {
       ...mockAudit,
       signatoryName: "A",
+      signatoryDesignation: "Director",
       signedOn: "2026-12-20",
       periodFrom: "2026-01-01",
       periodTo: "2026-12-01",
       nextDueOn: "2027-12-20",
       outcomeSummary: "Done.",
     };
-    expect(isDarkPatternAuditSigned({ ...signed, nextDueOn: "" })).toBe(false);
     expect(isDarkPatternAuditSigned(signed)).toBe(true);
-    expect(isDarkPatternAuditSigned({ ...signed, signedOn: "" })).toBe(false);
-    expect(isDarkPatternAuditSigned({ ...signed, signatoryName: " " })).toBe(
-      false,
-    );
+    for (const field of Object.keys(signed) as (keyof typeof signed)[])
+      expect(isDarkPatternAuditSigned({ ...signed, [field]: " " })).toBe(false);
+    expect(
+      isDarkPatternAuditSigned({ ...signed, signedOn: "31 December" }),
+    ).toBe(false);
   });
 
   it("is not found while the audit is unsigned", () => {
@@ -81,6 +82,7 @@ describe("the certificate gate", () => {
     expect(screen.getByText(/Asha Rao, Director/)).toBeTruthy();
     expect(screen.getAllByText(/20 December 2026/).length).toBeGreaterThan(0);
     expect(screen.getByText(/20 December 2027/)).toBeTruthy();
+    expect(screen.getByText(/free from them/)).toBeTruthy();
     expect(screen.getByText("Eleven findings fixed; two open.")).toBeTruthy();
     // The certificate's own text, apart from the menu of policies beside it.
     const hrefs = [...container.querySelectorAll("[data-part=text] a")].map(
@@ -102,6 +104,7 @@ describe("how we rank", () => {
       "Most Reviews:",
       "Most active:",
       "Newest:",
+      "Most people:",
     ]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

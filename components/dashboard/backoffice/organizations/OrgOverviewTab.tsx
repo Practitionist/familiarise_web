@@ -11,6 +11,7 @@ import { KeyValueList, Section } from "@/components/dashboard/Section";
 import { InvoiceComposer } from "@/components/organization/billing/InvoiceComposer";
 import { Button } from "@/components/ui/button";
 import type { OrgDetail } from "@/lib/backoffice/org-detail";
+import { isInvoiced } from "@/lib/payments/org-funded";
 import { OperatorTime } from "@/lib/time/operator-time";
 import { humanizeEnum } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -82,6 +83,15 @@ function OverdueInvoices({
       {count === 1 ? "1 invoice" : `${count} invoices`}
     </Link>
   );
+}
+
+function unusedCreditWords(org: OrgDetail): string {
+  const next =
+    org.status !== "DEACTIVATED" &&
+    isInvoiced(org.billingAccount?.fundingSource)
+      ? "used on their next invoice"
+      : "to send back once their open invoices are paid from it (Refunds, Needs you)";
+  return `${formatCurrencyAmount(org.unusedCreditPaise, "INR")}, ${next}`;
 }
 
 /**
@@ -199,6 +209,14 @@ export function OrgOverviewTab({
               label: "Terms",
               value: `Within ${org.paymentTermsDays} days${org.requiresPO ? ", purchase order required" : ""}`,
             },
+            ...(org.unusedCreditPaise > 0
+              ? [
+                  {
+                    label: "Unused credit",
+                    value: unusedCreditWords(org),
+                  },
+                ]
+              : []),
             {
               label: "Overdue invoices",
               value: (

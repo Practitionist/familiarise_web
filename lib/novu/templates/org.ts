@@ -17,18 +17,20 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     category: "ORG_BILLING",
     inApp: {
       subject: "Invoice issued",
-      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} is due on {{payload.dueDate}}.",
+      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} {% if payload.paidByCredit %}was paid with credit from earlier invoices, so there is nothing to pay.{% else %}is due on {{payload.dueDate}}.{% if payload.toPay %} Credit from earlier invoices leaves {{payload.toPay}} to pay.{% endif %}{% endif %}",
       redirect: "dashboardUrl",
     },
   },
   {
     workflowId: W.ORG_INVOICE_PAID,
     name: "Org invoice paid",
-    description: "Billing admins, when payment settles an invoice.",
+    description:
+      "Billing admins, when payment, credit or credit notes settle an invoice.",
     category: "ORG_BILLING",
     inApp: {
-      subject: "Invoice paid",
-      body: "Invoice {{payload.invoiceNumber}} for {{payload.total}} was paid on {{payload.paidAt}}.",
+      subject:
+        "{% if payload.byCreditNote %}Invoice settled by credit note{% else %}Invoice paid{% endif %}",
+      body: "{% if payload.byCreditNote %}Invoice {{payload.invoiceNumber}} for {{payload.total}} is settled by credit note, so nothing is left to pay. Money received for it: {{payload.received}}.{% else %}Invoice {{payload.invoiceNumber}} for {{payload.total}} was paid on {{payload.paidAt}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -40,7 +42,7 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject:
         "{% if payload.reminderStage > 3 %}Sponsored bookings paused{% else %}Invoice overdue{% endif %}",
-      body: "{% if payload.reminderStage > 3 %}Invoice {{payload.invoiceNumber}} ({{payload.amount}}) is past due and sponsored bookings are now paused until payment is received.{% else %}Invoice {{payload.invoiceNumber}} for {{payload.total}} is {{payload.daysLate}} day{% if payload.daysLate != 1 %}s{% endif %} overdue.{% if payload.reminderStage >= 1 %} This is reminder {{payload.reminderStage}}.{% endif %}{% endif %}",
+      body: "{% if payload.reminderStage > 3 %}Invoice {{payload.invoiceNumber}} ({{payload.amount}}) is past due and sponsored bookings are now paused until payment is received.{% else %}Invoice {{payload.invoiceNumber}} is {{payload.daysLate}} day{% if payload.daysLate != 1 %}s{% endif %} overdue: {{payload.amount}} is still unpaid.{% if payload.reminderStage >= 1 %} This is reminder {{payload.reminderStage}}.{% endif %}{% endif %}",
       redirect: "payUrl",
     },
   },
@@ -293,12 +295,14 @@ export const ORG_TEMPLATES: WorkflowTemplate[] = [
   },
   {
     workflowId: W.ORG_PROGRAM_EXHAUSTED,
-    name: "Programme cap reached",
-    description: "Org admins, when an assignee hits 100% of their cap.",
+    name: "Member refused at the programme's limit",
+    description:
+      "Owners and managers, on the first booking in a period the limit refuses.",
     category: "ORG_PROGRAM",
     inApp: {
-      subject: "Programme cap reached",
-      body: "{{payload.assigneeName}} has used every engagement in {{payload.programName}} at {{payload.orgName}}. Further bookings will be refused until the cap is raised.",
+      subject:
+        "{% if payload.mentorship %}A mentorship needs more than your limit{% elsif payload.used %}A member’s booking was refused{% else %}Programme cap reached{% endif %}",
+      body: "{% if payload.used %}{% if payload.mentorship %}{{payload.assigneeName}}’s mentorship needs more sessions than your limit allows under {{payload.programName}}. They have used {{payload.used}}. Raise the limit to continue. We tell you once until {{payload.periodEnd}}.{% else %}{{payload.assigneeName}} could not book under {{payload.programName}}. They have used {{payload.used}}, and too little is left. Raise the limit to let them book. We tell you once until {{payload.periodEnd}}.{% endif %}{% else %}{{payload.assigneeName}} has used every engagement in {{payload.programName}} at {{payload.orgName}}. Further bookings will be refused until the cap is raised.{% endif %}",
       redirect: "dashboardUrl",
     },
   },

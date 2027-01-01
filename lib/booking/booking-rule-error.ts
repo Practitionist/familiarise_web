@@ -46,6 +46,8 @@ export type BookingRuleCode =
   | "REQUEST_APPROVAL_REQUIRED"
   | "PLAN_CLIENTS_FULL"
   | "EXPERT_NOT_VERIFIED"
+  | "PROGRAM_CAP_EXHAUSTED"
+  | "ORGANISATION_PAYMENT_FAILED"
   | "NOT_ACTIVE_ORG_EXPERT"
   | "ALREADY_REGISTERED"
   | "RETURN_WINDOW_CLOSED"
@@ -105,6 +107,19 @@ export class BookingRuleError extends Error {
   ) {
     super(message);
     this.name = "BookingRuleError";
+  }
+}
+
+/** A sponsor's programme has no room for a mentorship session its expert set. Names the place, for the sponsor's notice. */
+export class SponsorLimitError extends BookingRuleError {
+  constructor(
+    message: string,
+    readonly programAssignmentId: string,
+    /** False when only the price of one session is over the programme's cap. */
+    readonly limitUsedUp: boolean,
+  ) {
+    super("PROGRAM_CAP_EXHAUSTED", message, 402);
+    this.name = "SponsorLimitError";
   }
 }
 

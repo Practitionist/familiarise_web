@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import type { BetterAuthPlugin } from "better-auth";
 import { createAuthMiddleware } from "better-auth/api";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";
+import { singleUseTokensOf } from "@/lib/auth/verification-rows";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
@@ -158,27 +158,6 @@ export async function notifyExistingAccountSignUp(
       reportAuthFailure(error, "existing-account-email");
     });
 }
-
-/** The stored form of a verification identifier under `verification.storeIdentifier: "hashed"`. */
-export function storedVerificationIdentifier(identifier: string): string {
-  return createHash("sha256").update(identifier).digest("base64url");
-}
-
-/** Stored identifiers of the user's emailOTP codes: BetterAuth's `${type}-otp-${email}` key. */
-export function emailOtpVerificationIdentifiers(email: string): string[] {
-  const normalized = email.toLowerCase();
-  return ["email-verification", "forget-password"].map((type) =>
-    storedVerificationIdentifier(`${type}-otp-${normalized}`),
-  );
-}
-
-/** Every single-use token of the account: reset and recovery links, pending 2FA challenges, and codes emailed to its address. */
-export const singleUseTokensOf = (user: { id: string; email: string }) => ({
-  OR: [
-    { value: user.id },
-    { identifier: { in: emailOtpVerificationIdentifiers(user.email) } },
-  ],
-});
 
 /**
  * After a reset or change: every outstanding single-use token bound to the

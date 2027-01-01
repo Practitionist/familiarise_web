@@ -7,7 +7,7 @@
 ### Subject Line Options:
 
 1. Should I stop emailing you about Familiarise?
-2. I'm closing your invitation (unless you want it)
+2. Is Familiarise still of interest?
 3. One last thing about Familiarise...
 
 ---

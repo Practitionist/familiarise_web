@@ -38,12 +38,14 @@ export const POST = withOpsAction(
         target: { kind: "OrganizationInvoice", id: issued.invoiceId },
         before: { status: "DRAFT" },
         after: {
-          status: "ISSUED",
+          status: issued.credit.settled ? "PAID" : "ISSUED",
           purchaseOrderId: issued.purchaseOrderId,
           dueDate: issued.dueDate.toISOString(),
         },
         response: {
           invoiceId: issued.invoiceId,
+          creditPaise: issued.credit.creditPaise,
+          toPayPaise: issued.credit.toPayPaise,
           purchaseOrderId: issued.purchaseOrderId,
           dueDate: issued.dueDate.toISOString(),
         },

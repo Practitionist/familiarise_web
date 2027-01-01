@@ -403,7 +403,7 @@ it("a late member overage on an issued invoice moves the note, the receivable an
   await handleOverageMemberSuccess(side.paymentIntent, 23_600);
 
   expect(
-    await prisma.creditNote.findUniqueOrThrow({
+    await prisma.creditNote.findFirstOrThrow({
       where: { overageEventId: side.overageId },
       select: {
         invoiceId: true,
@@ -534,8 +534,10 @@ describe("an issued invoice voided to bill again after a member paid an overage 
       }),
     );
 
-    await voidToRebill(orgId, invoiceId);
-
+    // Its notes settled it, so there is nothing to void and nothing to bill again.
+    await expect(voidToRebill(orgId, invoiceId)).rejects.toMatchObject({
+      code: "INVOICE_PAID_USE_REFUND",
+    });
     expect(
       (await rollupOrgInvoiceAccruals({ organizationId: orgId })).invoiceId,
     ).toBeNull();

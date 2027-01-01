@@ -368,7 +368,8 @@ export interface OrgInvoiceOverdueEmailArgs {
   invoiceId: string;
   invoiceNumber: string;
   orgName: string;
-  totalPaise: Paise;
+  /** What is still owed of it, after credit and part payments. */
+  owedPaise: Paise;
   currency: string;
   dueDate: Date;
   daysLate: number;
@@ -379,7 +380,7 @@ export interface OrgInvoiceOverdueEmailArgs {
 function orgInvoiceOverdueSpec(
   args: OrgInvoiceOverdueEmailArgs,
 ): RecipientEmailSpec {
-  const amountText = money(args.totalPaise, args.currency);
+  const amountText = money(args.owedPaise, args.currency);
   return {
     emailType: MONEY_EMAIL_TYPES.ORG_INVOICE_OVERDUE,
     category: "ORG_BILLING",
@@ -709,8 +710,20 @@ export interface OrgBillingEmailArgs {
   newBalancePaise?: Paise | null;
   /** Part of a top-up that paid down what the org owed instead of reaching the wallet. */
   receivableSettledPaise?: Paise | null;
-  /** What the organisation owes after its bank took a payment back. */
+  /** What is left to pay: of an invoice just issued, or after its bank took a payment back. */
   owedPaise?: Paise | null;
+  /** For a paid invoice: the money that arrived for it, without credit and credit notes. */
+  receivedPaise?: number;
+  /** What credit of earlier invoices paid of this one. */
+  creditTaken?: { invoiceNumber: string; amountPaise: number }[];
+  /** Credit notes took off the last of it, so the notice never says that money arrived. */
+  settledByCreditNote?: boolean;
+  /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
+  paysByTransfer?: boolean;
+  /** Where the money of a refund made twice had already gone, after "had already". */
+  refundedAfter?: string;
+  /** The bank's reference of a transfer we made. */
+  bankReference?: string;
   dashboardUrl: string;
 }
 
@@ -718,7 +731,11 @@ function orgBillingSubject(
   kind: OrgBillingReceiptKind,
   invLabel: string,
   orgName: string,
+  settledByCreditNote = false,
 ): string {
+  if (settledByCreditNote) {
+    return `Invoice${invLabel} settled by credit note for ${orgName}`;
+  }
   switch (kind) {
     case "INVOICE_ISSUED":
       return `Invoice${invLabel} issued for ${orgName}`;
@@ -730,6 +747,10 @@ function orgBillingSubject(
       return `Invoice${invLabel} is due again for ${orgName}`;
     case "WALLET_TOPUP_TAKEN_BACK":
       return `Your bank took back a wallet top-up for ${orgName}`;
+    case "INVOICE_REFUNDED_TWICE":
+      return `We refunded part of invoice${invLabel} twice for ${orgName}`;
+    case "CREDIT_SENT_BACK":
+      return `We sent ${orgName} its credit back`;
   }
 }
 
@@ -737,9 +758,19 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
   userIds: string[];
   spec: RecipientEmailSpec;
 } {
-  const amountText = money(args.amountPaise, args.currency);
+  const creditTaken = args.creditTaken ?? [];
+  const creditPaise = creditTaken.reduce((sum, c) => sum + c.amountPaise, 0);
+  const { receivedPaise } = args;
+  const amountText = money(receivedPaise || args.amountPaise, args.currency);
   const invLabel = args.invoiceNumber ? ` ${args.invoiceNumber}` : "";
-  const subject = orgBillingSubject(args.kind, invLabel, args.orgName);
+  const subject = orgBillingSubject(
+    args.kind === "INVOICE_REFUNDED_TWICE" && args.owedPaise
+      ? "INVOICE_DUE_AGAIN"
+      : args.kind,
+    invLabel,
+    args.orgName,
+    args.settledByCreditNote,
+  );
   const entityRef = args.invoiceId
     ? `orgInvoice:${args.invoiceId}`
     : `org:${args.organizationId}`;
@@ -774,6 +805,22 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
           owedText: args.owedPaise
             ? money(args.owedPaise, args.currency)
             : null,
+          creditText:
+            creditPaise > 0 ? money(creditPaise, args.currency) : null,
+          creditFrom: creditTaken.map((c) => c.invoiceNumber).join(", "),
+          creditPaidAll:
+            creditPaise > 0 &&
+            (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
+          creditCameBack: creditPaise === 0 && receivedPaise === 0,
+          byCreditNote: args.settledByCreditNote
+            ? {
+                total: money(args.amountPaise, args.currency),
+                received: money(receivedPaise ?? 0, args.currency),
+              }
+            : null,
+          paysByTransfer: args.paysByTransfer,
+          refundedAfter: args.refundedAfter,
+          bankReference: args.bankReference,
           dashboardUrl: absolute(args.dashboardUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),
@@ -820,6 +867,10 @@ export interface OrgOperationalEmailArgs {
   engagementsUsed?: number;
   cap?: number;
   usedPct?: number;
+  /** What a refused member had used of their limit, and the day the period ends. */
+  used?: string;
+  periodEnd?: string;
+  mentorship?: boolean;
   actionUrl: string;
   entityRef?: string;
 }
@@ -855,6 +906,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           orgName: args.orgName,
           programName: args.programName,
           daysUntilRenewal: args.daysUntilRenewal,
+          mentorship: args.mentorship,
         }),
       render: (r: EmailRecipient): ReactElement =>
         OrgDunningEmail({
@@ -876,6 +928,9 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           engagementsUsed: args.engagementsUsed,
           cap: args.cap,
           usedPct: args.usedPct,
+          used: args.used,
+          periodEnd: args.periodEnd,
+          mentorship: args.mentorship,
           actionUrl: absolute(args.actionUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

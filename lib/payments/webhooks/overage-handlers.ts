@@ -19,10 +19,16 @@
  * issued document, so the org already owes the base on that invoice. See
  * `neutraliseInvoicedOverageBase` for the correction.
  */
+import {
+  captureStamp,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
 import { capturedInstrument } from "@/lib/payments/webhooks/gateway-instrument";
+import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
+import { lockBookingPayments } from "@/lib/booking/plan-advances";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
@@ -39,6 +45,7 @@ import {
   recordSystemErrorSafe,
   recordSystemEventSafe,
 } from "@/lib/enterprise/system-events";
+import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { mintConsumerInvoiceBestEffort } from "@/lib/payments/billing/consumer-invoice";
@@ -216,19 +223,28 @@ async function settleOverageSidePaymentInTx(
   capturedPaise: number | undefined,
   gatewayPaymentId?: string,
   method?: string,
+  captureTime?: CaptureTimeEvidence,
 ): Promise<OverageTxOutcome> {
   const side = await tx.payment.findUnique({
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
+      createdAt: true,
       amountPaise: true,
       taxAmountPaise: true,
       organizationId: true,
       paymentStatus: true,
       parentPaymentId: true,
+      parentPayment: { select: { appointmentId: true } },
     },
   });
   if (!side || capturedPaise === undefined) return null;
+  // In the order every door that settles the booking takes them, so one that takes this session off waits, or is waited for.
+  const appointmentId = side.parentPayment?.appointmentId;
+  if (appointmentId) {
+    await lockPlanTranches(tx, appointmentId);
+    await lockBookingPayments(tx, appointmentId);
+  }
   const capturedGatewayId = {
     ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     ...capturedInstrument(method),
@@ -242,7 +258,12 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
-        capturedAt: new Date(),
+        capturedAt: await captureStamp(tx, {
+          evidence: captureTime,
+          orderId: paymentIntentId,
+          gatewayPaymentId,
+          payable: side,
+        }),
         description: autoRefundPendingDescription(
           `capture landed on replaced overage order ${paymentIntentId}`,
         ),
@@ -415,6 +436,7 @@ async function settleOverageSidePaymentInTx(
       paymentIntentId,
       ...invoicedBase,
     });
+    await settleCreditedInvoices(tx, side.organizationId);
   }
   return { kind: "settled", sideId: side.id };
 }
@@ -425,6 +447,8 @@ export async function handleOverageMemberSuccess(
   gatewayPaymentId?: string,
   /** Razorpay's `method` for the capture; absent, the side payment keeps its own. */
   method?: string,
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   if (
     await checkFastPathSettledOverage(
@@ -446,6 +470,7 @@ export async function handleOverageMemberSuccess(
           capturedPaise,
           gatewayPaymentId,
           method,
+          captureTime,
         ),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
@@ -604,22 +629,29 @@ async function neutraliseInvoicedOverageBase(
 export async function handleOverageMemberFailure(
   paymentIntentId: string,
 ): Promise<void> {
-  await prisma.$transaction(async (tx) => {
-    const side = await tx.payment.findUnique({
-      where: { paymentIntent: paymentIntentId },
-      select: { id: true, paymentStatus: true, parentPaymentId: true },
-    });
-    if (!side || !side.parentPaymentId) return;
-    if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
+  // A refund of the booking takes the booking's row before the charge's, so the two can meet in a deadlock.
+  await withSerializableRetry(() =>
+    prisma.$transaction(async (tx) => {
+      const side = await tx.payment.findUnique({
+        where: { paymentIntent: paymentIntentId },
+        select: { id: true, paymentStatus: true, parentPaymentId: true },
+      });
+      if (!side || !side.parentPaymentId) return;
+      if (side.paymentStatus === PaymentStatus.SUCCEEDED) return;
 
-    const failed = await tx.payment.updateMany({
-      where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
-      data: { paymentStatus: PaymentStatus.FAILED },
-    });
-    if (failed.count === 0) return;
-    const moved = await transitionOverage(tx, { paymentId: side.id }, "FAILED");
-    if (moved > 0) {
-      await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
-    }
-  });
+      const failed = await tx.payment.updateMany({
+        where: { id: side.id, paymentStatus: PaymentStatus.PENDING },
+        data: { paymentStatus: PaymentStatus.FAILED },
+      });
+      if (failed.count === 0) return;
+      const moved = await transitionOverage(
+        tx,
+        { paymentId: side.id },
+        "FAILED",
+      );
+      if (moved > 0) {
+        await restoreOverageBaseCarve(tx, { sidePaymentId: side.id });
+      }
+    }),
+  );
 }

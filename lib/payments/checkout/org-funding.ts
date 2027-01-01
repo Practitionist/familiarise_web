@@ -1,12 +1,12 @@
 // The org-funded gate ahead of the lock (org status, membership, consent, rail,
-// credit ceiling, programme assignment), the invoice credit-limit check, and
-// the coverage and GST refusals the checkout payer picker reads before Pay.
+// credit ceiling, programme assignment, a mentorship's room), the invoice credit-limit
+// check, and the refusals the checkout payer picker reads before Pay.
 
 import {
   checkAssignee,
   SPONSOR_SEAT_MESSAGES,
 } from "@/lib/api/organizations/sponsor-seat";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import type { CheckoutInput, CheckoutRequest } from "@/schemas/checkout";
 import {
   getInvoiceCreditLimitPaise,
@@ -15,27 +15,74 @@ import {
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
 } from "@/lib/payments/tax/gst-regime";
+import {
+  assertMentorshipFitsLimit,
+  mentorshipLimitRefusal,
+} from "@/lib/payments/checkout/mentorship-limit";
+import {
+  coveringSeatWhere,
+  coverStartsAt,
+} from "@/lib/payments/billing/covering-seat";
+import {
+  tellingSponsorOfLimit,
+  tellSponsorLimitRefused,
+} from "@/lib/payments/checkout/limit-refused-notice";
+import {
+  dayAndMonth,
+  daysUntil,
+  longDay,
+} from "@/lib/dashboard/org-commerce/days";
 import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
-import type { CoveredPlanType } from "@prisma/client";
+import type { CoveredPlanType, OrgStatus } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 
+/** What the organisation may owe at once: its own limit and, until we verified it, the starter limit, the lower one. */
+export function invoiceCreditLimitPaise(
+  creditLimitPaise: number | null,
+  orgStatus: OrgStatus,
+): number | null {
+  const limits = [
+    creditLimitPaise,
+    orgStatus === "ACTIVE" ? null : getInvoiceCreditLimitPaise(),
+  ].filter((limit): limit is number => limit !== null);
+  return limits.length > 0 ? Math.min(...limits) : null;
+}
+
+/** {@link invoiceCreditLimitPaise} as it stands in the booking's transaction, which holds the account row. */
+export async function readCreditLimitPaise(
+  tx: Pick<Tx, "organization">,
+  organizationId: string,
+): Promise<number | null> {
+  const { status, billingAccount } = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: {
+      status: true,
+      billingAccount: { select: { creditLimitPaise: true } },
+    },
+  });
+  return invoiceCreditLimitPaise(
+    billingAccount?.creditLimitPaise ?? null,
+    status,
+  );
+}
+
 /**
- * #1744 row 4 — the one credit-limit predicate both gates share: the booking
- * being priced counts, so `exposure + booking > limit` refuses. Copy is in
- * whole rupees; the limit is a business figure, not a paise integer.
+ * The credit limit counts the organisation's own part of the booking too, so `exposure + part > limit` refuses, and a
+ * booking its member pays whole never does. Copy is in whole rupees.
  */
 export function assertWithinInvoiceCreditLimit(
   exposurePaise: number,
-  bookingPaise: number,
+  ownPartPaise: number,
   limitPaise: number,
 ): void {
-  if (exposurePaise + bookingPaise <= limitPaise) return;
+  if (ownPartPaise === 0 || exposurePaise + ownPartPaise <= limitPaise) return;
   const rupees = (p: number) =>
     `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
   throw Object.assign(
@@ -89,24 +136,25 @@ export async function readUnbilledAccrualPaise(
 
 /**
  * An org's open invoice exposure: unbilled accruals NET of
- * their refund reversal legs, plus invoices already issued and unpaid. Both
- * credit-limit gates read this.
+ * their refund reversal legs, plus what its unpaid invoices still owe,
+ * which the credit limit counts.
  */
 export async function readInvoiceExposurePaise(
-  db: Pick<Tx, "paymentLeg" | "organizationInvoice">,
+  db: PrismaLike,
   organizationId: string,
 ): Promise<number> {
   // Sequential (never Promise.all on `tx`): under PG_POOL_MAX=1 a single
   // interactive-tx connection cannot serve concurrent queries.
   const accrued = await readUnbilledAccrualPaise(db, organizationId);
-  const outstandingAgg = await db.organizationInvoice.aggregate({
+  const unpaid = await db.organizationInvoice.findMany({
     where: {
       organizationId,
       status: { in: ["ISSUED", "OVERDUE"] },
     },
-    _sum: { totalPaise: true },
+    select: { id: true, totalPaise: true },
   });
-  return accrued + sumPaise(outstandingAgg._sum.totalPaise);
+  const owed = await outstandingPaiseByInvoice(db, unpaid);
+  return [...owed.values()].reduce((sum, paise) => sum + paise, accrued);
 }
 
 export const PROGRAM_ASSIGNMENT_INACTIVE = "PROGRAM_ASSIGNMENT_INACTIVE";
@@ -115,6 +163,29 @@ export const PROGRAM_ASSIGNMENT_INACTIVE = "PROGRAM_ASSIGNMENT_INACTIVE";
 export function noCoveringAssignmentMessage(planType: CoveredPlanType): string {
   const bookings = `${COVERED_PLAN_TYPE_LABEL[planType].toLowerCase()} bookings`;
   return `No active program assignment covers this booking. Ask your organisation admin to assign you to a Program that covers ${bookings}.`;
+}
+
+/** The member's cover starts later: a booking counts on the day it is made, so it waits for that day. */
+export const PROGRAM_COVER_NOT_STARTED = "PROGRAM_COVER_NOT_STARTED";
+
+/** The refusal of a member with no covering seat today: the day theirs starts, when one will. */
+async function noCoverRefusal(
+  member: Parameters<typeof coverStartsAt>[1],
+): Promise<RefusalShape> {
+  const startsAt = await coverStartsAt(prisma, member, new Date());
+  if (!startsAt) {
+    return {
+      code: PROGRAM_ASSIGNMENT_INACTIVE,
+      message: noCoveringAssignmentMessage(member.planType),
+    };
+  }
+  const iso = startsAt.toISOString();
+  // The year only when the day alone would be read as an earlier one.
+  const day = daysUntil(iso) < 365 ? dayAndMonth(iso) : longDay(iso);
+  return {
+    code: PROGRAM_COVER_NOT_STARTED,
+    message: `Your cover starts on ${day}. You can book then, or pay yourself now.`,
+  };
 }
 
 /**
@@ -127,55 +198,53 @@ export function findCoveringAssignment(
   organizationId: string,
   planType: CoveredPlanType,
 ): Promise<{ id: string; programId: string } | null> {
-  const now = new Date();
   return prisma.programAssignment.findFirst({
-    where: {
-      orgMembershipId,
-      status: "ACTIVE",
-      periodStart: { lte: now },
-      periodEnd: { gte: now },
-      program: {
-        status: "ACTIVE",
-        OR: [
-          { coveredPlanTypes: { isEmpty: true } },
-          { coveredPlanTypes: { has: planType } },
-        ],
-        contract: {
-          organizationId,
-          status: "ACTIVE",
-          effectiveFrom: { lte: now },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: now } }],
-        },
-      },
-    },
+    where: coveringSeatWhere(
+      { orgMembershipId, organizationId, planType },
+      new Date(),
+    ),
     orderBy: { periodEnd: "desc" },
     select: { id: true, programId: true },
   });
 }
 
 /**
- * The refusal checkout would give this member for billing `planType` to the
- * organisation now on programme coverage or GST registration; null when neither refuses.
+ * The refusal checkout would give this member for billing this plan to the organisation now, on programme
+ * coverage, a mentorship's room under a programme that blocks or GST registration; null when none refuses.
  */
 export async function orgFundingRefusal(
   organizationId: string,
   orgMembershipId: string,
   planType: CoveredPlanType,
+  planId: string,
 ): Promise<RefusalShape | null> {
   const account = await prisma.billingAccount.findUnique({
     where: { ownerOrgId: organizationId },
     select: { fundingSource: true },
   });
-  // The PERSONAL rail is the learner's own card; neither gate applies to it.
+  // The PERSONAL rail is the learner's own card; no gate here applies to it.
   if ((account?.fundingSource ?? "PERSONAL") === "PERSONAL") return null;
 
-  if (
-    !(await findCoveringAssignment(orgMembershipId, organizationId, planType))
-  ) {
-    return {
-      code: PROGRAM_ASSIGNMENT_INACTIVE,
-      message: noCoveringAssignmentMessage(planType),
-    };
+  const assignment = await findCoveringAssignment(
+    orgMembershipId,
+    organizationId,
+    planType,
+  );
+  if (!assignment) {
+    return noCoverRefusal({ orgMembershipId, organizationId, planType });
+  }
+  // Checkout's own order: the limit before the GST registration.
+  if (planType === "MENTORSHIP") {
+    const overLimit = await mentorshipLimitRefusal(prisma, {
+      programAssignmentId: assignment.id,
+      planId,
+    });
+    if (overLimit) {
+      const { limitUsedUp, ...refusal } = overLimit;
+      // The picker then never lets the member press Pay, so this answer is their refusal.
+      if (limitUsedUp) await tellSponsorLimitRefused(assignment.id);
+      return refusal;
+    }
   }
   try {
     assertOrgBillingAvailable(currentGstRegime());
@@ -231,8 +300,7 @@ export async function resolveOrgFunding(
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;
-  // #785 B6 — effective INVOICE credit limit; threaded to the Serializable
-  // booking tx for a race-safe re-check (the pre-lock check below is fast-fail only).
+  // The INVOICE credit limit as priced; the booking transaction reads it again and checks that one.
   let creditEffectiveLimit: number | null = null;
   // Set when org funding strips the buyer's referral credits; the UI says so.
   let referralCreditsDropped = false;
@@ -370,12 +438,6 @@ export async function resolveOrgFunding(
       referralCreditsDropped = true;
     }
 
-    // INVOICE fundingSource: enforce creditLimitPaise:
-    // unverified orgs (PENDING_VERIFICATION) get an automatic
-    // governance credit-limit even when the BillingAccount.creditLimitPaise
-    // column is null — the default ₹50k starter blocks the
-    // book-everything-then-ghost abuse pattern. The cap auto-lifts
-    // once the org is verified OR pays its first invoice.
     if (fundingSource === "INVOICE") {
       // K-02 / #687 — an org may not accrue INVOICE debt without a verified
       // domain. The credit-limit gate below caps unverified-STATUS orgs; this
@@ -383,18 +445,10 @@ export async function resolveOrgFunding(
       // gate governance.ts documents for INVOICE funding but had no caller.
       await assertVerifiedDomainOrThrow(prisma, org.id, "INVOICE_FUNDING");
 
-      const explicitLimit = org.billingAccount?.creditLimitPaise ?? null;
-      const isVerified = org.status === "ACTIVE";
-      const governanceLimit = isVerified ? null : getInvoiceCreditLimitPaise();
-      const effectiveLimit =
-        explicitLimit === null
-          ? governanceLimit
-          : governanceLimit === null
-            ? explicitLimit
-            : Math.min(explicitLimit, governanceLimit);
-      creditEffectiveLimit = effectiveLimit;
-      // #1744 row 4 — the fast-fail exposure check moved below STEP 1: it needs
-      // this booking's price, which is not derived yet at this point.
+      creditEffectiveLimit = invoiceCreditLimitPaise(
+        org.billingAccount?.creditLimitPaise ?? null,
+        org.status,
+      );
     }
 
     // Resolve a currently-active ProgramAssignment for this member that
@@ -417,14 +471,24 @@ export async function resolveOrgFunding(
       );
 
       if (!assignment && fundingSource !== "PERSONAL") {
-        throw Object.assign(
-          new Error(noCoveringAssignmentMessage(appointmentType)),
-          { httpStatus: 409, code: PROGRAM_ASSIGNMENT_INACTIVE },
-        );
+        const { code, message } = await noCoverRefusal({
+          orgMembershipId: callerMembership.id,
+          organizationId: org.id,
+          planType: appointmentType,
+        });
+        throw Object.assign(new Error(message), { httpStatus: 409, code });
       }
       if (assignment) {
         programAssignmentId = assignment.id;
         fundingProgramId = assignment.programId;
+        if (appointmentType === "MENTORSHIP" && fundingSource !== "PERSONAL") {
+          await tellingSponsorOfLimit(assignment.id, () =>
+            assertMentorshipFitsLimit(prisma, {
+              programAssignmentId: assignment.id,
+              planId: validatedData.planId,
+            }),
+          );
+        }
       }
     }
   }

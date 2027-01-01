@@ -91,6 +91,8 @@ function SignInContent() {
 
   // A fixed marker set by the revoked-session redirect; it carries no data.
   const wasRevokedElsewhere = searchParams.get("reason") === "session-revoked";
+  // The same, from the account settings once the person has changed their email.
+  const changedEmail = searchParams.get("reason") === "email-changed";
 
   // A refused OAuth/SSO callback lands here as `?error=<code>`; the catalog
   // answers unknown codes with the generic sign-in copy, never the raw code.
@@ -112,6 +114,7 @@ function SignInContent() {
     : "/form/onboarding";
   const signUpUrl = authHref("signup", callbackUrl, picked?.href);
   const signInUrl = authHref("signin", callbackUrl, picked?.href);
+  const forgotPasswordUrl = authHref("forgot-password", callbackUrl);
 
   const signedInTarget = useCallback(
     (user: { onboardingCompleted?: boolean | null }) =>
@@ -328,8 +331,8 @@ function SignInContent() {
   // Rebuilt per render: the callbacks close over this render's email/ssoCheck.
   // `sign-in` is omitted because the visitor is already here.
   const actionTargets: Partial<Record<AuthErrorAction, AuthActionTarget>> = {
-    "forgot-password": { kind: "link", href: "/auth/forgot-password" },
-    "request-new-link": { kind: "link", href: "/auth/forgot-password" },
+    "forgot-password": { kind: "link", href: forgotPasswordUrl },
+    "request-new-link": { kind: "link", href: forgotPasswordUrl },
     "sign-up": { kind: "link", href: signUpUrl },
     "switch-to-sso": {
       kind: "callback",
@@ -368,6 +371,11 @@ function SignInContent() {
       {isPurchaseReturn && !picked && (
         <AuthNotice tone="good" title="You’re almost there">
           Your selection is saved. Sign in and it carries on where you left off.
+        </AuthNotice>
+      )}
+      {changedEmail && (
+        <AuthNotice tone="good" title="Your email is changed">
+          Every device was signed out. Sign in with your new address.
         </AuthNotice>
       )}
       {wasRevokedElsewhere && (
@@ -410,7 +418,7 @@ function SignInContent() {
               <Label htmlFor="password" className={AUTH_LABEL}>
                 Password
               </Label>
-              <Link href="/auth/forgot-password" className={AUTH_LINK}>
+              <Link href={forgotPasswordUrl} className={AUTH_LINK}>
                 Forgot password?
               </Link>
             </div>

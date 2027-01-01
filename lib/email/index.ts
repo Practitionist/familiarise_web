@@ -7,6 +7,8 @@ import { VerificationEmail } from "@/emails/auth/VerificationEmail";
 import { AccountLinkedEmail } from "@/emails/auth/AccountLinkedEmail";
 import { ExistingAccountEmail } from "@/emails/auth/ExistingAccountEmail";
 import { PasswordChangedEmail } from "@/emails/auth/PasswordChangedEmail";
+import { EmailChangeCodeEmail } from "@/emails/auth/EmailChangeCodeEmail";
+import { EmailChangeUndoEmail } from "@/emails/auth/EmailChangeUndoEmail";
 import { TwoFactorRecoveryEmail } from "@/emails/auth/TwoFactorRecoveryEmail";
 import { PaymentLinkEmail } from "@/emails/payments/PaymentLinkEmail";
 import { PaymentSuccessEmail } from "@/emails/payments/PaymentSuccessEmail";
@@ -178,18 +180,26 @@ export const sendWelcomeEmail = defineDirectEmailSender<{
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));
 
+function resetPasswordLink(token: string, callbackUrl?: string | null): string {
+  const query = new URLSearchParams({ token });
+  if (callbackUrl) query.set("callbackUrl", callbackUrl);
+  return `${getAppUrl()}/auth/reset-password?${query}`;
+}
+
 export const sendPasswordResetEmail = defineDirectEmailSender<{
   email: string;
   name: string;
   token: string;
+  /** The page the person was on their way to, checked by the caller. */
+  callbackUrl?: string | null;
   userId?: string;
   invite?: boolean;
-}>(({ email, name, token, userId, invite = false }) => ({
+}>(({ email, name, token, callbackUrl, userId, invite = false }) => ({
   // Its own cap bucket, so password-reset floods cannot spend the invitation's.
   emailType: invite ? "STAFF_INVITE" : "PASSWORD_RESET",
   element: PasswordResetEmail({
     name,
-    resetLink: `${getAppUrl()}/auth/reset-password?token=${encodeURIComponent(token)}`,
+    resetLink: resetPasswordLink(token, callbackUrl),
     invite,
   }),
   envelope: {
@@ -497,6 +507,46 @@ export async function stageOrgInvitationEmail(
   );
 }
 
+/** To the address an account asks to move to, before it is proven, so it names nobody. */
+export async function stageEmailChangeCodeEmail(
+  {
+    email,
+    code,
+    expiresInMinutes,
+    userId,
+  }: { email: string; code: string; expiresInMinutes: number; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_CODE",
+    EmailChangeCodeEmail({ code, expiresInMinutes }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Confirm your new Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
+  );
+}
+
+export async function stageEmailChangeUndoEmail(
+  { email, token, userId }: { email: string; token: string; userId: string },
+  tx: StageOptions["tx"],
+): Promise<StagedSend | null> {
+  return stageSend(
+    "EMAIL_CHANGE_UNDO",
+    EmailChangeUndoEmail({
+      undoLink: `${getAppUrl()}/auth/email-change/undo?token=${encodeURIComponent(token)}`,
+    }),
+    {
+      from: SENDERS.security,
+      to: email,
+      subject: "Undo the change of your Familiarise email",
+    },
+    { tx, entityRef: userRef(userId) },
+  );
+}
+
 const orgInvitationSubject = (orgName: string) =>
   `You're invited to join ${orgName} on Familiarise`;
 
@@ -626,10 +676,11 @@ export async function sendContactInquiryEmail(
     subject: string;
     message: string;
     category?: string | null;
-    referenceNumber?: string | null;
+    referenceNumber: string;
   },
   opts: SendOptions = {},
 ) {
+  const isGrievance = category === "grievance";
   return send(
     "CONTACT_INQUIRY",
     ContactInquiryEmail({
@@ -645,13 +696,11 @@ export async function sendContactInquiryEmail(
     {
       from: SENDERS.notifications,
       to: contactInboxAddress(),
-      subject: referenceNumber
-        ? `[Grievance ${referenceNumber}] ${subject}`
-        : `[Contact] ${subject}`,
+      subject: `[${isGrievance ? "Grievance" : "Contact"} ${referenceNumber}] ${subject}`,
       replyTo: email,
     },
     {
-      entityRef: referenceNumber
+      entityRef: isGrievance
         ? `grievance:${referenceNumber}`
         : `contact:${email}`,
       budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,

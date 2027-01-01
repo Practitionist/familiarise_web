@@ -47,6 +47,7 @@ import {
 } from "@/lib/payments/pricing/platform-fee";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { hasUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import type { RevenueSplit } from "@/types/collaborators";
 
@@ -185,6 +186,7 @@ import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { resolveClassSeatTranches } from "./class-seat-pay";
 import { amountsPerTranche, type ShareAmounts } from "./tranche-amounts";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
+import { hasPaidAnInvoice } from "@/lib/payments/billing/invoice-balance";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
@@ -842,10 +844,7 @@ async function checkSponsorTrustPark(
   if (sponsorOrg?.status !== "PENDING_VERIFICATION") {
     return false;
   }
-  const paidInvoiceCount = await db.organizationInvoice.count({
-    where: { organizationId: sponsorOrgId, status: "PAID" },
-  });
-  return paidInvoiceCount === 0;
+  return !(await hasPaidAnInvoice(db, sponsorOrgId));
 }
 
 async function resolveInTxTrustPark(
@@ -2375,8 +2374,13 @@ export async function getExpertEarningsSummary(
   expertProfileId: string,
   organizationId?: string | null,
 ): Promise<EarningsSummary> {
-  const orgFilter =
-    organizationId !== undefined ? { payment: { organizationId } } : {};
+  // Practice money from before the go-live moment is never owed, so no figure counts it.
+  const orgFilter = {
+    payment: {
+      ...realPaymentWhere(),
+      ...(organizationId !== undefined ? { organizationId } : {}),
+    },
+  };
   const [pending, ready, batched, paid, held, pendingTrust] = await Promise.all(
     [
       prisma.expertEarnings.aggregate({
@@ -2463,6 +2467,7 @@ const EXPERT_EARNING_INCLUDE = {
       amountPaise: true,
       originalAmountPaise: true,
       createdAt: true,
+      capturedAt: true,
       // The sponsor (legs are the funding truth; the instrument tells a
       // legless free row from a gateway one) and the plan title the row is named by.
       paymentMethod: true,
@@ -2591,25 +2596,26 @@ export async function getExpertEarnings(
 export async function getOrgEarningsSummary(
   organizationId: string,
 ): Promise<OrgEarningsSummary> {
+  const own = { organizationId, payment: realPaymentWhere() };
   const [pending, ready, batched, paid, held] = await Promise.all([
     prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.PENDING },
+      where: { ...own, status: EarningStatus.PENDING },
       _sum: { orgSharePaise: true },
     }),
     prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.READY },
+      where: { ...own, status: EarningStatus.READY },
       _sum: { orgSharePaise: true },
     }),
     prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.BATCHED },
+      where: { ...own, status: EarningStatus.BATCHED },
       _sum: { orgSharePaise: true },
     }),
     prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.PAID },
+      where: { ...own, status: EarningStatus.PAID },
       _sum: { orgSharePaise: true },
     }),
     prisma.organizationEarnings.aggregate({
-      where: { organizationId, status: EarningStatus.HELD },
+      where: { ...own, status: EarningStatus.HELD },
       _sum: { orgSharePaise: true },
     }),
   ]);

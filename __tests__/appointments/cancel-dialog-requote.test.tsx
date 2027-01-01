@@ -10,9 +10,17 @@ import {
   cancelPreviewUrl,
   readRefundQuoteChanged,
   refundChangedToast,
+  shownQuoteBody,
 } from "../../lib/appointments/cancel-requote";
 import { awaitingResultLine } from "../../lib/appointments/payment-display";
-import type { CancelRefundPreview } from "../../schemas/appointments";
+import {
+  CancelAppointmentSchema,
+  type CancelRefundPreview,
+} from "../../schemas/appointments";
+import {
+  SeatLeaveBodySchema,
+  seatLeaveRequest,
+} from "../../schemas/seat-leave";
 
 const QUOTE = {
   refundPct: 100,
@@ -211,12 +219,31 @@ describe("the re-quote reader and toast", () => {
   });
 });
 
+it("a cancel click carries what goes back to the member, in every body the server reads", () => {
+  const sent = shownQuoteBody({
+    estimatedRefundPaise: 0,
+    memberRefundPaise: 167_700,
+    memberCancelledPaise: 0,
+  });
+  expect(CancelAppointmentSchema.parse(sent)).toMatchObject({
+    expectedRefundPaise: 0,
+    expectedMemberRefundPaise: 167_700,
+    expectedMemberCancelledPaise: 0,
+  });
+  // A quote that named no member's part confirms none.
+  expect(shownQuoteBody({ estimatedRefundPaise: 0 })).toEqual({
+    expectedRefundPaise: 0,
+  });
+});
+
 describe("leaving a seat binds the click to the seat quote", () => {
   const SEAT_QUOTE = {
     seated: true,
     refused: false,
     message: null,
     estimatedRefundPaise: 750_000,
+    memberRefundPaise: 335_400,
+    memberCancelledPaise: 0,
     remainingSessions: 7,
     currency: "INR",
     freeBooking: false,
@@ -246,14 +273,29 @@ describe("leaving a seat binds the click to the seat quote", () => {
         />
       </QueryClientProvider>,
     );
+    // The sponsor's part, and what the learner paid themselves past their limit.
     await screen.findByText(/₹7,500/);
+    screen.getByText(/₹3,354\.00 you paid .* goes back to your card/);
     fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
     expect(onConfirm).toHaveBeenCalledWith({
       estimatedRefundPaise: 750_000,
+      memberRefundPaise: 335_400,
+      memberCancelledPaise: 0,
       creditRestoresInFull: false,
       expectedPaid: true,
       freeBooking: false,
       supportDecides: false,
+    });
+    const { body } = seatLeaveRequest({
+      kind: "class",
+      eventId: "class-1",
+      userId: "learner-1",
+      quote: onConfirm.mock.lastCall?.[0],
+    });
+    expect(SeatLeaveBodySchema.parse(body)).toMatchObject({
+      expectedRefundPaise: 750_000,
+      expectedMemberRefundPaise: 335_400,
+      expectedMemberCancelledPaise: 0,
     });
   });
 });

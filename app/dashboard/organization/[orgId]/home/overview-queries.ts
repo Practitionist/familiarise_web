@@ -95,6 +95,7 @@ const invoices = z.object({
         "VOID",
         "CANCELLED",
       ]),
+      settledByCreditNote: z.boolean().default(false),
       dueDate: z.string().nullable(),
       paidAt: z.string().nullable(),
     }),

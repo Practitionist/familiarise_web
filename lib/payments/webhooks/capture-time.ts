@@ -1,5 +1,7 @@
-import type { Tx } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
+import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
+import { readGoLive } from "@/lib/payments/go-live";
 import { signedCaptureEventTime } from "@/schemas/webhooks/razorpay";
 import { CaptureLockBusyError } from "@/lib/payments/webhooks/capture-lock";
 
@@ -55,8 +57,8 @@ export function isCaptureDeferred(
 }
 
 /** The earliest time a signed `payment.captured` or `order.paid` for this payment stored in the inbox carries. */
-async function storedCaptureTime(
-  tx: Tx,
+export async function storedCaptureTime(
+  tx: Pick<PrismaLike, "webhookEvent">,
   ids: {
     orderId: string | null;
     gatewayPaymentId?: string | null;
@@ -114,6 +116,51 @@ export async function captureInstant(
     receivedSince: evidence.at ?? payableSince,
   });
   return signedAt ?? evidence.at;
+}
+
+/**
+ * What `Payment.capturedAt` is stamped with: our own clock, unless the money is or may be from before the go-live
+ * moment. Then it is the gateway's time, or the last instant before the moment when the gateway gave none, so a
+ * capture processed late never turns practice money into real money. An unproven one is left to a person.
+ */
+export async function captureStamp(
+  tx: Tx,
+  args: {
+    evidence: CaptureTimeEvidence | undefined;
+    orderId: string | null;
+    gatewayPaymentId: string | undefined;
+    /** The order's own row; an order made after the moment cannot hold practice money. */
+    payable: { id: string; createdAt: Date };
+    now?: Date;
+  },
+): Promise<Date> {
+  const { evidence, orderId, gatewayPaymentId, payable } = args;
+  const now = args.now ?? new Date();
+  const goLive = readGoLive();
+  if (goLive.state === "unset") return now;
+  // No moment to judge by yet: the gateway's time keeps the row right for the value that replaces a wrong one.
+  if (goLive.state === "invalid") return evidence?.at ?? now;
+  if (now < goLive.at || payable.createdAt >= goLive.at) return now;
+  const signedAt =
+    evidence?.kind === "signed_event"
+      ? evidence.at
+      : await storedCaptureTime(tx, {
+          orderId,
+          gatewayPaymentId,
+          receivedSince: payable.createdAt,
+        });
+  const takenAt = signedAt ?? evidence?.at;
+  if (takenAt && takenAt >= goLive.at) return now;
+  if (signedAt) return signedAt;
+  await recordSystemEventSafe({
+    db: tx,
+    category: "PAYMENT",
+    severity: "WARN",
+    message:
+      "CAPTURE_TIME_UNPROVEN: a payment on an order from before the go-live moment was processed after it, and the gateway's capture time is not known; it counts as practice money until a person checks it",
+    context: { payableId: payable.id, orderId, gatewayPaymentId },
+  });
+  return takenAt ?? new Date(goLive.at.getTime() - 1);
 }
 
 /** How one confirmation reads the capture: inside the seat's hold or not, and when to judge a sale closing at `closesAt`. */

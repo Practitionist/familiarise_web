@@ -170,7 +170,7 @@ The account and the membership ask the same question, so they share one word and
 
 ## 6. What waits for onboarding
 
-An API route that creates or pays for a booking or purchase asks `requireApiAuth({ onboarded: true })`, which answers `403 ONBOARDING_REQUIRED` until the flag is set. Back-office accounts pass. The date of birth is the 18+ check, and a page guard alone covers neither a stale tab nor a direct call.
+An API route that creates or pays for a booking or purchase asks `requireApiAuth({ onboarded: true })`, which answers `403 ONBOARDING_REQUIRED` until the flag is set. An organisation's owner finishes onboarding before paying: the invoice and wallet top-up routes pass the same option to `requireOrgAccess`. Back-office accounts pass. The date of birth is the 18+ check, and a page guard alone covers neither a stale tab nor a direct call.
 
 `fetchWithIdentity` answers the refusal by opening the wizard with the current page as `callbackUrl`; the request and trial dialogs first put the picked time in that address. An organisation may assign a programme place to a member who has not passed the gate, who cannot use it until then.
 

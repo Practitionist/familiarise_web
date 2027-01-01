@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-26
+last-reviewed: 2026-12-31
 ---
 
 # Invoices, purchase orders and dunning
@@ -23,10 +23,10 @@ stateDiagram-v2
   [*] --> DRAFT: held, or manual
   DRAFT --> ISSUED: platform issues
   DRAFT --> CANCELLED: draft cancelled
-  ISSUED --> PAID: capture or receipts
+  ISSUED --> PAID: capture, receipts or credit notes
   ISSUED --> OVERDUE: dunning stage 1
   OVERDUE --> OVERDUE: reminders
-  OVERDUE --> PAID: late payment
+  OVERDUE --> PAID: late payment or credit notes
   ISSUED --> VOID: platform void
   OVERDUE --> VOID: platform void
   PAID --> REFUNDED: gateway refund
@@ -70,21 +70,21 @@ The invoice is held as a `DRAFT` when the organisation requires a purchase order
 
 Each platform door below needs `invoices.manage`, a step-up sign-in and a reason, and writes one ops-log row; see [admin money doors](../70-operations/02-admin-money-doors.md).
 
-**Paying by card.** `POST .../invoices/[invoiceId]/pay` (`billing.manage`) creates a Razorpay order for what is still owed (the total less issued credit notes and receipts). An organisation awaiting verification may pay; a suspended one may not (409 `ORG_SUSPENDED`). It reuses a stored order only while the amount is unchanged. Otherwise it reads the order at Razorpay first: a captured payment is applied, a live one answers `PAYMENT_IN_PROGRESS`, and only an empty order is replaced, by a compare-and-set on the old reference with the debt re-read. An order Razorpay calls `paid` is replaced only once every parked capture on it is refunded in full. A checkout tab can still capture on a replaced order; the capture finds the invoice through the order's notes and settles or parks it.
+**Paying by card.** `POST .../invoices/[invoiceId]/pay` (`billing.manage`) creates a Razorpay order for what is still owed (the total less issued credit notes, receipts and [the credit of earlier invoices](07-credit-on-a-paid-invoice.md)). An organisation awaiting verification may pay; a suspended one may not (409 `ORG_SUSPENDED`). It reuses a stored order only while the amount is unchanged. Otherwise it reads the order at Razorpay first: a captured payment is applied, a live one answers `PAYMENT_IN_PROGRESS`, and only an empty order is replaced, by a compare-and-set on the old reference with the debt re-read. An order Razorpay calls `paid` is replaced only once every parked capture on it is refunded in full. A checkout tab can still capture on a replaced order; the capture finds the invoice through the order's notes and settles or parks it.
 
 The `reconcile-org-invoice-payments` job (six times a day, five invoices a run) recovers captures whose webhook was missed, from the order references kept on `ISSUED`, `OVERDUE` and `PAID` invoices. A bank settlement keeps the reference even after `PAID`, and the job retires it only after inspecting the order. The audit row records a replaced order's id, but the job does not read it. A reference lost altogether, or cleared by a void or an overage-base credit note, cannot be recovered. See [worker recovery](../../jobs/04-worker-recovery.md#invoice-captures-and-uncertain-checkout-state).
 
 **A capture that cannot settle the invoice** (no invoice, one no longer `ISSUED` or `OVERDUE`, or an amount unlike what is owed) is parked and never refunded automatically. `applyOrgInvoiceCapture` posts `unapplied:<pay_id>` (`Dr GATEWAY_CLEARING / Cr UNAPPLIED_RECEIPTS`), inserts a `ParkedCapture` row and writes one `ORG_INVOICE_CAPTURE_UNAPPLIED` finding with the reason. It then appears on the Backlog tab, where an admin refunds it to source. The refund webhook, refund discovery and that door all find the capture by the row, so a refund made at the Razorpay dashboard is applied too. The refund touches only the parked cash and never clears the order reference, which the recovery job and dunning still need. Until the whole amount is back, `/pay` answers 409 `PAYMENT_CAPTURE_REQUIRES_REVIEW`, or `PAYMENT_CAPTURE_UNCONFIRMED` once Razorpay shows the payment refunded and the row is not yet closed. The rules are in [capture confirmation](../10-money-in/02-capture-confirmation-and-webhooks.md#captures-no-booking-or-invoice-can-take).
 
-**When the bank takes a payment back.** A lost dispute on an invoice's card payment makes the invoice due again for what the bank took ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). `reopenInvoiceTx` moves `PAID` to `ISSUED`, keeps its due date and number, and clears its dunning stamps, so the next run sends a first notice and the usual reminders, under keys that count the losses, so a second loss is announced too. Its `CHARGE_ORG` overages go back to `ACCRUED`; pay already released to experts stays released, and no credit note is issued. What is owed is the total, less credit notes, less each receipt's amount net of its `returnedPaise`. New bookings on the organisation's money wait until it is paid, whatever `ENABLE_DUNNING_SUSPEND` says. The second payment is a receipt of its own under `invoicepaid:<invoiceId>:<pay_id>`. An invoice whose every payment went back can be voided.
+**When the bank takes a payment back.** A lost dispute on an invoice's card payment makes the invoice due again for what the bank took ([chargebacks](../30-refunds-disputes/06-organisation-disputes-and-bank-fees.md#an-organisations-own-money)). `reopenInvoiceTx` moves `PAID` to `ISSUED`, keeps its due date and number, and clears its dunning stamps, so the next run sends a first notice and the usual reminders, under keys that count the losses and refunds, so a second one is announced too. Its `CHARGE_ORG` overages go back to `ACCRUED`; pay already released to experts stays released, and no credit note is issued. What is owed is the total, less credit notes, less each receipt's amount net of its `returnedPaise`, less the credit it took from earlier invoices, plus any credit of its own that a later invoice already used or that was sent back by bank transfer. An invoice whose own unused credit covers what the bank took is not due again. One that is due again takes the credit that other invoices left. New bookings on the organisation's money wait until it is paid, whatever `ENABLE_DUNNING_SUSPEND` says. They do not wait when [we refunded the same money twice](07-credit-on-a-paid-invoice.md#the-same-money-refunded-twice). The second payment is a receipt of its own under `invoicepaid:<invoiceId>:<pay_id>`. An invoice whose every payment went back can be voided, unless its credit already paid a later invoice or was sent back by bank transfer (`INVOICE_CREDIT_USED_ELSEWHERE`).
 
-**Example.** Wipro pays an ₹20,000.00 invoice by card and its bank takes the money back. The invoice shows ₹20,000.00 due again, its members' new bookings pause, and paying it once more lifts the pause.
+**Example.** Wipro pays a ₹20,000.00 invoice by card and its bank takes the money back. The invoice shows ₹20,000.00 due again, its members' new bookings pause, and paying it once more lifts the pause.
 
 **Bank transfer.** "Note a transfer" on Invoices and tax, To organisations (`POST .../invoices/[invoiceId]/payments`), records a UTR (unique per organisation), an amount (part payments allowed, never above what is owed) and a received-on date, posts `invoicereceipt:<receiptId>` (`Dr CASH / Cr ORG_RECEIVABLE`), and settles the invoice once nothing is owed. It is the same settlement as a capture: owner notice, overages to `CHARGED`, and release of earnings held for trust.
 
 **Receipt dates are India days.** `receivedOn` is a date column that keeps only the UTC day, so a capture writes the IST day of the best gateway time (`captureInstant`), as UTC midnight: the signed webhook time, else a stored event's, else the time the payment was started. An invoice paid at 23:50 IST on 31 March and settled after midnight is received on 31 March, in the financial year the money arrived. Only the last source can be a day early. `paidAt` is when we settled it. A bank date is refused only if it is after today in IST.
 
-**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND`, one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`. An e-invoice reference is not cancelled; the credit note corrects it.
+**Void is a credit note.** `POST .../invoices/[invoiceId]/void` moves an `ISSUED` or `OVERDUE` invoice to `VOID`, mints a credit note for what the invoice still carries and returns the purchase-order draw. `REBILL` sends the bookings back to the next rollup, so no revenue is reversed; a member overage base paid after issue already came off its booking when it was credited, so it is not billed again. `FORGIVE` writes the receivable off against the note's GST and `PLATFORM_FEE`, and the experts keep their share. A paid invoice answers `INVOICE_PAID_USE_REFUND` (one settled by credit note has nothing left to cancel, and says so), one that still holds a payment `INVOICE_PART_PAID_USE_REFUND`, and one whose own credit already paid a later invoice `INVOICE_CREDIT_USED_ELSEWHERE`. Credit it took itself does not stop a void: it is free again for the next invoice. An e-invoice reference is not cancelled; the credit note corrects it.
 
 **Issue a held draft.** `POST .../invoices/[invoiceId]/issue` issues a `DRAFT`, naming a purchase order if one is required. The due date keeps the draft's terms, counted from now. It refuses a draft whose bookings changed since (`INVOICE_BOOKINGS_CHANGED`), or whose tax no longer matches the buyer's state or the LUT; cancel it and raise it again.
 
@@ -121,7 +121,7 @@ flowchart TD
 
 Because the window starts at 23:30 and the stamp lands just after midnight, the 7-day gap means a reminder **every 8 days** in practice. Only `ACTIVE`, `PENDING_VERIFICATION` and `SUSPENDED` organisations are dunned. Stage 3 suspends at most 20 invoices a window, oldest final reminder first, so turning the flag on cannot suspend a whole backlog at once. The count and interval are code constants.
 
-The first notice and the reminders do not check the gateway order. Before stage 3 the job reads it. A captured payment is applied, which clears the debt. A live, unavailable or unapplied one holds suspension and counts as a failure. New suspension work is admitted for ten seconds, with each gateway call capped at five. The claim rechecks what is owed and the order reference inside its transaction. This cannot find a capture whose reference was lost.
+A notice names what is still unpaid, and an invoice with nothing left to pay sends none. The first notice and the reminders do not check the gateway order. Before stage 3 the job reads it. A captured payment is applied, which clears the debt. A live, unavailable or unapplied one holds suspension and counts as a failure. New suspension work is admitted for ten seconds, with each gateway call capped at five. The claim rechecks what is owed and the order reference inside its transaction. This cannot find a capture whose reference was lost.
 
 ### Why dunning stages its notice in the claim transaction
 
@@ -142,6 +142,8 @@ A stage's selector does not pick up a row it has already claimed, so a notice se
 
 A refund of an invoiced booking, or a lost chargeback on it, mints a credit note that reverses output tax (`mintRefundCreditNote`, `lib/payments/operations/refund.ts`). One note per refund or dispute, numbered from its own gapless series per organisation. It does nothing for an unbilled booking and nothing for a `DRAFT` invoice, whose accruals are netted on the leg. It reverses the accrual legs in proportion and never more than the booking was billed. `mintInvoiceRefundCreditNote` covers a refunded invoice payment, a void and a member-paid overage base. Past 30 November following the supply's financial year the note is commercial: no tax, the unreversed tax recorded in `unreversedTaxPaise`, and no `GST_PAYABLE` debit. A member-paid overage base on an issued invoice is commercial too. See the [tax page](../60-tax/02-gst-invoices-and-credit-notes.md) and [refunds](../30-refunds-disputes/01-refunds.md).
 
+An unpaid invoice that its credit notes bring to ₹0.00 left to pay [closes by itself](07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full).
+
 ## Worked example: Wipro's month
 
 Wipro Limited (`INVOICE`, 60 days, purchase order `WIP-PO-2026-0042` of ₹50,00,000.00) has ₹1,00,000.00 of January bookings and ₹18,000.00 of GST. On Monday 1 February 2027, in the 04:45 UTC slot (10:15 IST), the rollup issues an invoice of ₹1,18,000.00 (11,800,000 paise). It draws that from the order, leaving ₹48,82,000.00 (488,200,000 paise), and posts no journal at issue. It is due Friday 2 April 2027. (A freshly seeded database already holds `WIPRO-2026-0001` as a draft and no counter, so the first rollup there collides on the number.)
@@ -155,6 +157,7 @@ If Wipro pays nothing more, it turns `OVERDUE` at 05:40 IST on Saturday 3 April,
 | Concern                        | File                                                                                                                                       |
 | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------ |
 | Rollup, numbering, journals    | `lib/payments/billing/invoice-rollup.ts`, `lib/payments/billing/invoice-numbering.ts`, `lib/payments/billing/org-invoice-journal.ts`       |
+| What is owed, unused credit    | `lib/payments/billing/invoice-balance.ts`, `lib/payments/billing/invoice-credit.ts`                                                        |
 | Payment, receipts, void, issue | `lib/payments/billing/org-invoice-settlement.ts`, `lib/payments/billing/org-invoice-void.ts`, `lib/payments/billing/create-org-invoice.ts` |
 | Parties and address            | `lib/payments/billing/invoice-parties.ts`                                                                                                  |
 | Purchase orders                | `lib/payments/billing/purchase-order-draw.ts`                                                                                              |

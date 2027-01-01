@@ -136,7 +136,7 @@ export function moneyBudgetMock(): object {
   };
 }
 
-/** The gateway barrel for a checkout: every order gets a fresh id, and a cancel answers nothing. */
+/** The gateway barrel for a checkout: every order gets a fresh id, a cancel answers nothing, and a refund succeeds. */
 export function orderGatewayMock(): object {
   return {
     __esModule: true,
@@ -147,6 +147,12 @@ export function orderGatewayMock(): object {
       };
     }),
     cancelPaymentIntent: vi.fn(async () => undefined),
+    createRefund: vi.fn(async ({ amount }: { amount: number }) => ({
+      refundId: `rfnd_${globalThis.crypto.randomUUID()}`,
+      amount,
+      currency: "INR",
+      status: "SUCCEEDED",
+    })),
   };
 }
 
