@@ -52,6 +52,7 @@ There is no captcha on sign-in, no email or SMS second factor, no permanent pass
 | ------------------------------------------------------------ | ---------------------------------------------------------------------- |
 | [Architecture](./architecture.md)                            | Before touching auth code: hooks, plugins, lifetimes, sessions, tables |
 | [Sign-in flows](./sign-in-flows.md)                          | Changing a way in, a code, 2FA, passkeys, step-up or password reset    |
+| [Ending the sign-ins under way](./ending-sign-ins.md)        | Changing what ends all sessions, or adding a way to sign in            |
 | [Changing an email](./email-change.md)                       | Changing how an account moves to another address, or undoes it         |
 | [Redirects and navigation](./redirects-and-navigation.md)    | Changing redirects, sign-out or multi-tab behaviour                    |
 | [Staff onboarding](./staff-onboarding.md)                    | Adding, suspending or recovering an operator                           |

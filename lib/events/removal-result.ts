@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { unpaidChargeLine } from "@/lib/appointments/payment-display";
 import {
   SeatSupportReasonSchema,
   type SeatSupportReason,
@@ -23,6 +24,10 @@ export const SeatReleaseAnswerSchema = z.object({
       rail: z.enum(["GATEWAY", "INTERNAL", "CREDITS"]).nullish(),
       /** The seat was free: nothing was paid, so nothing was refunded. */
       freeBooking: z.literal(true).optional(),
+      /** The learner had not paid for the seat: what they no longer owe, and what they still do. */
+      unpaidCharge: z
+        .object({ cancelledPaise: z.number(), leftToPayPaise: z.number() })
+        .optional(),
     })
     .nullable()
     .default(null),
@@ -103,6 +108,12 @@ export function seatReleaseSentence(
   const refund = answer.refund;
   if (!refund) return copy.noPayment;
   if (refund.freeBooking) return copy.free;
+  if (refund.unpaidCharge) {
+    return unpaidChargeLine(
+      refund.unpaidCharge,
+      audience === "learner" ? "you" : "learner",
+    );
+  }
   // The credits rail restores whole with a ₹0 refund row: the value that came back is credit.
   if (refund.rail === "CREDITS" && refund.amountRefundedPaise <= 0) {
     return refund.refundPct > 0

@@ -4,6 +4,7 @@
  *
  * Money is the whole-class cancel's own sizing under the class-end key. Lock order: event checkout → appointment.
  */
+import { unpaidChargeLine } from "@/lib/appointments/payment-display";
 import { notifyAppointmentCompleted } from "@/lib/novu/service";
 import { stageAppointmentCompletedEmails } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
@@ -21,6 +22,7 @@ import {
   refundWholeEventPayments,
   stampClassEndedEarlyRefundsOwed,
   type EventSeatPlan,
+  seatCashPaise,
   type WholeEventRefundSummary,
 } from "@/lib/payments/operations/event-refunds";
 import { classEndedEarlyRefundReason } from "@/lib/payments/operations/refund-cause";
@@ -323,12 +325,15 @@ export function seatRefundWords(
   plan: EventSeatPlan | undefined,
   paymentIntent: string,
 ): string {
+  if (plan?.kind === "owe" && plan.member?.cancelledPaise) {
+    return unpaidChargeLine(plan.member);
+  }
   if (plan?.kind === "owe") {
     return refundNoticeText(
-      plan.marker.amountPaise ?? 0,
+      seatCashPaise(plan),
       "INR",
       true,
-      fundingRailForIntent(paymentIntent),
+      !plan.member ? fundingRailForIntent(paymentIntent) : "GATEWAY",
     );
   }
   return plan?.kind === "parked" || plan?.kind === "escalate"

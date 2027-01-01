@@ -20,6 +20,7 @@ import type {
 } from "@prisma/client";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
+import { BEFORE_GO_LIVE_CODE } from "@/lib/dashboard/payout-failure-words";
 import {
   PAYOUT_CONSTANTS,
   PAYOUTS_PAUSED_MESSAGE,
@@ -56,6 +57,8 @@ export interface EarningRowInput {
   refundedSharePaise?: number;
   /** The sponsoring organisation when the booking was org-funded. */
   sponsorOrgName?: string | null;
+  /** Paid before the go-live moment, so it is never paid out. */
+  practice?: boolean;
 }
 
 export interface EarningPresentation {
@@ -221,6 +224,10 @@ function pendingLine(availableOn: Date | null, now: Date): string {
     : "releasing shortly";
 }
 
+/** The line under an earning from before the go-live moment. */
+export const PRACTICE_EARNING_LINE =
+  "A practice booking from before our payments went live. It isn't paid out.";
+
 /** What an earning row says to the expert who earned it. */
 export function deriveEarningPresentation(
   e: EarningRowInput,
@@ -228,6 +235,15 @@ export function deriveEarningPresentation(
 ): EarningPresentation {
   const bucket = bucketOf(e.status);
   const org = e.sponsorOrgName ?? "the organisation";
+  if (e.practice && bucket !== "PAID_OUT" && bucket !== "REFUNDED") {
+    return {
+      bucket,
+      label: "Practice",
+      tone: "neutral",
+      line: PRACTICE_EARNING_LINE,
+      availableOn: null,
+    };
+  }
   switch (e.status) {
     case "READY":
       return {
@@ -299,6 +315,10 @@ export function deriveEarningPresentation(
 
 /** Plain words the page may show for a failed transfer; anything else is the generic line. */
 const FAILURE_WORDS: ReadonlyArray<[RegExp, string]> = [
+  [
+    new RegExp(`^${BEFORE_GO_LIVE_CODE}`),
+    "it held practice bookings from before our payments went live, and those aren't paid out",
+  ],
   [/name.?mismatch|beneficiary.?name/i, "the account name did not match"],
   [
     /invalid.?(account|ifsc)|account.?(closed|blocked|frozen|invalid)|ifsc/i,

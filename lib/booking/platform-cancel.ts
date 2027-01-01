@@ -89,6 +89,12 @@ function creditComesBackWhole(
   }).creditRestoresInFull;
 }
 
+/** What our cancel takes off a booking's payment: the figure confirmed, or all that is left of a price its member paid. */
+const cancelledPricePaise = (
+  { paidByMember }: NonNullable<BookingRefundContext["paidPayment"]>,
+  confirmed: ConfirmedQuote,
+): number => paidByMember?.leftPaise ?? confirmed.expectedRefundPaise;
+
 /** What the cancel gives back, per payment: money, or the referral credit a seat or call paid in credit gets back. */
 async function cancelReturns(
   appointmentId: string,
@@ -139,7 +145,7 @@ async function cancelReturns(
       paymentId: paidPayment.id,
       newPaise: inCredit
         ? await creditStillUsedPaise(prisma, paidPayment.id)
-        : confirmed.expectedRefundPaise,
+        : cancelledPricePaise(paidPayment, confirmed),
     },
   ];
 }

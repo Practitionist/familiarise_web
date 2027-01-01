@@ -11,7 +11,7 @@ export interface ContactInquiryEmailProps {
   subject: string;
   message: string;
   category?: string | null;
-  referenceNumber?: string | null;
+  referenceNumber: string;
 }
 
 export const ContactInquiryEmail = ({
@@ -25,18 +25,14 @@ export const ContactInquiryEmail = ({
   referenceNumber,
 }: ContactInquiryEmailProps) => {
   const name = `${firstName} ${lastName}`.trim();
-  const preview = referenceNumber
-    ? `Grievance ${referenceNumber}: ${subject}`
-    : `Contact inquiry: ${subject}`;
+  const preview = `${category === "grievance" ? "Grievance" : "Contact inquiry"} ${referenceNumber}: ${subject}`;
 
   return (
     <EmailLayout preview={preview} requiredNotice>
       <Text style={heading}>New contact inquiry</Text>
-      {referenceNumber ? (
-        <Text style={paragraph}>
-          <strong>Reference:</strong> {referenceNumber}
-        </Text>
-      ) : null}
+      <Text style={paragraph}>
+        <strong>Reference:</strong> {referenceNumber}
+      </Text>
       <Text style={paragraph}>
         <strong>Name:</strong> {name}
         <br />

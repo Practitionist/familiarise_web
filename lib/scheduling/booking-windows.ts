@@ -39,6 +39,8 @@ export interface GridAtomInput {
   outsideCoHostHours?: boolean;
   /** Time the host has not published, sent only to say a co-host has closed it. */
   hostClosed?: boolean;
+  /** The signed-in buyer's own session covers it. */
+  viewerBusy?: boolean;
   slotId?: string;
   dateInISO?: string;
   availabilityWindowId?: string;

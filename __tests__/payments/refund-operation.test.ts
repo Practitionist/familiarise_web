@@ -317,6 +317,7 @@ function txStub() {
       }),
     },
     organizationInvoice: {
+      findMany: vi.fn(async () => []),
       findUnique: vi.fn(async ({ where, select }: any) => {
         const inv = state.organizationInvoices.get(where.id);
         if (!inv) return null;

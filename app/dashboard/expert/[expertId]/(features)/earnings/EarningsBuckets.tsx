@@ -192,7 +192,9 @@ export function EarningsSummary({
   const pendingRows = useMemo(
     () =>
       data.earnings.filter(
-        (e) => deriveEarningPresentation(e, opts).bucket === "PENDING",
+        (e) =>
+          !e.practice &&
+          deriveEarningPresentation(e, opts).bucket === "PENDING",
       ),
     [data.earnings, opts],
   );

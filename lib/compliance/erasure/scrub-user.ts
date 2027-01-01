@@ -88,7 +88,7 @@ import {
 } from "@/lib/data/public-cache";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { assertAnotherAdminStays } from "@/lib/auth/operator-role";
-import { verificationsOf } from "@/lib/auth/account-lifecycle";
+import { verificationsOf } from "@/lib/auth/verification-rows";
 import { revokeAllUserSessions } from "@/lib/auth/session-revoke";
 import {
   detachSessionAccessLogs,

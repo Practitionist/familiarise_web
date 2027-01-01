@@ -152,9 +152,9 @@ export async function recomputeIndependenceAcross(
 
 /**
  * Writes the PAYOUT-category audit row for an expert member's payout-recipient
- * change. A recipient change is a money event (#1851 decision 5), so it gets
+ * change. A recipient change is a money event, so it gets
  * its own row that the finance readers can see. Both the member PATCH and
- * the Org › Payouts routing endpoint (#1846) write it through here, so the
+ * the Org › Payouts routing endpoint write it through here, so the
  * row has one shape wherever the change comes from.
  */
 export async function auditPayoutRecipientChange(

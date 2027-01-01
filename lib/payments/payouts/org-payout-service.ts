@@ -93,6 +93,10 @@ import {
   PAYOUT_ACCOUNT_PAUSED_NOTICE,
   payoutNoticeReason,
 } from "@/lib/dashboard/earnings-state";
+import {
+  failedForPracticeMoney,
+  PRACTICE_PAYOUT_WORDS,
+} from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
@@ -129,6 +133,10 @@ import {
 } from "./shared-lifecycle";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import {
+  payablePaymentWhere,
+  practicePaymentWhere,
+} from "@/lib/payments/go-live";
 import {
   recordGatewayPayoutStatus,
   recordStatusRead,
@@ -272,6 +280,12 @@ function orgTxTimeout(deadlineAt?: number): number {
   );
 }
 
+/** The payments whose READY shares a batch may take: nothing owed back on them, and no practice money. */
+const payableOrgPayment = () => ({
+  ...NO_MONEY_OWED_PAYMENT,
+  AND: [payablePaymentWhere()],
+});
+
 export async function getOrgPayoutEligibility(
   orgId: string,
 ): Promise<OrgPayoutEligibility> {
@@ -316,7 +330,7 @@ export async function getOrgPayoutEligibility(
       organizationId: orgId,
       status: "READY",
       orgPayoutId: null,
-      payment: NO_MONEY_OWED_PAYMENT,
+      payment: payableOrgPayment(),
     },
     _sum: { orgSharePaise: true, refundedAmountPaise: true },
     _count: true,
@@ -432,7 +446,7 @@ export async function createOrgPayoutBatch(
               status: "READY",
               orgPayoutId: null,
               createdAt: { gte: periodStart, lt: periodEnd },
-              payment: NO_MONEY_OWED_PAYMENT,
+              payment: payableOrgPayment(),
             } satisfies Prisma.OrganizationEarningsWhereInput;
             const picked = await tx.organizationEarnings.findMany({
               where: batchable,
@@ -1221,7 +1235,8 @@ async function authorizeOrgFirstSendTx(
     return {
       kind: "failed",
       reason,
-      shortfall: verdict.kind === "fail" && verdict.cause === "SHORTFALL",
+      shortfall:
+        verdict.kind === "fail" && verdict.cause !== "DESTINATION_REFUSED",
       failure,
     };
   }
@@ -1262,6 +1277,8 @@ async function holdOrgPayoutOnShortBalance(
   });
   // A missing or unclaimable row is decided by the claim transaction's own read.
   if (!payout || !isClaimableOrgPayout(payout)) return null;
+  // Its gate fails it and sends nothing, so no balance is asked for.
+  if ((await practiceOrgPayoutIds([payoutId])).has(payoutId)) return null;
   const preflight = await assertPayoutBalance(payout.amountPaise);
   if (preflight.ok) return null;
   console.warn(
@@ -1471,7 +1488,11 @@ function orgMoneyChecks(
   payout: { id: string; amountPaise: number; netPayoutPaise: number | null },
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
+  | "practiceMoney"
+  | "activeDispute"
+  | "refundInFlightOrOwed"
+  | "memberOverageUnpaid"
+  | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await tx.organizationEarnings.findFirst({
@@ -1479,6 +1500,10 @@ function orgMoneyChecks(
       select: { id: true },
     })) !== null;
   return {
+    practiceMoney: async () => {
+      const practice = practicePaymentWhere();
+      return practice !== null && gated(practice);
+    },
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: async () =>
       (await gated(REFUND_GATED_PAYMENT_WHERE)) ||
@@ -1993,6 +2018,19 @@ function staleProcessingOrgPayoutWhere(
   };
 }
 
+/** Which of these payouts hold practice money, so their send gate fails them. */
+async function practiceOrgPayoutIds(
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const practice = practicePaymentWhere();
+  if (!practice || ids.length === 0) return new Set();
+  const rows = await prisma.organizationPayout.findMany({
+    where: { id: { in: [...ids] }, earnings: { some: { payment: practice } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 /** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
 export async function processPendingOrgPayouts(
   opts: {
@@ -2011,8 +2049,12 @@ export async function processPendingOrgPayouts(
   });
   result.scanned = pending.length;
 
+  // One that holds practice money is failed by its gate, whatever the balance: it asks for none and runs first.
+  const practiceIds = await practiceOrgPayoutIds(pending.map((p) => p.id));
+  const payable = pending.filter((p) => !practiceIds.has(p.id));
+
   // One balance read per run, for what this run can disburse, as on the expert rail; reported once.
-  const slice = pending.slice(0, opts.limit);
+  const slice = payable.slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
@@ -2026,19 +2068,23 @@ export async function processPendingOrgPayouts(
   const refusals = createRunFailureReporter("payments");
   // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
   let claimedPaise = 0;
-  for (const p of balance.ok ? pending : []) {
+  let started = 0;
+  const run = [
+    ...pending.filter((p) => practiceIds.has(p.id)),
+    ...(balance.ok ? payable : []),
+  ];
+  for (const p of run) {
     if (opts.signal?.aborted) break;
-    if (
-      opts.limit !== undefined &&
-      result.advanced + result.errors.length >= opts.limit
-    ) {
-      break;
-    }
-    if (claimedPaise + p.amountPaise > checkedPaise) continue;
+    const practice = practiceIds.has(p.id);
+    if (!practice && opts.limit !== undefined && started >= opts.limit) break;
+    if (!practice && claimedPaise + p.amountPaise > checkedPaise) continue;
     try {
       const out = await processOrgPayoutClaim(p.id, opts.signal);
-      if (out.claimed || out.accountRefusal) result.advanced++;
-      if (out.claimed) claimedPaise += p.amountPaise;
+      if (out.claimed || out.accountRefusal) {
+        result.advanced++;
+        if (!practice) started++;
+      }
+      if (out.claimed && !practice) claimedPaise += p.amountPaise;
       if (out.heldAtSend) {
         refusals.add(
           "org-payout.held-at-send",
@@ -2050,13 +2096,19 @@ export async function processPendingOrgPayouts(
         );
       }
       if (out.shortfall) {
+        // Practice money is expected around the go-live moment; a shortfall is a fault.
+        const forPractice = failedForPracticeMoney(out.shortfall);
         refusals.add(
-          "org-payout.shortfall-before-send",
+          forPractice
+            ? "org-payout.before-go-live"
+            : "org-payout.shortfall-before-send",
           new Error(
-            "Organisation payout failed before its send: its earnings no longer cover it",
+            forPractice
+              ? "Organisation payout failed before its send: it holds practice money"
+              : "Organisation payout failed before its send: its earnings no longer cover it",
           ),
           { payoutId: p.id, reason: out.shortfall },
-          { level: "error" },
+          forPractice ? { expected: true } : { level: "error" },
         );
       }
       if (out.accountRefusal) {
@@ -2071,7 +2123,10 @@ export async function processPendingOrgPayouts(
       }
     } catch (err) {
       // The send may have left before the error, so its amount counts.
-      claimedPaise += p.amountPaise;
+      if (!practice) {
+        claimedPaise += p.amountPaise;
+        started++;
+      }
       refusals.add("org-payout.send-error", err, { payoutId: p.id });
       const message = err instanceof Error ? err.message : String(err);
       result.errors.push(`OrgPayout ${p.id}: ${message}`);
@@ -2525,6 +2580,9 @@ async function stageOrgPayoutEmailsInTx(
     currency: params.currency,
     orgName: params.orgName,
     reason: params.reason,
+    message: failedForPracticeMoney(params.reason)
+      ? PRACTICE_PAYOUT_WORDS
+      : undefined,
     withheldText,
     dashboardUrl: `${getAppUrl()}/dashboard/organization/${params.organizationId}/payouts`,
   });
@@ -3378,7 +3436,7 @@ export async function createOrgPayoutBatches(opts?: {
       status: "READY",
       orgPayoutId: null,
       createdAt: { lt: periodEnd },
-      payment: NO_MONEY_OWED_PAYMENT,
+      payment: payableOrgPayment(),
     },
     orderBy: { organizationId: "asc" },
     _count: true,

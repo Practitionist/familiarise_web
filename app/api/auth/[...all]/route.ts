@@ -1,6 +1,7 @@
 import { toNextJsHandler } from "better-auth/next-js";
 import { auth } from "@/lib/auth";
 import { withRetryAfter } from "@/lib/auth/rate-limit";
+import { throughSignInGate } from "@/lib/auth/sign-in-gate";
 import {
   classifyMissingSession,
   cookieFromHeader,
@@ -45,7 +46,12 @@ async function withLookupFailure(
 }
 
 export const GET = async (request: Request) =>
-  withRetryAfter(await withLookupFailure(request, await handler.GET(request)));
+  withRetryAfter(
+    await withLookupFailure(
+      request,
+      await throughSignInGate(() => handler.GET(request)),
+    ),
+  );
 
 export const POST = async (request: Request) =>
-  withRetryAfter(await handler.POST(request));
+  withRetryAfter(await throughSignInGate(() => handler.POST(request)));

@@ -55,6 +55,7 @@ export async function recoverStandaloneOrder(
     currency: "INR",
     gatewayPaymentId: holding.paymentId,
     method: holding.method,
+    captureTime: { kind: "payment_started", at: holding.startedAt },
   });
   return "captured";
 }

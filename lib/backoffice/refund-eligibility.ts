@@ -4,6 +4,8 @@
  * never disagree. The refund writer re-checks every rule in its own transaction.
  */
 
+import { askedRefundPaise } from "@/lib/payments/billing/member-paid-record";
+import { asPersonRefunds } from "@/lib/payments/billing/paid-by-member";
 import type { PaymentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
@@ -25,6 +27,7 @@ import { OpsRefusal } from "./ops-refusal-error";
 
 /** The payment fields the answer reads; the Ops panel's payment read selects them too. */
 export const REFUND_DOOR_SELECT = {
+  id: true,
   paymentStatus: true,
   paymentIntent: true,
   amountPaise: true,
@@ -44,6 +47,8 @@ export interface RefundDoorPayment {
   refunds: AmountWithStatus[];
   disputes: AmountWithStatus[];
   creditUsages: { amountPaise: number | bigint }[];
+  /** The member who pays for all of the booking has not paid yet (`asPersonRefunds`). */
+  awaitsMember?: true;
 }
 
 export type RefundDoorRefusal = {
@@ -51,6 +56,7 @@ export type RefundDoorRefusal = {
     | "PAYMENT_NOT_SUCCEEDED"
     | "PRICE_FREE_PAYMENT"
     | "ALREADY_FULLY_REFUNDED"
+    | "MEMBER_NOT_PAID"
     | "REFUND_BLOCKED_BY_DISPUTE";
   message: string;
 };
@@ -82,6 +88,13 @@ export function refundDoorRefusal(
     return {
       code: "PAYMENT_NOT_SUCCEEDED",
       message: "Only a completed payment can be refunded.",
+    };
+  }
+  if (p.awaitsMember) {
+    return {
+      code: "MEMBER_NOT_PAID",
+      message:
+        "The learner has not paid for this booking yet, so there is nothing to refund. Cancelling the booking cancels what they owe.",
     };
   }
   const rail = fundingRailForIntent(p.paymentIntent);
@@ -172,7 +185,7 @@ export async function assertRefundDoorOpen(
   });
   if (spent && RETURNED_REFUND_STATUSES.has(spent.status)) {
     assertRefundReplayMatches(spent, { paymentId, amountPaise, purpose });
-    return { amountPaise: Number(spent.amountPaise) };
+    return { amountPaise: askedRefundPaise(spent) };
   }
   const payment = await prisma.payment.findUnique({
     where: { id: paymentId, deletedAt: null },
@@ -181,7 +194,7 @@ export async function assertRefundDoorOpen(
   if (!payment) {
     throw new OpsRefusal("PAYMENT_NOT_FOUND", "Payment not found.", 404);
   }
-  const refusal = refundDoorRefusal(payment);
+  const refusal = refundDoorRefusal(await asPersonRefunds(prisma, payment));
   if (refusal) throw new OpsRefusal(refusal.code, refusal.message);
   const problem = refundPurposeProblem({
     isPlan: !!payment.appointment?.mentorshipId,

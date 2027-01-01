@@ -17,6 +17,7 @@ import {
   readMeteredBooking,
 } from "@/lib/payments/billing/kept-sessions";
 import { returnMemberCharge } from "@/lib/payments/billing/member-charge-return";
+import { settleInvoicesCreditedFor } from "@/lib/payments/billing/org-invoice-settlement";
 import {
   orgChargesOf,
   warnChargesStillBilled,
@@ -121,6 +122,7 @@ export async function settleCloseWithoutRefund(
   if (paymentId && sharesOwed) {
     await takeSharesOfClose(tx, paymentId, ruledSessionId);
   }
+  if (paymentId) await settleInvoicesCreditedFor(tx, paymentId);
 }
 
 /** Returns `paise` of the price behind one charge, and records it on the charge. True when a member's part left the booking's price. */

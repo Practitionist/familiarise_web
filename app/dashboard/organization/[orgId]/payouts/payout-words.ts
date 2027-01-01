@@ -106,6 +106,12 @@ const EARNING_STATES: Record<string, { label: string; tone: Tone }> = {
 export const earningState = (status: string): { label: string; tone: Tone } =>
   EARNING_STATES[status] ?? { label: "Being checked", tone: "neutral" };
 
+/** A booking paid before the go-live moment, whatever its status. */
+export const PRACTICE_EARNING_STATE = {
+  label: "Practice",
+  tone: "neutral",
+} as const satisfies { label: string; tone: Tone };
+
 export const EARNING_FILTERS = [
   { value: "any", label: "Any status" },
   ...Object.entries(EARNING_STATES).map(([value, { label }]) => ({

@@ -103,6 +103,7 @@ beforeEach(() => {
   process.env.RAZORPAYX_KEY_ID = "kx";
   process.env.RAZORPAYX_WEBHOOK_SECRET = "wh";
   process.env.RAZORPAYX_ACCOUNT_NUMBER = "acc";
+  process.env.PAYMENTS_LIVE_FROM = "2026-12-31T00:00:00+05:30";
   (global as unknown as { fetch: unknown }).fetch = vi
     .fn()
     .mockResolvedValue({ ok: true, json: async () => ({ id: "pout_x" }) });
