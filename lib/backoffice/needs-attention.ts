@@ -193,6 +193,15 @@ const lastError = (text: string | null): string | null =>
   text ? scrubStringValue(text).slice(0, LAST_ERROR_MAX_CHARS) : null;
 /** A stored status as lower-case words. */
 const words = (value: string): string => value.replace(/_/g, " ").toLowerCase();
+
+/** A parked payout waits for a person to settle it, so the row says so instead of only "processing". */
+const payoutStuckState = (p: {
+  status: string;
+  needsReconciliationAt: Date | null;
+}): string =>
+  p.needsReconciliationAt
+    ? "no clear answer from RazorpayX, waiting for a person"
+    : words(p.status);
 const sentence = (text: string): string =>
   text.charAt(0).toUpperCase() + text.slice(1);
 
@@ -679,6 +688,7 @@ const SOURCES: readonly AttentionSource[] = [
           updatedAt: true,
           retryCount: true,
           failureReason: true,
+          needsReconciliationAt: true,
         },
       });
       const org = await prisma.organizationPayout.findMany({
@@ -690,6 +700,7 @@ const SOURCES: readonly AttentionSource[] = [
           status: true,
           updatedAt: true,
           failureReason: true,
+          needsReconciliationAt: true,
         },
       });
       const merged: KeyedItem[] = [
@@ -697,7 +708,7 @@ const SOURCES: readonly AttentionSource[] = [
           key: p.updatedAt.getTime(),
           item: {
             id: p.id,
-            state: `Expert payout, ${words(p.status)}`,
+            state: `Expert payout, ${payoutStuckState(p)}`,
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: p.retryCount,
             lastError: lastError(p.failureReason),
@@ -713,7 +724,7 @@ const SOURCES: readonly AttentionSource[] = [
           key: p.updatedAt.getTime(),
           item: {
             id: p.id,
-            state: `Organisation payout, ${words(p.status)}`,
+            state: `Organisation payout, ${payoutStuckState(p)}`,
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: null,
             lastError: lastError(p.failureReason),
