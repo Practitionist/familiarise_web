@@ -1,5 +1,6 @@
 import {
   applyDisputeVerdictToBooking,
+  lockDisputedSeatTx,
   flushFreezeNotices,
   freezePlanForDispute,
   type StagedFreezeNotices,
@@ -2705,6 +2706,8 @@ export async function settleLostDispute(
   const ofBooking = await takePayOfMemberLoss(tx, {
     id: dispute.id,
     disputeId,
+    paymentId: dispute.paymentId,
+    lostPaise,
     bookingPaymentId: dispute.payment.parentPaymentId,
   });
   if (ofBooking) expertClawbackPage = { disputeId, ...ofBooking };
@@ -2888,6 +2891,7 @@ async function settleDisputeOnFigure(
   reportedPaise: number | null,
 ): Promise<DisputeVerdictSettlement> {
   const settledAs = figurePaise > 0 ? "lost" : "won";
+  if (settledAs === "lost") await lockDisputedSeatTx(tx, dispute.paymentId);
   const settlement =
     settledAs === "lost"
       ? await settleLostDispute(tx, dispute, figurePaise)

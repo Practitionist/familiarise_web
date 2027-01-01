@@ -11,13 +11,9 @@ import {
   learnerOf,
   moveFirst,
   PAY,
-  type PaidWhole,
   stateOf,
 } from "./harness-member-paid";
-import {
-  handleDisputeCreated,
-  handleDisputeUpdated,
-} from "../../../app/api/webhooks/utils";
+import { disputed, payOf } from "./harness-member-dispute";
 import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import { releaseHeldEarnings } from "../../../lib/payments/payouts/earnings-hold-ops";
 import prisma from "../../../lib/prisma";
@@ -85,65 +81,6 @@ runAsRegisteredPlatform();
 
 const HALF = CHARGE / 2;
 
-/** Opens a dispute on a member's own payment; `as` is the status it is first seen with. */
-async function disputed(
-  sideId: string,
-  amountPaise: number,
-  as = "open",
-  taken: number | null = null,
-) {
-  const { gatewayPaymentId } = await prisma.payment.findUniqueOrThrow({
-    where: { id: sideId },
-    select: { gatewayPaymentId: true },
-  });
-  const id = `disp_member_${randomUUID()}`;
-  const answer = await handleDisputeCreated(
-    id,
-    gatewayPaymentId!,
-    amountPaise,
-    "INR",
-    "goods_not_received",
-    as,
-    null,
-    false,
-    { amountDeductedPaise: taken },
-  );
-  const decide = (status: string, figure: number | null) =>
-    handleDisputeUpdated(id, status, null, null, figure);
-  return {
-    id,
-    chargeId: gatewayPaymentId!,
-    answer,
-    decide,
-    lose: () => decide("lost", amountPaise),
-    win: () => decide("won", 0),
-  };
-}
-
-type Booking = Pick<PaidWhole, "parentId">;
-/** The booking's pay as it stands: each row's status, what is left of it, and the disputes that hold it. */
-async function payOf({ parentId }: Booking) {
-  const rows = await prisma.expertEarnings.findMany({
-    where: { paymentId: parentId },
-    select: {
-      status: true,
-      expertSharePaise: true,
-      refundedSharePaise: true,
-      holds: {
-        where: { releasedAt: null, reason: "DISPUTE" },
-        select: { id: true },
-      },
-    },
-  });
-  return {
-    statuses: [...new Set(rows.map((r) => r.status))],
-    left: rows.reduce(
-      (sum, r) => sum + r.expertSharePaise - r.refundedSharePaise,
-      0,
-    ),
-    held: rows.some((r) => r.holds.length > 0),
-  };
-}
 const FREE = { statuses: ["PENDING"], left: PAY, held: false };
 /** Whether a payout may take the booking's pay now. */
 const payable = async ({ parentId }: Booking) =>

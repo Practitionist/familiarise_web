@@ -45,15 +45,19 @@ import {
   disputeReturnedPaise,
   REFUNDABLE_BALANCE_SELECT,
 } from "@/lib/payments/refundable-balance";
+import { readPaidByMember } from "@/lib/payments/billing/paid-by-member";
 import { DISPUTE_LOST_REFUND_REASON } from "@/lib/payments/refund-reasons";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { NOVU_WORKFLOWS, type AnnouncementPayload } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
 import type { StagedTrigger } from "@/lib/novu/outbox";
 import {
   DEFAULT_NOTIFICATION_TIMEZONE,
   formatNotificationDateTime,
+  planTitleOrSessionLabel,
   resolveRecipientTimezones,
 } from "@/lib/novu/humanize";
+import { formatCurrencyAmount } from "@/utils/formatting";
 import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
 import type { StagedRecipientEmail } from "@/lib/email/send-to-recipients";
@@ -395,6 +399,7 @@ const VERDICT_SELECT = {
   amountPaise: true,
   paymentIntent: true,
   createdAt: true,
+  parentPaymentId: true,
   refunds: REFUNDABLE_BALANCE_SELECT.refunds,
   disputes: {
     select: {
@@ -406,8 +411,9 @@ const VERDICT_SELECT = {
     select: {
       id: true,
       organizationId: true,
-      classId: true,
-      webinarId: true,
+      appointmentType: true,
+      class: { select: { classPlan: { select: { title: true } } } },
+      webinar: { select: { webinarPlan: { select: { title: true } } } },
       mentorship: {
         select: {
           id: true,
@@ -444,55 +450,102 @@ type DisputedPayment = NonNullable<
 type DisputedBooking = NonNullable<DisputedPayment["appointment"]>;
 
 /**
+ * Locks the class or webinar seat behind a disputed payment, a member's own payment beside it included. A lost verdict
+ * takes it before it writes any payment or journal, the order a ban takes them in, so the two cannot deadlock.
+ */
+export async function lockDisputedSeatTx(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  await tx.$queryRaw`
+    SELECT seat.id FROM "AppointmentParticipant" seat
+    JOIN "Payment" disputed ON disputed.id = ${paymentId}
+    JOIN "Payment" booking ON booking.id = COALESCE(disputed."parentPaymentId", disputed.id)
+    JOIN "Appointment" event ON event.id = booking."appointmentId"
+    WHERE seat."appointmentId" = event.id AND seat."userId" = booking."userId" AND seat.role = 'LEARNER'
+      AND (event."classId" IS NOT NULL OR event."webinarId" IS NOT NULL)
+    FOR UPDATE OF seat`;
+}
+
+/**
  * The booking's half of a dispute verdict. Callers run it once, in the
- * transaction whose compare-and-set records the verdict.
+ * transaction whose compare-and-set records the verdict, a lost one after
+ * {@link lockDisputedSeatTx}.
  */
 export async function applyDisputeVerdictToBooking(
   tx: Tx,
   args: VerdictArgs,
 ): Promise<void> {
   const payment = await readDisputedPayment(tx, args.paymentId);
-  const booking = payment?.appointment;
-  if (!payment || !booking) return;
-  if (booking.mentorship) {
-    await applyVerdictToPlan(tx, booking, booking.mentorship, args);
-  } else if (
-    (booking.classId || booking.webinarId) &&
-    args.settledAs === "lost"
-  ) {
-    // Seat row before payment row, the order every seat release takes, so a ban on this seat cannot deadlock with the verdict.
-    await tx.$queryRaw`SELECT id FROM "AppointmentParticipant" WHERE "appointmentId" = ${booking.id} AND "userId" = ${payment.userId} AND role = 'LEARNER' FOR UPDATE`;
-    // A refund the payment already owes comes off by the bank's return first, once, unless it is an
-    // incident's; the seat's share then takes off the figure less what another obligation's marker absorbed.
-    const owedBefore = await tx.payment.findUnique({
-      where: { id: payment.id },
-      select: { refundOwedKey: true },
-    });
-    const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
-    const figured = dispute && !disputeAwaitsFigure(dispute) ? dispute : null;
-    const returned = figured ? disputeReturnedPaise(figured) : 0;
-    const unabsorbed = figured
-      ? await netOwedOfDisputeReturn(tx, payment.id, returned)
+  if (!payment) return;
+  const plan = payment.appointment?.mentorship;
+  if (payment.appointment && plan) {
+    await applyVerdictToPlan(tx, payment.appointment, plan, args);
+    return;
+  }
+  if (args.settledAs !== "lost") return;
+  const seat = seatOf(payment) ?? (await seatPaidByMember(tx, payment));
+  if (!seat) return;
+  const dispute = payment.disputes.find((d) => d.id === args.disputeRowId);
+  const returnedPaise =
+    dispute && !disputeAwaitsFigure(dispute)
+      ? disputeReturnedPaise(dispute)
       : 0;
-    const absorbedElsewhere =
-      owedBefore?.refundOwedKey &&
-      returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
-        ? 0
-        : returned - unabsorbed;
-    const ended = await endDisputedSeat(
-      tx,
-      booking.id,
-      payment,
-      args,
-      absorbedElsewhere,
-    );
-    // A seat another door released before the figure left its share held behind another marker: the bank's return comes off it here.
-    if (!ended) {
-      await netHeldTopUpsOfDisputeReturnTx(tx, payment.id, {
-        disputeRowId: args.disputeRowId,
-        returnedPaise: unabsorbed,
-      });
-    }
+  await settleLostSeat(tx, seat, { ...args, returnedPaise });
+}
+
+/** A class or webinar seat and the payment that carries it. */
+type DisputedSeat = { payment: DisputedPayment; booking: DisputedBooking };
+const seatOf = (payment: DisputedPayment): DisputedSeat | null =>
+  payment.appointment?.class || payment.appointment?.webinar
+    ? { payment, booking: payment.appointment }
+    : null;
+
+/** The seat a member's own payment beside it paid whole; null where it paid for an extra session or a part of the price. */
+async function seatPaidByMember(
+  tx: Tx,
+  { parentPaymentId }: DisputedPayment,
+): Promise<DisputedSeat | null> {
+  const parent =
+    parentPaymentId && (await readDisputedPayment(tx, parentPaymentId));
+  const seat = parent ? seatOf(parent) : null;
+  if (!seat) return null;
+  const paidWhole = await readPaidByMember(tx, [seat.payment]);
+  return paidWhole.has(seat.payment.id) ? seat : null;
+}
+
+type LostSeatArgs = VerdictArgs & {
+  /** What the bank gave the learner back; 0 while it is unknown. */
+  returnedPaise: number;
+};
+
+async function settleLostSeat(
+  tx: Tx,
+  seat: DisputedSeat,
+  args: LostSeatArgs,
+): Promise<void> {
+  const { payment } = seat;
+  // The bank's return is the disputed payment's: on a seat its member paid beside it, their own payment's balance nets it.
+  const returned = payment.id === args.paymentId ? args.returnedPaise : 0;
+  // A refund the payment already owes comes off by the bank's return first, once, unless it is an
+  // incident's; the seat's share then takes off the figure less what another obligation's marker absorbed.
+  const owedBefore = await tx.payment.findUnique({
+    where: { id: payment.id },
+    select: { refundOwedKey: true },
+  });
+  const unabsorbed = await netOwedOfDisputeReturn(tx, payment.id, returned);
+  const absorbedElsewhere =
+    owedBefore?.refundOwedKey &&
+    returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
+      ? 0
+      : returned - unabsorbed;
+  const ended = await endDisputedSeat(tx, seat, args, absorbedElsewhere);
+  // A seat another door released before the figure left its share held behind another marker: the bank's return comes off it here.
+  if (!ended) {
+    await netHeldTopUpsOfDisputeReturnTx(tx, payment.id, {
+      disputeRowId: args.disputeRowId,
+      returnedPaise: unabsorbed,
+    });
   }
 }
 
@@ -588,16 +641,18 @@ export const disputeLostRefundKey = (disputeRowId: string, paymentId: string) =>
  * what is undelivered and still held, net of what the bank returned, is
  * stamped owed for the refund sweep; behind an incident's owed refund it is
  * recorded as a held top-up the sweep stamps once that refund is made. A
- * payment lost in full is owed nothing.
+ * payment lost in full is owed nothing; on a seat its member paid whole the
+ * share is of the price, and its refund sends only what the bank left while it
+ * frees the limit. Its learner is told.
  * The event runs on for every other seat. False when no live seat was ended.
  */
 async function endDisputedSeat(
   tx: Tx,
-  appointmentId: string,
-  payment: DisputedPayment,
-  args: VerdictArgs,
+  { payment, booking }: DisputedSeat,
+  args: LostSeatArgs,
   returnAbsorbedPaise: number,
 ): Promise<boolean> {
+  const appointmentId = booking.id;
   const seat = await tx.appointmentParticipant.findFirst({
     where: {
       appointmentId,
@@ -624,6 +679,7 @@ async function endDisputedSeat(
   await syncExtraSeats(tx, appointmentId, args.now);
   await persistSeatRevocationInTx(tx, appointmentId, [payment.userId]);
   await stageSeatOpenedNotices(tx, appointmentId, new Date());
+  await tellSeatEnded(tx, { payment, booking }, args);
   const owed = await releasedSeatOwedTx(tx, {
     appointmentId,
     userId: payment.userId,
@@ -643,4 +699,28 @@ async function endDisputedSeat(
     });
   }
   return true;
+}
+
+/** The learner hears that the seat ended and why; an organisation that pays for its members hears nothing. */
+async function tellSeatEnded(
+  tx: Tx,
+  { payment, booking }: DisputedSeat,
+  args: LostSeatArgs,
+): Promise<void> {
+  const title = planTitleOrSessionLabel(
+    booking.class?.classPlan.title ?? booking.webinar?.webinarPlan.title,
+    booking.appointmentType,
+  );
+  await stageBell(tx, {
+    workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
+    recipients: [payment.userId],
+    payload: {
+      title: "Your seat has ended",
+      content: `Your bank gave you back ${formatCurrencyAmount(args.returnedPaise, SETTLEMENT_CURRENCY)} for ${title}, so your seat has ended. You can no longer join its sessions or its chat.`,
+      linkUrl: notificationHref(booking.organizationId, "appointments"),
+    } satisfies AnnouncementPayload,
+    dedupeKey: `dispute-seat-ended:${args.disputeRowId}`,
+    entityRef: `appointment:${booking.id}`,
+    required: "SEAT_RELEASED",
+  });
 }

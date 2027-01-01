@@ -1020,10 +1020,10 @@ export async function reverseBookingUtilization(
     sale,
     named ? { ids: util.appointmentIds, kept: named } : null,
   );
-  const pools =
-    sale.periods.size > 1
-      ? await poolPeriods(tx, [...sale.periods.keys()])
-      : new Set(isCreditPool ? sale.periods.keys() : []);
+  const periods = [...sale.periods.keys()];
+  // A booking in one period needs no read: its own programme says what it counts.
+  const onePeriod = new Set(isCreditPool ? periods : []);
+  const pools = periods.length > 1 ? await poolPeriods(tx, periods) : onePeriod;
   const overCapLeft = willBeFullyReversed
     ? await overCapBatchesLeft(tx, util.id, sale)
     : new Map<string, number>();

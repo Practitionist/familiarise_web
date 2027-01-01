@@ -180,9 +180,11 @@ export async function givenBackAtClose(
         )
       : [];
   const held = booking.appointmentIds.length - unheld.length;
-  const back = farthestFirst(unheld, appointment?.occurrences ?? []).slice(
-    0,
-    unheld.length - late.length,
+  const back = new Set(
+    farthestFirst(unheld, appointment?.occurrences ?? []).slice(
+      0,
+      unheld.length - late.length,
+    ),
   );
   return {
     returnedBps: returnedShares(unheld.length - late.length, late),
@@ -191,7 +193,7 @@ export async function givenBackAtClose(
       paidFor: held + notRefunded(late),
       sessions: new Map(
         booking.appointmentIds.flatMap((id) => {
-          if (back.includes(id)) return [];
+          if (back.has(id)) return [];
           const at = unheld.indexOf(id);
           const isLate = at >= 0;
           return [[id, isLate ? notRefunded(late) / late.length : 1] as const];

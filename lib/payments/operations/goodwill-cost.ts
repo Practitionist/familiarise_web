@@ -171,7 +171,9 @@ export function undeliveredDuePaise(
 
 export const COVER_INCLUDE = {
   ...PAYMENT_SHARES_INCLUDE,
-  appointment: { select: { mentorshipId: true } },
+  appointment: {
+    select: { mentorshipId: true, classId: true, webinarId: true },
+  },
   refunds: {
     select: {
       id: true,
