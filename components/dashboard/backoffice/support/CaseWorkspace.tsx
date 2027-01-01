@@ -33,6 +33,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { bookingHref } from "@/lib/backoffice/booking-href";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { caseStatus, ticketPriority } from "@/lib/labels/backoffice-labels";
 import { buildEngineeringEscalationHref } from "@/lib/support/callback-info";
 import type { CaseTopic } from "@/lib/support/case-topic";
@@ -516,7 +517,10 @@ function Workspace({
                   data.payment &&
                   can("refunds.manage") &&
                   data.payment.status === "SUCCEEDED"
-                    ? `${basePath}/payments/${data.payment.id}?refund=1`
+                    ? forCase(
+                        `${basePath}/payments/${data.payment.id}?refund=1`,
+                        data.caseId,
+                      )
                     : undefined
                 }
                 decideOpen={deciding}

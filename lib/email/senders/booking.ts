@@ -4,6 +4,10 @@
  * seat opened.
  */
 
+import {
+  planShortfallLine,
+  type PlanShortfall,
+} from "@/schemas/plan-feasibility";
 import { planTypeWord } from "@/lib/labels/plan-labels";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
@@ -131,6 +135,8 @@ export interface AppointmentBookedEmailArgs {
   startsAt: Date | null;
   /** A mentorship bought before any session: only its expert is told, to schedule them. */
   subscribed?: boolean;
+  /** With `subscribed`: its first sessions do not all fit the expert's open hours. */
+  shortfall?: PlanShortfall | null;
   /** The organisation that paid, named to the learner alone. */
   paidBy?: string;
   /** The next session ahead, which the attendee's calendar links name; none means no links. */
@@ -164,6 +170,12 @@ function bookedSpec(args: AppointmentBookedEmailArgs): RecipientEmailSpec {
         appointmentType: type,
         startsAtText: args.startsAt ? whenText(args.startsAt, r.zone) : null,
         subscribed: args.subscribed,
+        shortfallText: args.shortfall
+          ? planShortfallLine(
+              args.shortfall,
+              whenText(args.shortfall.refundAt, r.zone),
+            )
+          : undefined,
         paidBy: role(r) === "learner" ? args.paidBy : undefined,
         dashboardUrl: absolute(args.dashboardUrl),
         cancellationWindowText: args.cancellationWindowText,
@@ -873,6 +885,50 @@ export function stageClassDatesLowEmail(
     args,
   );
 }
+
+// ── A mentorship nobody can buy ─────────────────────────────────────────────
+
+export interface MentorshipNoFreeTimeEmailArgs {
+  expertUserId: string;
+  /** The bell's own words, its last line being the button. */
+  subject: string;
+  line: string;
+  actionLabel: string;
+  href: string;
+}
+
+const buildMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => ({
+  userIds: [args.expertUserId],
+  spec: {
+    emailType: "MENTORSHIP_NO_FREE_TIME",
+    category: "APPOINTMENTS" as const,
+    entityRef: `expert:${args.expertUserId}:no-free-time`,
+    subject: () => args.subject,
+    render: (r: EmailRecipient) =>
+      React.createElement(SessionOutcomeNoticeEmail, {
+        recipientName: greet(r),
+        subject: args.subject,
+        lines: [args.line],
+        actionLabel: args.actionLabel,
+        actionHref: absolute(args.href),
+        unsubscribeUrl: r.unsubscribeUrl,
+      }),
+  },
+});
+
+/** Renders the notice before the transaction that claims it. */
+export const prepareMentorshipNoFreeTimeEmail = (
+  args: MentorshipNoFreeTimeEmailArgs,
+) => prepareBuiltSpec(buildMentorshipNoFreeTimeEmail, args);
+
+/** Stages it beside its bell; an email that did not render stages nothing. */
+export const stageMentorshipNoFreeTimeEmail = (
+  tx: StagingTx,
+  args: MentorshipNoFreeTimeEmailArgs,
+  pre: PreparedSpecEmails,
+) => stageBuiltSpec(tx, buildMentorshipNoFreeTimeEmail, args, pre);
 
 // ── Class dates added ───────────────────────────────────────────────────────
 

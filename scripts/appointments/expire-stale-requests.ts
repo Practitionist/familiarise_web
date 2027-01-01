@@ -41,6 +41,7 @@ import {
   transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { PAID_UNALLOCATED_HOURS } from "@/lib/booking/lead-time";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
 import {
   expireBackupInterest,
@@ -141,12 +142,6 @@ const DEFAULT_RUN_LIMITS: StaleRequestRunLimits = {
   maxRequests: MAX_REQUESTS_PER_RUN,
   maxSlotReleases: MAX_SLOT_RELEASES_PER_RUN,
 };
-
-/**
- * a paid plan's expert has 48 h from the capture to allocate
- * cycle 1, or the buyer is refunded in full. Pre-`capturedAt` rows use createdAt.
- */
-export const PAID_UNALLOCATED_HOURS = 48;
 
 // A full-subscription reschedule re-enters PENDING, and its open proposal must
 // resolve through the reschedule machine, not be swept out from under it.

@@ -240,6 +240,7 @@ import {
 
 const mockedPrisma = prisma as unknown as {
   consultation: { create: Mock; findUnique: Mock };
+  appointment: { findMany: Mock };
   $executeRaw: Mock;
   $queryRaw: Mock;
 };
@@ -505,25 +506,30 @@ describe("request-for-approval slot edge (#1583)", () => {
     }
   });
 
-  it("passes the learner to the conflict check and types their own overlap as 409 SLOT_TAKEN", async () => {
-    mockCheckSlotAvailability.mockResolvedValueOnce({
-      isValid: false,
-      errors: ["[CONFLICT] Slot already booked"],
-      warnings: [],
-      conflicts: [{ otherParty: { userId: "user_learner" } }],
-    });
+  it("types the learner's own session at that time as 409 SLOT_TAKEN", async () => {
+    mockedPrisma.appointment.findMany.mockResolvedValueOnce([
+      {
+        webinarId: null,
+        classId: null,
+        participants: [
+          { userId: "user_learner", role: "LEARNER", status: "CONFIRMED" },
+        ],
+        occurrences: [
+          {
+            appointmentId: "apt_own",
+            startsAt: new Date("2030-01-01T10:00:00.000Z"),
+            endsAt: new Date("2030-01-01T11:00:00.000Z"),
+            meeting: null,
+          },
+        ],
+      },
+    ]);
     const res = await POST(request());
     expect(res.status).toBe(409);
     const body = await res.json();
     expect(body.code).toBe("SLOT_TAKEN");
     expect(body.error).toMatch(/already have a session/);
     expect(body.details).toBeUndefined();
-    expect(mockCheckSlotAvailability).toHaveBeenCalledWith(
-      expect.any(Array),
-      "user_expert",
-      "cp_1",
-      "user_learner",
-    );
   });
 });
 

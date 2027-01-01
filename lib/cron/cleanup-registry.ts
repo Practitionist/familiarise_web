@@ -1538,6 +1538,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
             r.opsProposalsDeleted +
             r.bookingHistoryDeleted +
             r.ledgerReportsDeleted +
+            r.paymentViewsDeleted +
             r.referralSignalsNulled +
             r.payerSignalsNulled,
           errors: r.errors.length,

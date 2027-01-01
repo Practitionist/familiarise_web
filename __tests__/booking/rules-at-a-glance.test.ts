@@ -27,6 +27,7 @@ import { BACKUP_INTEREST_CAP } from "@/lib/booking/interest/backup-interest-list
 import {
   leadMsFor,
   MAX_BOOKING_HORIZON_DAYS,
+  PAID_UNALLOCATED_HOURS,
   PLAN_START_HORIZON_DAYS,
   RESCHEDULE_MIN_LEAD_HOURS,
   UNPAID_APPROVAL_LEAD_TIME_MS,
@@ -88,7 +89,6 @@ import { MAX_ACTIVE_PLAN_CLIENTS_RANGE } from "@/schemas/plan-clients";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import {
   MENTORSHIP_NUDGE_HOURS,
-  PAID_UNALLOCATED_HOURS,
   PENDING_CONSULTATION_EXPIRATION_HOURS,
 } from "@/scripts/appointments/expire-stale-requests";
 import { REMINDER_WINDOWS } from "@/scripts/appointments/send-appointment-reminders";

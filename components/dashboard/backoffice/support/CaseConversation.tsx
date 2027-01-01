@@ -8,6 +8,8 @@ import { useThreadScroll } from "@/components/support/useThreadScroll";
 import { Segmented } from "@/components/dashboard/Segmented";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
+import { usePaymentView } from "@/hooks/usePaymentView";
+import { paymentViewHeaders } from "@/lib/backoffice/payment-view-request";
 import type { SavedReply } from "@/lib/support/saved-replies";
 import { useZoneClock } from "@/lib/time/use-zone-clock";
 import type {
@@ -336,13 +338,18 @@ export const SETTLED_CASE = new Set(["RESOLVED", "CLOSED"]);
 /** One case as the split pane and the case page both read it. */
 export function useCaseData(caseKey: string) {
   const caseId = parseCaseKey(caseKey)?.id ?? caseKey;
+  const { viewId } = usePaymentView();
   return useQuery({
     queryKey: supportKeys.workspace(caseId),
     queryFn: async (): Promise<CaseWorkspace> => {
-      const res = await fetch(`/api/staff/support-inbox/${caseKey}`);
+      const res = await fetch(`/api/staff/support-inbox/${caseKey}`, {
+        headers: paymentViewHeaders({ viewId, caseId: null }),
+      });
       if (!res.ok) await throwSupportError(res, "support case load");
       return ((await res.json()) as { data: CaseWorkspace }).data;
     },
+    // Each open reads, so that it is logged, whatever an earlier one left in the cache.
+    refetchOnMount: "always",
     // The customer replies from their side; nothing pushes that here.
     refetchIntervalInBackground: false,
     refetchInterval: (q) =>

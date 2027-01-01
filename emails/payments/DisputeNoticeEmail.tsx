@@ -18,7 +18,6 @@ export interface DisputeNoticeEmailProps {
   paymentId?: string | null;
   reason?: string | null;
   outcome?: string | null;
-  respondByText?: string | null;
   dashboardUrl: string;
 }
 
@@ -30,7 +29,6 @@ export const DisputeNoticeEmail = ({
   paymentId,
   reason,
   outcome,
-  respondByText,
   dashboardUrl,
 }: DisputeNoticeEmailProps) => {
   const title =
@@ -60,11 +58,6 @@ export const DisputeNoticeEmail = ({
       {reason ? (
         <Text style={paragraph}>
           Reason: <strong>{reason}</strong>
-        </Text>
-      ) : null}
-      {kind === "OPENED" && respondByText ? (
-        <Text style={paragraph}>
-          Evidence due by: <strong>{respondByText}</strong>.
         </Text>
       ) : null}
       <Section style={buttonContainer}>

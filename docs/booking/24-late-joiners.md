@@ -136,6 +136,8 @@ flowchart TD
 | Lapsed or failed order                        | Re-minted in place, taking over a seat it still holds                     |
 | Free seat its holder left, or lifted by staff | Rejoins                                                                   |
 
+The webinar and class pages show a signed-in learner that same sentence in place of the booking button (`readSeatRefusals`, `viewerSeats`), with a link to support, so nobody reaches checkout only to be refused.
+
 A **rejoin** needs a price-free payment, a latest seat-history reason of `self_leave` or `block_lifted`, and an event that is still price-free. It revives the same participant row on the same payment, writes a `rejoined` history row, re-counts capacity, restores chat and call access, and sends the booked notice again. Every free registration sends that notice, once per join.
 
 Seat changes are kept as a trail that staff, the organiser and the learner can read. The organiser's and learner's line names each step after registration with its day in the reader's zone ("Left 12 Nov · rejoined 13 Nov (IST)"), shows the last three and counts the earlier ones, with every step on hover (`seatTrailText`).

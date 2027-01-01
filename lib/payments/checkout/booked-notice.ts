@@ -4,12 +4,14 @@ import prisma, { type Tx } from "@/lib/prisma";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import type { PreparedSpecEmails } from "@/lib/email/senders/shared";
 import { reportSentryError } from "@/lib/observability/report";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 import {
   APPOINTMENT_FOR_EMAILS_INCLUDE,
   prepareBookedEmails,
   stageBookedBells,
   stageBookedEmails,
   mentorshipBoughtKey,
+  saleShortfall,
   type AppointmentForEmails,
   type Booker,
 } from "@/lib/payments/webhooks/staged-emails";
@@ -205,12 +207,17 @@ export async function stageOneToOneNoticeTx(
     buyerName: string;
     paymentId: string;
     paidBy: string | null;
+    /** A mentorship's count from this commit's own check; `free` when nothing was charged. */
+    sold?: { room: PlanRoom; free: boolean } | null;
   },
 ): Promise<StagedNotificationBundle> {
   const ready = await readBookedNoticeTx(tx, args.appointmentId, {
     userId: args.userId,
     user: { name: args.buyerName },
     paidBy: args.paidBy,
+    shortfall: args.sold
+      ? saleShortfall(args.sold.room, new Date(), args.sold.free)
+      : null,
   });
   if (!ready) return {};
   const emails = await stageBookedEmails(

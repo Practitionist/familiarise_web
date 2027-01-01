@@ -25,6 +25,7 @@ const paymentTrace = (paymentIds: string[]): EntityTrace => ({
   appointmentId: null,
   userId: "user_1",
   customer: { id: "user_1", name: "Priya Anderson", email: null },
+  buyerIds: ["user_1"],
   sentryHref: null,
   rows: [],
   sources: [],
