@@ -113,6 +113,25 @@ it("₹4,000 failed with gateway_timeout: process-payouts an hour later mints at
   expect(paid.map((p) => p.amountPaise)).toEqual([SHARE]);
 });
 
+it("a payout RazorpayX holds for its scheduled time stays on its way, and no one is told its status is unknown", async () => {
+  const { host, buyer } = await seedPayee();
+  await seedReadyEarning(host.expertProfileId, buyer.userId, SHARE);
+  const { id } = await mintApproved(host.expertProfileId);
+  const providerPayoutId = await send(id, createPayout);
+
+  await handleRazorpayPayoutWebhook("payout.updated", {
+    id: providerPayoutId,
+    status: "scheduled",
+  });
+
+  expect(await payoutOf(id)).toMatchObject({ status: "PROCESSING" });
+  expect(
+    await prisma.systemEvent.count({
+      where: { message: { contains: providerPayoutId } },
+    }),
+  ).toBe(0);
+});
+
 it("two runs in the same hour mint one successor", async () => {
   const { first } = await transientlyFailed();
   await failedAgo(first.id, 61);

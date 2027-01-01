@@ -108,7 +108,7 @@ A windowed job runs on each of its slots inside the window.
 | `sweep-abandoned-overage-charges` | daily 03:30 to 19:30, hourly                      | 25, 20 s   | yes  | Fails member overage charges never started in 7 days                         |
 | `expire-contracts`                | daily 03:35 to 19:35, hourly                      | 10, 20 s   | yes  | Expires ended contracts and closes their assignments                         |
 | `msme-payment-alerts`             | daily 03:45 only                                  | none, 20 s | no   | Sends the MSME payment-deadline digest                                       |
-| `heal-consumer-invoices`          | daily 01:50, 07:50, 13:50, 19:50                  | 25, 20 s   | yes  | Creates missing tax invoices for the last 90 days                            |
+| `heal-consumer-invoices`          | daily 01:50, 07:50, 13:50, 19:50                  | 25, 20 s   | yes  | Creates missing tax invoices, at any age                                     |
 | `dunning`                         | daily 00:10, 01:10, 02:10                         | 25, 20 s   | yes  | Chases overdue organisation invoices                                         |
 | `timeout-member-overages`         | daily 23:35, 00:35, 01:35                         | 25, 20 s   | yes  | Fails member overages unpaid after 14 days and tells them                    |
 | `wallet-low-balance`              | daily 23:45, 00:45, 01:45                         | 25, 20 s   | no   | Alerts only, when a wallet is below its floor                                |

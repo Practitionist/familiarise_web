@@ -30,6 +30,10 @@ import {
   markOrgPayoutReversed,
 } from "../../../lib/payments/payouts/org-payout-service";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import {
+  quarterCredits,
+  readYearRecords,
+} from "../../../lib/compliance/tds-credit";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 
 vi.mock("../../../lib/feature-flags", async () => ({
@@ -52,13 +56,13 @@ describe("an organisation's share", () => {
   const ONE_TAX = Math.floor(TAX / 4);
 
   /** Four sessions' part of the organisation is at the bank. */
-  async function sentPayout() {
+  async function sentPayout(daysAgo = 30) {
     const w = await classWithSeat({ price: PRICE });
     await accrue(w.seat.paymentId);
     for (const n of [1, 2, 3, 4]) await rulesHeld(w.cls, n);
     await releaseEarningsFromHold();
     const row = await orgRow(w.seat.paymentId);
-    const sentAt = new Date(Date.now() - 30 * DAY_MS);
+    const sentAt = new Date(Date.now() - daysAgo * DAY_MS);
     const payout = await prisma.organizationPayout.create({
       data: {
         organizationId: w.orgId,
@@ -156,6 +160,34 @@ describe("an organisation's share", () => {
       }
     },
   );
+
+  it("paid in an earlier quarter: a part given back in this one is credited again on the tax return", async () => {
+    const w = await sentPayout(100);
+    await markOrgPayoutCompleted(w.payout.id);
+    await lost(w, THEIRS);
+    /** What every quarter's return credits the organisation with, added up. */
+    const credited = async () => {
+      const periods = await prisma.tDSRecord.findMany({
+        where: { organizationId: w.orgId },
+        distinct: ["financialYear", "quarter"],
+        select: { financialYear: true, quarter: true },
+      });
+      let sum = 0;
+      for (const { financialYear, quarter } of periods) {
+        const year = await readYearRecords(financialYear, 4, {
+          organizationId: w.orgId,
+        });
+        for (const paise of quarterCredits(year, quarter).values())
+          sum += paise;
+      }
+      return { paise: sum, quarters: periods.length };
+    };
+    const taken = await credited();
+    expect(taken.paise).toBeLessThan(ORG_SHARE);
+
+    await ruled(w.cls, 4, OURS);
+    expect(await credited()).toEqual({ paise: ORG_SHARE, quarters: 2 });
+  });
 
   it("on its way: refused; once the bank answers, its tax goes with it", async () => {
     const w = await sentPayout();

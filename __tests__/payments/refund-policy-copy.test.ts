@@ -9,10 +9,14 @@
 import { describe, expect, it } from "vitest";
 import { MAX_LEARNER_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
+  CLASS_LEAVE_RULE,
+  classLeaveRule,
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
   PLATFORM_DEFAULT_TIERS,
+  tiersFromBps,
 } from "@/lib/payments/operations/cancellation-policy";
+import { PLATFORM_DEFAULT_TIER_ROWS } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUND_POLICY_COPY,
   REFUND_TIMING_BY_RAIL,
@@ -61,8 +65,48 @@ describe("refund policy copy", () => {
       { hoursBefore: 2, refundPct: 50 },
       { hoursBefore: 0, refundPct: 0 },
     ]);
-    expect(REFUND_POLICY_COPY.classLeave).toBe(
+    // The row a seat is stamped with says what the pages say.
+    expect(tiersFromBps(PLATFORM_DEFAULT_TIER_ROWS)).toEqual(
+      PLATFORM_DEFAULT_TIERS,
+    );
+    expect(CLASS_LEAVE_RULE).toBe(
       "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
+    );
+    expect(REFUND_POLICY_COPY.classLeave.startsWith(CLASS_LEAVE_RULE)).toBe(
+      true,
+    );
+  });
+
+  it("words any class ladder in the same sentence as the platform one", () => {
+    expect(classLeaveRule(PLATFORM_DEFAULT_TIERS)).toBe(CLASS_LEAVE_RULE);
+    expect(
+      classLeaveRule([
+        { hoursBefore: 0, refundPct: 0 },
+        { hoursBefore: 12, refundPct: 25 },
+        { hoursBefore: 72, refundPct: 100 },
+      ]),
+    ).toBe(
+      "Leave any time: each remaining session is refunded in full with 72 hours' notice, 25% from 12 to 72 hours, and not within 12 hours.",
+    );
+    expect(
+      classLeaveRule([
+        { hoursBefore: 1, refundPct: 100 },
+        { hoursBefore: 0, refundPct: 50 },
+      ]),
+    ).toBe(
+      "Leave any time: each remaining session is refunded in full with 1 hour's notice and half within 1 hour.",
+    );
+    expect(classLeaveRule([{ hoursBefore: 0, refundPct: 100 }])).toBe(
+      "Leave any time: each remaining session is refunded in full.",
+    );
+    expect(classLeaveRule([{ hoursBefore: 0, refundPct: 0 }])).toBe(
+      "Leave any time: remaining sessions are not refunded.",
+    );
+  });
+
+  it("says a later change never reaches a class seat already booked", () => {
+    expect(REFUND_POLICY_COPY.classLeave).toContain(
+      "the ones shown when you booked still apply to your seat",
     );
   });
 

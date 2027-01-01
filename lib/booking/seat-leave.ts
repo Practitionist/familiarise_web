@@ -12,7 +12,7 @@
  *     refunded in full outside it; a next session the host moved after the
  *     purchase waives the window;
  *   - a class, before or after its first session, refunds each remaining
- *     session at its own notice on the platform ladder.
+ *     session at its own notice on the ladder the seat was sold under.
  * The refund runs after the commit through the seat front door, keyed
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
@@ -32,13 +32,14 @@ import prisma, { type Tx } from "@/lib/prisma";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { findLiveEventSlot } from "@/lib/appointments/live-event-slot";
 import {
+  classLeaveRule,
   eventRefundWindowHours,
-  PLATFORM_DEFAULT_TERMS,
   quoteClassSeatRefund,
 } from "@/lib/payments/operations/cancellation-policy";
 import {
   POLICY_TERMS_INCLUDE,
   termsFromPolicyRow,
+  type PolicyRow,
 } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUNDABLE_BALANCE_SELECT,
@@ -106,6 +107,8 @@ type Seat = {
   sessionsPurchased: number | null;
   /** The class session numbers it was sold; empty on a webinar seat. */
   sessionsSold: number[];
+  /** The ladder a class seat was sold under; null reads the platform ladder. */
+  cancellationPolicy: PolicyRow | null;
 };
 
 const HOUR_MS = 3_600_000;
@@ -215,21 +218,22 @@ const pricedSessions = (ledger: SeatLedger) => ({
 });
 
 /**
- * A class leave from its ledger on the platform ladder, never the booking's own
- * policy. A next session moved on the buyer refunds in full unless the class
- * was re-timed, whose free leave is bounded by its retimeDeadlineAt instead. An
- * outage's make-up refunds in full until it starts.
+ * A class leave from its ledger on the ladder the seat was sold under. A next
+ * session moved on the buyer refunds in full unless the class was re-timed,
+ * whose free leave is bounded by its retimeDeadlineAt instead. An outage's
+ * make-up refunds in full until it starts.
  */
 function classSeatPricing(
   ledger: SeatLedger,
   payment: SeatPayment,
+  seat: Pick<Seat, "cancellationPolicy">,
   joinedAt: Date,
   now: Date,
   movesForgive: boolean,
 ) {
   const next = ledger.remaining[0];
   return quoteClassSeatRefund({
-    policy: PLATFORM_DEFAULT_TERMS,
+    policy: termsFromPolicyRow(seat.cancellationPolicy),
     isExpertInitiated: false,
     ...pricedSessions(ledger),
     movedStartsMs:
@@ -354,7 +358,14 @@ export async function planSelfLeave(
     select: { retimeDeadlineAt: true },
   });
   const movesForgive = !cls?.retimeDeadlineAt;
-  const quote = classSeatPricing(ledger, payment, joinedAt, now, movesForgive);
+  const quote = classSeatPricing(
+    ledger,
+    payment,
+    seat,
+    joinedAt,
+    now,
+    movesForgive,
+  );
   const sessionPrices = shortNoticePrices(ledger, quote.startPricesPaise);
   // A session under way when the attendee leaves is theirs to forfeit, so it
   // counts as delivered and the ladder prices only what has not started.
@@ -444,6 +455,8 @@ export type SeatLeaveQuote =
       creditRestoresInFull: boolean;
       /** A refund on the payment does not record what it paid for: a person sizes this one. */
       supportDecides: boolean;
+      /** The ladder a class seat was sold under, in one sentence; null for a webinar. */
+      leaveRule: string | null;
     };
 
 /**
@@ -459,6 +472,7 @@ export async function quoteSeatLeave(
   let unknownSeat: string | null = null;
   const quote = await prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
+      relationLoadStrategy: "join",
       where: {
         appointment: eventFilter(kind, eventId),
         ...liveParticipant(userId),
@@ -472,6 +486,7 @@ export async function quoteSeatLeave(
         refundWindowHours: true,
         sessionsPurchased: true,
         sessionsSold: true,
+        cancellationPolicy: POLICY_TERMS_INCLUDE,
       },
     });
     if (!seat) return { seated: false } as const;
@@ -488,6 +503,10 @@ export async function quoteSeatLeave(
           listPricePaise: Number(payment.originalAmountPaise),
         }),
       paid: seatCarriesMoney(payment),
+      leaveRule:
+        kind === "class"
+          ? classLeaveRule(termsFromPolicyRow(seat.cancellationPolicy).tiers)
+          : null,
     };
     try {
       const now = new Date();
@@ -577,6 +596,7 @@ export async function leaveEventSeat(args: {
       return prisma.$transaction(
         async (tx) => {
           const seat = await tx.appointmentParticipant.findFirst({
+            relationLoadStrategy: "join",
             where: {
               appointment: filter,
               ...liveParticipant(args.userId),
@@ -591,6 +611,7 @@ export async function leaveEventSeat(args: {
               refundWindowHours: true,
               sessionsPurchased: true,
               sessionsSold: true,
+              cancellationPolicy: POLICY_TERMS_INCLUDE,
             },
           });
           if (!seat) return null;
