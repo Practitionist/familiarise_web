@@ -29,7 +29,7 @@ import { NO_ROW_ID } from "@/schemas/common/id";
  * Bump when the response SHAPE changes (new field, different bucketing). Every
  * previously issued ETag then misses and the next poll repaints.
  */
-const MARKER_VERSION = "av9";
+const MARKER_VERSION = "av10";
 
 export interface AvailabilityGridMarker {
   /** Null when no such expert — the caller must fall through to its 404. */

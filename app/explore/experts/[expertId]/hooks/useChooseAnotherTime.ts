@@ -8,14 +8,17 @@ import { invalidateAvailability } from "@/lib/scheduling/use-availability-window
 
 /**
  * The expert's page with the plan's time picker open. `?conflict=1` makes the
- * grid's next read skip the browser cache; `plan` names the picker to open.
+ * grid's next read skip the browser cache; `plan` names the picker to open and
+ * `day` the refused time, whose day the picker opens on.
  */
 export function chooseAnotherTimeHref(
   expertProfileId: string,
   planId: string | undefined,
+  refusedStart?: string,
 ): string {
   const params = new URLSearchParams({ conflict: "1" });
   if (planId) params.set("plan", planId);
+  if (refusedStart) params.set("day", refusedStart);
   return `/explore/experts/${expertProfileId}?${params.toString()}`;
 }
 
@@ -31,6 +34,7 @@ export interface ChooseAnotherTimeNotice {
 export function useChooseAnotherTime(
   expertProfileId: string | undefined,
   planId: string | undefined,
+  refusedStart?: string,
 ) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -44,9 +48,11 @@ export function useChooseAnotherTime(
         variant: "destructive",
       });
       if (expertProfileId) {
-        router.push(chooseAnotherTimeHref(expertProfileId, planId));
+        router.push(
+          chooseAnotherTimeHref(expertProfileId, planId, refusedStart),
+        );
       }
     },
-    [queryClient, expertProfileId, planId, router, toast],
+    [queryClient, expertProfileId, planId, refusedStart, router, toast],
   );
 }
