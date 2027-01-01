@@ -29,6 +29,8 @@ import {
   releaseDeclinedRequestHold,
   validateListRequestStatusPatch,
   answersAsPlanExpert,
+  refuseRequestStranger,
+  requestNotFoundResponse,
 } from "@/lib/booking/request-route-guards";
 import {
   NO_DECLINE,
@@ -219,10 +221,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (!existingConsultation) {
-      return NextResponse.json(
-        { error: "Consultation not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("consultation");
     }
 
     // Check authorization: must be a participant or privileged
@@ -237,7 +236,10 @@ export async function PATCH(request: NextRequest) {
     const isParticipant = isExpert || isLearner;
 
     if (!isPrivileged(session.user.role) && !isParticipant) {
-      return forbiddenResponse(
+      return refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "consultation", id },
         "You can only update consultations you are a participant in",
       );
     }
