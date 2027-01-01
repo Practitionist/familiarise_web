@@ -33,6 +33,9 @@
 
 import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { noDisputeEmails } from "../fixtures/no-dispute-emails";
+// The dispute notice email is its own suite's; here it stages nothing.
+vi.mock("../../lib/email/senders/money", () => noDisputeEmails());
 import type {
   DisputeStatus,
   EarningStatus,
@@ -103,13 +106,6 @@ vi.mock("../../lib/novu/org-workflows", () => ({
   notifyOrgInvoicePaid: vi.fn(),
   notifyOrgWalletTopupConfirmed: vi.fn(),
 }));
-vi.mock("../../lib/email/senders/money", async () =>
-  (
-    await vi.importActual<typeof import("../fixtures/no-dispute-emails")>(
-      "../fixtures/no-dispute-emails",
-    )
-  ).noDisputeEmails(),
-);
 vi.mock("../../lib/referrals/service", () => ({
   reverseCreditsForPayment: vi.fn().mockResolvedValue(0),
 }));
