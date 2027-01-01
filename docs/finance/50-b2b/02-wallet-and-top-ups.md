@@ -83,7 +83,7 @@ sequenceDiagram
   end
 ```
 
-Because the gateway's list is read first, a refund whose reply was lost is found and booked, never sent twice. A send the gateway never answered goes out again under the same idempotency key, and one the gateway itself failed goes out under a new key. A pending refund is waited for even if the wallet reopens. If the wallet is unfrozen before any refund was made, the top-up is credited after all. The same list is read before any late credit, so money an operator already refunded at the dashboard is not left in the wallet. While a refund is owed, the webhook's audit row says so, and owners are not told of a top-up that went back to the card. The refund webhook skips a `FAILED` top-up, and `confirmTopUp` books its refunds.
+Because the gateway's list is read first, a refund whose reply was lost is booked, never sent twice. An unanswered send goes out again under the same idempotency key; one the gateway failed goes out under a new key. A pending refund is waited for even if the wallet reopens. A wallet unfrozen before any refund credits the top-up after all. The list is also read before any late credit, so a dashboard refund is taken off what is credited, and the owners' notice and audit row name the amount that reached the wallet. While a refund is owed, the audit row says so and owners are not told of a top-up that went back to the card. The refund webhook skips a `FAILED` top-up, and `confirmTopUp` books its refunds.
 
 The limits: a refund the sweep completes writes no audit row, so it shows only on the top-up's note and in the ledger. A replay of the client key on a `FAILED` top-up answers 409 rather than reviving it.
 
