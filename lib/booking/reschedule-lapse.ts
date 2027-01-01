@@ -1,3 +1,4 @@
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import prisma from "@/lib/prisma";
 import { transitionRescheduleRequest } from "@/lib/booking/transitions";
 import {
@@ -14,10 +15,10 @@ import {
 const LAPSE_REASON = "Proposal lapsed without an answer";
 
 /**
- * A proposal past its deadline is over: the join gate and the detail read end
- * it and restore the booking here, under the appointment lock, so the original
- * opens exactly as it would have. A taken original time or a busy lock is left
- * to the expiry job. Returns whether the booking was restored.
+ * Ends a move past its deadline ahead of the expiry job, under the appointment
+ * lock: a new move may open at once, and a session an earlier build released
+ * opens at its original time. A taken original time or a busy lock is left to
+ * the job. Returns whether the booking stands as it was.
  */
 export async function settleLapsedProposal(
   appointmentId: string,
@@ -35,9 +36,12 @@ export async function settleLapsedProposal(
     },
   });
   if (!row) return false;
-  let restored = 0;
+  // Loaded on use: the booking readers import this module and must not load the notifier.
+  const { stageMoveEnding, sendMoveNotices } =
+    await import("@/lib/booking/reschedule-outcome-notice");
+  let ended: { restored: number; notices: StagedNotificationBundle };
   try {
-    restored = await withAppointmentLock(appointmentId, () =>
+    ended = await withAppointmentLock(appointmentId, () =>
       prisma.$transaction(async (tx) => {
         await transitionRescheduleRequest(tx, {
           where: { id: row.id },
@@ -45,11 +49,19 @@ export async function settleLapsedProposal(
           whereAnd: { expiresAt: { lte: now } },
           reason: LAPSE_REASON,
         });
-        return restoreRescheduledBooking(tx, row, {
+        const restored = await restoreRescheduledBooking(tx, row, {
           actorUserId: null,
           reason: LAPSE_REASON,
           op: "reschedule-lapse",
         });
+        const notices =
+          restored > 0
+            ? await stageMoveEnding(tx, {
+                requestId: row.id,
+                outcome: "EXPIRED",
+              })
+            : {};
+        return { restored, notices };
       }),
     );
   } catch (error) {
@@ -63,14 +75,6 @@ export async function settleLapsedProposal(
     }
     throw error;
   }
-  if (restored > 0) {
-    // Loaded on use: the booking readers import this module and must not load the notifier.
-    const [{ notifyRescheduleRestored }, { EMAIL_BUDGET_MS }] =
-      await Promise.all([
-        import("@/lib/booking/reschedule-outcome-notice"),
-        import("@/lib/email"),
-      ]);
-    await notifyRescheduleRestored(row.id, "EXPIRED", EMAIL_BUDGET_MS.REQUEST);
-  }
-  return restored > 0;
+  await sendMoveNotices(ended.notices, "reschedule-lapse");
+  return ended.restored > 0;
 }

@@ -1,6 +1,7 @@
 /**
- * A pending move is filed by who must answer next: the proposer's own list
- * says "waiting on them", the other side's says "needs you" (answer the move).
+ * An open move is filed by who must answer it: under "needs you" for that
+ * side, and where the confirmed booking already was for the side that asked.
+ * A booking an earlier build put back to PENDING for its move waits instead.
  */
 
 import { describe, expect, it } from "vitest";
@@ -20,7 +21,7 @@ const proposal = (initiatorRole: "EXPERT" | "LEARNER") => ({
   status: "PENDING_REVIEW",
   reason: null,
   expiresAt: new Date(NOW.getTime() + 2 * DAY),
-  originStatus: "APPROVED",
+  releasedOccurrenceIds: ["occ-1"],
   initiatorRole,
   initiatedById: initiatorRole === "EXPERT" ? EXPERT : LEARNER,
   proposedTimes: [
@@ -30,16 +31,17 @@ const proposal = (initiatorRole: "EXPERT" | "LEARNER") => ({
     },
   ],
 });
-const released = {
+type Build = "this build" | "an older build";
+const session = (build: Build) => ({
   id: "occ-1",
   appointmentId: "appt-1",
   startsAt: new Date(NOW.getTime() + DAY),
   endsAt: new Date(NOW.getTime() + DAY + 3_600_000),
-  isTentative: true,
-  completionStatus: "RESCHEDULED",
+  isTentative: build === "an older build",
+  completionStatus: build === "an older build" ? "RESCHEDULED" : "SCHEDULED",
   deletedAt: null,
   meeting: null,
-};
+});
 const plan = {
   title: "Strategy call",
   expertProfile: {
@@ -47,18 +49,18 @@ const plan = {
     user: { id: EXPERT, name: "Hannah", image: null },
   },
 };
-const consultation = {
+const consultation = (build: Build) => ({
   id: "c-1",
-  status: "PENDING",
+  status: build === "an older build" ? "PENDING" : "APPROVED",
   bookingSource: "REQUEST_SUBMITTED",
   pendingPaymentUrl: null,
   consultationPlan: plan,
   requestedBy: { user: { id: LEARNER, name: "Charlotte", image: null } },
-};
-const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
+});
+const appointment = (initiatorRole: "EXPERT" | "LEARNER", build: Build) => ({
   id: "appt-1",
   organizationId: null,
-  occurrences: [released],
+  occurrences: [session(build)],
   payments: [
     {
       id: "p-1",
@@ -71,94 +73,91 @@ const appointment = (initiatorRole: "EXPERT" | "LEARNER") => ({
   rescheduleRequests: [proposal(initiatorRole)],
 });
 
-const learnerRow = (by: "EXPERT" | "LEARNER", viewerId?: string) =>
+const learnerRow = (
+  by: "EXPERT" | "LEARNER",
+  viewerId?: string,
+  build: Build = "this build",
+) =>
   mapLearnerEvents(
     {
-      consultations: [{ ...consultation, appointment: appointment(by) }],
+      consultations: [
+        { ...consultation(build), appointment: appointment(by, build) },
+      ],
     } as unknown as TLearnerEventsResponse,
     NOW,
     "Asia/Kolkata",
     viewerId,
   )[0];
 
-const expertRow = (by: "EXPERT" | "LEARNER", viewerUserId?: string) =>
+const expertRow = (
+  by: "EXPERT" | "LEARNER",
+  viewerUserId?: string,
+  build: Build = "this build",
+) =>
   mapExpertAppointments(
     {
       expertId: "cp-1",
       viewerUserId,
       appointments: [
         {
-          ...appointment(by),
+          ...appointment(by, build),
           appointmentType: "CONSULTATION",
-          consultation,
+          consultation: consultation(build),
         },
       ],
     } as unknown as Parameters<typeof mapExpertAppointments>[0],
     NOW,
   )[0];
 
-describe("a pending move is filed by who answers next", () => {
-  it("the learner's own move waits on the expert", () => {
-    expect(learnerRow("LEARNER", LEARNER)).toMatchObject({
-      bucket: "waiting",
-    });
-  });
+const ANSWER = { bucket: "needsAction", needsActionReason: "ANSWER_MOVE" };
 
-  it("the expert's move needs the learner, to answer it", () => {
-    expect(learnerRow("EXPERT", LEARNER)).toMatchObject({
-      bucket: "needsAction",
-      needsActionReason: "ANSWER_MOVE",
-    });
-  });
-
-  it("the expert's own move waits on the learner", () => {
-    expect(expertRow("EXPERT", EXPERT)).toMatchObject({
-      bucket: "waiting",
-    });
-  });
-
-  it("the learner's move needs the expert, to answer it", () => {
-    expect(expertRow("LEARNER", EXPERT)).toMatchObject({
-      bucket: "needsAction",
-      needsActionReason: "ANSWER_MOVE",
-    });
-  });
+describe("an open move is filed by who answers it", () => {
+  it.each([
+    ["this build", "upcoming"],
+    ["an older build", "waiting"],
+  ] as const)(
+    "opened by %s: %s for the side that asked, to answer for the other",
+    (build, asked) => {
+      expect(learnerRow("LEARNER", LEARNER, build)).toMatchObject({
+        bucket: asked,
+      });
+      expect(expertRow("EXPERT", EXPERT, build)).toMatchObject({
+        bucket: asked,
+      });
+      expect(learnerRow("EXPERT", LEARNER, build)).toMatchObject(ANSWER);
+      expect(expertRow("LEARNER", EXPERT, build)).toMatchObject(ANSWER);
+    },
+  );
 
   it("before the session loads, the list's own side decides", () => {
-    expect(learnerRow("EXPERT")).toMatchObject({
-      needsActionReason: "ANSWER_MOVE",
-    });
-    expect(expertRow("EXPERT")).toMatchObject({ bucket: "waiting" });
+    expect(learnerRow("EXPERT")).toMatchObject(ANSWER);
+    expect(expertRow("EXPERT")).toMatchObject({ bucket: "upcoming" });
   });
 });
 
-describe("a per-session move on a mentorship", () => {
-  const occ = (i: number, completionStatus: string, isTentative = false) =>
+describe("a move of one session of a mentorship", () => {
+  const occ = (i: number, completionStatus: string) =>
     ({
       occurrenceId: `occ-${i}`,
       appointmentId: `appt-${i}`,
       startsAt: new Date(NOW.getTime() + (i + 1) * DAY),
       endsAt: new Date(NOW.getTime() + (i + 1) * DAY + 3_600_000),
-      isTentative,
+      isTentative: false,
       completionStatus,
       meetingEndedAt: null,
       meetingEndedReason: null,
       parked: false,
     }) satisfies OccurrenceVM;
-  // A 24-session plan: one session released for a move, the other 23 confirmed.
-  const occurrences = [
-    occ(0, "RESCHEDULED", true),
-    ...Array.from({ length: 23 }, (_, i) => occ(i + 1, "SCHEDULED")),
-  ];
+  const occurrences = Array.from({ length: 24 }, (_, i) => occ(i, "SCHEDULED"));
 
   it.each([
-    ["expert", true],
-    ["expert", false],
-    ["learner", true],
-    ["learner", false],
+    ["expert", true, "needsAction"],
+    ["expert", false, "upcoming"],
+    ["learner", true, "needsAction"],
+    ["learner", false, "upcoming"],
   ] as const)(
-    "stays in Upcoming for the %s whoever proposed it (mine=%s)",
-    (viewer, moveMine) => {
+    "for the %s with the answer theirs=%s: %s",
+    (viewer, moveToAnswer, bucket) => {
       expect(
         deriveBucket(
           {
@@ -166,23 +165,25 @@ describe("a per-session move on a mentorship", () => {
             kind: "MENTORSHIP",
             occurrences,
             moving: true,
-            moveMine,
+            moveToAnswer,
             paid: true,
             now: NOW,
           },
           viewer,
         ).bucket,
-      ).toBe("upcoming");
+      ).toBe(bucket);
     },
   );
 });
 
 describe("a booking with an open move keeps its time on the row", () => {
-  it("lists the kept time, not 'Not scheduled'", () => {
-    const row = expertRow("EXPERT", EXPERT);
-    expect(row.nextAt).toBeNull();
-    expect(listedAt(row)?.getTime()).toBe(released.startsAt.getTime());
-  });
+  it.each(["this build", "an older build"] as const)(
+    "opened by %s: lists that time, not 'Not scheduled'",
+    (build) => {
+      const row = expertRow("EXPERT", EXPERT, build);
+      expect(listedAt(row)?.getTime()).toBe(session(build).startsAt.getTime());
+    },
+  );
 
   it("a row with a live session lists that session", () => {
     const at = new Date(NOW.getTime() + DAY);

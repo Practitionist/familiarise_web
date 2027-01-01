@@ -2,9 +2,8 @@
  * @vitest-environment node
  */
 
-// Invariant: a short-notice proposal nobody accepted is over at the session's
-// start; the join gate ends it and restores the original there and then,
-// without waiting for the expiry job.
+// Invariant: a move nobody answered is over at its deadline; the next reader that
+// writes ends it there and then, without waiting for the expiry job.
 
 import { expect, it, vi } from "vitest";
 const findFirst = vi.hoisted(() => vi.fn());
@@ -32,15 +31,15 @@ vi.mock("../../lib/booking/reschedule-restore", () => ({
     restoreRescheduledBooking(...a),
 }));
 vi.mock("../../lib/booking/reschedule-outcome-notice", () => ({
-  notifyRescheduleRestored: vi.fn(),
+  stageMoveEnding: vi.fn(async () => ({})),
+  sendMoveNotices: vi.fn(),
 }));
-vi.mock("../../lib/email", () => ({ EMAIL_BUDGET_MS: { REQUEST: 1 } }));
 
 import { settleLapsedProposal } from "@/lib/booking/reschedule-lapse";
 
 const START = new Date("2030-05-01T10:30:00.000Z");
 
-it("at its deadline (the join window's opening), an unanswered proposal ends and the original is restored", async () => {
+it("at its deadline (the join window's opening), an unanswered proposal ends and the booking stands as it was", async () => {
   findFirst.mockResolvedValue({
     id: "req-1",
     appointmentId: "appt-1",

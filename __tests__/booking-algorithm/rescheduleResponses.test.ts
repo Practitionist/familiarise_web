@@ -455,7 +455,7 @@ describe("Reschedule — Response shape", () => {
         success: true,
         rescheduleType: "entire_booking",
         slotsAffected: expect.any(Number),
-        message: expect.stringContaining("marked for rescheduling"),
+        message: expect.stringContaining("until a new one is set"),
       }),
     );
   });

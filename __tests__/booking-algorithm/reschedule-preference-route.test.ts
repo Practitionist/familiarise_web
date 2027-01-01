@@ -151,9 +151,12 @@ function makeMockTx() {
     },
     appointmentOccurrence: {
       findMany: vi.fn().mockResolvedValue([]),
-      updateManyAndReturn: vi
-        .fn()
-        .mockResolvedValue([{ id: "slot-1" }, { id: "slot-2" }]),
+      // Each named session is held where it stands.
+      updateMany: vi.fn(
+        async ({ where }: { where: { id: { in: string[] } } }) => ({
+          count: where.id.in.length,
+        }),
+      ),
     },
     rescheduleRequest: {
       findFirst: vi.fn().mockResolvedValue(null),
@@ -222,7 +225,7 @@ describe("reschedule route — preference without times", () => {
     await rescheduleHandler(post({ preferredDays: "WEEKENDS" }), params);
 
     // This is what the allocator matches the preference on: every row the
-    // whole-series release freed, or a later session loses the preference.
+    // whole-series move names, or a later session loses the preference.
     expect(createdData?.releasedOccurrenceIds).toEqual(["slot-1", "slot-2"]);
   });
 
@@ -237,11 +240,11 @@ describe("reschedule route — preference without times", () => {
     // was requested, so it must stay null and the message must be the ordinary
     // release copy.
     expect(body.rescheduleRequestId).toBeNull();
-    expect(body.message).toMatch(/marked for rescheduling/);
+    expect(body.message).toMatch(/keep their times until new ones are set/);
     expect(tryAutoConfirmProposal).not.toHaveBeenCalled();
   });
 
-  it("'any time works' still opens a preference-only request, so the release can expire or be withdrawn", async () => {
+  it("'any time works' still opens a preference-only request, so the move can expire or be withdrawn", async () => {
     const res = await rescheduleHandler(post({}), params);
 
     expect(res.status).toBe(200);
@@ -249,7 +252,6 @@ describe("reschedule route — preference without times", () => {
       expect.objectContaining({
         data: expect.objectContaining({
           openForAppointmentId: "apt-1",
-          originStatus: "APPROVED",
           preferredTimeOfDay: undefined,
           preferredDays: undefined,
           proposedTimes: { create: [] },
@@ -322,7 +324,7 @@ describe("reschedule route — a run that takes over a crashed one", () => {
     expect(createdData).toMatchObject({ id });
   });
 
-  it("finishes from the request already opened and releases nothing again", async () => {
+  it("finishes from the request already opened and touches no session again", async () => {
     db.rescheduleRequest.findUnique.mockResolvedValue(
       opened("PENDING_REVIEW", 1),
     );
@@ -338,9 +340,7 @@ describe("reschedule route — a run that takes over a crashed one", () => {
       sessionsAffected: 2,
     });
     expect(mockTx.rescheduleRequest.create).not.toHaveBeenCalled();
-    expect(
-      mockTx.appointmentOccurrence.updateManyAndReturn,
-    ).not.toHaveBeenCalled();
+    expect(mockTx.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
     // The auto-confirm the first run never reached still runs.
     const { id } = db.idempotencyRecord.create.mock.calls[0][0].data;
     expect(tryAutoConfirmProposal).toHaveBeenCalledWith(
@@ -367,7 +367,7 @@ describe("reschedule route — a run that takes over a crashed one", () => {
     expect(tryAutoConfirmProposal).not.toHaveBeenCalled();
   });
 
-  it("refuses once that request has been answered, and releases nothing again", async () => {
+  it("refuses once that request has been answered, and opens no second one", async () => {
     db.rescheduleRequest.findUnique.mockResolvedValue(opened("WITHDRAWN"));
     const res = await rescheduleHandler(post({}, KEY), params);
 

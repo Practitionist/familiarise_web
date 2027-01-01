@@ -45,6 +45,8 @@ it("restores the hold tentative and the confirmed session firm", async () => {
       updateMany: vi.fn(),
     },
     payment: { count: vi.fn(async () => 0) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
 
   const restored = await restoreRescheduledBooking(
@@ -93,6 +95,8 @@ it("a hold paid for since the release comes back confirmed", async () => {
       updateMany: vi.fn(),
     },
     payment: { count: vi.fn(async () => 1) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
   await restoreRescheduledBooking(
     tx as unknown as Tx,
@@ -128,6 +132,8 @@ it("on a booking under a payment dispute, puts nothing back: the released sessio
       updateMany,
     },
     payment: { count: vi.fn(async () => 0) },
+    // Rows an older build released for the move.
+    appointmentOccurrence: { findMany: vi.fn(async () => [{ id: "r-1" }]) },
   };
 
   const restored = await restoreRescheduledBooking(

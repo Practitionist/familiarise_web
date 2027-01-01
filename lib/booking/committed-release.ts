@@ -1,4 +1,4 @@
-/** The answer a reschedule's release gives, built the same for the run that wrote it and for a rerun that finds it. */
+/** The answer a reschedule gives once its request is open, built the same for the run that wrote it and for a rerun that finds it. */
 import type { RescheduleRequestStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
@@ -25,7 +25,7 @@ export function releaseAnswer(release: {
   return {
     success: true,
     rescheduleType: release.perSession ? wholeOrOne : "entire_booking",
-    // An auto-confirm replaces the released rows, so the time given up is kept here.
+    // An auto-confirm replaces the moved rows, so the time they held is kept here.
     releasedAt: releasedStarts.reduce<Date | null>(
       (earliest, at) => (!earliest || at < earliest ? at : earliest),
       null,
@@ -34,9 +34,10 @@ export function releaseAnswer(release: {
     slotsAffected: sessionsAffected,
     // Below the count asked for when some were already over and left alone.
     slotsMoved: release.slotsMoved,
-    message: release.perSession
-      ? `${sessionsAffected} session(s) marked for rescheduling. Please select new time(s).`
-      : "All sessions marked for rescheduling. Please select new times.",
+    message:
+      sessionsAffected === 1
+        ? "Your request was sent. The session keeps its time until a new one is set."
+        : "Your request was sent. The sessions keep their times until new ones are set.",
     logContext: release.logContext,
     // Only a request with times can auto-confirm or be answered.
     rescheduleRequestId: proposal?.id ?? null,
@@ -44,7 +45,7 @@ export function releaseAnswer(release: {
   };
 }
 
-/** The release that already committed under this operation's id, or null when none did. */
+/** The request that already committed under this operation's id, or null when none did. */
 export async function readCommittedRelease(
   requestId: string,
   /** The request names the sessions it moves. */

@@ -3,6 +3,7 @@ import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
 import { openProposalTarget } from "./learner-affordances";
+import { isSessionOnTheMove } from "./open-move";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
@@ -147,8 +148,8 @@ export function listStatusFacts(
     .map((p) => toDate(p.expiresAt!))
     .sort((a, b) => a.getTime() - b.getTime());
   const proposal = openProposalTarget([appointment])?.proposal;
-  const original = occurrences.find(
-    (o) => o.isTentative && o.completionStatus === "RESCHEDULED",
+  const original = occurrences.find((o) =>
+    isSessionOnTheMove({ ...o, id: o.occurrenceId }, proposal),
   );
   // By the proposer's id once the session is known, else the list's own side.
   let mine: boolean | undefined;
@@ -184,6 +185,9 @@ export function listStatusFacts(
       ? {
           by: moveSide(proposal.initiatorRole),
           mine,
+          toAnswer: viewer
+            ? moveSide(proposal.initiatorRole) !== viewer.side
+            : undefined,
           proposedStartsAt: proposal.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: original?.startsAt ?? null,
           expiresAt: proposal.expiresAt,
@@ -262,7 +266,7 @@ export function bucketFactsOf(
     holdOpen,
     paid: facts.paid,
     moving: !!facts.reschedule,
-    moveMine: facts.reschedule?.mine,
+    moveToAnswer: facts.reschedule?.toAnswer,
     unpaidSeat: isUnpaidSeat({
       seatStatus: booking.seatStatus,
       paid: facts.paid,

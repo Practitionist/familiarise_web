@@ -1,21 +1,11 @@
 /**
- * Reschedule Proposal Expiry - Core Logic
+ * Ends the moves nobody answered by their deadline (`computeProposalExpiry`:
+ * the earlier of 72 hours and 24 hours before the first session). The booking
+ * kept its time all along, so the request closes and both parties hear it.
  *
- * Expires proposals nobody answered, so a booking is never left in a state
- * neither party trusts.
- *
- * #1527 decision 9 — nobody decided, so the booking goes back to exactly what
- * it was: the released slots and the request's status are restored through the
- * same helper a withdrawal uses (lib/booking/reschedule-restore.ts). Before
- * #1846 the slots stayed released, and a confirmed session evaporated because
- * an expert did not click. If the original time was taken while the
- * proposal was open, the restore meets the overlap constraint; the proposal
- * then expires without it, the slots stay released for the expert to
- * re-place, and the miss is reported.
- *
- * Expiry itself is set at creation as min(now + 72h, earliest released session
- * − 24h); see lib/booking/reschedule-proposals.ts for why a single fixed timer
- * gets one of those two cases wrong.
+ * A move opened by a build that released its sessions first is put back here;
+ * when its original time was taken meanwhile, it closes without that, the
+ * sessions stay released for the expert to place, and a person is told.
  *
  * Registered in lib/cron/cleanup-registry.ts; runs on the 15-minute ticker.
  */
@@ -40,10 +30,11 @@ import { startDeadline } from "@/lib/cron/run-deadline";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { errorMessageOf, reportSentryError } from "@/lib/observability/report";
 import {
-  notifyLapsedProposalReleased,
-  notifyRescheduleRestored,
+  sendMoveNotices,
+  stageMoveEnding,
 } from "@/lib/booking/reschedule-outcome-notice";
-import { EMAIL_BUDGET_MS } from "@/lib/email";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {
   AppointmentBusyError,
   withAppointmentLock,
@@ -149,9 +140,8 @@ interface RestoreMisses {
 }
 
 /**
- * Expire one lapsed proposal and restore its booking, under the appointment
- * lock every other lifecycle writer takes (#1846), so an answer or a cancel
- * cannot interleave with the restore. Throws on anything but a lost race or a
+ * Expire one lapsed proposal under the appointment lock every other lifecycle
+ * writer takes, so an answer or a cancel cannot interleave with the ending. Throws on anything but a lost race or a
  * held lock so the caller aborts the batch loudly instead of skipping rows
  * silently.
  */
@@ -162,34 +152,37 @@ async function expireOneProposal(
 ): Promise<ExpiryOutcome> {
   try {
     return await withAppointmentLock(row.appointmentId, async () => {
+      let notices: StagedNotificationBundle = {};
       try {
         const restored = await prisma.$transaction(async (tx) => {
           await expireProposal(tx, row.id, now);
-          return restoreRescheduledBooking(tx, row, {
+          const count = await restoreRescheduledBooking(tx, row, {
             actorUserId: null,
             reason: EXPIRY_REASON,
             op: "reschedule-expiry",
           });
+          // Nothing stands when an allocation already replaced the sessions.
+          if (count > 0) {
+            notices = await stageMoveEnding(tx, {
+              requestId: row.id,
+              outcome: "EXPIRED",
+            });
+          }
+          return count;
         });
         reportPartialRestore(row, restored, "reschedule-expiry");
-        // #1846 — both parties hear the original time stands. Only when
-        // something came back: rows an allocation already replaced were not
-        // restored, so "your original time stands" would not be true.
-        if (restored > 0) {
-          await notifyRescheduleRestored(
-            row.id,
-            "EXPIRED",
-            EMAIL_BUDGET_MS.JOB,
-          );
-        }
+        await sendMoveNotices(
+          notices,
+          "reschedule-expiry",
+          EMAIL_BUDGET_MS.JOB,
+        );
         return "restored";
       } catch (error) {
         if (!isRestoreMiss(error)) throw error;
-        // The expert's original time was booked while the proposal was
-        // open, or the request moved off PENDING under it. The restore's
-        // transaction rolled back whole, so expire and park the parent booking
-        // in PENDING for manual allocation (matching decline/route.ts), and
-        // emit a RESCHEDULE system error so ops/support can intervene.
+        // The original time was booked while the sessions were released, or
+        // the parent moved off PENDING. The transaction rolled back whole, so
+        // the request closes on its own, the parent parks at its origin and a
+        // system event asks for a person.
         misses.firstError ??= error;
         misses.ids.push(row.id);
         let parkedStatus: string | null = null;
@@ -213,6 +206,11 @@ async function expireOneProposal(
               },
             });
           }
+          // Both parties hear the original time is gone and the expert sets new times.
+          notices = await stageMoveEnding(tx, {
+            requestId: row.id,
+            outcome: "RELEASED",
+          });
         });
         // A durable row per proposal; Sentry hears once per run (the overlap summary).
         await recordSystemEventSafe({
@@ -229,8 +227,11 @@ async function expireOneProposal(
             parkedStatus,
           },
         });
-        // Both parties hear the original time is gone and the expert sets new times.
-        await notifyLapsedProposalReleased(row.id, EMAIL_BUDGET_MS.JOB);
+        await sendMoveNotices(
+          notices,
+          "reschedule-expiry-released",
+          EMAIL_BUDGET_MS.JOB,
+        );
         return "unrestored";
       }
     });

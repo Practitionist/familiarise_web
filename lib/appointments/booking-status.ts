@@ -11,7 +11,6 @@
 
 import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
-import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -67,6 +66,8 @@ export interface OpenRescheduleInput {
   by: "EXPERT" | "REQUESTER";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
+  /** The viewer's side answers it, by accepting, declining or setting the time. */
+  toAnswer?: boolean;
   proposedStartsAt: Date | string | null;
   originalStartsAt: Date | string | null;
   expiresAt: Date | string | null;
@@ -523,8 +524,9 @@ function reasonOf(
       const asked = proposed
         ? `${who} proposed ${dayTime(proposed)}`
         : `${who} asked for a new time`;
+      const until = proposed ? "that is accepted" : "one is set";
       const line = original
-        ? `${asked}; originally ${dayTime(original)}.`
+        ? `${asked}; it stays on ${dayTime(original)} until ${until}.`
         : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
@@ -533,12 +535,7 @@ function reasonOf(
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;
-      // A move opened inside 24 hours lapses before the join window and the original stands.
-      const otherwise =
-        original && isShortNotice(original.getTime(), now.getTime())
-          ? "If nobody answers by then, the original time stands."
-          : "If nobody answers by then, the original time stands where it is still free.";
-      return `${line} ${ask} ${otherwise}`;
+      return `${line} ${ask} If nobody answers by then, the original time stands.`;
     }
     case "CONFIRMED":
       if (f.paid && f.sessions?.allTentative) {

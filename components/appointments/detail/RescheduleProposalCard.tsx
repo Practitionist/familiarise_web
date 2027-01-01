@@ -30,21 +30,12 @@ import { useZoneClock } from "@/lib/time/use-zone-clock";
 import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 
 /**
- * The open reschedule proposal on an appointment, with its answers (#1163).
+ * The open reschedule proposal on an appointment, with its answers: the other
+ * side accepts or declines, the initiator withdraws. The booking keeps its time
+ * until an accept.
  *
- * Counterparty (session user ≠ initiator) gets Accept + Decline; the
- * initiator gets Withdraw. Decline confirms first, because its one surprise is
- * worth spelling out — and it is not "the times stay with the expert": since
- * #1846 a decline RESTORES the released sessions to their original times in the
- * common case, and only parks the ones whose original time has since been
- * booked. The dialog therefore describes both outcomes, because which one
- * happens is not knowable before the server has read the rows back; the toast
- * afterwards is driven by the `outcome` the route reports.
- *
- * Toasts relay the SERVER's message: accept runs the full allocator and
- * decline/withdraw are CAS transitions, so what actually happened is decided
- * there, not here. That message is the outcome-specific sentence, which is why
- * the title only has to carry the one case worth distinguishing.
+ * Toasts relay the server's message: what actually happened is decided there,
+ * so the title only carries the one case worth distinguishing.
  */
 
 /**
@@ -108,10 +99,7 @@ const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
  * Sends one reschedule answer and confirms a decline first. The detail page
  * mounts it once: the banner offers accept and decline, the card withdraw.
  */
-export function useRescheduleAnswer(
-  appointmentId: string,
-  role: "learner" | "expert",
-) {
+export function useRescheduleAnswer(appointmentId: string) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [confirmDecline, setConfirmDecline] = useState(false);
@@ -165,9 +153,7 @@ export function useRescheduleAnswer(
                 the booking.
               </p>
               <p className="text-sm text-muted-foreground">
-                {role === "learner"
-                  ? "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead."
-                  : "The released sessions go back where they were. Any whose original time can no longer be restored stay in your allocate queue to place at new times."}
+                The booking keeps the time it has now.
               </p>
             </div>
           </AlertDialogDescription>

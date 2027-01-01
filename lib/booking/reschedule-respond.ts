@@ -1,29 +1,15 @@
 /**
- * The counterparty's answer to a reschedule proposal — the half of the loop
- * #1064 never shipped (#1163). ACCEPTED and DECLINED existed only as enum
- * members: the sole DECLINED writer was the cancel route closing proposals as
- * a side-effect, ACCEPTED only ever arrived as a by-product of the expert
- * allocating, and the learner had no way to answer at all while the
- * expert's toast claimed "the learner has been asked to accept".
+ * The other side's answer to a reschedule proposal.
  *
- * Accept mirrors auto-confirm's design: the proposed times go straight to the
- * allocator (`manual` mode, wide lock), which performs the full availability /
- * caps / conflict validation under the correct locks — nothing is written
- * unless it commits. The one difference is consent: auto-confirm requires the
- * times to fall inside published availability because nobody is asked;
- * an explicit accept IS the asking, so the initiator-role gate does not apply.
+ * Accept hands the proposed times to the allocator (`manual`), which checks
+ * hours, caps and both calendars under the booking's locks and writes the new
+ * time, the old time's release and the ACCEPTED request in one commit. Times
+ * outside the published hours need this explicit yes, so the initiator-role
+ * gate of the auto-confirm does not apply.
  *
- * Decline RESTORES. It used to be a status transition and nothing else, and
- * that left a paid booking in the one shape the refunding sweeps select: a
- * whole-booking reschedule puts the parent in PENDING, a decline leaves the
- * released sessions tentative, and the proposal — no longer open — stops being
- * the thing that kept `expireUnallocatedPaidMentorships` off it, so a
- * expert saying "no, not that time" ended with the platform refunding the
- * buyer in full and the sessions sitting in an allocate queue nobody is told
- * about. Restoring is withdraw's and expiry's path, unchanged
- * (`lib/booking/reschedule-restore.ts`); what decline adds is the case where
- * the original time is gone, which parks the parent and says so out loud
- * rather than failing the decline.
+ * Decline ends the request: the booking kept its time all along. A session an
+ * earlier build released first goes back where it was, and when its original
+ * time is gone the parent is parked and a person is asked to place it.
  */
 
 import prisma from "@/lib/prisma";
@@ -48,35 +34,17 @@ import {
   reportPartialRestore,
   restoreRescheduledBooking,
 } from "@/lib/booking/reschedule-restore";
-import { notifyAppointmentRescheduled } from "@/lib/novu";
-import { EMAIL_BUDGET_MS, sendAppointmentRescheduledEmail } from "@/lib/email";
-import { notificationScope } from "@/lib/novu/workflows";
-import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import {
-  RESCHEDULE_PARTIES_SELECT,
-  rescheduleNoticeUserIds,
-  rescheduleParties,
+  sendMoveNotices,
+  stageMoveAccepted,
+  stageMoveEnding,
 } from "@/lib/booking/reschedule-outcome-notice";
 
 export type RespondOutcome = { done: true } | { done: false; reason: string };
 
-/**
- * A decline's own answer, and the one the route is obliged to believe.
- *
- * `restoredFully` is the restore's MATCHED COUNT, read inside the locked
- * transaction that did the restoring. It was previously re-derived by the route
- * with a `count` AFTER the lock was released, which made the DECLINED/RELEASED
- * code a second, racy opinion about a write that had already committed: another
- * writer landing between the commit and the count could move a slot out from
- * under the sentence, so the toast could announce "your original times have
- * been put back" for a booking whose slots a concurrent cancel had just taken.
- * Two readers of one decision is the defect; there is now one reader, and it is
- * the writer.
- *
- * The `done: false` arm is unchanged: it carries no restore, so it has no
- * `restoredFully` to report and callers branch on `done` first.
- */
+/** `restoredFully` is the ending's own count, read in its transaction: the route words it and never recounts. */
 export type DeclineOutcome =
   { done: true; restoredFully: boolean } | { done: false; reason: string };
 
@@ -138,6 +106,7 @@ export async function acceptProposal(args: {
     return { done: false, reason: "NO_PROPOSED_TIMES" };
   }
 
+  let notices: StagedNotificationBundle = {};
   const result = await allocate({
     eventType: args.eventType,
     eventId: args.eventId,
@@ -160,7 +129,7 @@ export async function acceptProposal(args: {
         // commit after the proposal lapsed moves nothing.
         whereAnd: { expiresAt: { gt: new Date() } },
       });
-      // The reallocation buffer lasts only while the proposal is open.
+      // The payout wait follows the new last session.
       await restoreEarningsHold(tx, request.appointmentId);
       // The original times are free now; waitlisters hear in this commit.
       await stageNoticesForFreedWindows(
@@ -168,105 +137,22 @@ export async function acceptProposal(args: {
         moved.expertProfileId,
         moved.freedWindows,
       );
+      notices = await stageMoveAccepted(tx, {
+        requestId: request.id,
+        newStartsAt: request.proposedTimes[0].startsAt,
+      });
     },
   });
   if (!result.success) {
     // Nothing was written; the proposal stays open unless it was closed under us.
-    if (
-      result.errorCode === "RESCHEDULE_NO_LONGER_OPEN" &&
-      (await lapsedUnanswered(request.id))
-    ) {
+    // Past its deadline the sessions are no longer on the move, whatever the allocator answered.
+    if (await lapsedUnanswered(request.id)) {
       return { done: false, reason: "PROPOSAL_EXPIRED" };
     }
     return { done: false, reason: result.errorCode ?? "VALIDATION_FAILED" };
   }
 
-  // PR 2c (audit G2) — the answer finally travels back to the initiator:
-  // they proposed, the other party accepted, the booking HAS MOVED. Payload
-  // uses the MOVED arm (old = earliest released slot's original time; new =
-  // the first proposed time). Fire-and-forget; a Novu outage must not fail
-  // the accept.
-  try {
-    const detail = await prisma.rescheduleRequest.findUnique({
-      where: { id: args.rescheduleRequestId },
-      select: {
-        initiatedById: true,
-        appointment: {
-          select: {
-            id: true,
-            organizationId: true,
-            appointmentType: true,
-            ...RESCHEDULE_PARTIES_SELECT,
-          },
-        },
-        releasedOccurrenceIds: true,
-        proposedTimes: {
-          orderBy: { startsAt: "asc" },
-          take: 1,
-          select: { startsAt: true },
-        },
-      },
-    });
-    const appt = detail?.appointment;
-    const parties = appt ? rescheduleParties(appt) : null;
-    const released = detail?.releasedOccurrenceIds?.length
-      ? await prisma.appointmentOccurrence.findFirst({
-          where: { id: { in: detail.releasedOccurrenceIds } },
-          orderBy: { startsAt: "asc" },
-          select: { startsAt: true },
-        })
-      : null;
-    if (detail && appt && parties && released && detail.proposedTimes[0]) {
-      const { planTitle, expertUser, learnerUser } = parties;
-      const recipient = detail.initiatedById;
-      const other =
-        learnerUser.id === detail.initiatedById
-          ? expertUser.id
-          : learnerUser.id;
-      const userIds = [recipient, other].filter(
-        (id): id is string => !!id && id !== recipient,
-      );
-      await notifyAppointmentRescheduled([recipient, ...userIds], {
-        ...notificationScope(appt.organizationId),
-        appointmentId: appt.id,
-        appointmentType: appt.appointmentType,
-        expertName: expertUser.name || "Expert",
-        learnerName: learnerUser.name || "Learner",
-        planTitle,
-        dashboardUrl: notificationHref(appt.organizationId, "appointments"),
-        outcome: "MOVED",
-        oldDateTime: released.startsAt.toISOString(),
-        newDateTime: detail.proposedTimes[0].startsAt.toISOString(),
-      });
-      // #1653 — the email twin; the sender never throws.
-      await sendAppointmentRescheduledEmail(
-        {
-          appointmentId: appt.id,
-          userIds: [recipient, ...userIds],
-          attendeeUserIds: [learnerUser.id],
-          outcome: "MOVED",
-          appointmentType: appt.appointmentType,
-          oldStartsAt: released.startsAt,
-          newStartsAt: detail.proposedTimes[0].startsAt,
-          dashboardUrl: appointmentItemHref(appt.id),
-        },
-        EMAIL_BUDGET_MS.REQUEST,
-      );
-    }
-  } catch (notifyErr) {
-    await import("@/lib/observability/report")
-      .then((m) =>
-        m.reportSentryError(
-          notifyErr instanceof Error ? notifyErr : new Error(String(notifyErr)),
-          {
-            subsystem: "bookings",
-            op: "reschedule-accept-notify",
-            expected: true,
-          },
-        ),
-      )
-      .catch(() => {});
-  }
+  await sendMoveNotices(notices, "reschedule-accept");
 
   return { done: true };
 }
@@ -295,28 +181,12 @@ export async function declineProposal(args: {
   });
   if (!request) return { done: false, reason: "PROPOSAL_NOT_FOUND" };
 
-  // #1583 A-P0-04 — the decline now writes occurrence rows, so it serialises on
-  // the appointment atom like withdraw does; the transaction opens inside. The
-  // respond route takes this lock for accept only, so there is no nesting, and
-  // the lock order is unchanged (the appointment atom is the coarsest).
-  //
-  // ONE GRANT COVERS THE WHOLE DECLINE, including the restore-miss fallback. It
-  // used to cover only the first transaction: the miss propagated out of
-  // `withAppointmentLock`, whose `finally` released the atom, and the terminal
-  // DECLINED plus the park then ran UNLOCKED in the gap. That gap is the window
-  // this closes — a concurrent cancel or reschedule could take the appointment
-  // between the rollback and the park, so the park's CAS matched nothing and
-  // the booking was left PENDING with released sessions: precisely the shape
-  // `expireUnallocatedPaidMentorships` refunds in full, arrived at by a race
-  // rather than by a decision. The fallback is the RARE path, so holding the
-  // atom across it costs contention nothing anyone will feel.
-  //
-  // What did NOT move: the fallback's two writes stay in SEPARATE transactions.
-  // The park is bookkeeping and must never be able to veto a human's answer
-  // (see the note at the park below) — that argument is about the transaction
-  // boundary, not the lock, and one grant can hold two transactions perfectly
-  // well. Only the lock is now wider.
+  // One appointment grant covers the whole decline, the fallback for a taken
+  // original time included: no cancel or reschedule may land between its two
+  // transactions. The fallback commits the DECLINED on its own, so a park that
+  // fails never vetoes a person's answer.
   let restored = 0;
+  let notices: StagedNotificationBundle = {};
   /** Set when the restore could not land, so the decline still has to commit. */
   let restoreMiss: unknown = null;
   let parkedStatus: string | null = null;
@@ -359,6 +229,14 @@ export async function declineProposal(args: {
             restoreMiss = err;
             throw err;
           }
+          notices = await stageMoveEnding(tx, {
+            requestId: request.id,
+            outcome:
+              restored === request.releasedOccurrenceIds.length
+                ? "DECLINED"
+                : "RELEASED",
+            declinedById: resolvedById,
+          });
         });
         return;
       } catch (err) {
@@ -402,6 +280,11 @@ export async function declineProposal(args: {
                 },
               });
             }
+            notices = await stageMoveEnding(tx, {
+              requestId: request.id,
+              outcome: "RELEASED",
+              declinedById: resolvedById,
+            });
           });
         } catch (declineErr) {
           if (declineErr instanceof IllegalTransitionError) {
@@ -496,90 +379,7 @@ export async function declineProposal(args: {
     });
   }
 
-  // PR 2e — the initiator learns their proposal was declined, and WHICH of the
-  // two things that means. The old notify path was one fixed sentence for both,
-  // so a restored booking was announced as if it were sitting in the allocate
-  // queue, and a stranded one was told its original time stood.
-  try {
-    const detail = await prisma.rescheduleRequest.findUnique({
-      where: { id: rescheduleRequestId },
-      select: {
-        initiatedById: true,
-        initiatorRole: true,
-        appointment: {
-          select: {
-            id: true,
-            organizationId: true,
-            appointmentType: true,
-            ...RESCHEDULE_PARTIES_SELECT,
-          },
-        },
-        releasedOccurrenceIds: true,
-      },
-    });
-    const appt = detail?.appointment;
-    const parties = appt ? rescheduleParties(appt) : null;
-    if (detail && parties && appt) {
-      const { planTitle, expertUser, learnerUser } = parties;
-      const declinedUserIds = rescheduleNoticeUserIds(detail, parties);
-      // The earliest session the booking still owes, so the copy can name a
-      // time. On the restored path that is the earliest RESTORED one; on the
-      // stranded path it is the earliest still-released one, which is the time
-      // the counterparty has to give up.
-      const earliest = await prisma.appointmentOccurrence.findFirst({
-        where: {
-          id: { in: detail.releasedOccurrenceIds },
-          ...(restoredFully
-            ? { completionStatus: "SCHEDULED" as const }
-            : { completionStatus: "RESCHEDULED" as const }),
-          deletedAt: null,
-        },
-        orderBy: { startsAt: "asc" },
-        select: { startsAt: true },
-      });
-      const outcome = restoredFully ? "DECLINED" : "RELEASED";
-      // The proposer's request was declined by someone else: required for them.
-      const proposerIds = declinedUserIds.filter((id) => id !== resolvedById);
-      await notifyAppointmentRescheduled(
-        declinedUserIds,
-        {
-          ...notificationScope(appt.organizationId),
-          appointmentId: appt.id,
-          appointmentType: appt.appointmentType,
-          expertName: expertUser.name || "Expert",
-          learnerName: learnerUser.name || "Learner",
-          planTitle,
-          dashboardUrl: notificationHref(appt.organizationId, "appointments"),
-          outcome,
-          ...(earliest ? { oldDateTime: earliest.startsAt.toISOString() } : {}),
-        },
-        { required: { kind: "REQUEST_DECLINED", recipients: proposerIds } },
-      );
-      // #1653 — the email twin; the sender never throws.
-      await sendAppointmentRescheduledEmail(
-        {
-          appointmentId: appt.id,
-          userIds: declinedUserIds,
-          attendeeUserIds: [learnerUser.id],
-          requiredFor: proposerIds,
-          outcome,
-          appointmentType: appt.appointmentType,
-          oldStartsAt: earliest?.startsAt ?? null,
-          dashboardUrl: appointmentItemHref(appt.id),
-        },
-        EMAIL_BUDGET_MS.REQUEST,
-      );
-    }
-  } catch (notifyErr) {
-    reportSentryError(
-      notifyErr instanceof Error ? notifyErr : new Error(String(notifyErr)),
-      {
-        subsystem: "bookings",
-        op: "reschedule-decline-notify",
-        expected: true,
-      },
-    );
-  }
+  await sendMoveNotices(notices, "reschedule-decline");
 
   // The route's DECLINED/RELEASED code and the notification above are both
   // driven by this one `restoredFully`, so the toast the counterparty reads and

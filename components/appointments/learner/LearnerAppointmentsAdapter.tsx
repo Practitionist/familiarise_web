@@ -468,6 +468,8 @@ export function useLearnerAppointmentsAdapter(options?: {
       learnerId &&
       !inactive &&
       rescheduleStatusOk(vm.kind, vm.status) &&
+      // One open move at a time: this one is answered or withdrawn first.
+      !vm.reschedule &&
       occurrencesAllowReschedule(slots) &&
       rescheduleReleasable(slots, new Date(), {
         agreedShortNotice: allowsAgreedShortNotice(vm.kind),

@@ -97,12 +97,9 @@ import {
 // REQUEST_ALLOWED_FROM.EXPIRED in lib/booking/transitions.ts (#836) —
 // each cohort has its own cutoff, so they are not merged into one sweep.
 //
-// Belt-and-braces on top of the requestedAt refresh in the reschedule route:
-// a booking with a LIVE reschedule proposal (RESCHEDULE_OPEN_STATUSES) is
-// excluded from the PENDING cohorts entirely. The proposal system budgets its
-// own lifetime (72h); the expiry sweep must never race it — an unanswered
-// reschedule used to be auto-EXPIRED and fully refunded within the hour while
-// its proposal was still open.
+// A booking with an open move (RESCHEDULE_OPEN_STATUSES) is left out of the
+// PENDING cohorts: the move has its own deadline, and no sweep may end the
+// booking under it.
 
 // Expire PENDING consultations after 48 hours. A PENDING consultation is not
 // just paperwork — its request-for-approval tentative slots block the
@@ -148,8 +145,7 @@ const DEFAULT_RUN_LIMITS: StaleRequestRunLimits = {
  */
 export const PAID_UNALLOCATED_HOURS = 48;
 
-// A full-subscription reschedule re-enters PENDING, and its open proposal must
-// resolve through the reschedule machine, not be swept out from under it.
+// An open move resolves through its own answer or deadline, never by this sweep.
 // Rides the CAS WHERE as well as the cohort read (#1554: one wrapper or none).
 // Built per call: the status list is read at run time, not at import.
 function noLiveProposal() {
@@ -177,20 +173,9 @@ const NO_LIVE_SESSION = {
   },
 } satisfies Prisma.MentorshipWhereInput;
 
-// P0-3 — no released occurrence still waiting for its replacement. A reschedule
-// releases a slot IN PLACE (isTentative: true + RESCHEDULED), and a DECLINE
-// restores it — the counterparty said no to the new time, not to the booking, so
-// the original time is put back. What leaves a slot released after a decline is
-// the case where the original time was taken while the proposal was open: the
-// restore cannot land, the parent is parked, and a human must place the
-// sessions. A whole-booking reschedule also leaves the parent PENDING, which is
-// exactly the shape the 48 h arm below selects — so a paid plan parked by a
-// decline (or by a restore that could not finish, because the original time was
-// taken while the proposal was open) was EXPIRED and refunded in full with
-// nobody having cancelled it. Stated on the LIVE SLOT rather than on the parent
-// status, because the status is the reschedule work's decision to make and the
-// slot says the same thing under any of them: a RESCHEDULED occurrence is a
-// session that has not been re-placed, so a human owns this booking.
+// No live session without a time: a RESCHEDULED row is one an earlier build
+// released for a move, or one handed back for a new time. A person owns that
+// booking, so the 48-hour refund never takes it.
 const NO_UNPLACED_SLOT = {
   NOT: {
     appointment: {
@@ -266,9 +251,8 @@ export function stalePendingMentorshipWhere(expirationDate: Date) {
 }
 
 // No session was ever confirmed: no confirmed row in any status, tombstones
-// included, and no release, because every party release opens a
-// RescheduleRequest over a confirmed session (a returned or stale-released row
-// stays tentative). A plan that ever had one waits for plan-end settlement.
+// included, and no move, because every move opens a RescheduleRequest over a
+// confirmed session (a returned or stale-released row stays tentative). A plan that ever had one waits for plan-end settlement.
 const NEVER_CONFIRMED = {
   NOT: {
     appointment: {

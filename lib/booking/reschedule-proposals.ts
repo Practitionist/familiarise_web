@@ -82,7 +82,7 @@ export const SHORT_NOTICE_ANSWER_BY_MS = Math.max(
 );
 
 /**
- * When an unanswered proposal lapses and the original time is restored: the
+ * When an unanswered proposal lapses and the original time stands for good: the
  * earlier of 72 hours and 24 hours before the earliest released session; a
  * short-notice proposal (opened inside those 24 hours) lapses when that
  * session's join window opens. Null once that window is open.
@@ -266,11 +266,11 @@ export function proposalCoverageMatches(
  *
  * The three outcomes the route already distinguishes in its response message
  * are the same three a recipient needs told apart: you were moved, you were
- * asked, or the time was given up and nobody has picked a new one. Collapsing
+ * asked about a time, or a new time was asked for and none is picked yet. Collapsing
  * them into one "moved from X to Y" template is what left the released case
  * interpolating two empty strings.
  *
- * `releasedAt` is the earliest slot handed back, `proposedAt` the earliest time
+ * `releasedAt` is the earliest session's own time, `proposedAt` the earliest time
  * asked for — earliest rather than all of them because a multi-session
  * reschedule still needs one sentence.
  */
@@ -312,13 +312,13 @@ export function rescheduleNotificationVariant(args: {
 export type RescheduleProposeCode =
   /** The times were placed without asking anyone. */
   | "AUTO_CONFIRMED"
-  /** No concrete times were named: a plain release, or preference-only. */
+  /** No concrete times were named: the expert sets one, and the session keeps its time until then. */
   | "RELEASED"
   /** A proposal is open and the counterparty has it to answer. */
   | "AWAITING_ANSWER"
   /**
    * Auto-confirmation refused the times themselves, so the request dropped them
-   * and the session is released for the expert to place.
+   * and the expert is asked to set a time.
    */
   | "NOT_PLACEABLE"
   /** The proposal is no longer answerable: it was answered, expired or lost. */
@@ -445,7 +445,7 @@ export function rescheduleProposeOutcome(args: {
   return {
     code: "NOT_PLACEABLE",
     message:
-      "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time.",
+      "We couldn't confirm that time, so the expert is asked to set another. Until then your session keeps its time; withdraw the request to keep it for good.",
   };
 }
 

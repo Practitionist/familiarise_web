@@ -8,7 +8,7 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-The rules and their numbers for each kind of booking, one table per product. Shared rules come first.
+Every rule and its number, one table per product. Shared rules come first.
 
 **Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
 
@@ -73,12 +73,12 @@ An expert who cancels a confirmed booking gets one strike; their organisation an
 | C14 | Refund when the learner cancels                                 | 24 hours before: 100%; 2 hours before: 50%; later: 0% | Organisation, when it pays | `PLATFORM_DEFAULT_TIERS` (`lib/payments/operations/cancellation-policy.ts`)               | [Cancelling](./08-cancellation-flow.md)                 |
 | C15 | The expert does not come                                        | Full refund and one strike                            | Code                       | `confirmClosedOutcomes` (`lib/booking/session-outcome-sweep.ts`)                          | [Outcomes](./26-session-outcomes.md)                    |
 | C16 | The expert leaves too early: refund after                       | 14 days                                               | Code                       | `MAKEUP_WINDOW_DAYS` (`lib/booking/misses.ts`)                                            | [Outcomes](./26-session-outcomes.md)                    |
-| C17 | Moved and left without a time: cancelled and refunded after     | 7 days, or 48 hours after the old start if sooner     | Code                       | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                                       | [Moving](./07-rescheduling-flow.md)                     |
+| C17 | Older move, no time left: refunded after                        | 7 days, or 48 hours after the old start if sooner     | Code                       | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                                       | [Moving](./07-rescheduling-flow.md)                     |
 | C18 | The expert's pay is released after the session                  | 48 hours                                              | Code                       | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                                  | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
 
 ## 3. Mentorships
 
-Moves and the learner's refund follow C11 to C14. The refund is on the sessions not yet held.
+A session keeps its time until a move is accepted. Moves and the learner's refund follow C11 to C14. The refund is on the sessions not yet held.
 
 | Id  | Rule                                                                                                 | Number                                                                 | Who can change it | Enforced by                                                                 | Why                                                     |
 | --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -150,7 +150,7 @@ A missed class session is not a strike. It counts towards K9.
 | T5  | Notice to book                                                 | 15 minutes if free, 2 hours if paid                    | Code                           | `leadMsFor` (`lib/booking/lead-time.ts`)                            | [Trials](./09-trials.md) |
 | T6  | Moves                                                          | 1 by each side, 24 hours ahead                         | Code                           | `MAX_TRIAL_RESCHEDULES_PER_SIDE` (`lib/booking/reschedule-caps.ts`) | [Trials](./09-trials.md) |
 | T7  | The expert does not come                                       | Full refund and one strike; the learner may book again | Code                           | `freeTrialPair` (`lib/trials/free-trial-pair.ts`)                   | [Trials](./09-trials.md) |
-| T8  | Moved and left without a time: ended and refunded after        | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
+| T8  | Older move, no time left: refunded after                       | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
 | T9  | A trial counts as leading to a plan bought within              | 30 days                                                | Code                           | `TRIAL_CONVERSION_WINDOW_MS` (`lib/trials/conversion.ts`)           | [Trials](./09-trials.md) |
 | T10 | Free trials for a learner who has not paid for a booking since | 3 in 30 days                                           | Code                           | `MAX_FREE_TRIALS` (`lib/trials/free-trial-limit.ts`)                | [Trials](./09-trials.md) |
 

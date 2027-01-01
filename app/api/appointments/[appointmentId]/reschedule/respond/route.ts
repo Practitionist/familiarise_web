@@ -59,8 +59,7 @@ const ACCEPT_FAILURE_COPY: Record<string, string> = {
 const ACCEPT_FAILURE_FALLBACK = "The proposed times could not be confirmed.";
 
 const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
-  DECLINED:
-    "Proposal declined. Your original session times have been put back and stand.",
+  DECLINED: "Proposal declined. The booking keeps its original time.",
   RELEASED:
     "Proposal declined. That original time has since been booked, so the expert will place those sessions at new times.",
 };
@@ -113,10 +112,8 @@ async function answerRefusal(
  * POST /api/appointments/[appointmentId]/reschedule/respond
  *
  * The counterparty answers the open proposal (#1163). Accept re-validates the
- * proposed times through the full allocator; decline ends the request and puts
- * the released slots back where they were, or — when the original time has been
- * taken while the proposal was open — leaves them in the expert's allocate
- * queue. The initiator's withdraw reaches the same restore.
+ * proposed times through the full allocator; decline ends the request and the
+ * booking keeps its time, as does the initiator's withdraw.
  */
 export async function POST(
   request: NextRequest,
@@ -205,11 +202,8 @@ export async function POST(
         : "RELEASED";
       return NextResponse.json({
         declined: true,
-        // #1846 — the released slots are restored by this decline, so the one
-        // fixed sentence this route returned for every successful decline
-        // ("they stay in the allocate queue") named the STRANDED outcome while
-        // the slots had just been put back. The code is what a client branches
-        // on; the message beside it is prose.
+        // RELEASED only for a session an earlier build released whose time is gone.
+        // The code is what a client branches on; the message beside it is prose.
         outcome,
         message: declineMessage(outcome, !!open.appointment?.trial),
       });
@@ -223,9 +217,8 @@ export async function POST(
     // Deliberately placed AFTER the counterparty gate, not before it: answering
     // 409 to an unauthorized caller would turn this route into the dispute
     // oracle the 404 discipline above exists to prevent. Decline is exempt — it
-    // moves the booking to no NEW time (it ends the request and, since #1846,
-    // puts the released slots back where they were, which is where the hourly
-    // expiry job leaves them regardless of any dispute).
+    // moves the booking to no new time, as the expiry job does regardless of
+    // any dispute.
     if (await hasActiveDisputeForAppointment(appointmentId)) {
       return NextResponse.json(
         {
