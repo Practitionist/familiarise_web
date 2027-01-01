@@ -19,6 +19,7 @@ import {
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
 import { handleClassCheckout } from "@/lib/payments/checkout/handlers/class";
 import { handleWebinarCheckout } from "@/lib/payments/checkout/handlers/webinar";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 import { handleMentorshipCheckout } from "@/lib/payments/checkout/handlers/mentorship";
 import { handleConsultationCheckout } from "@/lib/payments/checkout/handlers/consultation";
 import {
@@ -126,6 +127,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             : null;
 
         let createdAppointment;
+        let sold: { room: PlanRoom; free: boolean } | null = null;
         // Engagement count for enterprise cap (issue #710). One
         // engagement = one Appointment row = one calendar occurrence.
         //   - CONSULTATION/WEBINAR: 1 (single Appointment created here)
@@ -228,6 +230,10 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             );
             createdAppointment = mentorshipResult.appointment;
             bookedPlan = mentorshipResult.plan;
+            sold = {
+              room: mentorshipResult.room,
+              free: mentorshipResult.amount === 0,
+            };
             break;
           }
 
@@ -390,6 +396,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
                 buyerName: input.priced.buyerName,
                 paymentId: payment.id,
                 paidBy: noticePaidBy,
+                sold,
               })
             : null;
         // A gateway payment's notice waits for its capture; these rails never see one.
