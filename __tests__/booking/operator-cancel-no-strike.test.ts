@@ -37,6 +37,7 @@ const payerOrgActor = vi.hoisted(() =>
 );
 vi.mock("@/lib/booking/org-actor", () => ({
   resolveOrgActor: () => payerOrgActor(),
+  isOrgFundedByOrg: async () => false,
 }));
 
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
