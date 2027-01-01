@@ -46,6 +46,7 @@ const payment = (over: object = {}) => ({
   paymentIntent: "order_1",
   gatewayPaymentId: "pay_1",
   paymentGateway: "RAZORPAY",
+  paymentMethod: "UPI",
   paymentStatus: "SUCCEEDED",
   isMockPayment: false,
   createdAt: "2026-12-09T04:00:00.000Z",
