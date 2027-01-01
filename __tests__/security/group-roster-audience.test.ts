@@ -7,8 +7,7 @@
  * roster with what each seat paid, a presenter reads the roster alone, and
  * crew get the 404 of a missing event. On an organisation's plan the named
  * expert is its own expert only while an active expert member, and a member
- * the organisation admits reads what each seat paid only in a role that
- * manages the plan or reads money.
+ * admitted by the organisation alone reads no price.
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -143,7 +142,11 @@ function seedWebinar(
         ? {
             id: "web-1",
             webinarPlanId: "plan-1",
-            webinarPlan: { id: "plan-1", collaborators: TEAM_ON_ROSTER },
+            webinarPlan: {
+              id: "plan-1",
+              organizationId: plan.organizationId,
+              collaborators: TEAM_ON_ROSTER,
+            },
             appointment: {
               id: "appt-1",
               participants: [
@@ -268,7 +271,8 @@ describe("group roster audience", () => {
 
   it.each([
     ["a support member", "support-user", "SUPPORT", false],
-    ["an owner", "owner-user", "OWNER", true],
+    ["an owner", "owner-user", "OWNER", false],
+    ["a presenter who is the owner", "cohost-user", "OWNER", true],
     [
       "a presenter who is the billing admin",
       "cohost-user",
@@ -276,14 +280,15 @@ describe("group roster audience", () => {
       true,
     ],
   ])(
-    "%s of the plan's organisation reads the roster, and what each seat paid only in a role that manages the plan or reads money",
+    "%s of the plan's organisation reads the roster, and what each seat paid only as its presenter in a role that reads money",
     async (_name, userId, role, paid) => {
       seedWebinar("ACTIVE", { [userId]: role });
       const { status, body } = await readAs(userId);
       expect(status).toBe(200);
       expect(body).toHaveProperty("participants.0.id", "buyer-a");
       expect(body !== null && "seatPayments" in body).toBe(paid);
-      expect(mockRosterDb.payment.findMany).toHaveBeenCalledTimes(paid ? 1 : 0);
+      // Only a role that may remove someone is told where a refund goes.
+      expect(body !== null && "refundPlaces" in body).toBe(role === "OWNER");
     },
   );
 

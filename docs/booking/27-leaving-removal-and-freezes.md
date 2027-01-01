@@ -76,7 +76,9 @@ A learner can also skip a make-up and take that session's unit back. **A session
 
 The same `DELETE` with another user's id. It refunds at once: a webinar's balance, a class's balance when nothing was delivered, else every session not yet ended, in full. A co-host may not do it. The seat is marked `removedByUserId`, which blocks a rejoin, and the attendee is told.
 
-**Allow back** (`POST .../allow-back`) clears the mark and writes a `block_lifted` history row. It never re-seats anyone and records no support decision. An organiser lifts only a removal they made themself (403 `LIFT_NOT_ALLOWED`); a conduct removal, and a seat released before seat history was kept, are support's. A price-free seat on a still-free event can register again; any other needs support.
+**Allow back** (`POST .../allow-back`) clears the mark and writes a `block_lifted` history row. It never re-seats anyone and records no support decision. The plan's own expert lifts only a removal they made themself (403 `LIFT_NOT_ALLOWED`); a conduct removal, and a seat released before seat history was kept, are support's. A price-free seat on a still-free event can register again; any other needs support.
+
+**A manager of the host organisation** uses the same door, and must say why (400 `REASON_REQUIRED`). The learner is not shown that reason: it goes into the organisation's activity log as `EVENT_LEARNER_REMOVED`, in the release's transaction when a refund is owed and straight after it when none is. A manager never allows anyone back; support does. The page is [who joined, for the host organisation](../enterprise/20-iam-and-security/05-what-organisations-see.md#who-joined-for-the-host-organisation).
 
 ## 4. Removal for conduct
 
@@ -102,15 +104,15 @@ sequenceDiagram
   end
 ```
 
-| Part                    | Rule                                                                                                                                                                                                                           |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Who                     | The plan owner, an accepted presenter co-host, an organisation operator with `catalog.manage` or `appointments.actForOrg.cancel`, or staff. Re-checked inside the transaction (403 `REMOVAL_NOT_ALLOWED`)                      |
-| One transaction         | Seat released and marked, a `CONDUCT_REMOVAL` case opened, the seat's unpaid earnings held for the case, and the chat and call intents written. A failed Stream call is retried from the intent                                |
-| Call block              | Stream kicks and blocks in every room of the booking that has not ended. An overturn or a lift unblocks ([rooms and calls](../stream/20-video/01-rooms-and-calls.md))                                                          |
-| The attendee            | A required notice with the reason, the case number and the deadline. They reply on the case; hosts and organisations never read their side                                                                                     |
-| Upheld                  | Nothing is refunded automatically. The attendee may appeal within 7 days                                                                                                                                                       |
-| Overturned              | The seat is not given back. Everything still unrefunded on it must be refunded **first** (409 `REFUND_FIRST`), through the bounded review ([limits](../finance/30-refunds-disputes/03-service-complaints-and-remedies.md))     |
-| No decision in 72 hours | The sweep refunds the sessions **not delivered at the removal** (one under way counts as not delivered) and messages the attendee. The block stays ([SLA sweep](../support/07-sla-sweep.md#9-conduct-removal-review-deadline)) |
+| Part                    | Rule                                                                                                                                                                                                                                                                                                                                                           |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Who                     | The plan owner, an accepted presenter co-host, an organisation operator with `catalog.manage` or `appointments.actForOrg.cancel`, or staff. Re-checked inside the transaction (403 `REMOVAL_NOT_ALLOWED`). From the roster, anyone else is answered as for a missing event (404). An operator's removal writes `EVENT_LEARNER_REMOVED` in the same transaction |
+| One transaction         | Seat released and marked, a `CONDUCT_REMOVAL` case opened, the seat's unpaid earnings held for the case, and the chat and call intents written. A failed Stream call is retried from the intent                                                                                                                                                                |
+| Call block              | Stream kicks and blocks in every room of the booking that has not ended. An overturn or a lift unblocks ([rooms and calls](../stream/20-video/01-rooms-and-calls.md))                                                                                                                                                                                          |
+| The attendee            | A required notice with the reason, the case number and the deadline. They reply on the case; hosts and organisations never read their side                                                                                                                                                                                                                     |
+| Upheld                  | Nothing is refunded automatically. The attendee may appeal within 7 days                                                                                                                                                                                                                                                                                       |
+| Overturned              | The seat is not given back. Everything still unrefunded on it must be refunded **first** (409 `REFUND_FIRST`), through the bounded review ([limits](../finance/30-refunds-disputes/03-service-complaints-and-remedies.md))                                                                                                                                     |
+| No decision in 72 hours | The sweep refunds the sessions **not delivered at the removal** (one under way counts as not delivered) and messages the attendee. The block stays ([SLA sweep](../support/07-sla-sweep.md#9-conduct-removal-review-deadline))                                                                                                                                 |
 
 **Examples.** An ₹8,000.00 seat of eight sessions, removed after session 3 or during session 4, lapses at ₹5,000.00. A ₹1,000.00 webinar seat removed mid-webinar gets ₹1,000.00, after it ended nothing. An overturned ₹1,000.00 seat with ₹250.00 already refunded and a failed ₹100.00 refund is owed ₹750.00.
 
@@ -212,7 +214,7 @@ A seat sold before this rule is split at the next verdict on its class (`convert
 ## Where in code
 
 - `lib/booking/seat-leave.ts`, `seat-leave-quote.ts`, `seat-leave-cutoff.ts`, `retime-leave.ts`, `moved-session-share.ts`
-- `lib/booking/conduct-removal.ts`, `seat-removal-lift.ts`, `lib/support/conduct-removal-case.ts`
+- `lib/booking/conduct-removal.ts`, `org-seat-removal.ts`, `seat-removal-lift.ts`, `lib/support/conduct-removal-case.ts`
 - `lib/booking/class-series.ts`, `class-sessions.ts`, `dispute-freeze.ts`, `lib/payments/dispute-guard.ts`
 - `lib/moderation/cancel-user-engagements.ts`, `lib/compliance/erasure/scrub-user.ts`
 - `lib/api/participants/group-participants-route.ts`, `app/api/participants/`
