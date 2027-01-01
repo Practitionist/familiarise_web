@@ -9,7 +9,11 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
-import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
+import {
+  classCheckoutInput,
+  seedLateJoinClass,
+  soldUnderTwoDayLadder,
+} from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 
 vi.mock("../../../lib/payments/index", async () =>
@@ -271,29 +275,16 @@ it("a bought seat keeps the platform ladder it was sold under, and its quote pri
   });
 
   // The seat was sold under an older ladder that wanted 48 hours' notice: session 1 is then halved.
-  const older = await prisma.cancellationPolicy.create({
-    data: {
-      version: 900 + Math.floor(Math.random() * 2_000_000_000),
-      status: "ARCHIVED",
-      archivedAt: new Date(),
-      tiers: {
-        create: [
-          { hoursBefore: 48, refundBps: 10_000 },
-          { hoursBefore: 2, refundBps: 5_000 },
-          { hoursBefore: 0, refundBps: 0 },
-        ],
-      },
-    },
-    select: { id: true },
-  });
-  await prisma.appointmentParticipant.update({
-    where: { id: seat.id },
-    data: { cancellationPolicyId: older.id },
-  });
+  await soldUnderTwoDayLadder(seat.id);
   expect(await quote()).toMatchObject({
     refused: false,
     estimatedRefundPaise: PRICE / 4 + PRICE / 2,
     leaveRule:
       "Leave any time: each remaining session is refunded in full with 48 hours' notice, half from 2 to 48 hours, and not within 2 hours.",
   });
+  // The support chat offers the percentage that leave pays for the next session.
+  expect(
+    (await buildSupportContext("t", cls.appointmentId, buyer.userId))
+      ?.refundPctIfCancelledNow,
+  ).toBe(50);
 });

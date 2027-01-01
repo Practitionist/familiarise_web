@@ -38,6 +38,7 @@ import { sweepOwed } from "../booking/harness-ban";
 import {
   classCheckoutInput,
   seedClassUnderWay,
+  soldUnderTwoDayLadder,
 } from "../booking/harness-class-series";
 import {
   consultationCheckout,
@@ -378,6 +379,28 @@ describe("a class seat of six sessions", () => {
     await leave(seat);
     expect((await usedBy(seat)).used).toBe(3);
     expect(await allFindingsOf(seat)).toEqual([]);
+  });
+
+  it("one held and two 30 to 40 hours ahead: those two count only on a seat sold under a ladder that wanted 48 hours", async () => {
+    for (const [older, used] of [
+      [false, 1],
+      [true, 3],
+    ] as const) {
+      const seat = await classSeat();
+      await moved(seat, 1, -26, "COMPLETED");
+      await moved(seat, 2, 30, "SCHEDULED");
+      await moved(seat, 3, 40, "SCHEDULED");
+      if (older) {
+        const { id } = await prisma.appointmentParticipant.findFirstOrThrow({
+          where: { paymentId: seat.parentId },
+          select: { id: true },
+        });
+        await soldUnderTwoDayLadder(id);
+      }
+      await leave(seat);
+      expect((await usedBy(seat)).used).toBe(used);
+      expect(await allFindingsOf(seat)).toEqual([]);
+    }
   });
 
   it("three held of six on a limit of five, then the learner leaves: the member's own charge falls by the half refunded", async () => {

@@ -35,7 +35,10 @@ import {
 export const PLATFORM_CANCELLATION_POLICY_ID =
   "00000000-0000-4000-8000-00000c471499";
 
-/** Platform ladder as stored: 100% a day out, 50% inside the day, nothing inside two hours. */
+/**
+ * Platform ladder as stored: 100% a day out, 50% inside the day, nothing inside two hours. A new ladder is a
+ * new row under a new id, never an edit of this one: bookings and class seats sold under it point at it.
+ */
 export const PLATFORM_DEFAULT_TIER_ROWS: {
   hoursBefore: number;
   refundBps: number;

@@ -208,6 +208,7 @@ async function classSessionsKept(
   pricePaise: number,
 ): Promise<Kept> {
   const seat = await tx.appointmentParticipant.findFirst({
+    relationLoadStrategy: "join",
     where: { paymentId: payment.id, role: "LEARNER" },
     select: {
       id: true,

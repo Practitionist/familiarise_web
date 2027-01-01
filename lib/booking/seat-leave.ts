@@ -472,6 +472,7 @@ export async function quoteSeatLeave(
   let unknownSeat: string | null = null;
   const quote = await prisma.$transaction(async (tx) => {
     const seat = await tx.appointmentParticipant.findFirst({
+      relationLoadStrategy: "join",
       where: {
         appointment: eventFilter(kind, eventId),
         ...liveParticipant(userId),
@@ -595,6 +596,7 @@ export async function leaveEventSeat(args: {
       return prisma.$transaction(
         async (tx) => {
           const seat = await tx.appointmentParticipant.findFirst({
+            relationLoadStrategy: "join",
             where: {
               appointment: filter,
               ...liveParticipant(args.userId),

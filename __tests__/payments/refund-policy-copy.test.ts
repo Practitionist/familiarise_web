@@ -14,7 +14,9 @@ import {
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
   PLATFORM_DEFAULT_TIERS,
+  tiersFromBps,
 } from "@/lib/payments/operations/cancellation-policy";
+import { PLATFORM_DEFAULT_TIER_ROWS } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   REFUND_POLICY_COPY,
   REFUND_TIMING_BY_RAIL,
@@ -63,6 +65,10 @@ describe("refund policy copy", () => {
       { hoursBefore: 2, refundPct: 50 },
       { hoursBefore: 0, refundPct: 0 },
     ]);
+    // The row a seat is stamped with says what the pages say.
+    expect(tiersFromBps(PLATFORM_DEFAULT_TIER_ROWS)).toEqual(
+      PLATFORM_DEFAULT_TIERS,
+    );
     expect(CLASS_LEAVE_RULE).toBe(
       "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
     );
@@ -98,9 +104,9 @@ describe("refund policy copy", () => {
     );
   });
 
-  it("says the class ladder in force when the learner joined is the one that applies", () => {
+  it("says a later change never reaches a class seat already booked", () => {
     expect(REFUND_POLICY_COPY.classLeave).toContain(
-      "the ladder in force when you joined the class is the one that applies",
+      "the ones shown when you booked still apply to your seat",
     );
   });
 

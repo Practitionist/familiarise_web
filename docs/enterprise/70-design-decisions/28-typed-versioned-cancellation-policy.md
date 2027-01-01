@@ -62,7 +62,7 @@ Organisations can set their own refund terms for the sessions they fund, which i
 
 The cost is a second write path at checkout and a new pair of tables to reason about, and the fact that "edit our policy" is really "publish a new version" — which the editor copy says explicitly, because a user who expects an edit and gets a version is entitled to know why their old one is still listed.
 
-Two limitations are known and accepted. Webinar and class seats fall back to the platform ladder, because one shared `Appointment` row serves every registrant across every funding organisation and cannot carry one buyer's terms; reaching event seats would mean moving the terms onto the participant row, and whole-event refunds already assume the platform ladder. And a `free_` intent carrying a non-zero amount is a mixed payment that settles on the money arm and is refused with `INVALID_AMOUNT`; that is pre-existing behaviour, untouched here.
+Two limitations are known and accepted. Webinar and class seats use the platform ladder, never an organisation's, because one shared `Appointment` row serves every registrant across every funding organisation and cannot carry one buyer's terms. A class seat keeps the platform version it was sold under on its own row (`AppointmentParticipant.cancellationPolicyId`). And a `free_` intent carrying a non-zero amount is a mixed payment that settles on the money arm and is refused with `INVALID_AMOUNT`; that is pre-existing behaviour, untouched here.
 
 The decision should be revisited if organisations start needing per-plan rather than per-organisation ladders, or if event seats need organisation terms — either would move where the FK lives, not whether the model is typed.
 
