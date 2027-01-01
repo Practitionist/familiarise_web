@@ -60,12 +60,22 @@ it.each([
 
 it("a gateway failure is worded by its reason, never by its raw text", () => {
   onPaymentError({
+    fromGateway: true,
     description: "Card issuer unavailable.",
     reason: "issuer_technical_error",
   });
   expect(toasts[0].description).toBe(
     "Your bank or payment app had a problem with this payment. Try again in a few minutes, or choose another payment method.",
   );
+});
+
+it("a gateway failure with no reason is worded by its code, never by its raw text", () => {
+  onPaymentError({
+    fromGateway: true,
+    description: "GW raw text",
+    code: "GATEWAY_ERROR",
+  });
+  expect(toasts[0].description).toMatch(/had a problem with this payment/);
 });
 
 it("a refusal from our own route with no gateway reason keeps its message as written", () => {

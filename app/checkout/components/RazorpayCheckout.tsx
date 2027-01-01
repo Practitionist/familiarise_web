@@ -582,7 +582,7 @@ export default function RazorpayCheckout({
     const rzp = new window.Razorpay(options);
     rzp.on("payment.failed", function (response: RazorpayFailedResponse) {
       setIsProcessing(false);
-      onPaymentError(response.error);
+      onPaymentError({ ...response.error, fromGateway: true });
     });
     rzp.open();
     return true;

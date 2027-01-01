@@ -70,6 +70,8 @@ export interface CheckoutApiError {
 export interface CheckoutPaymentError extends GatewayFailure {
   /** "unknown": the checkout call got no answer and may have committed. */
   outcome?: "unknown";
+  /** Razorpay's own `payment.failed`, not a refusal from our routes. */
+  fromGateway?: true;
   description?: string;
   code?: string;
   /** The route's coarse bucket when `code` is a rule code with no toast of its own. */
@@ -533,6 +535,15 @@ export function createRazorpayCheckoutHandlers(
         toast({ ...OUTCOME_UNKNOWN_TOAST });
         return;
       }
+      if (error.fromGateway) {
+        reportUnmappedGatewayFailure(error, "checkout");
+        toast({
+          title: "Your payment didn't go through",
+          description: gatewayFailureMessage(error).description,
+          variant: "destructive",
+        });
+        return;
+      }
       // A refusal from /api/checkout carries our own errorType (and maybe a
       // rule code): surface its toast instead of the card-decline heuristics.
       const isKnown = (value?: string): value is string =>
@@ -551,22 +562,13 @@ export function createRazorpayCheckoutHandlers(
         toast({ title, description, variant: "destructive" });
         return;
       }
-      // Only Razorpay's payment.failed carries a reason; a refusal from our own routes keeps its message.
-      if (!error.reason) {
-        toast({
-          title: "Your payment didn't go through",
-          description:
-            error.description ??
-            error.message ??
-            gatewayFailureMessage(error).description,
-          variant: "destructive",
-        });
-        return;
-      }
-      reportUnmappedGatewayFailure(error, "checkout");
+      // A refusal from our own routes keeps its message.
       toast({
         title: "Your payment didn't go through",
-        description: gatewayFailureMessage(error).description,
+        description:
+          error.description ??
+          error.message ??
+          gatewayFailureMessage(error).description,
         variant: "destructive",
       });
     },

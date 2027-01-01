@@ -50,8 +50,6 @@ const BY_REASON: Readonly<Record<string, string>> = {
   payment_declined: DECLINED,
   debit_instrument_blocked: DECLINED,
   debit_instrument_inactive: DECLINED,
-  payment_risk_check_failed: DECLINED,
-  card_not_enrolled: DECLINED,
 
   insufficient_funds: NO_FUNDS,
 
@@ -77,6 +75,9 @@ const BY_REASON: Readonly<Record<string, string>> = {
 
   // Razorpay's reason when the bank or wallet gave no more specific one.
   payment_failed: NOT_COMPLETED,
+  // A risk check may be Razorpay's own, and a card with no online approval is no decline.
+  payment_risk_check_failed: NOT_COMPLETED,
+  card_not_enrolled: NOT_COMPLETED,
 
   payment_cancelled: CANCELLED,
 
