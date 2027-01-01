@@ -66,6 +66,7 @@ it.each([
                 appointmentId: webinar.appointmentId,
                 paymentId: payment.id,
                 heldUntil: expiresAt,
+                payable: true,
               },
             ]
           : [],
@@ -77,6 +78,25 @@ it.each([
   },
   30_000,
 );
+
+it("the event page and the pay page agree, to the end of the hold, on whether a seat can still be paid", async () => {
+  for (const minutes of [4, 2]) {
+    const webinar = await seedWebinar();
+    payPageOrders.push(webinar.appointmentId);
+    const { buyer, payment } = await seedHeldSeat(webinar, {
+      status: "PENDING",
+      expiresAt: inMinutes(minutes),
+    });
+    const { unfinished } = await viewerSeats(buyer.userId, [
+      webinar.appointmentId,
+    ]);
+    const payPage = await resolvePayPage(payment.id, buyer.userId);
+    expect(unfinished.map((seat) => seat.payable)).toEqual([
+      payPage.kind === "open",
+    ]);
+    expect(payPage.kind).toBe(minutes === 4 ? "open" : "unpayable");
+  }
+}, 30_000);
 
 it("a held seat taken for an organisation is still found as the buyer's own, and only theirs", async () => {
   const webinar = await seedWebinar();

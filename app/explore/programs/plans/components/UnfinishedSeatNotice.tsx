@@ -8,14 +8,36 @@ import { formatInViewerZone } from "@/lib/time/viewer-zone";
 
 import { PANEL_ACTION } from "./panel";
 
-/** A seat held on a payment the viewer has not finished: the last moment to pay, as the pay page gives it, and the way there. */
+const PATTERN = "d MMM, h:mm a zzz";
+
+/** The same on a phone's bar, whose action leads to the notice. */
+export const unfinishedSeatBar = (seat: UnfinishedSeat) =>
+  seat.payable
+    ? { note: "Payment not finished", action: "Finish payment" }
+    : { note: "Time to pay has ended", action: "See details" };
+
+/**
+ * A seat held on a payment the viewer has not finished: the last moment to pay, as the pay page gives it, and
+ * the way there. Once that moment passed the pay page takes nothing, so this offers nothing to pay either.
+ */
 export function UnfinishedSeatNotice({
   seat,
   zone,
   className = `${PRIMARY} ${PANEL_ACTION}`,
 }: Readonly<{ seat: UnfinishedSeat; zone: string; className?: string }>) {
-  const until = seat.heldUntil
-    ? `until ${formatInViewerZone(seatGatewayDeadline(new Date(seat.heldUntil)), zone, "d MMM, h:mm a zzz")}`
+  const heldUntil = seat.heldUntil ? new Date(seat.heldUntil) : null;
+  if (!seat.payable && heldUntil) {
+    return (
+      <>
+        <p className="mt-3 font-bold">
+          The time to pay for this seat has ended
+        </p>
+        <p>{`If you already paid, don't pay again: we confirm your seat or refund you in full. If you didn't pay, you can take a seat again after ${formatInViewerZone(heldUntil, zone, PATTERN)}.`}</p>
+      </>
+    );
+  }
+  const until = heldUntil
+    ? `until ${formatInViewerZone(seatGatewayDeadline(heldUntil), zone, PATTERN)}`
     : "for a short time";
   return (
     <>

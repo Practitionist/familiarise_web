@@ -26,7 +26,10 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
-import { UnfinishedSeatNotice } from "../../../components/UnfinishedSeatNotice";
+import {
+  UnfinishedSeatNotice,
+  unfinishedSeatBar,
+} from "../../../components/UnfinishedSeatNotice";
 import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 const PANEL_ID = "register";
@@ -347,7 +350,7 @@ export function ClientWebinarRegistration({
   if (upcoming && unfinishedSeat) {
     return shell(
       <UnfinishedSeatNotice seat={unfinishedSeat} zone={sessionZone} />,
-      { note: "Payment not finished", action: "Finish payment" },
+      unfinishedSeatBar(unfinishedSeat),
     );
   }
 

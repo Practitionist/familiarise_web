@@ -37,6 +37,7 @@ const held = (): UnfinishedSeat => ({
   appointmentId: "appt-1",
   paymentId: "pay-1",
   heldUntil: inMinutes(9),
+  payable: true,
 });
 
 /** A webinar of one seat, as the viewer who holds it, or no one, sees it. */
@@ -78,6 +79,27 @@ it("tells a buyer with a running hold that the payment is not finished, and lead
     screen.getByRole("link", { name: "Finish your payment" }),
   ).toHaveAttribute("href", "/checkout/pay/pay-1");
   expect(screen.queryByText(/Already registered/)).toBeNull();
+  expect(screen.queryByText(/Sold out/)).toBeNull();
+});
+
+it("offers nothing to pay in the hold's last minutes, when the pay page takes nothing, and says when to come back", () => {
+  const seat = { ...held(), heldUntil: inMinutes(2), payable: false };
+  showWebinar({ unfinished: seat });
+
+  expect(
+    screen.getByText("The time to pay for this seat has ended"),
+  ).toBeVisible();
+  const again = formatInViewerZone(
+    seat.heldUntil,
+    Intl.DateTimeFormat().resolvedOptions().timeZone,
+    "d MMM, h:mm a zzz",
+  );
+  expect(
+    screen.getByText(
+      `If you already paid, don't pay again: we confirm your seat or refund you in full. If you didn't pay, you can take a seat again after ${again}.`,
+    ),
+  ).toBeVisible();
+  expect(screen.queryByRole("link", { name: /payment|Register/ })).toBeNull();
   expect(screen.queryByText(/Sold out/)).toBeNull();
 });
 

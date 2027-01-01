@@ -5,6 +5,7 @@ import {
 } from "@prisma/client";
 
 import { paidParticipant } from "@/lib/booking/participants";
+import { seatGatewayDeadline } from "@/lib/payments/constants";
 import { PRE_MINT_INTENT_PREFIX } from "@/lib/payments/pre-mint-intent";
 import prisma from "@/lib/prisma";
 
@@ -14,6 +15,8 @@ export interface UnfinishedSeat {
   paymentId: string;
   /** When the hold ends; null when the order names no end. */
   heldUntil: Date | null;
+  /** False in the hold's last minutes, kept for a payment already on its way: the pay page takes none by then. */
+  payable: boolean;
 }
 
 /** A held seat's order its buyer can still open and pay. */
@@ -69,6 +72,8 @@ export async function viewerSeats(
         appointmentId,
         paymentId: payment.id,
         heldUntil: payment.expiresAt,
+        payable:
+          !payment.expiresAt || seatGatewayDeadline(payment.expiresAt) > now,
       });
     } else registered.push(appointmentId);
   }

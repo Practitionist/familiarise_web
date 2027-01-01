@@ -54,7 +54,7 @@ export function useOwnSeatOrder(
     if (!redirecting || !ownPaymentId) return;
     toast({
       title: "You're already holding a seat",
-      description: "Finish this payment to keep it.",
+      description: "This is your payment for it.",
     });
     router.replace(payPagePath(ownPaymentId));
   }, [redirecting, ownPaymentId, router, toast]);

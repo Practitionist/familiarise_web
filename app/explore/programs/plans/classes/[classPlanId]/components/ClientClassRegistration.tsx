@@ -26,7 +26,10 @@ import {
   PANEL_TITLE,
 } from "../../../components/panel";
 import { PlanPhoneBar } from "../../../components/PlanPhoneBar";
-import { UnfinishedSeatNotice } from "../../../components/UnfinishedSeatNotice";
+import {
+  UnfinishedSeatNotice,
+  unfinishedSeatBar,
+} from "../../../components/UnfinishedSeatNotice";
 import type { UnfinishedSeat } from "@/lib/data/viewer-seats";
 
 /** "8 sessions · 3 seats left"; a late joiner is told how many are left. */
@@ -309,7 +312,7 @@ export function ClientClassRegistration({
         {choice}
         {leaveRule}
       </>,
-      { note: "Payment not finished", action: "Finish payment" },
+      unfinishedSeatBar(unfinishedSeat),
     );
   }
 
