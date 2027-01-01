@@ -41,7 +41,7 @@ describe("org support triage withholds members' complaints about the org", () =>
 
   it("lists no PERSONAL case in a sensitive category and keeps uncategorised ones", async () => {
     await call();
-    const { where } = db.supportCase.findMany.mock.calls[0][0];
+    const { where } = db.supportCase.findMany.mock.lastCall?.[0];
     expect(where.AND[1]).toEqual({
       OR: [
         { ownershipScope: { not: "PERSONAL" } },

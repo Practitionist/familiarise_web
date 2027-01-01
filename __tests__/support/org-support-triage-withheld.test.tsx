@@ -75,6 +75,14 @@ describe("organization support triage", () => {
     ).toBeTruthy();
   });
 
+  it("says how the session ended on a settled no-show case", async () => {
+    rows = [{ ...row, category: "NO_SHOW", outcome: "Expert never joined" }];
+    renderTriage(0);
+    expect(
+      await screen.findByText(/No show · outcome: Expert never joined/),
+    ).toBeTruthy();
+  });
+
   it("says nothing when no request is withheld", async () => {
     renderTriage(0);
     await screen.findByText("Career call");

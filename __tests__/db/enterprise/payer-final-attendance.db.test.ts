@@ -42,6 +42,7 @@ import {
 } from "../../../app/dashboard/organization/[orgId]/appointments/AppointmentsPageClient";
 import type { OrgActorDetailProps } from "../../../app/dashboard/organization/[orgId]/appointments/[appointmentId]/OrgActorDetail";
 import { GET as listCalls } from "../../../app/api/organizations/[orgId]/stream/calls/route";
+import { GET as listSupportCases } from "../../../app/api/organizations/[orgId]/support-threads/route";
 import { GET as previewCancel } from "../../../app/api/appointments/[appointmentId]/cancel/preview/route";
 import { listRecordingsScoped } from "../../../lib/api/scope/list-recordings";
 import { orgActorStatus } from "../../../lib/appointments/org-actor-status";
@@ -240,6 +241,8 @@ async function paidSession(
     appointmentId,
     occurrenceId: occurrence.id,
     expertProfileId: host.expertProfileId,
+    learnerUserId: learner.userId,
+    expertUserId: host.userId,
   };
 }
 
@@ -539,4 +542,157 @@ it("a seat paid for at another host's webinar waits too, and never reads missed 
     data: { status: "CONFIRMED" },
   });
   expect(await attendance()).toBe("ABSENT");
+});
+
+/** A member's own request about a booking of the sponsor's. */
+const fileCase = (
+  booking: { appointmentId: string; learnerUserId: string },
+  data: Partial<Prisma.SupportCaseUncheckedCreateInput>,
+) =>
+  prisma.supportCase.create({
+    data: {
+      referenceNumber: `T-${randomUUID().slice(0, 12)}`,
+      title: "Private title",
+      description: "Private words",
+      category: "NO_SHOW",
+      requesterUserId: booking.learnerUserId,
+      submitterUserId: booking.learnerUserId,
+      organizationId: sponsor.orgId,
+      appointmentId: booking.appointmentId,
+      scopeKey: randomUUID(),
+      ...data,
+    },
+  });
+
+/** Support › Members' sessions, as its page and the overview's counts ask for it. */
+async function supportCases(query = "") {
+  actAs(sponsor.orgId, sponsor.owner.membershipId, sponsor.owner.userId);
+  const res = await listSupportCases(
+    new NextRequest(`http://localhost/x${query}`),
+    { params: Promise.resolve({ orgId: sponsor.orgId }) },
+  );
+  const { data, withheld, pagination } = await res.json();
+  return {
+    rows: data as { id: string; category: string; outcome?: string | null }[],
+    withheld: withheld.sensitivePersonal as number,
+    total: pagination.total as number,
+  };
+}
+const NOTHING = { rows: [], withheld: 0, total: 0 };
+
+describe("a member's complaint about whether the session took place", () => {
+  const KINDS: Record<
+    string,
+    Partial<Prisma.SupportCaseUncheckedCreateInput>
+  > = {
+    "a no-show report": { category: "NO_SHOW" },
+    "a no-show request from the help form": { category: "EXPERT_NO_SHOW" },
+    "a report filed under another subject since": {
+      category: "OTHER",
+      flowReason: "attendee_attended",
+    },
+    "a handed-over report under another subject": {
+      category: "OTHER",
+      issueType: "EXPERT_NO_SHOW",
+    },
+  };
+
+  it.each(Object.entries(OPEN))(
+    "says nothing to the payer before the verdict is final: %s",
+    async (_name, verdict) => {
+      const booking = await paidSession(verdict);
+      for (const kind of Object.values(KINDS)) {
+        await fileCase(booking, {
+          ...kind,
+          appointmentOccurrenceId: booking.occurrenceId,
+        });
+        await fileCase(booking, kind);
+      }
+      await fileCase(booking, {
+        flowReason: "attendee_no_show",
+        requesterUserId: booking.expertUserId,
+        submitterUserId: booking.expertUserId,
+      });
+      expect.soft(await supportCases()).toEqual(NOTHING);
+      expect.soft(await supportCases("?status=OPEN")).toEqual(NOTHING);
+      expect.soft(await supportCases("?category=NO_SHOW")).toEqual(NOTHING);
+    },
+  );
+
+  it.each([
+    ["held", "Attended"],
+    ["learner absent, confirmed", "Missed"],
+    ["cut short, agreed early", "Cut short"],
+    ["lost to an outage", "Lost to a platform outage"],
+  ])(
+    "is listed with the outcome and none of its words once final: %s",
+    async (name, outcome) => {
+      const booking = await paidSession(FINAL[name]);
+      const filed = await fileCase(booking, {
+        appointmentOccurrenceId: booking.occurrenceId,
+      });
+      await fileCase(booking, { category: "EXPERT_NO_SHOW" });
+      const answer = await supportCases();
+      expect(answer).toMatchObject({
+        rows: [{ id: filed.id, category: "NO_SHOW", outcome }],
+        withheld: 1,
+        total: 1,
+      });
+      expect(JSON.stringify(answer)).not.toContain("Private");
+    },
+  );
+
+  it("waits while the session still runs, and for the session it was filed about only", async () => {
+    const booking = await paidSession(
+      { session: FINAL.held.session },
+      { kind: "mentorship" },
+    );
+    const session = (ordinal: number, startsAt: Date, endsAt: Date) =>
+      prisma.appointmentOccurrence.create({
+        data: {
+          appointmentId: booking.appointmentId,
+          ordinal,
+          startsAt,
+          endsAt,
+          expertProfileId: booking.expertProfileId,
+        },
+      });
+    const earlier = await fileCase(booking, { createdAt: ago(2.5) });
+    await session(2, ago(2), ago(1));
+    const running = await session(3, ago(0.5), ago(-0.5));
+    await fileCase(booking, { appointmentOccurrenceId: running.id });
+    await fileCase(booking, { category: "EXPERT_NO_SHOW" });
+    expect(await supportCases()).toMatchObject({
+      rows: [{ id: earlier.id }],
+      withheld: 0,
+      total: 1,
+    });
+  });
+
+  it("stays with the host, and every other kind of request stays with the payer", async () => {
+    const hosted = await paidSession(OPEN.held, { hostOrgId: sponsor.orgId });
+    const asHost = await fileCase(hosted, {
+      appointmentOccurrenceId: hosted.occurrenceId,
+    });
+    await fileCase(hosted, { category: "EXPERT_NO_SHOW" });
+    const paid = await paidSession(OPEN.held);
+    const others = await Promise.all([
+      fileCase(paid, { category: "TECHNICAL" }),
+      fileCase(paid, { category: "PAYMENT_STATUS" }),
+      fileCase(paid, { category: null, flowKey: "start" }),
+      // The organisation's own case about the session.
+      fileCase(paid, {
+        ownershipScope: "ORG_OPERATIONS",
+        requesterUserId: sponsor.owner.userId,
+        submitterUserId: sponsor.owner.userId,
+      }),
+    ]);
+    await fileCase(paid, { category: "SAFETY_CONCERN" });
+    const answer = await supportCases();
+    expect(answer.rows.map((r) => r.id).sort()).toEqual(
+      [asHost, ...others].map((c) => c.id).sort(),
+    );
+    expect(answer.rows.some((r) => "outcome" in r)).toBe(false);
+    expect(answer.withheld).toBe(2);
+  });
 });

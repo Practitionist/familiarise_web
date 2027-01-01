@@ -32,6 +32,8 @@ const TriageList = z.object({
       appointmentId: z.string(),
       category: z.string().nullable(),
       status: z.string(),
+      /** How the session ended, on a settled no-show case of an organisation that only pays. */
+      outcome: z.string().nullish(),
       activeChannel: z.string(),
       lastMessageAt: z.string(),
       createdAt: z.string(),
@@ -134,6 +136,7 @@ function ThreadRow({
         t.member.name ?? "A member",
         t.appointment.startsAt && clock.date(t.appointment.startsAt),
         t.category ? humanizeEnum(t.category) : "Support case",
+        t.outcome && `outcome: ${t.outcome}`,
         `last activity ${clock.date(t.lastMessageAt)}`,
         isOrgOperatorThread(t) && "raised by your organisation",
       ]

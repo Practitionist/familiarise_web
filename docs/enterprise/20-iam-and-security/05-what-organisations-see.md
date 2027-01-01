@@ -27,7 +27,7 @@ A person sees content because they took part, never because of their role. An ow
 - **Money is not on the session.** Lists and the session page carry no price; only the person about to cancel is shown the refund estimate. Money is on Billing, invoices and reimbursements, behind keys that `SUPPORT` does not hold.
 - **The plan title crosses.** It is free text by the expert and could reveal a topic. A roster with no session names is not usable, and the title is already public listing copy.
 - **Recordings of a webinar or class on the organisation's own plan** can be renamed or deleted by its `catalog.manage` holders, never those of a one-to-one. They still cannot play them.
-- **Support.** A member's personal complaints in sensitive categories are only counted (`withheld`), so admins cannot tell who raised them. An operator with `operations.read` may open their **own** thread on an organisation booking, for `ORG_ADMIN_DISPUTE` or `SPONSORSHIP_BILLING`, and reads nobody else's ([support scopes](../../support/09-org-scopes-and-visibility.md)).
+- **Support.** A member's personal complaints in sensitive categories are only counted (`withheld`), so admins cannot tell who raised them. A payer is not told of [a "No show" complaint](#a-no-show-complaint) before it is settled. An operator with `operations.read` may open their **own** thread on an organisation booking, for `ORG_ADMIN_DISPUTE` or `SPONSORSHIP_BILLING`, and reads nobody else's ([support scopes](../../support/09-org-scopes-and-visibility.md)).
 - **Call and channel reads are audited** (`STREAM_CALLS_EXPORTED`, `STREAM_CHANNELS_EXPORTED`). The call log offers no playback, behind a flag or otherwise. Only the Messages page opens a chat connection.
 - **Platform staff are not the member's employer.** They do read a support transcript, to answer a case that has reached a person.
 - **No organisation surface shows** a member's signed-in devices, a booking's audit timeline, or content in a notification sent to its roster.
@@ -116,6 +116,18 @@ flowchart TD
 - **Recordings**, which exist only when a session was held: the Library, the recordings list, the count on the page and the call log.
 - **Cancel, its quote and a move** of an ended one-to-one (`SESSION_AWAITS_CONFIRMATION`).
 - **Seats paid for elsewhere** read "waiting for confirmation", then "attended", "missed" or "not held".
+- **A complaint about whether the session took place**: Support, its counts and the overview leave it out, the count of withheld requests too.
+
+### A "No show" complaint
+
+A member (or the expert) who reports that somebody did not come opens a support case. The paying organisation learns nothing of it until every session the case is about has a final result. Then Support lists it with the member's name and the outcome, for example "No show · outcome: Expert never joined"; what came back is on Billing. Nobody at an organisation reads its words.
+
+`lib/support/payer-no-show-cases.ts` decides which cases these are and asks `payer-attendance.ts` whether they are settled:
+
+- **Counted as one:** a personal case filed as `NO_SHOW` or `EXPERT_NO_SHOW`, or whose answer said that somebody came or did not (`flowReason`), even when its subject changed later. A request from the general help form stays anonymous afterwards too: it joins the withheld count.
+- **Not counted as one:** billing, technical, conduct, quality, a late start and an early end. They show or stay withheld as before.
+- **The session it is about** is the one it names, else those that had begun when it was filed, so a later session of a plan does not hide an earlier case again.
+- **The host** of the session lists the case at once, because its side has to answer.
 
 Money is not held back: an invoice line, a programme's use and a refund say what was charged or returned.
 
@@ -196,7 +208,7 @@ The rejected alternative is to send every field and let the page choose what to 
 
 ### Why a payer waits for the attendance
 
-**Decided** January 2027 by the owner. **Enforced by** `readOpenVerdicts()`. A first result can be wrong, and a learner has 48 hours to say so. An employer that reads "missed" on the first evening acts on it before the correction. The delay costs the payer two days and no money. Hiding attendance from payers for good was rejected: it is part of what they pay for.
+**Decided** January 2027 by the owner. **Enforced by** `readOpenVerdicts()`. A first result can be wrong, and a learner has 48 hours to say so. An employer that reads "missed" on the first evening acts on it before the correction. A complaint waits for the same moment, because it would tell the same thing earlier and name the member while nothing is decided. The delay costs the payer two days and no money. Hiding attendance from payers for good was rejected: it is part of what they pay for.
 
 ## Tests that hold this
 
@@ -206,7 +218,7 @@ The rejected alternative is to send every field and let the page choose what to 
 | `__tests__/dashboard/org-library-everyone-scope.test.ts`      | Library Everyone: ownership rule and ignored filters                     |
 | `__tests__/security/org-appointment-detail-ownership.test.ts` | The session page checks the booking and the viewer                       |
 | `__tests__/security/org-sponsor-event-visibility.test.ts`     | Only the sponsor's own seats                                             |
-| `__tests__/db/enterprise/payer-final-attendance.db.test.ts`   | A payer's answers do not change with an open result; the host's do       |
+| `__tests__/db/enterprise/payer-final-attendance.db.test.ts`   | A payer's answers do not change with an open result or a complaint on it |
 | `__tests__/db/enterprise/org-host-roster.db.test.ts`          | Who joined: the host's roles, masked addresses, nothing for anyone else  |
 | `__tests__/security/org-support-threads-sensitive.test.ts`    | Sensitive complaints are counted, not listed                             |
 | `__tests__/security/novu-payload-allowlist.test.ts`           | Roster notifications carry no content                                    |
@@ -221,7 +233,7 @@ A new field on an organisation-facing list is a change to this rule. Add it to a
 - `lib/data/document-library.ts`, `recording-library.ts`, `org-sponsored-seats.ts`
 - `app/dashboard/organization/[orgId]/appointments/`, `app/dashboard/organization/[orgId]/messages/page.tsx`
 - `app/api/organizations/[orgId]/support-threads/route.ts`, `app/api/organizations/[orgId]/feedback-summary/route.ts`, `app/api/organizations/[orgId]/stream/`
-- `lib/booking/payer-attendance.ts`, `lib/booking/misses.ts`
+- `lib/booking/payer-attendance.ts`, `lib/booking/misses.ts`, `lib/support/payer-no-show-cases.ts`
 - `lib/enterprise/host-roster.ts`, `lib/booking/org-seat-removal.ts`, `lib/api/participants/group-participants-route.ts`
 - `lib/enterprise/quality-thresholds.ts`, `lib/booking/participants.ts`, `lib/booking/org-actor.ts`
 
