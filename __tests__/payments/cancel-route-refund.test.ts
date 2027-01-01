@@ -1032,7 +1032,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     return { ...consultationAppointment(), organizationId: "org-1" };
   }
 
-  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+  /** The funding org's OWNER cancels a session one hour out. */
+  async function cancelAsFundingOwner() {
     mockGetSession.mockResolvedValue({
       user: {
         id: "org-owner-1",
@@ -1054,11 +1055,14 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
     );
-
-    const res = await cancelHandler(
+    return cancelHandler(
       makeRequest({ expectedRefundPaise: 0 }),
       makeParams(APPT),
     );
+  }
+
+  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+    const res = await cancelAsFundingOwner();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1074,28 +1078,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
   });
 
   it("the funding org's cancel names the organisation, and the learner hears it whatever their switches say", async () => {
-    mockGetSession.mockResolvedValue({
-      user: {
-        id: "org-owner-1",
-        name: "Org Owner",
-        expertProfileId: null,
-        learnerProfileId: null,
-      },
-    });
-    mockAppointmentFindUnique.mockResolvedValue(orgFundedAppointment());
-    mockMembershipFindUnique.mockResolvedValue({
-      status: "ACTIVE",
-      role: "OWNER",
-    });
-    mockOrgFundingPayment.mockResolvedValue({ legs: [{ source: "WALLET" }] });
-    mockAppointmentFindMany.mockImplementation(async () =>
-      bookingRows({ liveSlotHours: [1] }),
-    );
-
-    const res = await cancelHandler(
-      makeRequest({ expectedRefundPaise: 0 }),
-      makeParams(APPT),
-    );
+    const res = await cancelAsFundingOwner();
 
     expect(res.status).toBe(200);
     expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
