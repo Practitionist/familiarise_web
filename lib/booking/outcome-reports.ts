@@ -20,6 +20,9 @@ const REASON_SIDE: Partial<Record<SupportFlowReason, ReportSide>> = {
   attendee_attended: "LEARNER",
 };
 
+/** Every reason that says whether someone came to a session. */
+export const ATTENDANCE_REPORT_REASONS: string[] = Object.keys(REASON_SIDE);
+
 /** Per verdict, the reasons from the accused party that dispute it and from the harmed party that agree; any other reason is neutral. */
 export const REPORT_EFFECT = {
   HOST_ABSENT: {
