@@ -246,6 +246,7 @@ export async function readStuckOwedRefunds() {
     if (owedPaise === 0 && row.paidByMember) {
       return {
         ...item(row),
+        byBank: null,
         message: `${who} no longer owes all of their extra charge for ${booking}, and lowering it failed ${row.refundOwedAttempts} times. They have not paid, so nothing can be refunded by hand yet.`,
       };
     }

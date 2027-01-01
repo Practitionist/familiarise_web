@@ -122,7 +122,7 @@ it("the notes the route sends to the gateway credit the wallet when they come ba
   const { metadata, amount } = mockCreateOrder.mock.calls[0][0];
 
   await handleOrgPaymentSuccess(
-    sanitizeRazorpayNotes(metadata),
+    sanitizeRazorpayNotes(metadata) ?? {},
     `pay_${randomUUID().slice(0, 12)}`,
     amount,
   );
