@@ -9,6 +9,7 @@ import {
   readProducts,
 } from "@/lib/backoffice/products-read";
 import { reportSentryError } from "@/lib/observability/report";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/admin/digital-products: one page of products for Moderation's
@@ -35,7 +36,7 @@ export async function GET(req: NextRequest) {
       page,
       pageSize: PRODUCTS_PAGE_SIZE,
     };
-    return NextResponse.json(body);
+    return NextResponse.json(withAmountCurrency(body));
   } catch (error) {
     reportSentryError(error, {
       subsystem: "moderation",

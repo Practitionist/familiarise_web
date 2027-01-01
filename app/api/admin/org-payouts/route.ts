@@ -17,7 +17,10 @@ import { orgPayoutPlatformReview } from "@/lib/payments/payouts/payout-requireme
 import { PARKED_PAYOUT_WHERE } from "@/lib/payments/payouts/shared-lifecycle";
 import { isId, searchId } from "@/schemas/common/id";
 import { adminOrgPayoutsQuerySchema } from "@/schemas/payouts";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /** The payouts `approveOrgPayout` takes. */
 const WAITING_FOR_US_WHERE = {
@@ -147,7 +150,7 @@ export async function GET(req: NextRequest) {
     }));
 
     return NextResponse.json(
-      {
+      withAmountCurrency({
         payouts,
         pagination: {
           total,
@@ -156,7 +159,7 @@ export async function GET(req: NextRequest) {
           hasMore: query.offset + query.limit < total,
         },
         organization,
-      },
+      }),
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (err) {

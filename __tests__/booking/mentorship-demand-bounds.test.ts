@@ -6,7 +6,7 @@
  * The two bounds on plan sales. Worked example: an expert in Asia/Kolkata
  * publishes six one-hour weekly slots (Mon–Sat 10:00–11:00) and sells a
  * three-a-week plan. Two sold-but-unplaced plans take all six hours, so the
- * third buyer is refused before paying; an expert-set client limit refuses a
+ * third buyer is told none of their sessions has a time; an expert-set client limit refuses a
  * new client at the limit but never a buyer who already holds a plan.
  */
 
@@ -18,26 +18,37 @@ vi.mock("../../utils/appointmentlock", async () => {
   return { ...actual, lockRequestCap: vi.fn() };
 });
 
-import { assessFeasibility, type TimeSpan } from "@/lib/booking/feasibility";
+import {
+  assessFeasibility,
+  readFeasibilitySpans,
+  type TimeSpan,
+} from "@/lib/booking/feasibility";
 import {
   assertPlanClientRoom,
   heldPlanWhere,
   holdsPlanWith,
   planClientsFull,
-  readUnplacedPlanSessions,
+  readHeldPlans,
+  unplacedPlanSessions,
 } from "@/lib/booking/plan-demand";
+import { judgePlanStart } from "@/lib/booking/plan-start";
 import { lockExpertPlanSales } from "@/lib/payments/checkout/locks";
 import {
   isBusinessErrorCode,
   classifyError,
 } from "@/lib/errors/classification/payment-error-classification";
 import type { Tx } from "@/lib/prisma";
+import { projectRow } from "../fixtures/prisma-projection";
 import {
   EventCheckoutBusyError,
   lockRequestCap,
   RequestCapBusyError,
 } from "@/utils/appointmentlock";
-import { buildDeadHoldFilter } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  buildDeadHoldFilter,
+  buildOccupiedAppointmentFilter,
+  timeHoldingParticipant,
+} from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   limitDraftFromInput,
   maxActivePlanClientsSchema,
@@ -45,7 +56,6 @@ import {
   shownPlanClientLimit,
 } from "@/schemas/plan-clients";
 import {
-  NOT_PLACEABLE_MESSAGE,
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
 } from "@/schemas/plan-feasibility";
@@ -62,24 +72,31 @@ const hourWindows = (days: number): TimeSpan[] =>
     startMs: MONDAY + d * DAY + 10 * HOUR,
     endMs: MONDAY + d * DAY + 11 * HOUR,
   }));
-/** A one-hour, three-a-week buyer's first-week room around other plans' owed sessions. */
+/** A one-hour buyer's first-week room around other plans' owed sessions. */
 const room = (
   windows: TimeSpan[],
-  owed: { sessionMinutes: number; count: number }[],
+  owed: { sessionMinutes: number; count: number; placedStarts?: number[] }[],
+  sessionsPerWeek = 3,
 ) =>
   assessFeasibility({
     windows,
     busy: [],
     zone: "Asia/Kolkata",
     sessionMinutes: 60,
-    sessionsPerWeek: 3,
+    sessionsPerWeek,
     perDayCap: 1,
     notBeforeMs: MONDAY,
     weeks: 1,
-    reservedSessions: owed.map((o) => ({ week: 0, ...o })),
+    reservedSessions: owed.map((o) => ({
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
+      zone: "Asia/Kolkata",
+      placedStarts: [],
+      ...o,
+    })),
   }).weeks[0].placeable;
 
-/** A held plan row as `readUnplacedPlanSessions` selects it. */
+/** A held plan row as `readHeldPlans` selects it. */
 function plan(placedStarts: number[] = []) {
   return {
     schedulingPeriodStartsAt: new Date(MONDAY),
@@ -121,7 +138,7 @@ function fakeDb(rows: unknown[], limit: number | null = null) {
 }
 
 describe("bound 1: checkout counts sold-but-unplaced plans", () => {
-  it("refuses the third of three buyers on six weekly hours", () => {
+  it("leaves no room for the third of three buyers on six weekly hours", () => {
     const threeAWeek = { sessionMinutes: 60, count: 3 };
     expect(room(hourWindows(6), [])).toBe(3);
     expect(room(hourWindows(6), [threeAWeek])).toBe(3);
@@ -134,25 +151,176 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
     expect(room(hourWindows(7), [{ sessionMinutes: 30, count: 4 }])).toBe(3);
   });
 
+  it("keeps both free hours for two plans that can share them, whichever is read first", () => {
+    const asha = { sessionMinutes: 60, count: 1 };
+    // Bilal already has a session on every day but Monday.
+    const bilal = {
+      ...asha,
+      placedStarts: [1, 2, 3, 4, 5, 6].map((d) => MONDAY + d * DAY + 8 * HOUR),
+    };
+    expect(room(hourWindows(2), [asha, bilal], 1)).toBe(0);
+    expect(room(hourWindows(2), [bilal, asha], 1)).toBe(0);
+  });
+
+  it("keeps a two-hour block for the two-hour plan, whichever plan is read first", () => {
+    const block = [{ startMs: MONDAY + 10 * HOUR, endMs: MONDAY + 12 * HOUR }];
+    const short = { sessionMinutes: 60, count: 1 };
+    const long = { sessionMinutes: 120, count: 1 };
+    expect(room(block, [short, long], 1)).toBe(0);
+    expect(room(block, [long, short], 1)).toBe(0);
+  });
+
+  it("keeps a second night's session that starts after a gap", () => {
+    // Open 21:00 to 02:00: back to back would be 21:00 and 23:00, both on Monday.
+    const night = [{ startMs: MONDAY + 21 * HOUR, endMs: MONDAY + 26 * HOUR }];
+    expect(room(night, [{ sessionMinutes: 120, count: 2 }], 1)).toBe(1);
+    expect(
+      room(
+        night,
+        [
+          { sessionMinutes: 120, count: 2 },
+          { sessionMinutes: 60, count: 1 },
+        ],
+        1,
+      ),
+    ).toBe(0);
+  });
+
   it("reserves each held plan's unplaced cadence, not its placed sessions", async () => {
     const placedMonday = MONDAY + 10 * HOUR;
     const { db, findMany } = fakeDb([plan(), plan([placedMonday])]);
-    const owed = await readUnplacedPlanSessions(db, {
+    const held = await readHeldPlans(db, {
       expertProfileId: "cp-1",
-      weekStarts: [MONDAY, MONDAY + 7 * DAY],
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
       excludeMentorshipIds: ["own-renewed-plan"],
       now: NOW,
     });
+    const owed = unplacedPlanSessions(held, [MONDAY, MONDAY + 7 * DAY], NOW);
     // 3 unplaced, and 3 − 1 placed (which is busy time already) = 2.
     expect(owed).toEqual([
-      { week: 0, sessionMinutes: 60, count: 3 },
-      { week: 0, sessionMinutes: 60, count: 2 },
+      expect.objectContaining({ count: 3, placedStarts: [] }),
+      expect.objectContaining({ count: 2, placedStarts: [placedMonday] }),
     ]);
+    expect(owed[0]).toMatchObject({
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
+      sessionMinutes: 60,
+    });
     const where = findMany.mock.calls[0][0].where;
     // A renewal is never blocked by the plan it renews.
     expect(where.id).toEqual({ notIn: ["own-renewed-plan"] });
     // A lapsed checkout hold stops counting on its own expiry.
     expect(where.NOT).toEqual({ appointment: buildDeadHoldFilter(NOW) });
+  });
+
+  describe("keeps an hour for another plan only where that plan can use it", () => {
+    const THURSDAY = MONDAY + 3 * DAY;
+    const hours = (from: number, to: number): TimeSpan => ({
+      startMs: THURSDAY + from * HOUR,
+      endMs: THURSDAY + to * HOUR,
+    });
+    /** What a one-a-week buyer starting on Monday is offered in week one. */
+    async function buyerRoom(open: TimeSpan, held: ReturnType<typeof plan>) {
+      const busy = held.appointment.occurrences;
+      const db = {
+        expertProfile: {
+          findUnique: async () => ({
+            scheduleType: "CUSTOM",
+            availabilityWindowsWeekly: [],
+            availabilityWindowsCustom: [
+              {
+                startsAt: new Date(open.startMs),
+                endsAt: new Date(open.endMs),
+              },
+            ],
+          }),
+        },
+        appointmentOccurrence: { findMany: async () => busy },
+        mentorship: {
+          findMany: async (args: Record<string, unknown>) => [
+            projectRow(held, args),
+          ],
+        },
+      } as unknown as Tx;
+      const { room } = await judgePlanStart(
+        db,
+        {
+          expertProfileId: "cp-1",
+          zone: "Asia/Kolkata",
+          plan: {
+            sessionsPerWeek: 1,
+            sessionDurationInHours: 1,
+            durationInMonths: 1,
+            durationInWeeks: 1,
+          },
+          startMs: MONDAY,
+          excludeMentorshipIds: [],
+          isRenewal: false,
+        },
+        NOW,
+      );
+      return room.fits;
+    }
+
+    it("sells the hour after the other plan has ended", async () => {
+      const ending = { ...plan(), planEndsAt: new Date(THURSDAY) };
+      expect(await buyerRoom(hours(18, 19), ending)).toBe(1);
+      // A day later the plan still runs on Thursday, so the hour is its own.
+      const running = { ...plan(), planEndsAt: new Date(THURSDAY + DAY) };
+      expect(await buyerRoom(hours(18, 19), running)).toBe(0);
+    });
+
+    it("sells the hour before the other plan starts", async () => {
+      const later = {
+        ...plan(),
+        schedulingPeriodStartsAt: new Date(THURSDAY + DAY),
+      };
+      expect(await buyerRoom(hours(18, 19), later)).toBe(1);
+    });
+
+    it("sells the second hour of a day the other plan already has a session on", async () => {
+      const placed = plan([THURSDAY + 18 * HOUR]);
+      expect(await buyerRoom(hours(18, 20), placed)).toBe(1);
+      expect(await buyerRoom(hours(18, 20), plan())).toBe(1);
+      expect(await buyerRoom(hours(18, 19), plan())).toBe(0);
+    });
+
+    it("still keeps the hours a placed plan needs on its other days", async () => {
+      const placed = plan([THURSDAY - 2 * DAY + 18 * HOUR]);
+      expect(await buyerRoom(hours(18, 19), placed)).toBe(0);
+    });
+  });
+
+  it("counts the hours the expert spends as a learner with someone else as busy", async () => {
+    const findMany = vi.fn().mockResolvedValue([]);
+    const db = {
+      expertProfile: {
+        findUnique: async (args: Record<string, unknown>) =>
+          projectRow(
+            {
+              userId: "expert-user",
+              scheduleType: "CUSTOM",
+              availabilityWindowsWeekly: [],
+              availabilityWindowsCustom: [],
+            },
+            args,
+          ),
+      },
+      appointmentOccurrence: { findMany },
+    } as unknown as Tx;
+    await readFeasibilitySpans(
+      db,
+      "cp-1",
+      { fromMs: MONDAY, toMs: MONDAY + DAY },
+      NOW,
+    );
+    expect(findMany.mock.calls[0][0].where.OR).toContainEqual({
+      appointment: {
+        OR: buildOccupiedAppointmentFilter(),
+        participants: { some: timeHoldingParticipant(NOW, "expert-user") },
+      },
+    });
   });
 
   it("maps a busy request-cap key to the retried plan-checkout answer", async () => {
@@ -219,50 +387,27 @@ describe("bound 2: an expert-set limit on active plan clients", () => {
     });
   });
 
-  it("checkout's pay button follows the server's per-viewer answer", () => {
+  it("only a full expert, one with no free time or a plan already held turns the pay button off", () => {
     const read = {
-      verdict: "ok" as const,
-      firstWeekPlaceable: 3,
-      sessionsPerWeek: 3,
-      notice: null,
-      zone: "Asia/Kolkata",
-    };
-    expect(mentorshipCheckoutBlocked({ ...read, fullyBooked: true })).toBe(
-      true,
-    );
-    // An existing client is answered fullyBooked: false, so they can still pay.
-    expect(mentorshipCheckoutBlocked({ ...read, fullyBooked: false })).toBe(
-      false,
-    );
-    expect(mentorshipCheckoutBlocked(null)).toBe(false);
-  });
-
-  it("checkout's pay button is off when nothing fits the first week, with the server's sentence", () => {
-    const read = {
-      verdict: "impossible" as const,
-      firstWeekPlaceable: 0,
-      sessionsPerWeek: 3,
-      notice: null,
+      fits: 1,
+      needed: 12,
+      weeks: 4,
       fullyBooked: false,
       zone: "Asia/Kolkata",
     };
-    expect(mentorshipCheckoutBlocked(read)).toBe(true);
-    expect(mentorshipCheckoutBlockedLabel(read)).toBe(
-      "No free time in the first week",
-    );
-    // A renewal starts at the old plan's end, which this read does not check; the server still refuses.
-    expect(mentorshipCheckoutBlocked(read, { renewal: true })).toBe(false);
-    expect(
-      mentorshipCheckoutBlocked(
-        { ...read, fullyBooked: true },
-        { renewal: true },
-      ),
-    ).toBe(true);
-    expect(NOT_PLACEABLE_MESSAGE).toBe(
-      "This expert has no free time in the first week of this plan right now. Pick a later start date, or ask them to open more hours.",
-    );
-    expect(mentorshipCheckoutBlockedLabel({ ...read, fullyBooked: true })).toBe(
-      "Fully booked",
+    // Too few open hours still sell: the buyer accepts it at the tick.
+    expect(mentorshipCheckoutBlocked(read)).toBe(false);
+    const none = { ...read, fits: 0, noFreeTime: "No free time." };
+    expect(mentorshipCheckoutBlocked(none)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(none)).toBe("No free time");
+    expect(mentorshipCheckoutBlocked(null)).toBe(false);
+    const full = { ...read, fullyBooked: true };
+    expect(mentorshipCheckoutBlocked(full)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(full)).toBe("Fully booked");
+    const held = { ...read, alreadyHeld: "You already have this plan." };
+    expect(mentorshipCheckoutBlocked(held)).toBe(true);
+    expect(mentorshipCheckoutBlockedLabel(held)).toBe(
+      "You already have this plan",
     );
   });
 

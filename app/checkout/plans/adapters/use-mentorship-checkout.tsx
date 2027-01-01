@@ -1,9 +1,18 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 
 import { CancellationPolicyNote } from "@/components/booking/CancellationPolicyNote";
+import { Checkbox } from "@/components/ui/checkbox";
 import {
   PLAN_EMAIL_SUPPORT_LABEL,
   planLevelLabel,
@@ -12,14 +21,19 @@ import {
   planDurationText,
   planPriceLabel,
 } from "@/lib/offerings/plan-length-copy";
+import { usePlanFeasibility } from "@/hooks/use-plan-feasibility";
 import { chooseAnotherTimeHref } from "@/app/explore/experts/[expertId]/hooks/useChooseAnotherTime";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import {
-  planFeasibilitySchema,
-  NOT_PLACEABLE_MESSAGE,
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
+  planRoomWarning,
+  planStartMovedSchema,
+  planStartNotice,
+  roomUnconfirmedSchema,
+  unplacedSessions,
+  type PlanRoom,
 } from "@/schemas/plan-feasibility";
 import { PLAN_CLIENTS_FULL_MESSAGE } from "@/schemas/plan-clients";
 import {
@@ -31,16 +45,18 @@ import type { ExpertProfile, MentorshipPlan } from "@prisma/client";
 
 import {
   CheckoutDetailRow,
+  CheckoutNotice,
   CheckoutWhen,
   hoursText,
 } from "@/app/checkout/components/CheckoutSplit";
 import {
   type CheckoutPlanAdapter,
   type CheckoutSearchParams,
+  type FooterContext,
 } from "../components/PlanCheckoutShell";
 import { firstCycleWindow, planTotalHours } from "@/lib/booking/entitlement";
 import { CheckoutTotalNotes } from "../components/CheckoutTotals";
-import { reportPaymentsError } from "../utils";
+import { reportPaymentsError, type CheckoutApiError } from "../utils";
 import { firstCycleLines } from "./first-cycle-lines";
 import {
   loadErrorMessage,
@@ -87,6 +103,60 @@ function confirmationText(data: {
     return "Mock payment processed. Your mentorship is now active. Check your dashboard for details.";
   }
   return "Your mentorship is now active. Check your dashboard for details.";
+}
+
+/** Why the buyer is sent back to the tick. */
+const ASK_TO_TICK = "Tick this box before you pay.";
+const ASK_AFTER_REFUSAL =
+  "These are the latest numbers. Tick this box before you pay. You have not been charged.";
+const START_MOVED_AT_PAY =
+  "This changed while you were on the page. You have not been charged.";
+
+/** The buyer's explicit yes to sessions that may get no time; the server refuses without it. */
+function RoomConfirm({
+  warning,
+  checked,
+  onChange,
+  ask,
+  boxRef,
+}: Readonly<{
+  warning: string;
+  checked: boolean;
+  onChange: (checked: boolean) => void;
+  /** Shown at the tick after a press of Pay that needed it. */
+  ask: string | null;
+  boxRef: RefObject<HTMLButtonElement>;
+}>) {
+  const id = useId();
+  return (
+    <CheckoutNotice tone="warn" role="status">
+      <p>{warning}</p>
+      <div className="flex items-start gap-2">
+        <Checkbox
+          ref={boxRef}
+          id={id}
+          checked={checked}
+          onCheckedChange={(next) => onChange(next === true)}
+          aria-invalid={ask !== null}
+          aria-describedby={ask ? `${id}-ask` : undefined}
+          className="mt-0.5 border-current focus-visible:ring-2"
+        />
+        <label htmlFor={id}>
+          I understand that some sessions may not get a time.
+        </label>
+      </div>
+      {ask && (
+        <p id={`${id}-ask`} role="alert" className="font-semibold">
+          {ask}
+        </p>
+      )}
+    </CheckoutNotice>
+  );
+}
+
+/** Money leaves the buyer for this order: no organisation or credits cover it, and it is not free. */
+function buyerPays({ pricing, purchaseFunding: { kind } }: FooterContext) {
+  return pricing.total > 0 && (kind === "gateway" || kind === "split");
 }
 
 export function useMentorshipCheckout(
@@ -146,50 +216,100 @@ export function useMentorshipCheckout(
     };
   }, [validatedSearchParams]);
 
-  // The expert's room for this cadence over the first weeks, counting today's
-  // bookings. Advisory: checkout itself refuses only an empty first week.
-  const feasibilityQuery = useQuery({
-    queryKey: [
-      "plan-feasibility",
-      planId,
-      effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
-      effectiveSearchParams?.renewsMentorshipId ?? null,
-    ],
-    enabled: Boolean(planId && effectiveSearchParams?.schedulingPeriodStartsAt),
-    staleTime: 60_000,
-    retry: false,
-    queryFn: async () => {
-      const query = new URLSearchParams();
-      const startsAt = effectiveSearchParams?.schedulingPeriodStartsAt;
-      if (startsAt) query.set("startsAt", startsAt);
-      const renewsMentorshipId = effectiveSearchParams?.renewsMentorshipId;
-      if (renewsMentorshipId) {
-        query.set("renewsMentorshipId", renewsMentorshipId);
-      }
-      const params = query.toString();
-      const qs = params ? `?${params}` : "";
-      const response = await fetch(
-        `/api/plans/mentorships/${planId}/feasibility${qs}`,
-      );
-      if (!response.ok) return null;
-      return planFeasibilitySchema.parse(await response.json());
-    },
-  });
-  const feasibility = feasibilityQuery.data ?? null;
+  // A start checkout moved at Pay, for the start the page was opened with.
+  const requestedStart =
+    effectiveSearchParams?.schedulingPeriodStartsAt ?? null;
+  const [movedAtPay, setMovedAtPay] = useState<{
+    requestedStart: string | null;
+    startsAt: string;
+    zone: string;
+    afterRenewedPlan: boolean;
+  } | null>(null);
+  const moved =
+    movedAtPay?.requestedStart === requestedStart ? movedAtPay : null;
+  // The expert's room for this cadence over the first weeks, counting today's bookings.
+  const feasibility = usePlanFeasibility(
+    planId,
+    moved?.startsAt ?? requestedStart,
+    { renewsMentorshipId: effectiveSearchParams?.renewsMentorshipId },
+  );
   const isRenewal = !!effectiveSearchParams?.renewsMentorshipId;
   // The read judged a renewal's own weeks only when it returned the renewal's start.
   const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
-  const firstWeekBlocked =
-    !unjudgedRenewal && feasibility?.firstWeekPlaceable === 0;
+  // The start the plan gets when the week asked for is full; the counts are from it, and Pay sends it.
+  const laterStart =
+    (unjudgedRenewal ? null : feasibility?.nextStartsAt) ??
+    moved?.startsAt ??
+    null;
+  // A renewal sends the start it shows (the renewed plan's end at the earliest), so checkout can tell when that moved.
+  const renewalStart = isRenewal ? feasibility?.renewalStartsAt : null;
+  const startIso = laterStart ?? renewalStart ?? requestedStart;
+  const blockedMessage = feasibility?.fullyBooked
+    ? PLAN_CLIENTS_FULL_MESSAGE
+    : (feasibility?.alreadyHeld ?? feasibility?.noFreeTime);
 
-  // The first cycle in the zone the server cuts it in (the expert's scheduling
-  // zone, from the feasibility read), so the buyer reads the dates it stores.
-  const cycleZone = feasibility?.zone ?? null;
-  const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
-  // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
+  // The zone the server cuts the first cycle in: the expert's scheduling zone.
+  const cycleZone = feasibility?.zone ?? moved?.zone ?? null;
+
+  // Checkout's own count wins over the page's read, for the start it was asked about.
+  const saleKey = JSON.stringify([
+    startIso,
+    effectiveSearchParams?.renewsMentorshipId,
+  ]);
+  const [refused, setRefused] = useState<{
+    saleKey: string;
+    room: PlanRoom;
+  } | null>(null);
+  const room: PlanRoom | null =
+    refused?.saleKey === saleKey
+      ? refused.room
+      : unjudgedRenewal
+        ? null
+        : feasibility;
+  const unplaced = room && !blockedMessage ? unplacedSessions(room) : 0;
+  // A tick stands only for the start and the count it was given for.
+  const tickKey = room
+    ? JSON.stringify([saleKey, room.fits, room.needed])
+    : null;
+  const [tickedFor, setTickedFor] = useState<string | null>(null);
+  const roomAccepted = tickKey !== null && tickedFor === tickKey;
+  const [ask, setAsk] = useState<{ saleKey: string; text: string } | null>(
+    null,
+  );
+  const tickRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (ask) tickRef.current?.focus();
+  }, [ask]);
+  const beforePay = useCallback(() => {
+    if (unplaced === 0 || roomAccepted) return true;
+    setAsk({ saleKey, text: ASK_TO_TICK });
+    return false;
+  }, [unplaced, roomAccepted, saleKey]);
+  const onCheckoutRefusal = useCallback(
+    (errorData: CheckoutApiError) => {
+      const body = errorData.body ?? errorData;
+      const later = planStartMovedSchema.safeParse(body);
+      if (later.success) {
+        const { nextStartsAt: startsAt, zone, afterRenewedPlan } = later.data;
+        setMovedAtPay({ requestedStart, startsAt, zone, afterRenewedPlan });
+        return true;
+      }
+      const answer = roomUnconfirmedSchema.safeParse(body);
+      if (!answer.success) return false;
+      const { fits, needed, weeks } = answer.data;
+      setRefused({ saleKey, room: { fits, needed, weeks } });
+      setTickedFor(null);
+      setAsk({ saleKey, text: ASK_AFTER_REFUSAL });
+      return true;
+    },
+    [saleKey, requestedStart],
+  );
+
+  // The first cycle in `cycleZone`, so the buyer reads the dates the server stores.
+  // A renewal shows no start until the server has named one.
   const shownStartIso = isRenewal
-    ? (feasibility?.renewalStartsAt ?? null)
-    : (startIso ?? null);
+    ? (laterStart ?? renewalStart ?? null)
+    : startIso;
   const sessionsPerWeekTerm = plan?.sessionsPerWeek ?? 1;
   const durationInMonthsTerm = plan?.durationInMonths ?? 1;
   const firstCycle = useMemo(
@@ -243,29 +363,29 @@ export function useMentorshipCheckout(
       throw new Error("Invalid mentorship parameters");
     }
     if (!planData?.data?.id) throw new Error("Mentorship plan not found");
-    if (!effectiveSearchParams.schedulingPeriodStartsAt) {
+    if (!startIso) {
       throw new Error("A start date is required for mentorships");
     }
     // The first cycle the buyer was shown must not have fully elapsed.
     if (cycleEnd && cycleEnd.getTime() < Date.now()) {
       throw new Error(START_PASSED);
     }
-  }, [effectiveSearchParams, planData, cycleEnd]);
+  }, [effectiveSearchParams, startIso, planData, cycleEnd]);
 
   // No item until the plan has loaded: the shell's reads about it need its id.
   const loadedPlanId = plan?.id;
+  const renewsMentorshipId = effectiveSearchParams?.renewsMentorshipId;
   const checkoutPlanFields = useMemo(
     () =>
-      effectiveSearchParams?.schedulingPeriodStartsAt && loadedPlanId
+      startIso && loadedPlanId
         ? {
             appointmentType: "MENTORSHIP" as const,
             planId: loadedPlanId,
-            schedulingPeriodStartsAt:
-              effectiveSearchParams.schedulingPeriodStartsAt,
-            renewsMentorshipId: effectiveSearchParams.renewsMentorshipId,
+            schedulingPeriodStartsAt: startIso,
+            renewsMentorshipId,
           }
         : null,
-    [effectiveSearchParams, loadedPlanId],
+    [startIso, renewsMentorshipId, loadedPlanId],
   );
 
   const sessionsPerWeek = plan?.sessionsPerWeek || 1;
@@ -294,38 +414,22 @@ export function useMentorshipCheckout(
       : undefined,
     detailsTitle: "Mentorship details",
     detailsBanner:
-      isRenewal ||
-      feasibility?.notice ||
-      feasibility?.fullyBooked ||
-      feasibility?.alreadyHeld ||
-      firstWeekBlocked ? (
+      isRenewal || blockedMessage ? (
         <div className="space-y-2">
           {effectiveSearchParams?.renewsMentorshipId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-              Renewing your existing mentorship — your new period will start
-              immediately after your current mentorship ends
+              {laterStart
+                ? "Renewing your existing mentorship."
+                : "Renewing your existing mentorship — your new period will start immediately after your current mentorship ends"}
             </div>
           )}
-          {feasibility?.fullyBooked ? (
+          {blockedMessage && (
             <div
               role="alert"
               className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
             >
-              {PLAN_CLIENTS_FULL_MESSAGE}
+              {blockedMessage}
             </div>
-          ) : feasibility?.alreadyHeld || firstWeekBlocked ? (
-            <div
-              role="alert"
-              className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-xs text-foreground"
-            >
-              {feasibility?.alreadyHeld ?? NOT_PLACEABLE_MESSAGE}
-            </div>
-          ) : (
-            feasibility?.notice && (
-              <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-950">
-                {feasibility.notice}
-              </div>
-            )
           )}
         </div>
       ) : null,
@@ -400,12 +504,12 @@ export function useMentorshipCheckout(
     includes: planIncludes(plan?.whatsIncluded, []),
     renderFooter: (ctx) => (
       <>
-        {/* Plans are paid at purchase; the 48 h promise. */}
-        {ctx.taxContext.taxContextStatus === "loaded" && (
+        {/* Plans are paid at purchase; one session with a time ends the 48-hour refund. */}
+        {ctx.taxContext.taxContextStatus === "loaded" && buyerPays(ctx) && (
           <p className="text-xs text-muted-foreground">
-            You pay {ctx.formatPrice(ctx.pricing.total)} now ·{" "}
-            {expertDetails?.user?.name ?? "Your expert"} schedules your first
-            week within 48 hours or you&apos;re refunded in full.
+            You pay {ctx.formatPrice(ctx.pricing.total)} now. If{" "}
+            {expertDetails?.user?.name ?? "your expert"} gives no session a time
+            within 48 hours, you&apos;re refunded in full.
           </p>
         )}
         <CheckoutTotalNotes
@@ -424,10 +528,53 @@ export function useMentorshipCheckout(
       </>
     ),
     checkoutPlanFields,
+    acceptedUnplacedSessions:
+      roomAccepted && unplaced > 0 ? unplaced : undefined,
+    beforePay,
+    onCheckoutRefusal,
+    renderAbovePay: (ctx) => {
+      const warning =
+        unplaced > 0 && room
+          ? planRoomWarning(room, {
+              totalSessions,
+              sessionMinutes: Math.round(sessionDurationInHours * 60),
+              buyerPays: buyerPays(ctx),
+            })
+          : null;
+      const startNotice =
+        laterStart && cycleZone && !blockedMessage
+          ? planStartNotice(
+              laterStart,
+              cycleZone,
+              laterStart === moved?.startsAt && moved?.afterRenewedPlan,
+            )
+          : null;
+      if (!startNotice && !warning) return null;
+      return (
+        <>
+          {startNotice && (
+            <CheckoutNotice tone="warn" role={moved ? "alert" : "status"}>
+              <p>{startNotice}</p>
+              {moved && <p>{START_MOVED_AT_PAY}</p>}
+            </CheckoutNotice>
+          )}
+          {warning && (
+            <RoomConfirm
+              warning={warning}
+              checked={roomAccepted}
+              onChange={(checked) => {
+                setTickedFor(checked ? tickKey : null);
+                setAsk(null);
+              }}
+              ask={!roomAccepted && ask?.saleKey === saleKey ? ask.text : null}
+              boxRef={tickRef}
+            />
+          )}
+        </>
+      );
+    },
     // The server's per-viewer answer: an existing client is never fully booked.
-    soldOut: mentorshipCheckoutBlocked(feasibility, {
-      renewal: unjudgedRenewal,
-    }),
+    soldOut: mentorshipCheckoutBlocked(feasibility),
     soldOutLabel: mentorshipCheckoutBlockedLabel(feasibility),
     mockFlow: {
       kind: "direct",

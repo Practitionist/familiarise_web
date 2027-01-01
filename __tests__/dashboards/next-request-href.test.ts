@@ -1,6 +1,7 @@
 /**
- * "Next request": the first booking in the Requests list's own order that the
- * expert must still answer, other than the one on screen.
+ * "Next request": the first booking after the one on screen, in the Requests
+ * list's own order, that the expert must still answer. The page itself then
+ * tries the other tab and the top of the list.
  */
 import { describe, expect, it } from "vitest";
 import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";
@@ -19,6 +20,17 @@ describe("nextRequestHref", () => {
         "current",
       ),
     ).toBe("/allocate/a");
+  });
+
+  it("moves on to the row after the one on screen, and never back", () => {
+    const rows = [
+      row("a", "answer-today"),
+      row("b", "later"),
+      row("c", "later"),
+    ];
+    expect(nextRequestHref(rows, "a")).toBe("/allocate/b");
+    expect(nextRequestHref(rows, "b")).toBe("/allocate/c");
+    expect(nextRequestHref(rows, "c")).toBeNull();
   });
 
   it("skips the booking on screen", () => {

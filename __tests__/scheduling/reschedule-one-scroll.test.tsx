@@ -93,6 +93,17 @@ it("folds the chosen sessions into a summary that can be changed, keeping the ch
   expect(screen.getByRole("radio", { name: /One session/ })).toHaveFocus();
 });
 
+it("aims the grid at the session chosen to move", async () => {
+  show();
+  await screen.findByTestId("week-grid");
+  fireEvent.click(screen.getByRole("radio", { name: /One session/ }));
+  fireEvent.click(rows()[12]);
+  expect(grid.props.focus).toEqual({
+    at: new Date(first + 12 * DAY),
+    precision: "session",
+  });
+});
+
 it("does not fold before a session is chosen", async () => {
   show();
   await screen.findByTestId("week-grid");

@@ -130,6 +130,7 @@ it("names each earning's expert and keeps the booking's title", async () => {
       expertProfileId: "profile-1",
       expertSharePaise: 80_000,
       platformFeePaise: 20_000,
+      currency: "INR",
       status: "PAID",
       expert: { id: "user-2", name: "Vikram Shah", email: "v@example.test" },
       payout: { id: "payout-1", status: "COMPLETED" },
