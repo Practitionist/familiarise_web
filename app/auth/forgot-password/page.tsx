@@ -31,12 +31,25 @@ import {
 } from "@/components/auth/auth-styles";
 import { authClient, useSession } from "@/lib/auth-client";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useState, useEffect, useRef } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState, useEffect, useRef } from "react";
+import { authHref } from "@/lib/navigation/auth-return";
+import { safeSameOriginPath } from "@/lib/navigation/safe-path";
 import { cn } from "@/utils/tailwind";
+import { AuthCardSkeleton } from "../AuthCardSkeleton";
 
-export default function ForgotPassword() {
+export default function ForgotPasswordPage() {
+  return (
+    <Suspense fallback={<AuthCardSkeleton />}>
+      <ForgotPassword />
+    </Suspense>
+  );
+}
+
+function ForgotPassword() {
   const router = useRouter();
+  const callbackUrl = safeSameOriginPath(useSearchParams().get("callbackUrl"));
+  const signInUrl = authHref("signin", callbackUrl);
   const { data: session, isPending } = useSession();
   const [email, setEmail] = useState("");
   const [isLoading, setIsLoading] = useState(false);
@@ -54,9 +67,9 @@ export default function ForgotPassword() {
   useEffect(() => {
     if (!isPending && session?.user?.id && !navigatedRef.current) {
       navigatedRef.current = true;
-      router.replace("/dashboard");
+      router.replace(callbackUrl || "/dashboard");
     }
-  }, [isPending, session, router]);
+  }, [isPending, session, router, callbackUrl]);
 
   const handleRequestReset = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,7 +84,7 @@ export default function ForgotPassword() {
     try {
       const { error } = await authClient.requestPasswordReset({
         email,
-        redirectTo: "/auth/reset-password",
+        redirectTo: authHref("reset-password", callbackUrl),
         // Reads `Retry-After` off the 429 (components/auth/useRetryAfterCapture.ts).
         fetchOptions: {
           ...retryAfter.fetchOptions,
@@ -138,7 +151,7 @@ export default function ForgotPassword() {
         }
         know={know}
       >
-        <Link href="/auth/signin" className={cn(AUTH_PRIMARY, "sm:w-auto")}>
+        <Link href={signInUrl} className={cn(AUTH_PRIMARY, "sm:w-auto")}>
           Back to sign in
         </Link>
         <p>
@@ -201,7 +214,7 @@ export default function ForgotPassword() {
       </form>
       <p>
         Remembered it?{" "}
-        <Link href="/auth/signin" className={AUTH_LINK}>
+        <Link href={signInUrl} className={AUTH_LINK}>
           Sign in
         </Link>
       </p>

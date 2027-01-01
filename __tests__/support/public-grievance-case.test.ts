@@ -199,6 +199,33 @@ it("still files a capped address's grievance and shows the reference, without th
   expect(sendContactInquiryEmail).toHaveBeenCalledTimes(1);
 });
 
+it("gives a message that opens no case a reference our inbox can find", async () => {
+  const response = await post({ ...grievance, category: "general" });
+
+  expect(response.status).toBe(202);
+  const { referenceNumber } = await response.json();
+  expect(referenceNumber).toMatch(/^MSG-[0-9A-F]{8}$/);
+  expect(prisma.supportCase.create).not.toHaveBeenCalled();
+  expect(sendContactInquiryEmail).toHaveBeenCalledWith(
+    expect.objectContaining({ referenceNumber }),
+  );
+});
+
+it("answers a filled honeypot like a sent message, and sends nothing", async () => {
+  const response = await post({
+    ...grievance,
+    category: "general",
+    website: "https://bot.example",
+  });
+
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({
+    ok: true,
+    referenceNumber: expect.stringMatching(/^MSG-[0-9A-F]{8}$/),
+  });
+  expect(sendContactInquiryEmail).not.toHaveBeenCalled();
+});
+
 describe("Turnstile on POST /api/contact", () => {
   const verify = verifyTurnstileToken as Mock;
   const SECRET = "1x0000000000000000000000000000000AA";
