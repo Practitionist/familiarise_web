@@ -146,6 +146,10 @@ import { restorePurchaseOrderForCredit } from "@/lib/payments/billing/purchase-o
 import { invoiceVoidedKey } from "@/lib/payments/billing/org-invoice-journal";
 import { mintConsumerCreditNote } from "@/lib/payments/billing/consumer-invoice";
 import {
+  GST_CUTOFF_SELECT,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
+import {
   COMMERCIAL_CREDIT_NOTE_REASON_PREFIX,
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -1361,6 +1365,7 @@ const cascadePaymentInclude = () =>
     legs: { orderBy: { createdAt: "asc" } },
     ...PAYMENT_SHARES_INCLUDE,
     bookingUtilization: true,
+    consumerInvoice: GST_CUTOFF_SELECT.consumerInvoice,
     appointment: {
       select: {
         mentorship: { select: { status: true } },
@@ -2126,13 +2131,13 @@ async function reverseSettledRefund(
       // and (now that the ledger blocks) roll the whole refund back. taxAmountPaise
       // defaults to 0 in the schema, but legacy/imported rows may lack it.
       // Past the s.34(2) cutoff the GST stays with the government and the platform bears it.
-      const cutoffSourceDate = linkedOrgInvoice?.issuedAt ?? payment.createdAt;
-      const gstRev =
-        forgivenInvoice ||
-        (taxPaise > 0 &&
-          isPastGstCreditNoteCutoff(cutoffSourceDate, cascadeNow))
-          ? 0
-          : gstShare;
+      const isPastCutoff = () =>
+        linkedOrgInvoice?.issuedAt
+          ? isPastGstCreditNoteCutoff(linkedOrgInvoice.issuedAt, cascadeNow)
+          : isPastConsumerGstCutoff(tx, payment, cascadeNow);
+      const gstStays =
+        forgivenInvoice || (taxPaise > 0 && (await isPastCutoff()));
+      const gstRev = gstStays ? 0 : gstShare;
       // A member overage side-payment refund reverses the accounts its capture credited.
       const overageCapture = payment.parentPaymentId
         ? await overageCaptureCredits(tx, payment.id)

@@ -51,6 +51,9 @@ import { z } from "zod";
 import { GET as tdsTab } from "../../../app/api/admin/tds/route";
 import { runGstOutwardRegisterExport } from "../../../jobs/compliance/gst-outward-register-export";
 import { runTdsReturnDraftExport } from "../../../jobs/compliance/tds-26q-draft-export";
+import { isPastGstCreditNoteCutoff } from "../../../lib/compliance/gst-credit-note-cutoff";
+import { postLedgerTxn } from "../../../lib/payments/ledger/post";
+import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { mintConsumerInvoice } from "../../../lib/payments/billing/consumer-invoice";
 import { recordTdsReversal } from "../../../lib/payments/tax/tds-service";
 import prisma from "../../../lib/prisma";
@@ -198,6 +201,132 @@ it("a sale belongs to the India month it was captured in, or created in when it 
       select: { suppliedAt: true },
     }),
   ).toEqual({ suppliedAt: capturedAt });
+}, 60_000);
+
+it("a capture signed in January and processed in February is January's, whether repaired or left to a person", async () => {
+  const ist = (at: string) => new Date(`${at}+05:30`);
+  const run = (period: string) =>
+    runGstOutwardRegisterExport({ limit: 50, period });
+  const signedAt = ist("2016-01-31T23:50:00");
+  const lateSale = async () => {
+    const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
+    const paymentId = await seedSale({
+      createdAt: ist("2016-01-31T23:45:00"),
+      capturedAt: ist("2016-02-01T09:00:00"),
+    });
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { gatewayPaymentId },
+    });
+    await prisma.webhookEvent.create({
+      data: {
+        provider: "RAZORPAY",
+        eventId: `payment.captured:${gatewayPaymentId}:evt_dbtier`,
+        eventType: "payment.captured",
+        signature: "signed",
+        receivedAt: ist("2016-02-01T09:00:00"),
+        payload: {
+          event: "payment.captured",
+          created_at: signedAt.getTime() / 1_000,
+        },
+      },
+    });
+    return paymentId;
+  };
+  const refunded = await lateSale();
+  const missing = async () => [
+    (await run("2016-01")).withoutInvoice,
+    (await run("2016-02")).withoutInvoice,
+  ];
+  await prisma.refund.create({
+    data: {
+      paymentId: refunded,
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      amountPaise: 118_000,
+      status: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
+    },
+  });
+  const [january, february] = await missing();
+  expect(january).toBeGreaterThanOrEqual(1);
+  expect(february).toBe(0);
+
+  const paymentId = await lateSale();
+  expect((await run("2016-02")).mintedByHealer).toBe(0);
+  expect((await run("2016-01")).mintedByHealer).toBe(1);
+  expect(
+    await prisma.consumerInvoice.findUniqueOrThrow({
+      where: { paymentId },
+      select: { suppliedAt: true },
+    }),
+  ).toEqual({ suppliedAt: signedAt });
+}, 60_000);
+
+it("a refund takes back in the ledger the GST its credit note takes back, by the invoice's supply date", async () => {
+  // Opened on the last evening of a year whose notes are closed, captured on the first day of one still open.
+  const thisYear = new Date().getUTCFullYear();
+  const closed = isPastGstCreditNoteCutoff(
+    new Date(`${thisYear}-03-31T12:00Z`),
+  );
+  const year = closed ? thisYear : thisYear - 1;
+  const paymentId = await seedSale({
+    createdAt: new Date(`${year}-03-31T23:59:00+05:30`),
+    capturedAt: new Date(`${year}-04-01T00:01:00+05:30`),
+  });
+  await prisma.$transaction((tx) => mintConsumerInvoice(tx, { paymentId }));
+  await postLedgerTxn(prisma, {
+    idempotencyKey: `booking:${paymentId}`,
+    kind: "BOOKING",
+    paymentId,
+    postings: [
+      { account: { kind: "CASH" }, direction: "DEBIT", amountPaise: 118_000 },
+      {
+        account: { kind: "PLATFORM_FEE" },
+        direction: "CREDIT",
+        amountPaise: 100_000,
+      },
+      {
+        account: { kind: "GST_PAYABLE" },
+        direction: "CREDIT",
+        amountPaise: 18_000,
+      },
+    ],
+  });
+  const refund = await prisma.refund.create({
+    data: {
+      paymentId,
+      refundId: `rfnd_dbtier_${randomUUID()}`,
+      amountPaise: 118_000,
+      status: "SUCCEEDED",
+      paymentGateway: "RAZORPAY",
+    },
+  });
+  await prisma.$transaction((tx) =>
+    applyRefundCascade(tx, {
+      paymentId,
+      refundId: refund.id,
+      amountPaise: 118_000,
+      reason: "cancelled",
+      initiatedByUserId: null,
+    }),
+  );
+
+  const note = await prisma.consumerCreditNote.findUniqueOrThrow({
+    where: { refundId: refund.id },
+  });
+  const gst = await prisma.ledgerEntry.findMany({
+    where: {
+      transaction: { idempotencyKey: `refund:${refund.id}` },
+      account: { kind: "GST_PAYABLE" },
+    },
+    select: { direction: true, amountPaise: true },
+  });
+  const noteTax =
+    Number(note.cgstPaise) + Number(note.sgstPaise) + Number(note.igstPaise);
+  expect(noteTax).toBe(18_000);
+  expect(gst.map((e) => [e.direction, Number(e.amountPaise)])).toEqual([
+    ["DEBIT", noteTax],
+  ]);
 }, 60_000);
 
 /** A quarter no other suite writes to. */

@@ -31,6 +31,10 @@ import {
   TAX_CONSTANTS,
 } from "@/lib/payments/payouts/constants";
 import {
+  SUPPLY_DATE_SELECT,
+  supplyDate,
+} from "@/lib/payments/billing/supply-date";
+import {
   COMMERCIAL_CREDIT_NOTE_REASON_PREFIX,
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
@@ -241,8 +245,7 @@ export async function mintConsumerInvoice(
       gstRegime: true,
       consumerStateCode: true,
       billableToOrgInvoiceId: true,
-      createdAt: true,
-      capturedAt: true,
+      ...SUPPLY_DATE_SELECT,
       userId: true,
       legs: { select: { source: true } },
       creditUsages: { select: { originalAmountPaise: true } },
@@ -378,7 +381,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      suppliedAt: payment.capturedAt ?? payment.createdAt,
+      suppliedAt: await supplyDate(tx, payment),
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&

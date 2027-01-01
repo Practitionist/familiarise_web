@@ -21,7 +21,6 @@
  * a GSTR-1 line needs.
  */
 
-import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import * as Sentry from "@sentry/nextjs";
 import {
@@ -40,6 +39,10 @@ import {
   CONSUMER_INVOICEABLE_PAYMENT_WHERE,
   mintConsumerInvoice,
 } from "@/lib/payments/billing/consumer-invoice";
+import {
+  SUPPLY_DATE_SELECT,
+  supplyDate,
+} from "@/lib/payments/billing/supply-date";
 import { dated } from "@/lib/payments/go-live";
 import { uploadPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
@@ -65,15 +68,39 @@ function resolvePeriod(period?: string): {
   return { periodStart, periodEnd: nextMonthStart(periodStart) };
 }
 
-/** The SUCCEEDED consumer payments captured in the period that have no tax invoice. */
-const withoutInvoiceWhere = (periodStart: Date, periodEnd: Date) =>
-  ({
-    ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
-    paymentStatus: "SUCCEEDED",
-    deletedAt: null,
-    AND: [dated({ gte: periodStart, lt: periodEnd })],
-    consumerInvoice: null,
-  }) satisfies Prisma.PaymentWhereInput;
+/**
+ * The period's SUCCEEDED consumer payments that have no tax invoice, oldest first, by {@link supplyDate}. Only an
+ * order that crosses a period edge before its capture was recorded needs the gateway's own time.
+ */
+async function withoutInvoiceIn(
+  periodStart: Date,
+  periodEnd: Date,
+): Promise<string[]> {
+  const payments = await prisma.payment.findMany({
+    where: {
+      ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
+      paymentStatus: "SUCCEEDED",
+      deletedAt: null,
+      consumerInvoice: null,
+      createdAt: { lt: periodEnd },
+      AND: [dated({ gte: periodStart })],
+    },
+    select: { id: true, ...SUPPLY_DATE_SELECT },
+    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+  });
+  const inPeriod: string[] = [];
+  for (const payment of payments) {
+    const recordedAt = payment.capturedAt ?? payment.createdAt;
+    const suppliedAt =
+      payment.createdAt >= periodStart && recordedAt < periodEnd
+        ? recordedAt
+        : await supplyDate(prisma, payment);
+    if (suppliedAt >= periodStart && suppliedAt < periodEnd) {
+      inPeriod.push(payment.id);
+    }
+  }
+  return inPeriod;
+}
 
 /**
  * Mint the consumer invoice for up to `limit` SUCCEEDED, non-deleted payments
@@ -87,20 +114,15 @@ async function ensureConsumerInvoicesForPeriod(
   limit: number,
   signal: AbortSignal,
 ): Promise<{ minted: number; skipped: number }> {
-  const candidates = await prisma.payment.findMany({
-    where: withoutInvoiceWhere(periodStart, periodEnd),
-    select: { id: true },
-    orderBy: [{ createdAt: "asc" }, { id: "asc" }],
-    take: limit,
-  });
+  const candidates = await withoutInvoiceIn(periodStart, periodEnd);
 
   let minted = 0;
   let skipped = 0;
-  for (const candidate of candidates) {
+  for (const paymentId of candidates.slice(0, limit)) {
     if (signal.aborted) break;
     try {
       const result = await prisma.$transaction((tx) =>
-        mintConsumerInvoice(tx, { paymentId: candidate.id }),
+        mintConsumerInvoice(tx, { paymentId }),
       );
       if (result.consumerInvoiceId) minted += 1;
       else skipped += 1;
@@ -393,9 +415,10 @@ export async function runGstOutwardRegisterExport(opts: {
         });
       }
 
-      const withoutInvoice = await prisma.payment.count({
-        where: withoutInvoiceWhere(periodStart, periodEnd),
-      });
+      const { length: withoutInvoice } = await withoutInvoiceIn(
+        periodStart,
+        periodEnd,
+      );
 
       const { rows, ids } = await collectRows(periodStart, periodEnd);
       const register = buildOutwardRegister(rows, periodStart, periodEnd);
