@@ -257,7 +257,7 @@ const CLOSES: Record<string, (p: SeededPlan) => Promise<unknown>> = {
           disputeId: dispute.disputeId,
           amountPaise: PRICE,
           paymentId: p.paymentId,
-          payment: { amountPaise: PRICE },
+          payment: { amountPaise: PRICE, parentPaymentId: null },
         },
         "LOST",
         PRICE,

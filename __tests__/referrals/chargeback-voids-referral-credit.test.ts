@@ -106,7 +106,7 @@ const dispute = {
   disputeId: "disp_rzp_1",
   amountPaise: 10_000,
   paymentId: "pay_1",
-  payment: { amountPaise: 10_000 },
+  payment: { amountPaise: 10_000, parentPaymentId: null },
 };
 
 beforeEach(() => {
