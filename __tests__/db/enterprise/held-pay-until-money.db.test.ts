@@ -4,7 +4,7 @@
  * and refunds on real Postgres; a session is ₹1,180.00 and pays ₹800.00.
  */
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { sponsoredBy } from "./harness-member-paid";
 import { bill } from "./harness-member-charge";
@@ -28,6 +28,7 @@ import {
 } from "../booking/harness-host";
 
 runAsRegisteredPlatform();
+afterEach(() => vi.unstubAllEnvs());
 
 const PRICE = 118_000;
 
@@ -215,4 +216,20 @@ it("credit from an earlier invoice is money that came once, and an unpaid invoic
   expect(await invoiceOutstandingPaise(prisma, byCredit)).toBe(0);
   expect(await settled(byCredit)).toBe(true);
   expect(await payOf(next)).toBe("PENDING");
+});
+
+it("an invoice paid on test keys before the go-live moment is no real money: new pay is held until one is paid after it", async () => {
+  const member = await unverified();
+  const practice = await session(member);
+  const practiceInvoice = (await bill(member)).invoiceId!;
+  await payByCard({ ...member, parentId: practice }, practiceInvoice);
+  expect(await payOf(await session(member))).toBe("PENDING");
+
+  vi.stubEnv("PAYMENTS_LIVE_FROM", new Date().toISOString());
+  const real = await session(member);
+  expect(await payOf(real)).toBe("PENDING_TRUST");
+  const realInvoice = (await bill(member)).invoiceId!;
+  await payByCard({ ...member, parentId: real }, realInvoice);
+  expect(await payOf(real)).toBe("PENDING");
+  expect(await payOf(await session(member))).toBe("PENDING");
 });
