@@ -40,7 +40,10 @@ vi.mock("../../lib/pdf/supplier", async () => ({
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findMany: vi.fn().mockResolvedValue([]) },
+    payment: {
+      findMany: vi.fn().mockResolvedValue([]),
+      count: vi.fn().mockResolvedValue(0),
+    },
     consumerInvoice: {
       findMany: vi.fn().mockResolvedValue([]),
       updateMany: vi.fn(),

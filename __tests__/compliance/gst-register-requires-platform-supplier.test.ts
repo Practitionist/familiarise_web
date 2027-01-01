@@ -49,7 +49,7 @@ const stamp = vi.hoisted(
     }),
 );
 const db = vi.hoisted(() => ({
-  payment: { findMany: vi.fn(async () => []) },
+  payment: { findMany: vi.fn(async () => []), count: vi.fn(async () => 0) },
   consumerInvoice: { findMany: vi.fn(async () => []), updateMany: stamp() },
   organizationInvoice: {
     findMany: vi.fn(async () => []),
