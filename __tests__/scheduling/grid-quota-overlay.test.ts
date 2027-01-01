@@ -224,12 +224,10 @@ describe("quotaFooterText", () => {
       session("2026-03-11T04:30:00.000Z"),
       session("2026-03-12T04:30:00.000Z"),
     ]);
-    const nextOpens = formatDayLabel(
-      new Date(Date.parse(quota.windowEnd) + 1),
-      {
-        zone: IST,
-      },
-    );
+    // Week 3 opens when week 2 starts, on 9 Mar.
+    const nextOpens = formatDayLabel(new Date("2026-03-09T06:30:00.000Z"), {
+      zone: IST,
+    });
     expect(quotaFooterText(quota, IST, FIXTURE_NOW)).toBe(
       `Week 2 of 5 is set · next opens ${nextOpens}`,
     );

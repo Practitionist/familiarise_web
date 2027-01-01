@@ -202,7 +202,10 @@ it("new earnings look for an open support case still holding their payment", asy
           { appointmentId: APPOINTMENT_ID },
           {
             subjects: {
-              some: { subjectType: "PAYMENT", subjectId: PAYMENT_ID },
+              some: {
+                subjectType: "PAYMENT",
+                subjectId: { in: [PAYMENT_ID] },
+              },
             },
           },
         ],

@@ -23,6 +23,7 @@ import {
   lengthLabel,
   weekRangeLabel,
   type ScheduleSession,
+  type ScheduleWeek,
 } from "@/lib/appointments/session-schedule";
 import {
   sessionNumberLabel,
@@ -141,6 +142,9 @@ interface SessionScheduleProps {
   rowActions?: (session: OccurrenceVM) => SessionRowAction[];
   /** The plan's weekly count, so a week with fewer sessions is called out. */
   sessionsPerWeek?: number | null;
+  /** A mentorship's start and zone, which its plan weeks are counted from. */
+  planStartsAt?: Date | string | null;
+  planZone?: string | null;
   /** Rendered under the list, e.g. a rule the row actions follow. */
   footnote?: ReactNode;
   /** A cancelled session's state ("make-up owed"); a non-null note keeps the row listed. */
@@ -154,9 +158,11 @@ interface SessionScheduleProps {
 }
 
 /**
- * Every session of a booking in one list: held sessions first, past sessions
- * folded behind a disclosure, upcoming sessions grouped by week when the
- * schedule spans weeks. Each row is a day tile, the time range, a quiet
+ * Every session of a booking in one list: held sessions first, then sessions
+ * grouped by week when the schedule spans weeks. A past session stays in its
+ * own week and is drawn as past; weeks before the next coming session fold
+ * behind a disclosure.
+ * Each row is a day tile, the time range, a quiet
  * status and its own actions, so no second list repeats the dates.
  */
 export function SessionSchedule(props: Readonly<SessionScheduleProps>) {
@@ -210,6 +216,8 @@ function ScheduleBody({
   heldRowLabel,
   rowActions,
   sessionsPerWeek,
+  planStartsAt,
+  planZone,
   footnote,
   cancelledNote,
   sessionNote,
@@ -244,9 +252,13 @@ function ScheduleBody({
           // A voided session does not count towards its week's sessions.
           counts: (row) =>
             !isDeadOccurrence(row.vm) && row.vm.completionStatus !== "VOIDED",
+          planWeeks:
+            planStartsAt && planZone
+              ? { startsAt: new Date(planStartsAt), zone: planZone }
+              : null,
         },
       ),
-    [live, zone, sessionsPerWeek, storedNumbers],
+    [live, zone, sessionsPerWeek, planStartsAt, planZone, storedNumbers],
   );
 
   const statusOf = (s: ScheduleSession<Row>) =>
@@ -265,6 +277,17 @@ function ScheduleBody({
     )?.week ?? Infinity;
 
   if (model.sessions.length === 0 && held.length === 0) return null;
+
+  // The next coming session's week keeps its past sessions in view; only the weeks before it fold.
+  const weekOf = new Map(
+    model.weeks.flatMap((w) =>
+      w.sessions.map((s) => [s.session.key, w.week] as const),
+    ),
+  );
+  const folded = model.multiWeek
+    ? past.filter((s) => (weekOf.get(s.session.key) ?? 0) < firstAheadWeek)
+    : past;
+  const foldedLabel = `${folded.length} past ${folded.length === 1 ? "session" : "sessions"}`;
 
   const renderRow = (s: ScheduleSession<Row>) => (
     <SessionRow
@@ -285,6 +308,31 @@ function ScheduleBody({
       zone={zone}
       now={now}
     />
+  );
+
+  const renderWeek = (w: ScheduleWeek<Row>) => (
+    <section key={w.week} aria-label={`Week ${w.week}`}>
+      <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+        Week {w.week}
+        <span className="font-normal normal-case tracking-normal">
+          {weekRangeLabel(w.firstDay, w.lastDay)}
+        </span>
+        {w.sessions.length === 0 ? (
+          <span className="font-normal normal-case tracking-normal text-amber-700 dark:text-amber-400">
+            · No sessions this week
+          </span>
+        ) : w.short && sessionsPerWeek ? (
+          <span className="font-normal normal-case tracking-normal text-amber-700 dark:text-amber-400">
+            · {w.counted} of {sessionsPerWeek} this week
+          </span>
+        ) : null}
+      </h3>
+      {w.sessions.length > 0 && (
+        <ul className="divide-y divide-border/70">
+          {w.sessions.map(renderRow)}
+        </ul>
+      )}
+    </section>
   );
 
   return (
@@ -318,7 +366,7 @@ function ScheduleBody({
         </ul>
       )}
 
-      {past.length > 0 && (
+      {folded.length > 0 && (
         <div>
           <button
             type="button"
@@ -332,15 +380,20 @@ function ScheduleBody({
                 showPast && "rotate-180",
               )}
             />
-            {showPast
-              ? "Hide past sessions"
-              : `${past.length} past ${past.length === 1 ? "session" : "sessions"}`}
+            {showPast ? "Hide past sessions" : foldedLabel}
           </button>
-          {showPast && (
-            <ul className="mt-1 divide-y divide-border/70">
-              {past.map(renderRow)}
-            </ul>
-          )}
+          {showPast &&
+            (model.multiWeek ? (
+              <div className="mt-2 space-y-4">
+                {model.weeks
+                  .filter((w) => w.week < firstAheadWeek)
+                  .map(renderWeek)}
+              </div>
+            ) : (
+              <ul className="mt-1 divide-y divide-border/70">
+                {folded.map(renderRow)}
+              </ul>
+            ))}
         </div>
       )}
 
@@ -349,35 +402,7 @@ function ScheduleBody({
           <div className="space-y-4">
             {model.weeks
               .filter((w) => w.week >= firstAheadWeek)
-              .map((w) => {
-                const rows = w.sessions.filter((s) =>
-                  aheadKeys.has(s.session.key),
-                );
-                return (
-                  <section key={w.week} aria-label={`Week ${w.week}`}>
-                    <h3 className="mb-1 flex flex-wrap items-baseline gap-x-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-                      Week {w.week}
-                      <span className="font-normal normal-case tracking-normal">
-                        {weekRangeLabel(w.firstDay, w.lastDay)}
-                      </span>
-                      {w.sessions.length === 0 ? (
-                        <span className="font-normal normal-case tracking-normal text-amber-700 dark:text-amber-400">
-                          · No sessions this week
-                        </span>
-                      ) : w.short && sessionsPerWeek ? (
-                        <span className="font-normal normal-case tracking-normal text-amber-700 dark:text-amber-400">
-                          · {w.counted} of {sessionsPerWeek} this week
-                        </span>
-                      ) : null}
-                    </h3>
-                    {rows.length > 0 && (
-                      <ul className="divide-y divide-border/70">
-                        {rows.map(renderRow)}
-                      </ul>
-                    )}
-                  </section>
-                );
-              })}
+              .map(renderWeek)}
           </div>
         ) : (
           <ul className="divide-y divide-border/70">{ahead.map(renderRow)}</ul>
@@ -391,16 +416,30 @@ function ScheduleBody({
 function DayTile({
   date,
   format,
-}: Readonly<{ date: Date; format: (d: Date, p: string) => string }>) {
+  muted = false,
+}: Readonly<{
+  date: Date;
+  format: (d: Date, p: string) => string;
+  /** The day of a session that is over. */
+  muted?: boolean;
+}>) {
   return (
     <div
       aria-hidden
-      className="flex w-11 shrink-0 flex-col items-center rounded-lg border border-border bg-background py-1 leading-none"
+      className={cn(
+        "flex w-11 shrink-0 flex-col items-center rounded-lg border border-border py-1 leading-none",
+        muted ? "border-dashed bg-transparent" : "bg-background",
+      )}
     >
       <span className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
         {format(date, "EEE")}
       </span>
-      <span className="mt-0.5 text-base font-semibold tabular-nums text-foreground">
+      <span
+        className={cn(
+          "mt-0.5 text-base font-semibold tabular-nums",
+          muted ? "text-muted-foreground" : "text-foreground",
+        )}
+      >
         {format(date, "d")}
       </span>
       <span className="mt-0.5 text-[10px] uppercase text-muted-foreground">
@@ -451,6 +490,7 @@ function SessionRow({
   const isPast = !cancelled && PAST.has(status);
   const details = [
     sessionNumberLabel(entry.number, makeUp),
+    isPast ? "Past" : null,
     showLength ? lengthLabel(entry.minutes) : null,
     entry.sharesDay ? "Same day as another session" : null,
     cancelledNote,
@@ -461,12 +501,17 @@ function SessionRow({
     <li
       className={cn(
         "group flex flex-wrap items-center gap-x-4 gap-y-2 py-3",
-        isPast && status === "completed" && "opacity-75",
+        isPast && "rounded-lg bg-muted/50 px-3",
       )}
     >
-      <DayTile date={row.startsAt} format={format} />
+      <DayTile date={row.startsAt} format={format} muted={isPast} />
       <div className="min-w-0 flex-1">
-        <p className="text-sm font-medium text-foreground tabular-nums">
+        <p
+          className={cn(
+            "text-sm font-medium tabular-nums",
+            isPast ? "text-muted-foreground" : "text-foreground",
+          )}
+        >
           {/* The day tile is decorative; this names the date to a screen reader. */}
           <span className="sr-only">
             {format(row.startsAt, "EEEE d MMMM")},{" "}

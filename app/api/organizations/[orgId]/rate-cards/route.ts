@@ -32,6 +32,7 @@ import {
   bumpRateCard,
   DEFAULT_RATE_CARD,
 } from "@/lib/api/organizations/rate-card";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const CoveredPlanTypeSchema = z.enum([
   "CONSULTATION",
@@ -134,15 +135,17 @@ export async function GET(
     orderBy: [{ effectiveFrom: "desc" }],
   });
 
-  return NextResponse.json({
-    data: rateCards,
-    // What a booking is shared by when no card of the organisation's applies.
-    standard: {
-      platformBps: DEFAULT_RATE_CARD.platformBps,
-      orgBps: DEFAULT_RATE_CARD.orgBps,
-      expertBps: DEFAULT_RATE_CARD.expertBps,
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: rateCards,
+      // What a booking is shared by when no card of the organisation's applies.
+      standard: {
+        platformBps: DEFAULT_RATE_CARD.platformBps,
+        orgBps: DEFAULT_RATE_CARD.orgBps,
+        expertBps: DEFAULT_RATE_CARD.expertBps,
+      },
+    }),
+  );
 }
 
 export async function POST(
@@ -240,7 +243,9 @@ export async function POST(
       ),
     );
 
-    return NextResponse.json({ rateCard: card }, { status: 201 });
+    return NextResponse.json(withAmountCurrency({ rateCard: card }), {
+      status: 201,
+    });
   } catch (err) {
     if (err instanceof Error && "httpStatus" in err) {
       const status = typeof err.httpStatus === "number" ? err.httpStatus : 500;

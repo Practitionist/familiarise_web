@@ -112,7 +112,7 @@ export function MobileAutoSchedule({
         return;
       }
       setOffer(null);
-      toast(autoScheduleOutcome(eventType, response));
+      toast(autoScheduleOutcome(eventType, response, entitlement?.total));
       onDone();
     } catch {
       setOffer(null);

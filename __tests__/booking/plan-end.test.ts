@@ -13,6 +13,8 @@ import {
   mentorshipEntitlement,
   mentorshipIsOver,
   mentorshipPlanEnd,
+  purchaseTermsOf,
+  soldPlanEndFrom,
 } from "@/lib/booking/entitlement";
 import { resolvePlanStart } from "@/lib/payments/checkout/renewal";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -67,6 +69,49 @@ describe("planEndOf", () => {
     expect(
       planEndOf(new Date("2027-01-31T23:00:00Z"), 1, KATHMANDU).toISOString(),
     ).toBe("2027-02-28T23:00:00.000Z");
+  });
+});
+
+describe("soldPlanEndFrom", () => {
+  const MONTH = {
+    sessionsPerWeek: 2,
+    sessionDurationInHours: 1,
+    durationInMonths: 1,
+    durationInWeeks: null as number | null,
+  };
+  const WEEKS = { ...MONTH, durationInWeeks: 6 };
+  /** Sold on `terms` from 25 January; its expert has since changed the offering to `offering`. */
+  const moved = (
+    terms: typeof MONTH,
+    offering: typeof MONTH,
+    start: string,
+  ) => {
+    const soldFrom = new Date("2027-01-24T18:30:00Z");
+    return soldPlanEndFrom(
+      {
+        ...purchaseTermsOf(terms, soldFrom, KOLKATA),
+        schedulingPeriodStartsAt: soldFrom,
+        schedulingTimezone: KOLKATA,
+        mentorshipPlan: { ...offering, totalSessions: 99 },
+      },
+      new Date(start),
+    ).toISOString();
+  };
+
+  it("keeps the length the plan was sold with, whatever the offering is now", () => {
+    // A month from 1 March ends on 1 April.
+    for (const offering of [MONTH, WEEKS, { ...MONTH, durationInMonths: 3 }]) {
+      expect(moved(MONTH, offering, "2027-02-28T18:30:00Z")).toBe(
+        "2027-03-31T18:30:00.000Z",
+      );
+      // February is short: 1 February to 1 March.
+      expect(moved(MONTH, offering, "2027-01-31T18:30:00Z")).toBe(
+        "2027-02-28T18:30:00.000Z",
+      );
+      expect(moved(WEEKS, offering, "2027-01-31T18:30:00Z")).toBe(
+        "2027-03-14T18:30:00.000Z",
+      );
+    }
   });
 });
 
@@ -141,6 +186,17 @@ describe("resolvePlanStart", () => {
     expect(resolvePlanStart(now.toISOString(), priorEnd, now)).toEqual(
       priorEnd,
     );
+  });
+
+  it("takes the prior plan's end as a renewal's start past the 90 days, and nothing later", () => {
+    // A 24-month plan just sold: its renewal page sends the end it shows.
+    const priorEnd = new Date("2028-03-10T06:00:00Z");
+    expect(resolvePlanStart(priorEnd.toISOString(), priorEnd, now)).toEqual(
+      priorEnd,
+    );
+    expect(() =>
+      resolvePlanStart("2028-03-11T06:00:00.000Z", priorEnd, now),
+    ).toThrow(BookingRuleError);
   });
 
   it("never starts before now; today's midnight pick is accepted", () => {

@@ -380,6 +380,8 @@ export interface EventConfig {
   /** sessions this allocation may place: the mentorship's current
    * cycle `nextBatch`. When set, the period below is that cycle's window. */
   cycleTargetSessions?: number;
+  /** A mentorship's own start, which its approval checks again. */
+  planStartsAt?: Date;
   schedulingPeriodStartsAt?: Date; // For subscriptions/classes
   schedulingPeriodEndsAt?: Date; // For subscriptions/classes
   // Timezone defining the limit day/week buckets (ADR B9). Subscription/Class

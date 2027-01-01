@@ -100,6 +100,7 @@ it("a paid checkout with a live booking is booked, and still skips payment", asy
           select: {
             deletedAt: true,
             appointmentType: true,
+            mentorship: { select: { id: true } },
             participants: expect.objectContaining({
               where: expect.objectContaining({ userId: "user-1" }),
             }),

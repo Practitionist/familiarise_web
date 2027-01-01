@@ -1,6 +1,6 @@
 # 04 · Mentorships (`SU-`)
 
-1:1 plans sold as N weeks (or legacy N months) × S sessions a week: the plan editor and its publish-time feasibility gate, checkout with the room hint and `NOT_PLACEABLE`, scheduling one plan week at a time (auto and manual, partial weeks), the weekly cap at every door, single-session moves and returns, cancelling the plan, plan end, renewal, and an expert who runs out of hours.
+1:1 plans sold as N weeks (or legacy N months) × S sessions a week: the plan editor and its publish-time feasibility gate, checkout with the room warning and its tick (`ROOM_UNCONFIRMED`), scheduling one plan week at a time (auto and manual, partial weeks), the weekly cap at every door, single-session moves and returns, cancelling the plan, plan end, renewal, and an expert who runs out of hours.
 
 Read `../README.md` and `../_shared/*.md` first. Cases reference personas, fixtures and recipes by name.
 
