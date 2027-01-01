@@ -128,7 +128,6 @@
     "docs/deployment/netlify.md | missing-path | netlify/functions/reconcile-ledgers-background.mts": 1,
     "docs/documents/01-architecture.md | missing-path | lib/stream/late-join-recordings.ts": 1,
     "docs/email/README.md | missing-path | lib/email/quota-hold.ts": 1,
-    "docs/enterprise/50-operations/07-required-secrets.md | missing-path | .github/workflows/sync-payment-earnings.yml": 1,
     "docs/enterprise/50-operations/07-required-secrets.md | missing-path | netlify/functions/keep-warm.mts": 1,
     "docs/enterprise/50-operations/07-required-secrets.md | missing-path | scripts/ci/check-db-drift.ts": 1,
     "docs/enterprise/70-design-decisions/12-pending-trust-earnings-parking.md | missing-path | jobs/cleanup/release-pending-trust-earnings.ts": 1,

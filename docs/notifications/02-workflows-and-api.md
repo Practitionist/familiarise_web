@@ -259,11 +259,11 @@ An announcement reaches inboxes only when the admin ticks "Also post to every us
 
 | Workflow ID           | Trigger Function                               | Recipients                | Payload Type       |
 | --------------------- | ---------------------------------------------- | ------------------------- | ------------------ |
-| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | Both parties              | `DisputePayload`   |
-| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | Both parties              | `DisputePayload`   |
+| `dispute-created`     | `notifyDisputeCreated(userIds[], payload)`     | The buyer                 | `DisputePayload`   |
+| `dispute-resolved`    | `notifyDisputeResolved(userIds[], payload)`    | The buyer                 | `DisputePayload`   |
 | `recording-available` | `notifyRecordingAvailable(userIds[], payload)` | The seats playback admits | `RecordingPayload` |
 
-**DisputePayload**: `disputeId?`, `amount` (formatted), `amountPaise`, `currency`, `reason?`, `status?`, `expertName?`, `learnerName?`, `dashboardUrl`. Callers pass `DisputeInput`.
+**DisputePayload**: `disputeId?`, `amount` (formatted), `amountPaise`, `currency`, `reason?`, `outcome?` (`disputeOutcomeWords`), `expertName?`, `learnerName?`, `dashboardUrl`. Callers pass `DisputeInput`.
 
 **RecordingPayload**: `appointmentType` (label), `appointmentTypeCode?`, `expertName`, `learnerName?`, `recordingUrl`, `dashboardUrl`.
 
@@ -411,7 +411,7 @@ The panel shows only the category switches whose notifications can reach the vie
 
 The evidence for each row:
 
-- **Learners and experts share the six personal categories.** Both parties receive the appointment, mentorship and trial families ("Both parties" in the template descriptions). Learners are payers (`payment-success`, `refund-processed`, `payment-link`) and experts are payees (`payout-processed`, `refund-requested`, `dispute-created`); both can earn referral credit. Both file support cases (`support-ticket-response`) and receive feedback-family bells (`moderation-report-outcome` and `platform-feedback-update` for a reporter or submitter, `new-review-received` and `product-review-received` for an expert, `product-review-replied` and `product-review-reminder` for a product buyer).
+- **Learners and experts share the six personal categories.** Both parties receive the appointment, mentorship and trial families ("Both parties" in the template descriptions). Learners are payers (`payment-success`, `refund-processed`, `payment-link`, `dispute-created`, `dispute-resolved`) and experts are payees (`payout-processed`, `refund-requested`); both can earn referral credit. Both file support cases (`support-ticket-response`) and receive feedback-family bells (`moderation-report-outcome` and `platform-feedback-update` for a reporter or submitter, `new-review-received` and `product-review-received` for an expert, `product-review-replied` and `product-review-reminder` for a product buyer).
 - **Workspace operators book and consult nothing**; the appointment bells they get are about bookings their organisation pays for (below), and no payment, mentorship or trial producer names them. They do file support cases and product feedback from their workspace (`lib/dashboard/nav/workspace.ts` links both), and an organisation's catalogue managers receive `product-review-received` for its products, so Support and Feedback stay.
 - **Organisation categories** go to members by their membership role: billing admins and owners (`org-invoice-*`, `org-payout-*`), members (`org-seat-assigned`, `org-program-overage-due`) and invitees (`org-invite-sent`, rung on the invitee's own account when one exists; an invitee without an account gets the email only, and `notifyOrgInviteSent` refuses anything but an account id). Apart from a first invitation, each goes to someone who already holds a membership, so the three switches show for anyone with one, and always for an operator.
 - **Quiet hours** are read only by `lib/booking/week-nudge.ts`, which walks expert profiles, so the card shows only for a viewer with an expert profile.

@@ -90,6 +90,7 @@ const seatQuote = (estimatedRefundPaise: number) => ({
   paid: true,
   creditRestoresInFull: false,
   supportDecides: false,
+  leaveRule: null,
 });
 
 /** The participant DELETE's 409 when the commit would refund another amount. */
