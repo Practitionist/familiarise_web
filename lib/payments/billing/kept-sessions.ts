@@ -13,10 +13,11 @@ import {
 } from "@/lib/booking/plan-cancel-quote";
 import { isSettleableVoidVerdict } from "@/lib/booking/misses";
 import { seatReleasedAt } from "@/lib/booking/seat-history";
+import { computeRefundPct } from "@/lib/payments/operations/cancellation-policy";
 import {
-  computeRefundPct,
-  PLATFORM_DEFAULT_TERMS,
-} from "@/lib/payments/operations/cancellation-policy";
+  POLICY_TERMS_INCLUDE,
+  termsFromPolicyRow,
+} from "@/lib/payments/operations/cancellation-policy-store";
 import { returnedShares } from "@/lib/payments/operations/plan-payers";
 import type { Tx } from "@/lib/prisma";
 
@@ -207,7 +208,11 @@ async function classSessionsKept(
 ): Promise<Kept> {
   const seat = await tx.appointmentParticipant.findFirst({
     where: { paymentId: payment.id, role: "LEARNER" },
-    select: { id: true, sessionsSold: true },
+    select: {
+      id: true,
+      sessionsSold: true,
+      cancellationPolicy: POLICY_TERMS_INCLUDE,
+    },
   });
   if (!seat || seat.sessionsSold.length === 0) return NOTHING_KEPT;
   const leftAt = (await seatReleasedAt(tx, [seat.id])).get(seat.id);
@@ -226,7 +231,7 @@ async function classSessionsKept(
   const shareBps = (s: Session) =>
     Math.round(
       computeRefundPct(
-        PLATFORM_DEFAULT_TERMS,
+        termsFromPolicyRow(seat.cancellationPolicy),
         (s.startsAt.getTime() - at.getTime()) / 3_600_000,
         false,
       ) * 100,

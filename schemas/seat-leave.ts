@@ -44,6 +44,8 @@ export const SeatLeavePreviewSchema = z.union([
     creditRestoresInFull: z.boolean(),
     /** A refund on the payment does not record what it paid for: a person sizes this one. */
     supportDecides: z.boolean(),
+    /** The ladder the class seat was sold under, in one sentence; null for a webinar. */
+    leaveRule: z.string().nullable(),
   }),
 ]);
 export type SeatLeavePreview = z.infer<typeof SeatLeavePreviewSchema>;

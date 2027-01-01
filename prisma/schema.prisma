@@ -4995,6 +4995,11 @@ model AppointmentParticipant {
   // #1780 row 2 — the plan window snapshot at seat creation (null → plan → 24 h)
   refundWindowHours Int?
 
+  /// The refund ladder a class seat was sold under, stamped at checkout; every class leave is priced on it.
+  /// Null on a webinar or 1:1 seat; a class seat with none reads the platform ladder.
+  cancellationPolicy   CancellationPolicy? @relation(fields: [cancellationPolicyId], references: [id], onDelete: SetNull)
+  cancellationPolicyId String?             @db.Uuid
+
   // #1819 — sessions this seat paid for; the refund unit is amount / this (null → derived).
   sessionsPurchased Int?
   /// The class session numbers (`AppointmentOccurrence.ordinal`) this seat was sold, written with
@@ -5016,6 +5021,7 @@ model AppointmentParticipant {
   @@index([paymentId])
   @@index([organizationId])
   @@index([removedByUserId])
+  @@index([cancellationPolicyId])
 }
 
 enum ParticipantRole {
@@ -5125,6 +5131,7 @@ model CancellationPolicy {
   policyText         String?                  @db.Text
   tiers              CancellationPolicyTier[]
   appointments       Appointment[]
+  seats              AppointmentParticipant[]
   publishedBy        User?                    @relation("CancellationPolicyPublisher", fields: [publishedByUserId], references: [id], onDelete: SetNull)
   publishedByUserId  String? @db.Uuid
   createdAt          DateTime                 @default(now()) @db.Timestamptz(3)

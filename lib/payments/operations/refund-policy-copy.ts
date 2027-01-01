@@ -45,7 +45,7 @@ export const REFUND_POLICY_COPY = {
   expertCancel: `If your expert, our team or the expert's organisation cancels, you get a ${EXPERT_INITIATED_PCT}% refund, whatever the timing.`,
   reschedules: `You can move each session up to ${MAX_LEARNER_RESCHEDULES} times. A proposal you withdraw, or one that ends with your original time kept, doesn't count.`,
   eventWindow: `Cancel at least ${hours(EVENT_REFUND_WINDOW_HOURS_DEFAULT)} before the event starts for a full refund. The host may set a longer window, up to ${hours(EVENT_REFUND_WINDOW_HOURS_MAX)}; the window shown when you booked is the one that applies. Inside the window your seat can't be refunded.`,
-  classLeave: CLASS_LEAVE_RULE,
+  classLeave: `${CLASS_LEAVE_RULE} That is today's ladder: the ladder in force when you joined the class is the one that applies, and the leave dialog shows it.`,
   classSeries:
     "Sessions already held are not refunded, and a session already under way when you leave counts as attended.",
   classOutageMakeUp:

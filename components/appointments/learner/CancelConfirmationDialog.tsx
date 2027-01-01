@@ -39,7 +39,6 @@ import {
 } from "@/lib/appointments/cancel-requote";
 import { shownSeatQuote } from "@/lib/appointments/seat-leave-requote";
 import { SUPPORT_DECIDES_SENTENCE } from "@/lib/events/removal-result";
-import { CLASS_LEAVE_RULE } from "@/lib/payments/operations/cancellation-policy";
 import { useSeatLeavePreview } from "./useSeatLeavePreview";
 
 interface CancelConfirmationDialogProps {
@@ -603,9 +602,9 @@ export function SeatRefundLine({
         </strong>
         {sessions ? ` for the ${sessions} remaining sessions.` : "."}
       </p>
-      {/* A class seat's quote is the ladder; a webinar's has no remaining-session count. */}
-      {preview.remainingSessions !== null && (
-        <p className="text-muted-foreground text-sm">{CLASS_LEAVE_RULE}</p>
+      {/* A class seat's quote is the ladder it was sold under; a webinar has none. */}
+      {preview.leaveRule && (
+        <p className="text-muted-foreground text-sm">{preview.leaveRule}</p>
       )}
     </>
   );

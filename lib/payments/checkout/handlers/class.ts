@@ -6,6 +6,7 @@ import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { isUserEnrolled } from "@/lib/payments/utils/participants";
 import { getClassCapacity } from "@/lib/events/capacity";
+import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/cancellation-policy-store";
 import {
   CLASS_SESSIONS_SHOWN_CHANGED_MESSAGE,
   classPriceChangedMessage,
@@ -171,14 +172,21 @@ export async function handleClassCheckout(
     organizationId: payerOrganizationId,
     seatRegistration: seatRegistrationFor(priorSeat, userId, "CLASS"),
   });
-  // The seat keeps the sessions it was sold, by number and count, in one write;
-  // every refund and holding reader reads this list.
+  // The seat keeps the sessions it was sold, by number and count, and the platform
+  // ladder its leave is priced on, in one write; every refund reader reads these.
+  const cancellationPolicyId = await resolveCheckoutCancellationPolicyId(tx, {
+    organizationId: null,
+  });
   await stampRecordedSeat(tx, {
     appointmentId: wrapper.id,
     userId,
     status: _skipPayment ? "CONFIRMED" : "HELD",
     kind: "CLASS",
-    data: { sessionsPurchased: enrolment.remaining, sessionsSold },
+    data: {
+      sessionsPurchased: enrolment.remaining,
+      sessionsSold,
+      cancellationPolicyId,
+    },
   });
 
   // The rows the seat was sold, an owed miss standing for its make-up.

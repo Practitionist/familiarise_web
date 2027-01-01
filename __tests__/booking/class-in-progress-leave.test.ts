@@ -87,6 +87,7 @@ const seat = {
   refundWindowHours: null,
   sessionsPurchased: 8,
   sessionsSold: [1, 2, 3, 4, 5, 6, 7, 8],
+  cancellationPolicy: null,
 };
 
 describe("leaving a class while a session is under way", () => {

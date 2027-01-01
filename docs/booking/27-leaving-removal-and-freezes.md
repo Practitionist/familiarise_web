@@ -45,7 +45,7 @@ flowchart TD
 | 2 to 24 hours    | 50 %                   |
 | Under 2 hours    | 0 %                    |
 
-A session under way when the learner leaves is theirs to forfeit, and a session the learner simply misses is not refunded: the recording is the remedy. A session the host moved after the purchase, when the class was not re-timed, and the make-up of a platform outage refund in full until they start. A class seat always uses the platform ladder, never the expert's or an organisation's own policy.
+A session under way when the learner leaves is theirs to forfeit, and a session the learner simply misses is not refunded: the recording is the remedy. A session the host moved after the purchase, when the class was not re-timed, and the make-up of a platform outage refund in full until they start. A class seat uses the platform ladder it was sold under, kept on the seat (`cancellationPolicyId`), never the expert's or an organisation's own policy.
 
 **Example.** An ₹8,000.00 seat of eight sessions. Five hours before session 1 the learner leaves: half of ₹1,000.00 for session 1 and all of the other seven, ₹7,500.00.
 

@@ -9,6 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { MAX_LEARNER_RESCHEDULES } from "@/lib/booking/reschedule-caps";
 import {
+  CLASS_LEAVE_RULE,
   EVENT_REFUND_WINDOW_HOURS_DEFAULT,
   EVENT_REFUND_WINDOW_HOURS_MAX,
   PLATFORM_DEFAULT_TIERS,
@@ -61,8 +62,17 @@ describe("refund policy copy", () => {
       { hoursBefore: 2, refundPct: 50 },
       { hoursBefore: 0, refundPct: 0 },
     ]);
-    expect(REFUND_POLICY_COPY.classLeave).toBe(
+    expect(CLASS_LEAVE_RULE).toBe(
       "Leave any time: each remaining session is refunded in full with 24 hours' notice, half from 2 to 24 hours, and not within 2 hours.",
+    );
+    expect(REFUND_POLICY_COPY.classLeave.startsWith(CLASS_LEAVE_RULE)).toBe(
+      true,
+    );
+  });
+
+  it("says the class ladder in force when the learner joined is the one that applies", () => {
+    expect(REFUND_POLICY_COPY.classLeave).toContain(
+      "the ladder in force when you joined the class is the one that applies",
     );
   });
 

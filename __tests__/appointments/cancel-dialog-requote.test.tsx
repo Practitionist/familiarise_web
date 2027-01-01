@@ -244,6 +244,7 @@ describe("leaving a seat binds the click to the seat quote", () => {
     paid: true,
     creditRestoresInFull: false,
     supportDecides: false,
+    leaveRule: null,
   };
 
   it("confirms with the amount, credit answer and paid state it showed", async () => {
