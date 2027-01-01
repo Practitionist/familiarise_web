@@ -254,5 +254,11 @@ it("an organisation's ₹8,000 the earlier bank sends back leaves the current ac
       where: { id: next.payoutId },
       select: { netPayoutPaise: true },
     }),
-  ).toEqual({ netPayoutPaise: PAID });
+  ).toMatchObject({ netPayoutPaise: PAID });
+  // All of it is in that one payout: nothing is left for another.
+  expect(
+    await prisma.organizationEarnings.count({
+      where: { organizationId: orgId, status: "READY" },
+    }),
+  ).toBe(0);
 });
