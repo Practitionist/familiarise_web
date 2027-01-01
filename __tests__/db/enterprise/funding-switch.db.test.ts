@@ -678,6 +678,69 @@ describe("at the same moment", () => {
     expect((await account(org)).fundingSource).toBe("WALLET");
   });
 
+  /** Only the platform may set or lift a limit; an owner may lower one. */
+  async function setLimit(org: Account, creditLimitPaise: number | null) {
+    const asker = signedIn.current;
+    await signInAs("ADMIN");
+    const res = await platformAccount(
+      jsonRequest("PATCH", { creditLimitPaise, reason: "Limit agreed" }),
+      at(org),
+    );
+    signedIn.current = asker;
+    return res;
+  }
+
+  it.each([
+    ["set where there was none", null],
+    ["lowered", 1_000_000],
+  ])(
+    "a credit limit %s just before a booking is saved refuses it, naming the new limit",
+    async (_, before) => {
+      const { org, book, userId } = await booker(seedInvoicedMember);
+      expect((await setLimit(org, before)).status).toBe(200);
+      mockPause.before = async () => {
+        expect((await setLimit(org, 100_000)).status).toBe(200);
+      };
+
+      await expect(book()).rejects.toMatchObject({
+        code: "ORG_CREDIT_LIMIT_REACHED",
+        message: expect.stringContaining("₹1,000"),
+      });
+
+      expect(await prisma.payment.count({ where: { userId } })).toBe(0);
+    },
+  );
+
+  it("a credit limit raised just before a booking is saved lets it through", async () => {
+    const { org, book, userId } = await booker(seedInvoicedMember);
+    expect((await setLimit(org, 100_000)).status).toBe(200);
+    mockPause.before = async () => {
+      expect((await setLimit(org, PRICE_WITH_GST)).status).toBe(200);
+    };
+
+    await book();
+
+    expect(await prisma.payment.count({ where: { userId } })).toBe(1);
+  });
+
+  it("a credit limit lowered while a booking is being saved waits for it", async () => {
+    const { org, book, userId } = await booker(seedInvoicedMember);
+    expect((await setLimit(org, 1_000_000)).status).toBe(200);
+    let raced: Promise<Response> | undefined;
+    mockPause.after = async () => {
+      raced = PATCH(
+        jsonRequest("PATCH", { creditLimitPaise: PRICE_WITH_GST }),
+        at(org),
+      );
+      await waitForLockWaiters(1);
+    };
+
+    await book();
+
+    expect((await raced)?.status).toBe(200);
+    expect(await prisma.payment.count({ where: { userId } })).toBe(1);
+  });
+
   it("a wallet booking spends the last of the wallet, and the change then waits for the session", async () => {
     const { org, book, userId } = await booker((id) =>
       seedWalletMember(id, PRICE_WITH_GST),
