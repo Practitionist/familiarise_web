@@ -402,15 +402,20 @@ test("a concurrent booking cannot mix cached counters with a later usage snapsho
       },
       usageLedgerEntry: {
         ...reads.usageLedgerEntry,
-        groupBy: vi.fn(async () => [
-          {
-            programAssignmentId: "assignment-1",
-            _sum: {
-              engagementsConsumed: counterAtSnapshotStart,
-              priceAtBookingPaise: 0,
-            },
-          },
-        ]),
+        // The period's total; nothing of it is below zero.
+        groupBy: vi.fn(async ({ having }: { having?: object }) =>
+          having
+            ? []
+            : [
+                {
+                  programAssignmentId: "assignment-1",
+                  _sum: {
+                    engagementsConsumed: counterAtSnapshotStart,
+                    priceAtBookingPaise: 0,
+                  },
+                },
+              ],
+        ),
       },
     };
     return run(frozenSnapshot);

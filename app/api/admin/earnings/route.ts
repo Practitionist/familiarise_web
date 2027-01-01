@@ -19,6 +19,7 @@ import { sessionRole } from "@/lib/auth/session-role";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { searchId } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** A filter no row passes: a term that is not id-shaped names no row. */
 const NOTHING = { id: { in: [] } } satisfies Prisma.ExpertEarningsWhereInput;
@@ -209,7 +210,7 @@ export async function GET(req: NextRequest) {
     }));
 
     return NextResponse.json(
-      {
+      withAmountCurrency({
         earnings,
         pagination: {
           total,
@@ -218,7 +219,7 @@ export async function GET(req: NextRequest) {
           hasMore: offset + limit < total,
         },
         expert: filteredExpert,
-      },
+      }),
       { headers: { "Cache-Control": "no-store" } },
     );
   } catch (error) {

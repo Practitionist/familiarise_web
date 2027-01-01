@@ -45,16 +45,16 @@ Use N-1 and N-2 from `01-cross-zone-odd-offsets-overnight.md` for bell and email
 - The expert page's date input uses `min={format(new Date(), "yyyy-MM-dd")}` (browser date) and prints the cycle as "MMM dd, yyyy" ("Nov 18, 2026"). Checkout prints `toLocaleDateString()` with no options (browser locale: "18/11/2026" in en-GB, "11/18/2026" in en-US). Three formats for one date. **INCONSISTENCY** (P2).
 - The code comment says the first cycle is "in the browser's zone (display only)". The cycle is really bounded by IST midnights. A buyer in LA sees a range that is up to a day off. **FALSE-INFO** (P2) if the shown range and the plan-week SQL (TZ-10) disagree.
 
-## TZ-37 — Pay page and trial checkout use the device zone
+## TZ-37 — Pay page and trial checkout use the profile zone
 
 **Steps:**
 
-1. As B1 (profile IST, browser America/Los_Angeles), open a live approval pay link `/checkout/pay/[paymentId]` (CO-25 fixture) and a paid-trial checkout `/checkout/plans/trial/[trialId]` (TR-04 fixture).
-2. Read "This payment link is open until …", the session time and "Your slot is held until …".
+1. As B1 (profile IST, browser America/Los_Angeles), open a live approval pay link `/checkout/pay/[paymentId]` (CO-25 fixture), an unfinished webinar seat payment on the same route, and a paid-trial checkout `/checkout/plans/trial/[trialId]` (TR-04 fixture).
+2. Read "This payment link is open until …" (the seat reads "Your seat is held until …"), the session time and "Your slot is held until …".
 
-**Expect:** a deadline the buyer can't misread. `ViewerLocalTime` formats in the **device** zone with a short zone name ("Nov 20, 2026, 6:30 AM PST"), after mount; before mount a UTC placeholder ("2026-11-20 14:30 UTC").
+**Expect:** a deadline the buyer can't misread. Every page prints it in B1's **profile** zone and names the zone, whatever the browser's zone is: "20 Nov, 8:00 PM" and the zone on the pay page, the weekday, year and zone in brackets on the trial page. The first paint already shows it; no UTC placeholder flashes.
 
-**Probe further:** the dashboard shows the same deadline in IST, the pay page in PST. Both are labelled, so this is **INCONSISTENCY** (P2), not false. The device locale decides the format here, unlike the en-IN dashboards.
+**Probe further:** for the approval pay link and the trial, the dashboard shows the same deadline in the same zone. A different instant is a **BUG** (P1); a different format is **INCONSISTENCY** (P3).
 
 ## TZ-38 — The Appointments calendar view and the lapsed-pay-link row
 

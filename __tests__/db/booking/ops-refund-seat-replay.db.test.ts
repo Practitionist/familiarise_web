@@ -362,6 +362,47 @@ it("a full refund whose gateway call timed out ends the seat when the webhook se
   expect(await revocationIntents(reservation.id)).toBe(1);
 });
 
+/** Who the seat's REFUNDED history row names. */
+const endedBy = async (appointmentId: string) =>
+  (
+    await prisma.bookingStatusHistory.findFirstOrThrow({
+      where: { appointmentId, entity: "SEAT", toStatus: "REFUNDED" },
+      select: { actorUserId: true },
+    })
+  ).actorUserId;
+
+it.each([
+  ["the operator who asked for it", false],
+  ["no one once that operator's account is gone, and still settles", true],
+])("a seat the refund webhook ends names %s", async (_case, accountGone) => {
+  const { webinar, buyer, payment } = await paidSeat();
+  const gatewayId = `rfnd_dbtier_${randomUUID()}`;
+  gatewayPending(gatewayId);
+  await issue({ paymentId: payment.id, idempotencyKey: randomUUID() });
+  const pending = await rowOf(payment.id, 50_000);
+  expect(pending.metadata).toMatchObject({ initiatedByUserId: opsAdmin.id });
+  if (accountGone) {
+    const gone = (await seedUser("ADMIN")).userId;
+    await prisma.$executeRaw`UPDATE "Refund" SET metadata = jsonb_set(metadata::jsonb, '{initiatedByUserId}', to_jsonb(${gone}::text)) WHERE id = ${pending.id}::uuid`;
+    await prisma.user.delete({ where: { id: gone } });
+  }
+
+  await handleRefundCreated(
+    gatewayId,
+    payment.paymentIntent,
+    50_000,
+    "INR",
+    "processed",
+  );
+
+  expect(await seatOf(webinar.appointmentId, buyer.userId)).toEqual({
+    status: "REFUNDED",
+  });
+  expect(await endedBy(webinar.appointmentId)).toBe(
+    accountGone ? null : opsAdmin.id,
+  );
+});
+
 it("a settle whose revocation intent fails rolls the SUCCEEDED flip back, and the next settle decides", async () => {
   const { webinar, buyer, payment } = await paidSeat();
   const gatewayId = `rfnd_dbtier_${randomUUID()}`;
@@ -426,6 +467,7 @@ it("a webhook row that settled before the live bind inherits the reservation's i
     paymentId: payment.id,
     amountPaise: 25_000,
     reason: "cancellation",
+    initiatedByUserId: buyer.userId,
     dedupeKey: `cancel:${randomUUID()}`,
   });
 
@@ -444,6 +486,7 @@ it("a webhook row that settled before the live bind inherits the reservation's i
     status: "REFUNDED",
   });
   expect(await revocationIntents(rows[0]?.id ?? "")).toBe(1);
+  expect(await endedBy(webinar.appointmentId)).toBe(buyer.userId);
 });
 
 /** A webinar seat paid at `pricePaise`, with a ₹10,000 refund of it still PENDING at the gateway. */

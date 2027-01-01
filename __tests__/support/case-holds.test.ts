@@ -89,19 +89,26 @@ function world() {
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
     $queryRaw: vi.fn(async () => []),
+    payment: {
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
+        id: where.id,
+        parentPaymentId: null,
+      }),
+    },
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
       findMany: vi.fn(
         async ({
           where,
         }: {
-          where: { caseId: { in: string[] }; toValue?: string };
+          where: { caseId: { in: string[] }; toValue?: { in: string[] } };
         }) =>
           events
             .filter(
               (e) =>
                 where.caseId.in.includes(e.caseId as string) &&
-                (where.toValue === undefined || e.toValue === where.toValue),
+                (where.toValue === undefined ||
+                  where.toValue.in.includes(e.toValue as string)),
             )
             .reverse(),
       ),

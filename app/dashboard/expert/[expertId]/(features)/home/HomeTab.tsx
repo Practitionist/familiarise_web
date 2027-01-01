@@ -25,6 +25,7 @@ import { useLazyJoinMeeting } from "@/hooks/scheduling/useLazyJoinMeeting";
 import { useNowTick } from "@/hooks/use-now-tick";
 import { useSession } from "@/lib/auth-client";
 import { bookingStatusBadge } from "@/lib/appointments/booking-status";
+import { groupProgressLabel } from "@/lib/appointments/class-progress";
 import {
   expertHomeStatus,
   getAppointmentLifecycleStatus,
@@ -145,7 +146,10 @@ export function HomeTab({
       },
       sponsor: sponsor ? `Sponsored by ${sponsor}` : null,
       progress: entry.progress
-        ? `${entry.progress.completed} of ${entry.progress.total} sessions`
+        ? groupProgressLabel({
+            completed: entry.progress.completed,
+            total: entry.progress.total,
+          })
         : null,
       roleBadge: role ? (
         <Badge className={`text-[11px] ${getRoleBadgeStyle(role)}`}>

@@ -164,6 +164,8 @@ export const checkoutSchema = z
     classSessionsShown: classSessionsShownSchema.optional(),
     // The buyer confirmed this 1:1 over a class or webinar seat they hold at the same time.
     acceptSeatClash: z.boolean().optional(),
+    // How many of a mentorship's first weeks' sessions the buyer accepted may get no time.
+    acceptedUnplacedSessions: z.number().int().min(1).optional(),
   })
   .superRefine((data, ctx) => {
     // === CONSULTATION validation ===
@@ -429,6 +431,7 @@ export const createCheckoutData = (params: {
   shownTotalPaise?: number;
   classSessionsShown?: number[];
   acceptSeatClash?: boolean;
+  acceptedUnplacedSessions?: number;
 }): CheckoutInput => {
   return {
     appointmentType: params.appointmentType,
@@ -450,5 +453,6 @@ export const createCheckoutData = (params: {
     shownTotalPaise: params.shownTotalPaise,
     classSessionsShown: params.classSessionsShown,
     acceptSeatClash: params.acceptSeatClash,
+    acceptedUnplacedSessions: params.acceptedUnplacedSessions,
   };
 };

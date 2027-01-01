@@ -12,6 +12,8 @@ import {
   holdsPlanWeek,
   type EntitlementOccurrence,
 } from "@/lib/booking/entitlement";
+import { outagesRefundedByName } from "@/lib/booking/plan-refund";
+import { namedLast } from "@/lib/payments/billing/kept-sessions";
 import {
   BookingRuleError,
   SponsorLimitError,
@@ -222,8 +224,11 @@ async function substituteReplacedSessions(
   const present = new Set(occurrences.map((o) => o.id));
   const standing = new Set(occurrences.filter(holdsPlanWeek).map((o) => o.id));
   const deleted = tracked.filter((id) => !present.has(id));
-  const backOnPlan = tracked.filter(
-    (id) => present.has(id) && !standing.has(id),
+  const lost = tracked.filter((id) => present.has(id) && !standing.has(id));
+  // One refunded by name gave its own use back, so a new session takes another's.
+  const backOnPlan = namedLast(
+    lost,
+    await outagesRefundedByName(tx, params.paymentId, lost),
   );
   const gone = deleted.length + backOnPlan.length;
   if (!existingUtil || incoming.length === 0 || gone === 0) {

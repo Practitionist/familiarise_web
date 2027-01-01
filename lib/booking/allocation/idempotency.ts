@@ -371,6 +371,7 @@ export async function replayPartialCounts(
 /**
  * A mentorship is placed a plan week at a time, so its replay is short only
  * when the open week already holds some of its sessions and has room for more.
+ * Counted as the first answer was: every held session, plus what that week still takes.
  */
 async function replayPlanWeekCounts(
   mentorshipId: string,
@@ -399,7 +400,7 @@ async function replayPlanWeekCounts(
     },
   });
   if (!sold) return {};
-  const { cycle } = mentorshipEntitlement({
+  const { cycle, held } = mentorshipEntitlement({
     ...soldTermsOf(sold),
     occurrences: appointments
       .filter((a) => !a.deletedAt)
@@ -411,8 +412,8 @@ async function replayPlanWeekCounts(
   if (cycle.filled === 0 || cycle.nextBatch === 0) return {};
   return {
     partial: true,
-    placedSessions: cycle.filled,
-    requiredSessions: cycle.filled + cycle.nextBatch,
+    placedSessions: held,
+    requiredSessions: held + cycle.nextBatch,
     unplacedSessions: cycle.nextBatch,
   };
 }

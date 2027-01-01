@@ -12,7 +12,10 @@ import {
   RESCHEDULE_OPEN_STATUSES,
 } from "@/lib/booking/transitions";
 import { readAllocationRequest } from "@/lib/data/allocation-request";
-import { nextRequestHref } from "@/lib/dashboard/requests-inbox-state";
+import {
+  firstRequestHref,
+  nextRequestHref,
+} from "@/lib/dashboard/requests-inbox-state";
 import { readRequestsInbox } from "@/lib/data/requests-inbox";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { AlreadyScheduledNotice } from "@/components/scheduling/AlreadyScheduledNotice";
@@ -25,6 +28,7 @@ import {
   assessExpertFeasibility,
   hostFeasibilityWarnings,
 } from "@/lib/booking/feasibility";
+import { holdsPlanWeek } from "@/lib/booking/entitlement";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
@@ -76,8 +80,9 @@ function parseEventTypeParam(
 }
 
 /**
- * Where "Next request" goes: the Requests list's own read, most urgent first,
- * on this booking's tab and then the other. A failed read only loses the link.
+ * Where "Next request" goes, in the Requests list's own order: the rest of this
+ * booking's tab, then the other tab, then back to the top of this one, so a
+ * request left waiting never hides the ones after it. A failed read only loses the link.
  */
 async function readNextRequestHref(
   expertId: string,
@@ -85,21 +90,25 @@ async function readNextRequestHref(
 ): Promise<string | null> {
   const other: AllocationPageEventType =
     current.eventType === "mentorship" ? "consultation" : "mentorship";
-  try {
-    for (const type of [current.eventType, other]) {
-      const inbox = await readRequestsInbox({
+  const rowsOf = async (type: AllocationPageEventType) =>
+    (
+      await readRequestsInbox({
         expertProfileId: expertId,
         type,
         sort: "priority",
         page: 1,
-      });
-      const href = nextRequestHref(inbox.rows, current.id);
-      if (href) return href;
-    }
+      })
+    ).rows;
+  try {
+    const own = await rowsOf(current.eventType);
+    return (
+      nextRequestHref(own, current.id) ??
+      firstRequestHref(await rowsOf(other), current.id) ??
+      firstRequestHref(own, current.id)
+    );
   } catch {
     return null;
   }
-  return null;
 }
 
 /** The pinned instant, or null when `?at` is absent or not a date. */
@@ -282,7 +291,9 @@ export default async function AllocateSlotsPage({
     ? Math.min(HOST_FEASIBILITY_WEEKS, cycle.count - cycle.ordinal)
     : HOST_FEASIBILITY_WEEKS;
   const warnings =
-    request.eventType === "mentorship" && request.sessionsPerWeek
+    request.eventType === "mentorship" &&
+    request.sessionsPerWeek &&
+    request.entitlement
       ? hostFeasibilityWarnings(
           await assessExpertFeasibility(prisma, {
             expertProfileId: expertId,
@@ -297,8 +308,13 @@ export default async function AllocateSlotsPage({
             weeks: feasibilityWeeks,
             weeksFromMs: request.cycleStartsAt?.getTime(),
             countBookings: true,
+            ownSessionStarts: request.slots
+              .filter(holdsPlanWeek)
+              .map((slot) => new Date(slot.startsAt).getTime()),
+            planEndsMs: request.entitlement.planEndsAt.getTime(),
           }),
           request.sessionsPerWeek,
+          request.entitlement.remaining,
         )
       : [];
 
