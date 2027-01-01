@@ -759,6 +759,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
 // share one price).
 // ---------------------------------------------------------------------------
 import { findReusablePendingOrderPayment } from "../../lib/payments/checkout/order-reuse";
+import { purchaseTermsOf } from "@/lib/booking/entitlement";
 
 const SLOT = {
   startsAt: new Date("2026-09-01T10:00:00Z"),
@@ -1177,19 +1178,32 @@ describe("synchronous rails settle earnings in Phase 1", () => {
 describe("a plan buyer resuming their own open order", () => {
   it("resumes it although their own PENDING plan reads as held with sessions left", async () => {
     const createdAt = new Date(Date.now() - 60_000);
+    const openPlan = {
+      id: "sub-open",
+      mentorshipPlanId: "plan-1",
+      schedulingPeriodStartsAt: createdAt,
+      schedulingPeriodEndsAt: new Date(Date.now() + 30 * 24 * 3600_000),
+      createdAt,
+      renewedFromMentorshipId: null,
+      // Frozen on the offering's own terms.
+      schedulingTimezone: "Asia/Kolkata",
+      ...purchaseTermsOf(mentorshipPlanRow(), createdAt, "Asia/Kolkata"),
+      mentorshipPlan: mentorshipPlanRow(),
+    };
+    Object.assign(prisma.mentorship, {
+      findUniqueOrThrow: vi.fn(async () => ({
+        ...openPlan,
+        status: "PENDING",
+        requestedById: "learner-1",
+        appointment: null,
+      })),
+    });
     reuseState.rows.push(
       openSibling({
         appointmentId: "appt-sub",
         amountPaise: 300_000,
         appointment: {
-          mentorship: {
-            id: "sub-open",
-            mentorshipPlanId: "plan-1",
-            schedulingPeriodStartsAt: createdAt,
-            schedulingPeriodEndsAt: new Date(Date.now() + 30 * 24 * 3600_000),
-            createdAt,
-            renewedFromMentorshipId: null,
-          },
+          mentorship: openPlan,
           occurrences: [],
           participants: [],
         },

@@ -6,10 +6,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { zoneDayBoundaries } from "../../../lib/booking/feasibility";
-import { HOUR_MS, seedHost, type SeededLearner } from "./harness";
+import { HOUR_MS, type SeededLearner } from "./harness";
 import { seedBuyer } from "./harness-host";
 import { seedWalletMember } from "./harness-overage";
+import { days, dayStart, plan, range } from "./harness-plan-start";
 import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
 
 vi.mock("../../../lib/payments/index", async () =>
@@ -45,62 +45,6 @@ beforeEach(() => {
   vi.mocked(createPaymentIntent).mockClear();
 });
 afterEach(() => vi.unstubAllEnvs());
-
-const ZONE = "Asia/Kolkata";
-/** Days of the expert's calendar from today, `[0]` being today's midnight in India. */
-const days = zoneDayBoundaries(Date.now(), ZONE, 130);
-const dayStart = (day: number) => new Date(days[day]).toISOString();
-const range = (from: number, to: number) =>
-  Array.from({ length: to - from + 1 }, (_, i) => from + i);
-
-/** A five-a-week, four-week plan (₹7,500) of an expert whose only open hours are 10:00–11:00 on `openDays`. */
-async function plan(openDays: number[], pricePaise = 750_000) {
-  const host = await seedHost();
-  await prisma.user.update({
-    where: { id: host.userId },
-    data: { timezone: ZONE },
-  });
-  await prisma.expertProfile.update({
-    where: { id: host.expertProfileId },
-    data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
-  });
-  const hourOn = (day: number) => ({
-    startsAt: new Date(days[day] + 10 * HOUR_MS),
-    endsAt: new Date(days[day] + 11 * HOUR_MS),
-  });
-  const open = (more: number[]) =>
-    prisma.availabilityWindowCustom.createMany({
-      data: more.map((day) => ({
-        expertProfileId: host.expertProfileId,
-        ...hourOn(day),
-      })),
-    });
-  await open(openDays);
-  const { id: planId } = await prisma.mentorshipPlan.create({
-    data: {
-      title: "Five a week",
-      pricePaise: BigInt(pricePaise),
-      expertProfileId: host.expertProfileId,
-      sessionsPerWeek: 5,
-      durationInMonths: 1,
-      durationInWeeks: 4,
-      sessionDurationInHours: 1,
-      totalSessions: 20,
-    },
-  });
-  return {
-    host,
-    planId,
-    open,
-    close: (day: number) =>
-      prisma.availabilityWindowCustom.deleteMany({
-        where: {
-          expertProfileId: host.expertProfileId,
-          startsAt: hourOn(day).startsAt,
-        },
-      }),
-  };
-}
 
 const buy = (
   buyer: SeededLearner,
@@ -429,6 +373,64 @@ describe("the buyer's own unpaid order for the plan", () => {
           .filter((p) => p.status !== "COMPLETED")
           .map((p) => p.status),
       ).toEqual(["EXPIRED", "PENDING"]);
+    },
+    60_000,
+  );
+
+  it.each(["a new plan", "a renewal"])(
+    "of %s gives way once the expert changed the plan, so the buyer gets what the page shows",
+    async (what) => {
+      const { planId, edit } = await plan(range(1, 60));
+      const buyer = await seedBuyer();
+      const start = {
+        schedulingPeriodStartsAt: dayStart(3),
+        ...(what === "a renewal"
+          ? { renewsMentorshipId: await endedPlan(buyer, planId) }
+          : {}),
+      };
+      const held = async () =>
+        (await plansOf(buyer)).filter((p) => p.status !== "COMPLETED");
+      let last = await buy(buyer, planId, start);
+      // The same price each time: 20 sessions, then 12, then longer ones, then over six weeks.
+      for (const [terms, sold] of [
+        [
+          { sessionsPerWeek: 3, totalSessions: 12 },
+          { sessionsPerWeek: 3, sessionsTotal: 12, sessionMinutes: 60 },
+        ],
+        [
+          { sessionDurationInHours: 0.5 },
+          { sessionsPerWeek: 3, sessionsTotal: 12, sessionMinutes: 30 },
+        ],
+        [
+          { durationInWeeks: 6, totalSessions: 18 },
+          { sessionsTotal: 18, planEndsAt: new Date(dayStart(45)) },
+        ],
+      ] as const) {
+        await edit(terms);
+        const next = await buy(buyer, planId, start);
+        expect(next).not.toHaveProperty("reused");
+        expect((await order(last.paymentIntent.id)).paymentStatus).toBe(
+          "EXPIRED",
+        );
+        expect((await held()).at(-1)).toMatchObject({
+          ...sold,
+          status: "PENDING",
+        });
+        last = next;
+      }
+      // An unchanged plan resumes its order.
+      expect(await buy(buyer, planId, start)).toMatchObject({
+        reused: true,
+        orderId: last.paymentIntent.id,
+      });
+
+      // A plan paid for keeps what it was sold with, whatever the expert changes after.
+      await capture(buyer, planId, last.paymentIntent.id);
+      await edit({ sessionsPerWeek: 1, totalSessions: 6 });
+      expect((await held()).at(-1)).toMatchObject({
+        sessionsPerWeek: 3,
+        sessionsTotal: 18,
+      });
     },
     60_000,
   );

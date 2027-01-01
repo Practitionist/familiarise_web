@@ -41,7 +41,7 @@ released seat, or a same-window order at a stale price, stamping the old row
 `EXPIRED` with `expiresAt: new Date()` so its hold dies immediately. A live order
 for a **different** 1:1 window is another booking and is neither resumed nor
 superseded, so one buyer can hold two checkouts in two tabs; a mentorship order at
-another start or payer is superseded. A replay under the
+another start, payer or terms is superseded. A replay under the
 same idempotency key must match the priced inputs it was minted with: the
 `Payment.requestFingerprint` is compared, and a mismatch mints a fresh attempt
 instead of replaying (`replayByIdempotencyKey` in

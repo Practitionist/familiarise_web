@@ -373,6 +373,31 @@ export function purchaseTermsOf(
   };
 }
 
+/** Whether a plan held since `schedulingPeriodStartsAt` was frozen on the terms its offering has now. */
+export function heldOnCurrentTerms(
+  held: {
+    sessionsPerWeek: number | null;
+    sessionMinutes: number | null;
+    sessionsTotal: number | null;
+    planEndsAt: Date | null;
+    schedulingPeriodStartsAt: Date;
+    schedulingTimezone: string;
+  },
+  plan: PurchasePlanShape,
+): boolean {
+  const now = purchaseTermsOf(
+    plan,
+    held.schedulingPeriodStartsAt,
+    held.schedulingTimezone,
+  );
+  return (
+    held.sessionsPerWeek === now.sessionsPerWeek &&
+    held.sessionMinutes === now.sessionMinutes &&
+    held.sessionsTotal === now.sessionsTotal &&
+    held.planEndsAt?.getTime() === now.planEndsAt.getTime()
+  );
+}
+
 /**
  * Sessions a sold plan can still hold, for display reads: sold (frozen, else
  * the plan's) less what a support refund removed; null when neither is known.

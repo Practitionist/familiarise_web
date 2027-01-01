@@ -490,13 +490,11 @@ export async function handleCheckout(
       );
     }
     if (reusableOrder) {
-      const { mentorship } = reusableOrder;
-      if (mentorship) {
+      if (reusableOrder.mentorship) {
         await acceptRoomOnResume(prisma, {
           data: validatedData,
           userId,
-          learnerProfileId: priced.learnerProfileId,
-          mentorship,
+          mentorshipId: reusableOrder.mentorship.id,
         });
       }
       // The buyer's lock is held, so two tabs cannot both write it.

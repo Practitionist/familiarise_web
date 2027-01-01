@@ -20,6 +20,7 @@ import {
 } from "@/lib/booking/booking-rule-error";
 import {
   firstCycleWindow,
+  heldOnCurrentTerms,
   purchaseTermsOf,
   soldTermsOf,
   mentorshipEntitlement,
@@ -268,6 +269,7 @@ async function assertPlanStartAndRoom(
     zone,
     plan,
     startMs,
+    isRenewal: priorMentorship !== null,
     excludeMentorshipIds: [
       ...replacedMentorshipIds,
       ...(priorMentorship ? [priorMentorship.id] : []),
@@ -308,54 +310,64 @@ async function assertPlanStartAndRoom(
 }
 
 /**
- * An open order is paid only at a start and a count that still stand: both are
- * judged again from the order's own start, and a count the buyer accepts now is
- * added to the booking's history once. The caller holds the buyer's lock.
+ * An open order is handed back only on terms, a start and a count that still
+ * stand: its frozen terms must be the offering's own of now (409
+ * `PLAN_TERMS_CHANGED`), the other two are judged again from its own start, and
+ * a count the buyer accepts now is added to the booking's history once.
  */
 export async function acceptRoomOnResume(
   db: Tx,
   resumed: {
     data: CheckoutInput;
     userId: string;
-    learnerProfileId: string;
     /** The plan the order holds. */
-    mentorship: {
-      id: string;
-      schedulingPeriodStartsAt: Date;
-      schedulingPeriodEndsAt: Date;
-    };
+    mentorshipId: string;
   },
 ): Promise<void> {
-  const { data, userId, learnerProfileId, mentorship } = resumed;
-  const purchase = await resolveMentorshipPurchase(
-    db,
-    data,
-    learnerProfileId,
-    {
-      startsAt: mentorship.schedulingPeriodStartsAt,
-      endsAt: mentorship.schedulingPeriodEndsAt,
-    },
-    [mentorship.id],
-  );
-  const room = await assertPlanStartAndRoom(db, purchase);
-  const reason = acceptedRoomReason(room, purchase.acceptedUnplacedSessions);
-  if (!reason) return;
-  const held = await db.mentorship.findUnique({
-    where: { id: mentorship.id },
+  const { data, userId, mentorshipId } = resumed;
+  const held = await db.mentorship.findUniqueOrThrow({
+    where: { id: mentorshipId },
     select: {
       status: true,
+      requestedById: true,
+      sessionsPerWeek: true,
+      sessionMinutes: true,
+      sessionsTotal: true,
+      planEndsAt: true,
+      schedulingPeriodStartsAt: true,
+      schedulingPeriodEndsAt: true,
+      schedulingTimezone: true,
       appointment: { select: { id: true, organizationId: true } },
     },
   });
+  const purchase = await resolveMentorshipPurchase(
+    db,
+    data,
+    held.requestedById,
+    {
+      startsAt: held.schedulingPeriodStartsAt,
+      endsAt: held.schedulingPeriodEndsAt,
+    },
+    [mentorshipId],
+  );
+  if (!heldOnCurrentTerms(held, purchase.plan)) {
+    throw new BookingRuleError(
+      "PLAN_TERMS_CHANGED",
+      "The expert changed this plan. Refresh the page to see what it includes now. You have not been charged.",
+    );
+  }
+  const room = await assertPlanStartAndRoom(db, purchase);
+  const reason = acceptedRoomReason(room, purchase.acceptedUnplacedSessions);
+  if (!reason) return;
   const kept = await db.bookingStatusHistory.findFirst({
-    where: { entity: "MENTORSHIP", entityId: mentorship.id, reason },
+    where: { entity: "MENTORSHIP", entityId: mentorshipId, reason },
     select: { id: true },
   });
-  if (!held || kept) return;
+  if (kept) return;
   await db.bookingStatusHistory.create({
     data: {
       entity: "MENTORSHIP",
-      entityId: mentorship.id,
+      entityId: mentorshipId,
       appointmentId: held.appointment?.id ?? null,
       organizationId: held.appointment?.organizationId ?? null,
       fromStatus: held.status,

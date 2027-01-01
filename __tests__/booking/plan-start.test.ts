@@ -33,6 +33,8 @@ async function judge(
   openDays: number[],
   over: {
     startMs?: number;
+    isRenewal?: boolean;
+    now?: Date;
     hour?: number;
     plan?: Partial<typeof FIVE_A_WEEK>;
     held?: object[];
@@ -68,8 +70,9 @@ async function judge(
       plan: { ...FIVE_A_WEEK, ...over.plan },
       startMs: over.startMs ?? NOW.getTime(),
       excludeMentorshipIds: [],
+      isRenewal: over.isRenewal ?? false,
     },
-    NOW,
+    over.now ?? NOW,
   );
   return {
     day: movedToMs === null ? null : days.indexOf(movedToMs) + 1,
@@ -149,6 +152,51 @@ describe("a first week with no free time", () => {
       noFreeTime: "FROM_START",
     });
     expect(await judge([])).toMatchObject({ noFreeTime: "AT_ALL", fits: 0 });
+  });
+});
+
+describe("free time after the 90th day", () => {
+  // Day 1 is 1 January, so the 90th day after it is `january(91)`.
+  const none = { day: null, noFreeTime: "AT_ALL", fits: 0 };
+
+  it("neither sells the start asked for nor chooses a later one, up to the last minute of the 90th day", async () => {
+    for (const startMs of [january(90), january(85), NOW.getTime()]) {
+      expect(await judge([92], { startMs })).toMatchObject(none);
+    }
+    // The 90th day itself counts, and so does its last hour, 23:00 to midnight in India.
+    expect(await judge([91], { startMs: january(90), hour: 23 })).toMatchObject(
+      { day: null, noFreeTime: null, fits: 1 },
+    );
+    expect(await judge([91])).toMatchObject({ day: 85, noFreeTime: null });
+  });
+
+  it("is measured on the expert's calendar, not on UTC's", async () => {
+    // 20:00 UTC on 1 January is already 2 January in India, so the 90th day is one later.
+    const now = new Date("2027-01-01T20:00:00Z");
+    expect(await judge([92], { startMs: january(90), now })).toMatchObject({
+      noFreeTime: null,
+      fits: 1,
+    });
+    expect(await judge([93], { startMs: january(90), now })).toMatchObject(
+      none,
+    );
+  });
+
+  it("still counts towards what fits once there is time before it", async () => {
+    // One free day by day 90 makes the start; the weeks after it fill the count.
+    expect(await judge(range(91, 120), { startMs: january(90) })).toMatchObject(
+      { day: null, noFreeTime: null, fits: 20 },
+    );
+  });
+
+  it("is enough for a renewal, which starts when the plan it renews ends", async () => {
+    const isRenewal = true;
+    expect(
+      await judge(range(121, 135), { startMs: january(120), isRenewal }),
+    ).toMatchObject({ day: null, noFreeTime: null, fits: 12 });
+    expect(
+      await judge([130], { startMs: january(120), isRenewal }),
+    ).toMatchObject({ day: null, noFreeTime: "AT_ALL" });
   });
 });
 

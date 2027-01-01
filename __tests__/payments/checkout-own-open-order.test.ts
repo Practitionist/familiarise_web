@@ -49,6 +49,7 @@ import {
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import type { CheckoutInput } from "@/schemas/checkout";
+import { purchaseTermsOf } from "@/lib/booking/entitlement";
 
 // The page sends its load time as the start, which the server clamps to "now".
 const input: CheckoutInput = {
@@ -60,6 +61,12 @@ const input: CheckoutInput = {
 const openedAt = new Date(Date.now() - 10 * 60_000);
 
 /** The buyer's own unpaid order for this plan, as the reuse lookup reads it. */
+const offering = {
+  sessionsPerWeek: 1,
+  sessionDurationInHours: 1,
+  durationInMonths: 1,
+  durationInWeeks: null,
+};
 const openOrder = (amount: number, discountCodeId: string | null = null) => ({
   id: "pay-open",
   paymentIntent: "order_open",
@@ -77,6 +84,10 @@ const openOrder = (amount: number, discountCodeId: string | null = null) => ({
       schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
       createdAt: openedAt,
       renewedFromMentorshipId: null,
+      // Frozen on the offering's own terms.
+      schedulingTimezone: "Asia/Kolkata",
+      ...purchaseTermsOf(offering, openedAt, "Asia/Kolkata"),
+      mentorshipPlan: offering,
     },
     participants: [],
   },

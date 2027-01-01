@@ -439,7 +439,7 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
     // by the one key both tabs sent, never a server-minted one, and is held to the total both showed.
     expect(replayByIdempotencyKey).toHaveBeenCalledTimes(3);
     for (const call of (replayByIdempotencyKey as Mock).mock.calls) {
-      expect(call).toEqual(["user_1", KEY, "fp", 7]);
+      expect(call.slice(0, 4)).toEqual(["user_1", KEY, "fp", 7]);
     }
   });
 });

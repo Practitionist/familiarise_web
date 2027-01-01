@@ -1,6 +1,7 @@
 // Resumes or supersedes this buyer's open PENDING order for the same booking
 // before any new gateway order is minted.
 
+import { heldOnCurrentTerms } from "@/lib/booking/entitlement";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
 import {
   flushBackupInterestNotices,
@@ -74,11 +75,7 @@ export interface ReusableOrder {
     occurrences: Array<{ startsAt: Date; endsAt: Date }>;
   } | null;
   /** The plan a mentorship order holds. */
-  mentorship?: {
-    id: string;
-    schedulingPeriodStartsAt: Date;
-    schedulingPeriodEndsAt: Date;
-  } | null;
+  mentorship?: { id: string } | null;
 }
 
 /**
@@ -133,6 +130,8 @@ function startedNow(sub: {
   );
 }
 
+type ReplacedReason = "start-changed" | "payer-changed" | "terms-changed";
+
 type OpenOrderVerdict = (
   | {
       order: ReusableOrder & { discountCodeId: string | null };
@@ -141,10 +140,10 @@ type OpenOrderVerdict = (
       classSessions: number[] | null;
     }
   | {
-      /** Live, for this plan at another start or payer: a buyer holds one unpaid order of a plan, so a new sale replaces it. */
+      /** Live, for this plan at another start, payer or terms: a buyer holds one unpaid order of a plan, so a new sale replaces it. */
       order: { id: string; discountCodeId: string | null };
       verdict: "replaced";
-      reason: "start-changed" | "payer-changed";
+      reason: ReplacedReason;
     }
   | { order: { id: string }; verdict: "superseded"; reason: string }
 ) & {
@@ -167,7 +166,7 @@ export async function findReusablePendingOrderPayment(
   /** Lapsed holds, released seats and same-window stale-price orders — the
    *  caller EXPIRES these ("superseded") so they can neither be resumed nor
    *  re-minted into a parallel charge, once the new sale has passed its checks. A live order for another 1:1 window is
-   *  neither reused nor superseded; one for another start or payer of the same mentorship is superseded. */
+   *  neither reused nor superseded; one for another start, payer or terms of the same mentorship is superseded. */
   supersede: Array<{ id: string; reason: string }>;
 }> {
   const supersede: Array<{ id: string; reason: string }> = [];
@@ -349,7 +348,7 @@ export async function ownOpenOrderMentorshipIds(
 /**
  * The buyer's PENDING orders for this target, newest first: lapsed holds and
  * released seats to supersede, live same-item orders, and a mentorship's live
- * orders at another start or payer. Other 1:1 windows are omitted.
+ * orders at another start, payer or terms. Other 1:1 windows are omitted.
  */
 async function classifyOpenOrders(
   db: Pick<Tx, "payment">,
@@ -419,6 +418,19 @@ async function classifyOpenOrders(
               schedulingPeriodEndsAt: true,
               createdAt: true,
               renewedFromMentorshipId: true,
+              schedulingTimezone: true,
+              sessionsPerWeek: true,
+              sessionMinutes: true,
+              sessionsTotal: true,
+              planEndsAt: true,
+              mentorshipPlan: {
+                select: {
+                  sessionsPerWeek: true,
+                  sessionDurationInHours: true,
+                  durationInMonths: true,
+                  durationInWeeks: true,
+                },
+              },
             },
           },
           participants: {
@@ -497,7 +509,7 @@ async function classifyOpenOrders(
       }
     }
     if (isPlan) {
-      const replaced = (reason: "start-changed" | "payer-changed") =>
+      const replaced = (reason: ReplacedReason) =>
         entries.push({
           order: candidate,
           verdict: "replaced",
@@ -531,6 +543,11 @@ async function classifyOpenOrders(
           rowPeriod?.endsAt.getTime() !== reqPeriod?.endsAt.getTime())
       ) {
         replaced("start-changed");
+        continue;
+      }
+      // The page shows the offering as it is now; the order would sell it as it was.
+      if (subRow && !heldOnCurrentTerms(subRow, subRow.mentorshipPlan)) {
+        replaced("terms-changed");
         continue;
       }
     }

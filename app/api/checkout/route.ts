@@ -50,6 +50,8 @@ import {
 } from "@/lib/booking/booking-rule-error";
 import { DiscountExhaustedError } from "@/lib/payments/pricing/discount-exhausted-error";
 import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price-changed-error";
+import prisma from "@/lib/prisma";
+import { acceptRoomOnResume } from "@/lib/payments/checkout/mentorship-demand";
 import { releaseSupersededHolds } from "@/lib/payments/checkout/order-reuse";
 import {
   checkoutDeadline,
@@ -162,7 +164,18 @@ export async function POST(req: NextRequest) {
         validatedData.clientIdempotencyKey,
         fingerprint,
         validatedData.shownTotalPaise,
+        // The hours may have gone, or the plan changed, since this order was made; a refusal leaves the order as it is.
+        (mentorshipId) =>
+          acceptRoomOnResume(prisma, {
+            data: validatedData,
+            userId: session.user.id,
+            mentorshipId,
+          }),
       ).catch((cause: unknown) => {
+        // A refusal is the answer; only a fault is a failed lookup.
+        if (isBusinessErrorCode((cause as { code?: unknown } | null)?.code)) {
+          throw cause;
+        }
         throw new Error("Checkout replay lookup failed", { cause });
       });
     const replay = await lookUpKey();

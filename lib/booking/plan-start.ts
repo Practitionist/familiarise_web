@@ -32,6 +32,8 @@ export interface PlanSale {
   startMs: number;
   /** The buyer's own plans this sale replaces or renews; their sessions take none of the hours. */
   excludeMentorshipIds: readonly string[];
+  /** It starts when the plan it renews ends, which may be past the 90 days, so its own first week decides. */
+  isRenewal: boolean;
 }
 
 export interface PlanStart {
@@ -51,7 +53,14 @@ export async function judgePlanStart(
 ): Promise<PlanStart> {
   const { expertProfileId, zone, plan } = sale;
   const planWeeks = purchaseFeasibilityWeeks(plan);
-  const earliestMs = now.getTime() + leadMsFor("allocate", { settled: true });
+  const nowMs = now.getTime();
+  const earliestMs = nowMs + leadMsFor("allocate", { settled: true });
+  // The end of the last day a plan may start on, on the expert's calendar: free time after it sells nothing.
+  const sellableUntilMs = zoneDayBoundaries(
+    nowMs,
+    zone,
+    PLAN_START_HORIZON_DAYS + 1,
+  )[PLAN_START_HORIZON_DAYS + 1];
 
   /** Reads the hours of every start in the range once, and answers each from them. */
   const readStarts = async (firstStartMs: number, lastStartMs: number) => {
@@ -66,7 +75,7 @@ export async function judgePlanStart(
       excludeMentorshipIds: sale.excludeMentorshipIds,
       now,
     });
-    return (startMs: number, weeks: number) => {
+    return (startMs: number, weeks: number, untilMs = Infinity) => {
       const terms = purchaseTermsOf(plan, new Date(startMs), zone);
       return assessFeasibility({
         ...spans,
@@ -76,7 +85,7 @@ export async function judgePlanStart(
         perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
         notBeforeMs: Math.max(startMs, earliestMs),
         weeksFromMs: startMs,
-        planEndsMs: terms.planEndsAt.getTime(),
+        planEndsMs: Math.min(terms.planEndsAt.getTime(), untilMs),
         weeks,
         reservedSessions: unplacedPlanSessions(
           held,
@@ -92,14 +101,17 @@ export async function judgePlanStart(
   const assessAsked = await readStarts(sale.startMs, sale.startMs);
   const asked = assessAsked(sale.startMs, planWeeks);
   const room = planRoom(asked, plan.sessionsPerWeek);
-  if (asked.weeks[0].placeable > 0) {
+  const firstWeek = sale.isRenewal
+    ? asked
+    : assessAsked(sale.startMs, 1, sellableUntilMs);
+  if (firstWeek.weeks[0].placeable > 0) {
     return { movedToMs: null, noFreeTime: null, room };
   }
 
-  const nowMs = now.getTime();
   const latestMs = nowMs + PLAN_START_HORIZON_DAYS * DAY_MS;
   const assess = await readStarts(Math.min(nowMs, sale.startMs), latestMs);
-  const hasTime = (at: number) => assess(at, 1).weeks[0].placeable > 0;
+  const hasTime = (at: number) =>
+    assess(at, 1, sellableUntilMs).weeks[0].placeable > 0;
   /** The plan weeks a plan may start on, from `fromMs`'s own. */
   const startsFrom = (fromMs: number) =>
     zoneDayBoundaries(

@@ -160,6 +160,7 @@ export async function GET(
         zone,
         plan,
         startMs,
+        isRenewal: renewalStartsAt !== null,
         // The checkout gate's count, so the notice and the refusal agree.
         excludeMentorshipIds: own.mentorshipIds,
       },

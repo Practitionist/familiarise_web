@@ -78,6 +78,8 @@ export const ErrorTypes = {
   PLAN_START_MOVED: "PLAN_START_MOVED_ERROR",
   // No start of the plan in reach has any free time, so it is not sold.
   EXPERT_NO_FREE_TIME: "EXPERT_NO_FREE_TIME_ERROR",
+  // The expert edited the plan after this order froze its terms.
+  PLAN_TERMS_CHANGED: "PLAN_TERMS_CHANGED_ERROR",
   // The expert's limit on live plan clients is reached.
   PLAN_CLIENTS_FULL: "PLAN_CLIENTS_FULL_ERROR",
   // A direct 1:1 checkout for an expert who reviews requests first.
@@ -530,6 +532,11 @@ const BUSINESS_ERROR_ENTRIES = [
   {
     code: "EXPERT_NO_FREE_TIME",
     errorType: ErrorTypes.EXPERT_NO_FREE_TIME,
+    httpStatus: 409,
+  },
+  {
+    code: "PLAN_TERMS_CHANGED",
+    errorType: ErrorTypes.PLAN_TERMS_CHANGED,
     httpStatus: 409,
   },
   {

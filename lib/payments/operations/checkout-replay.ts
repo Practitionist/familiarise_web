@@ -120,6 +120,8 @@ export async function replayByIdempotencyKey(
   fingerprint: string,
   /** The total the page shows now; an open order above it is never handed back. */
   shownTotalPaise?: number,
+  /** Judges the plan of an open mentorship order again before it is handed back; throws when it no longer stands. */
+  judgePlan?: (mentorshipId: string) => Promise<void>,
 ): Promise<NextResponse | NewCheckoutAttempt | null> {
   // join-loading: allow write-path read (POST/PATCH/DELETE); joining it is a separate, named decision
   const existing = await prisma.payment.findFirst({
@@ -144,6 +146,7 @@ export async function replayByIdempotencyKey(
         select: {
           deletedAt: true,
           appointmentType: true,
+          mentorship: { select: { id: true } },
           // The caller's own seat or party row, while it is live.
           participants: {
             where: liveParticipant(userId),
@@ -237,6 +240,8 @@ export async function replayByIdempotencyKey(
     if (exceedsShownTotal(lastTotalPaise, shownTotalPaise)) {
       return newAttempt("order_above_shown_total");
     }
+    const plan = existing.appointment?.mentorship;
+    if (plan) await judgePlan?.(plan.id);
     return NextResponse.json({
       success: true,
       reused: true,

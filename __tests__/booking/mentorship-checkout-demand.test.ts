@@ -140,6 +140,7 @@ it("an open order resumes only while its own start and count still stand, and is
             renewedFromMentorshipId: null,
             ...hold,
             mentorshipPlanId: "plan-1",
+            mentorshipPlan: plan,
             createdAt: new Date(),
           },
           occurrences: [],
@@ -156,9 +157,7 @@ it("an open order resumes only while its own start and count still stand, and is
   expect(await checkout()).toBeNull();
   expect(judged).toHaveBeenLastCalledWith(
     expect.anything(),
-    expect.objectContaining({
-      mentorship: expect.objectContaining({ id: "sub-open" }),
-    }),
+    expect.objectContaining({ mentorshipId: "sub-open" }),
   );
   expect(demandRoom).not.toHaveBeenCalled();
   expect(createPaymentIntent).not.toHaveBeenCalled();
