@@ -463,7 +463,8 @@ export async function holdSeatEarningsTx(
   }
   // A removal joining the case freezes any newer earnings, but the case already records the hold.
   const alreadyHeld =
-    activeHolds(await caseHoldEvents(tx, [args.caseId], payment.id)).length > 0;
+    activeHolds(await caseHoldEvents(tx, [args.caseId], [payment.id])).length >
+    0;
   const note = "Held while support reviews a host's removal of the attendee";
   try {
     await holdPaymentForCase(tx, {

@@ -241,6 +241,7 @@ describe.each(CASES)(
           amountRefundedPaise: 50_000,
           refundPct: 100,
           rail: "GATEWAY",
+          currency: "INR",
         },
       });
       // #1554 — one CAS statement: only a live seat flips, so the seat and

@@ -78,6 +78,18 @@ export interface DisputeReconciliationResult {
   timestamp: string;
 }
 
+/** What a settlement reads of the disputed payment. */
+const SETTLED_PAYMENT = {
+  id: true,
+  amountPaise: true,
+  parentPaymentId: true,
+} satisfies Prisma.PaymentSelect;
+interface SettledPayment {
+  id: string;
+  amountPaise: number;
+  parentPaymentId: string | null;
+}
+
 /**
  * Resolve the payment a polled Razorpay dispute settles against. Prefers the
  * linked row when its gateway id matches, then a gatewayPaymentId lookup,
@@ -90,23 +102,24 @@ async function resolveRazorpayDisputePayment(
     payment: {
       id: string;
       amountPaise: number;
+      parentPaymentId: string | null;
       gatewayPaymentId: string | null;
     } | null;
   },
   gatewayPaymentId: string | null,
-): Promise<{ id: string; amountPaise: number } | null> {
+): Promise<SettledPayment | null> {
   const linked = dispute.payment;
   if (
     linked &&
     linked.gatewayPaymentId &&
     linked.gatewayPaymentId === gatewayPaymentId
   ) {
-    return { id: linked.id, amountPaise: linked.amountPaise };
+    return linked;
   }
   if (gatewayPaymentId) {
     const byGatewayId = await prisma.payment.findFirst({
       where: { gatewayPaymentId },
-      select: { id: true, amountPaise: true },
+      select: SETTLED_PAYMENT,
     });
     if (byGatewayId) return byGatewayId;
     try {
@@ -120,7 +133,7 @@ async function resolveRazorpayDisputePayment(
       if (orderId) {
         const byOrder = await prisma.payment.findFirst({
           where: { paymentIntent: orderId },
-          select: { id: true, amountPaise: true },
+          select: SETTLED_PAYMENT,
         });
         if (byOrder) return byOrder;
       }
@@ -291,7 +304,7 @@ async function reconcileDisputesUnlocked(
     dispute: (typeof disputesToReconcile)[number],
     newStatus: DisputeStatus,
     gatewayDispute: Awaited<ReturnType<typeof getRazorpayDispute>>,
-    payment: { id: string; amountPaise: number },
+    payment: SettledPayment,
   ): Promise<boolean> {
     const verdicts = VERDICT_STATUSES.has(newStatus)
       ? await import("@/app/api/webhooks/utils")
@@ -324,7 +337,7 @@ async function reconcileDisputesUnlocked(
                   disputeId: dispute.disputeId,
                   amountPaise: dispute.amountPaise,
                   paymentId: payment.id,
-                  payment: { amountPaise: payment.amountPaise },
+                  payment,
                 },
                 newStatus,
                 gatewayDispute.amountDeductedPaise,

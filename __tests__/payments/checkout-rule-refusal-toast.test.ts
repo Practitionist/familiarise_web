@@ -33,7 +33,10 @@ it("a full expert gets its own fully-booked copy, with no raw code", () => {
 });
 
 it.each([
-  ["NOT_PLACEABLE_ERROR", undefined, "No free time in the first week"],
+  ["ROOM_UNCONFIRMED_ERROR", undefined, "Some sessions may not get a time"],
+  ["PLAN_START_MOVED_ERROR", undefined, "Your plan starts later"],
+  ["EXPERT_NO_FREE_TIME_ERROR", undefined, "This expert has no free time"],
+  ["PLAN_TERMS_CHANGED_ERROR", undefined, "The plan changed"],
   [
     "BOOKING_RULE_ERROR",
     "NOT_ACCEPTING_BOOKINGS",

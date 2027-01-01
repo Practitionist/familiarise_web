@@ -23,6 +23,7 @@ import {
   type OccurrenceLike,
   type OccurrenceVM,
 } from "./view-model";
+import { awaitsFirstTimes } from "./mentorship-progress";
 import { normalizeOccurrences, type AnomalySink } from "./normalize";
 import {
   bookingStatus,
@@ -655,6 +656,16 @@ function rowBookingStatus(vm: ChipVM, role: "learner" | "expert") {
       history: vm.history,
       parkedSessions: vm.parkedSessions,
       planEnded: vm.planEnded,
+      planWait:
+        live &&
+        awaitsFirstTimes({
+          kind: vm.kind,
+          status: vm.status,
+          paid: vm.paid,
+          liveSessions: live.length,
+        })
+          ? "CYCLE_1"
+          : null,
       missed: live ? missedSessionOf(vm.kind, live) : undefined,
       sessions:
         vm.occurrences && live ? listSessions(vm.occurrences, live) : undefined,

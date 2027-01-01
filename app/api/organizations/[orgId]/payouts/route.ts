@@ -22,7 +22,10 @@ import * as Sentry from "@sentry/nextjs";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
-import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withSettlementCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { createOrgPayoutBatch } from "@/lib/payments/payouts/org-payout-service";
@@ -177,24 +180,26 @@ export async function GET(
   ) as Partial<Record<PayoutStatus, number>>;
   const totalCount = statusCounts.reduce((sum, s) => sum + s._count.id, 0);
 
-  return NextResponse.json({
-    data: payouts.map((p) => ({
-      ...withSettlementCurrency(p),
-      clawbackRecoveredPaise: recovered.get(p.id) ?? 0,
-    })),
-    pagination: {
-      total,
-      limit: q.limit,
-      offset: q.offset,
-      hasMore: q.offset + q.limit < total,
-    },
-    stats: {
-      totalPaidPaise: sumPaise(paidAgg._sum.amountPaise),
-      totalTdsPaise: sumPaise(paidAgg._sum.tdsAmountPaise),
-      pendingPaise: sumPaise(pendingAgg._sum.amountPaise),
-      counts: { ...counts, total: totalCount },
-    },
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      data: payouts.map((p) => ({
+        ...withSettlementCurrency(p),
+        clawbackRecoveredPaise: recovered.get(p.id) ?? 0,
+      })),
+      pagination: {
+        total,
+        limit: q.limit,
+        offset: q.offset,
+        hasMore: q.offset + q.limit < total,
+      },
+      stats: {
+        totalPaidPaise: sumPaise(paidAgg._sum.amountPaise),
+        totalTdsPaise: sumPaise(paidAgg._sum.tdsAmountPaise),
+        pendingPaise: sumPaise(pendingAgg._sum.amountPaise),
+        counts: { ...counts, total: totalCount },
+      },
+    }),
+  );
 }
 
 export async function POST(

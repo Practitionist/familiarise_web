@@ -16,6 +16,7 @@ import {
   previewInstantPayout,
 } from "@/lib/payments/payouts/payout-service";
 import { instantPayoutRefusal, NO_STORE } from "../refusal";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   try {
@@ -39,7 +40,7 @@ export async function GET() {
 
     const preview = await previewInstantPayout(profile.id);
     return NextResponse.json(
-      { enabled: ENABLE_LIVE_PAYOUTS, ...preview },
+      withAmountCurrency({ enabled: ENABLE_LIVE_PAYOUTS, ...preview }),
       { headers: NO_STORE },
     );
   } catch (error) {

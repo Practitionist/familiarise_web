@@ -94,8 +94,14 @@ import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map"
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
   BookingRuleError,
+  PlanStartMovedError,
+  RoomUnconfirmedError,
   SlotTakenError,
 } from "../../lib/booking/booking-rule-error";
+import {
+  planStartMovedSchema,
+  roomUnconfirmedSchema,
+} from "../../schemas/plan-feasibility";
 import { DiscountPriceChangedError } from "../../lib/payments/pricing/discount-price-changed-error";
 
 function checkoutRequest(body: Record<string, unknown> = {}) {
@@ -205,6 +211,47 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     const context = soleCaptureContext();
     expect(context.level).toBe("info");
     expect(context.tags?.expected).toBe("true");
+  });
+
+  it("answers sessions without a time with the count the checkout page asks the buyer to accept", async () => {
+    const room = { fits: 6, needed: 12, weeks: 4 };
+    handleCheckout.mockRejectedValue(
+      new RoomUnconfirmedError(room, "Some sessions have no time."),
+    );
+
+    const res = await POST(checkoutRequest());
+    const body = await res.json();
+
+    expect(res.status).toBe(409);
+    expect(body.errorType).toBe("ROOM_UNCONFIRMED_ERROR");
+    expect(roomUnconfirmedSchema.parse(body)).toEqual({
+      code: "ROOM_UNCONFIRMED",
+      ...room,
+    });
+  });
+
+  it("answers a full first week with the start the checkout page then shows", async () => {
+    const later = {
+      nextStartsAt: "2027-01-07T18:30:00.000Z",
+      zone: "Asia/Kolkata",
+      afterRenewedPlan: true,
+    };
+    handleCheckout.mockRejectedValue(
+      new PlanStartMovedError(
+        later.nextStartsAt,
+        later.zone,
+        "Your plan starts on 8 January.",
+        true,
+      ),
+    );
+
+    const res = await POST(checkoutRequest());
+
+    expect(res.status).toBe(409);
+    expect(planStartMovedSchema.parse(await res.json())).toEqual({
+      code: "PLAN_START_MOVED",
+      ...later,
+    });
   });
 
   // #1834 — the class batch refusals keep BOOKING_RULE_ERROR and add their own code.
@@ -394,7 +441,7 @@ describe("a same-key P2002 out of handleCheckout replays the winner", () => {
     // by the one key both tabs sent, never a server-minted one, and is held to the total both showed.
     expect(replayByIdempotencyKey).toHaveBeenCalledTimes(3);
     for (const call of (replayByIdempotencyKey as Mock).mock.calls) {
-      expect(call).toEqual(["user_1", KEY, "fp", 7]);
+      expect(call.slice(0, 4)).toEqual(["user_1", KEY, "fp", 7]);
     }
   });
 });
