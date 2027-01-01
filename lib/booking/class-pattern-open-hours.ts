@@ -15,16 +15,18 @@ export function openWeeklyTimes(
   freeStarts: readonly number[],
   zone: string,
 ): PatternRow[] {
-  const tally = new Map<string, PatternRow & { weeks: number }>();
+  const tally = new Map<string, PatternRow & { dates: Set<number> }>();
   for (const startMs of freeStarts) {
     const { year, month, day, hour, minute } =
       ScheduleCalculationService.wallClock(new Date(startMs), zone);
-    const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay();
+    // Counted by date, so a time the clocks repeat is one week, not two.
+    const date = Date.UTC(year, month - 1, day);
+    const weekday = new Date(date).getUTCDay();
     const startMinutes = hour * 60 + minute;
     const key = `${weekday}:${startMinutes}`;
     const seen = tally.get(key);
-    if (seen) seen.weeks += 1;
-    else tally.set(key, { weekday, startMinutes, weeks: 1 });
+    if (seen) seen.dates.add(date);
+    else tally.set(key, { weekday, startMinutes, dates: new Set([date]) });
   }
   const fromEvening = (row: PatternRow) =>
     Math.abs(row.startMinutes - EVENING_MINUTES);
@@ -32,7 +34,7 @@ export function openWeeklyTimes(
   return [...tally.values()]
     .sort(
       (a, b) =>
-        b.weeks - a.weeks ||
+        b.dates.size - a.dates.size ||
         fromEvening(a) - fromEvening(b) ||
         a.weekday - b.weekday ||
         a.startMinutes - b.startMinutes,

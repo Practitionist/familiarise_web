@@ -64,3 +64,16 @@ it("fills the days the host has no hours for from the usual spread, never one da
   ]);
   expect(rowsFromOpenTimes([], FALLBACK)).toEqual(FALLBACK);
 });
+
+it("counts a local time once a date when the clocks go back over it", () => {
+  // 1:30 am happens twice on Sunday 1 November 2026 in New York.
+  const free = [
+    at("2026-11-01T05:30:00Z"),
+    at("2026-11-01T06:30:00Z"),
+    ...weekly("2026-11-08T06:30:00Z", 3),
+    ...weekly("2026-11-01T23:00:00Z", 4),
+  ];
+  expect(openWeeklyTimes(free, "America/New_York")).toEqual([
+    { weekday: 0, startMinutes: 1080 },
+  ]);
+});

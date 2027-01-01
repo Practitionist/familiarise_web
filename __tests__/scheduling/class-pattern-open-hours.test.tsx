@@ -2,12 +2,42 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-const answer = vi.hoisted(() => ({ data: undefined as unknown }));
+interface Cell {
+  startsAt: string;
+  endsAt: string;
+}
+interface Read {
+  startUtc: Date;
+  endUtc: Date;
+  keepPrevious?: boolean;
+}
+const answer = vi.hoisted(() => ({
+  data: undefined as undefined | { all: unknown[] },
+  /** Stands for a read still on its way, when it names the range asked for. */
+  loading: (_read: unknown): boolean => false,
+}));
 vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   ...(await vi.importActual<
     typeof import("@/lib/scheduling/use-availability-window")
   >("@/lib/scheduling/use-availability-window")),
-  useAvailabilityWindow: () => ({ data: answer.data, refetch: vi.fn() }),
+  // As the route and the query do: cells inside the range asked for only, and
+  // the last answer while a new range loads when the caller keeps it.
+  useAvailabilityWindow: (read: Read) => {
+    const loading = answer.loading(read);
+    const all = (answer.data?.all ?? []) as Cell[];
+    const from = loading ? 0 : read.startUtc.getTime();
+    const to = loading ? Infinity : read.endUtc.getTime();
+    const data = answer.data && {
+      all: all.filter(
+        (c) => Date.parse(c.endsAt) > from && Date.parse(c.startsAt) < to,
+      ),
+    };
+    return {
+      data: loading && !read.keepPrevious ? undefined : data,
+      isPlaceholderData: loading && read.keepPrevious === true,
+      refetch: vi.fn(),
+    };
+  },
 }));
 vi.mock("@/hooks/use-now-tick", () => ({
   useNowTick: () => new Date("2031-03-01T12:00:00.000Z"),
@@ -39,6 +69,7 @@ const view = (totalSessions = 6) => (
 );
 
 beforeEach(() => {
+  answer.loading = () => false;
   window.matchMedia = (() => ({
     matches: true,
     addEventListener: vi.fn(),
@@ -102,4 +133,24 @@ it("does not call a calendar it has not read outside the hours", () => {
   expect(screen.queryByText(/You can still schedule them/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Schedule 6 sessions" }));
   expect(screen.getByText(/calendar has not loaded/)).toBeVisible();
+});
+
+it("reads from the first possible day, before the day the usual pattern starts on", () => {
+  // Today is Saturday; the only open time is tomorrow, and the usual row is Monday.
+  answer.data = { all: [cell(Date.UTC(2031, 2, 2, 10), 1)] };
+  render(view(1));
+  expect(screen.getByLabelText("Day 1")).toHaveValue("0");
+  expect(screen.getByLabelText("Time 1")).toHaveValue("600");
+});
+
+it("does not judge new dates by the range read before them", () => {
+  render(view());
+  expect(screen.getByText(/^4 fit/)).toBeVisible();
+  answer.loading = () => true;
+  fireEvent.change(screen.getByLabelText("First possible day"), {
+    target: { value: "2031-06-03" },
+  });
+  expect(
+    screen.getByText("0 fit · 0 outside your hours · 0 clash · 6 not checked"),
+  ).toBeVisible();
 });

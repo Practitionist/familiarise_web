@@ -180,6 +180,11 @@ it("a stored time that can be saved is said to be fine, from its start alone", a
     conflicts: [],
     validSlots: [at.toISOString()],
   });
+  // Its second half hour alone is no session, whatever the request holds.
+  const half = halfHourStarts(at).slice(1);
+  const partial = await answerOf("consultation", id, half);
+  expect(partial.refusal?.message).toMatch(/Pick whole sessions/);
+  expect(partial.validSlots).toEqual([]);
   // Asking writes nothing.
   expect(
     await prisma.consultation.findUniqueOrThrow({ where: { id } }),

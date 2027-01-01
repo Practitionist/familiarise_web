@@ -55,24 +55,26 @@ const cellAt = (startMs: number) =>
 const press = (name: string | RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
+const page = () => (
+  <QueryClientProvider client={new QueryClient()}>
+    <ManageTimingsClient
+      backHref="/list"
+      title="Spanish B1"
+      subject={{
+        eventType: "class",
+        eventId: "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
+        expertProfileId: "cp-1",
+        sessionDurationInHours: 1,
+        sessionsPerWeek: 2,
+        totalSessions: 4,
+        schedulingTimezone: "Asia/Kolkata",
+      }}
+    />
+  </QueryClientProvider>
+);
+
 it("keeps the picked session, its week and the pattern's rows", async () => {
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ManageTimingsClient
-        backHref="/list"
-        title="Spanish B1"
-        subject={{
-          eventType: "class",
-          eventId: "0193b2c4-fe9e-747c-8bf2-c90a177ef274",
-          expertProfileId: "cp-1",
-          sessionDurationInHours: 1,
-          sessionsPerWeek: 2,
-          totalSessions: 4,
-          schedulingTimezone: "Asia/Kolkata",
-        }}
-      />
-    </QueryClientProvider>,
-  );
+  render(page());
   fireEvent.change(screen.getByLabelText("Day 1"), { target: { value: "3" } });
   press("Use the calendar view instead");
   await screen.findByRole("grid");
@@ -87,4 +89,33 @@ it("keeps the picked session, its week and the pattern's rows", async () => {
   press("Use the calendar view instead");
   expect(cellAt(FREE)).toHaveAttribute("data-slot-state", "selected");
   expect(tray()).toBe(picked);
+});
+
+it("opens on the first usable hour even when the calendar loads behind the pattern", async () => {
+  // jsdom has no layout: a row sits 32 px under the last one, and a box not displayed measures zero.
+  const rect = vi
+    .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+    .mockImplementation(function (this: HTMLElement) {
+      const row = this.closest("[hidden]") ? null : this.closest("[data-row]");
+      const top = Number(row?.getAttribute("data-row") ?? 0) * 32;
+      return { top, bottom: top + 32, height: 32 } as DOMRect;
+    });
+  // The first usable time of day is 10:00.
+  const loaded = {
+    ...calendar.data,
+    availableSlots: [{ startTime: new Date(FREE) }],
+  };
+  calendar.data = { ...loaded, loading: true };
+  const { rerender } = render(page());
+  press("Use the calendar view instead");
+  press("Schedule from a weekly pattern instead");
+  calendar.data = loaded;
+  rerender(page());
+  press("Use the calendar view instead");
+  await screen.findByRole("grid");
+  const frame = document
+    .querySelector("[data-row]")
+    ?.closest(".overflow-y-auto");
+  expect(frame?.scrollTop).toBeGreaterThan(0);
+  rect.mockRestore();
 });

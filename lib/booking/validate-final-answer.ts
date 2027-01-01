@@ -75,7 +75,7 @@ export async function readPickedTimes(
 
   const sessions = booking.occurrences
     .map((row) => intervalStartsOf(row))
-    .filter((starts) => starts.some((start) => askedMs.has(start.getTime())));
+    .filter(([start]) => askedMs.has(start.getTime()));
   const covered = new Set(sessions.flat().map((start) => start.getTime()));
   if (![...askedMs].every((ms) => covered.has(ms))) return picked;
   return {

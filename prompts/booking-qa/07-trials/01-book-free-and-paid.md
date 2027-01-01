@@ -22,11 +22,14 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 **Why it matters:** the basic trial path; no payment, no expert action.
 
+**Setup:** make B4 busy first: as B4 book H1's free 30-min consultation (F-PL1) at Wed D+2 09:00 IST and note its appointment id. Cancel it after the case.
+
 **Steps:**
 
 1. As B4 open `/explore/experts/[H1 cid]`, find "qa-S-11 Four-week sprint" and press **Book Trial (Free, 30 min)** (record the exact label). The dark dialog opens on its trial step.
 2. Read: the heading "Pick a time for a 30-minute trial.", the plan card with "Free trial", "Times in <zone>" under the day heading, the notes field ("What would you like to discuss? (Optional)"), "Your trial is confirmed as soon as you book it.", **Back** and **Book trial**. Press **Back**: the start-date step ("When do you want to start?") opens; pick a start date there, press **Book Trial** to return, then **Back** again: the date you picked is still selected.
-3. In the month, pick Tue D+8, then 09:00 IST (30 min). Note "qa-TR-01". **Book trial**.
+3. In the month, pick Wed D+2 and press "Show N taken times": 09:00, B4's own booking, reads "You are already busy then". Pick Tue D+1 and show its taken times: F-BUSY's 18:00, held by B3, has no such line.
+4. Pick Tue D+8, then 09:00 IST (30 min). Note "qa-TR-01". **Book trial**.
 
 **Expect:**
 
@@ -36,7 +39,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 **Cross-check:** B4 appointments (Tue D+8 9:00 am IST, labelled as a trial); H1 home and appointments; H1 Requests → Trials tab (record what a confirmed trial shows there, "Trial requests arrive in Requests, under Trials" per the editor copy); H1's grid Booked block 09:00–09:30; outbox `trial-session-scheduled` to both.
 
-**Probe further:** the picker should not list F-BUSY's time among the free ones (it sits under "Show N taken times"; a time the buyer is busy at themselves reads "You are already busy then") nor anything within 15 min. Does the step say the trial is 30 minutes and free? At 390 px, is the month above the times with no horizontal scroll? Does B4's appointment explain what happens after the trial (subscribe)? MISSED-OPPORTUNITY if not.
+**Probe further:** the picker should not list F-BUSY's time among the free ones (it sits under "Show N taken times") nor anything within 15 min. Does the step say the trial is 30 minutes and free? At 390 px, is the month above the times with no horizontal scroll? Does B4's appointment explain what happens after the trial (subscribe)? MISSED-OPPORTUNITY if not.
 
 ## TR-02 — The trial step's gates: signed out, no learner profile, ineligible
 

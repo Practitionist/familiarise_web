@@ -1601,7 +1601,7 @@ describe("host-only cell flags", () => {
         ),
         "utf8",
       );
-      expect(marker).toContain('const MARKER_VERSION = "av9";');
+      expect(marker).toContain('const MARKER_VERSION = "av10";');
     });
   });
 });

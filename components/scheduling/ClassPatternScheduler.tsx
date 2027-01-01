@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, Plus, X } from "lucide-react";
+import { fromZonedTime } from "date-fns-tz";
 
 import { ConfirmDialog } from "@/components/dashboard/ConfirmDialog";
 import { Button } from "@/components/ui/button";
@@ -45,6 +46,7 @@ const SaveRefusalSchema = z.object({
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PREVIEW_DAYS = 28;
+const HALF_HOUR_MS = 30 * 60_000;
 
 function timeLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -169,7 +171,16 @@ export function ClassPatternScheduler({
   // A clock change that runs two rows together blocks Save until the host moves one.
   const collision = collisions.at(0);
 
-  const previewStart = starts[0] ?? new Date(notBeforeMs);
+  // From the first possible day, today at the earliest, and never from the rows: their suggestion is read here.
+  const today = formatInViewerZone(new Date(notBeforeMs), zone, "yyyy-MM-dd");
+  const firstDay = fromZonedTime(
+    `${startDate > today ? startDate : today}T00:00:00`,
+    zone,
+  );
+  // On the half-hour grid, which a :45 zone's midnight is not.
+  const previewStart = new Date(
+    Math.floor(firstDay.getTime() / HALF_HOUR_MS) * HALF_HOUR_MS,
+  );
   const previewEnd = new Date(
     previewStart.getTime() + PREVIEW_DAYS * 86_400_000,
   );
@@ -184,7 +195,6 @@ export function ClassPatternScheduler({
       moving: mode === "retime",
       replanning: mode === "schedule" && hasSessions,
     },
-    keepPrevious: true,
     enabled: starts.length > 0,
   });
   const atoms = useMemo(
@@ -221,7 +231,8 @@ export function ClassPatternScheduler({
       outside: false,
       outsideCoHost: false,
     };
-    if (unread || start.getTime() >= previewEnd.getTime()) return unchecked;
+    const endMs = start.getTime() + sessionMinutes * 60_000;
+    if (unread || endMs > previewEnd.getTime()) return unchecked;
     const [option] = singleSessionOptions({
       atoms,
       dayStartMs: start.getTime(),
