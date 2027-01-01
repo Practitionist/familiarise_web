@@ -218,7 +218,7 @@ A job that placed weeks for plans once scheduled with Auto was rejected: it put 
 
 ### Why one lead-time contract
 
-**Decided** 3 November 2026. **Enforced by** `leadMsFor()` and `isTooSoonFor()`. A checkout needs 15 minutes. A request or an allocation needs 15 minutes when the booking is settled and 2 hours when it is unpaid. A one-sided reschedule needs 24 hours. The grid and the writers read the same function, so a time painted free is not refused for being too soon.
+**Decided** 3 November 2026. **Enforced by** `leadMsFor()` and `isTooSoonFor()`. A checkout needs 15 minutes. A request or an allocation needs 15 minutes when the booking is settled and 2 hours when it is unpaid. A one-sided reschedule needs 24 hours. The grid and the writers read the same function, so a time painted free is not refused for being too soon. An automatic schedule takes one clock reading for its search, its checks and its save, so a time picked at 07:44:59 for 08:00 is kept when the save runs at 07:45:00; a time a person picks is judged when it is checked.
 
 **Example.** At 12:00 IST Grace cannot request a priced session that starts at 14:00 IST, but she can request one at 14:30 IST.
 
