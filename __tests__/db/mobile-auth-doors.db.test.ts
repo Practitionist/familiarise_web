@@ -475,8 +475,9 @@ describe("sign-in", () => {
       expect((await refusal(await logIn(lena))).code).toBe(
         "EMAIL_NOT_VERIFIED",
       );
+      // Each sign-in replaces the code after its answer, so the next one waits for that.
+      await runTasks();
     }
-    await runTasks();
     expect((await verify(lena, lastCode("verify", lena))).status).toBe(200);
   });
 
