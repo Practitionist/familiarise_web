@@ -104,7 +104,9 @@ export function earningsCsvCells(row: EarningsCsvRow): string[] {
       "",
       "",
       "",
-      EARNING_STATUS_BADGE[e.status].label,
+      e.practice && e.status !== "PAID" && e.status !== "REFUNDED"
+        ? "Practice"
+        : EARNING_STATUS_BADGE[e.status].label,
       rupees(
         e.status === "REFUNDED" ? e.expertSharePaise : e.refundedSharePaise,
       ),

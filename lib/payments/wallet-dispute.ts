@@ -11,6 +11,7 @@ import {
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { practiceWalletPaise } from "@/lib/payments/wallet-practice-money";
 
 /**
  * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
@@ -105,14 +106,26 @@ export async function walletHolds(
   return holds;
 }
 
-/** The total of {@link walletHolds}: nothing else may spend it. */
-export async function heldForOpenDisputesPaise(
+/** The total of {@link walletHolds}, for the page that says why it is held. */
+export async function disputeHeldPaise(
   db: PrismaLike,
   organizationId: string,
   balancePaise: number,
 ): Promise<number> {
   const holds = await walletHolds(db, organizationId, balancePaise);
   return [...holds.values()].reduce((sum, paise) => sum + paise, 0);
+}
+
+/** What no debit may spend: {@link disputeHeldPaise}, and practice money from before the go-live moment. */
+export async function heldForOpenDisputesPaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+): Promise<number> {
+  return (
+    (await disputeHeldPaise(db, organizationId, balancePaise)) +
+    (await practiceWalletPaise(db, organizationId))
+  );
 }
 
 /** What each dispute on the organisation's own money holds of its wallet, and still leaves its wallet owing, for its pages. */

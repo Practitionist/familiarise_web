@@ -93,6 +93,10 @@ import {
   PAYOUT_ACCOUNT_PAUSED_NOTICE,
   payoutNoticeReason,
 } from "@/lib/dashboard/earnings-state";
+import {
+  failedForPracticeMoney,
+  PRACTICE_PAYOUT_WORDS,
+} from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
@@ -129,6 +133,10 @@ import {
 } from "./shared-lifecycle";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { NO_MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import {
+  payablePaymentWhere,
+  practicePaymentWhere,
+} from "@/lib/payments/go-live";
 import {
   recordGatewayPayoutStatus,
   recordStatusRead,
@@ -272,6 +280,12 @@ function orgTxTimeout(deadlineAt?: number): number {
   );
 }
 
+/** The payments whose READY shares a batch may take: nothing owed back on them, and no practice money. */
+const payableOrgPayment = () => ({
+  ...NO_MONEY_OWED_PAYMENT,
+  AND: [payablePaymentWhere()],
+});
+
 export async function getOrgPayoutEligibility(
   orgId: string,
 ): Promise<OrgPayoutEligibility> {
@@ -316,7 +330,7 @@ export async function getOrgPayoutEligibility(
       organizationId: orgId,
       status: "READY",
       orgPayoutId: null,
-      payment: NO_MONEY_OWED_PAYMENT,
+      payment: payableOrgPayment(),
     },
     _sum: { orgSharePaise: true, refundedAmountPaise: true },
     _count: true,
@@ -432,7 +446,7 @@ export async function createOrgPayoutBatch(
               status: "READY",
               orgPayoutId: null,
               createdAt: { gte: periodStart, lt: periodEnd },
-              payment: NO_MONEY_OWED_PAYMENT,
+              payment: payableOrgPayment(),
             } satisfies Prisma.OrganizationEarningsWhereInput;
             const picked = await tx.organizationEarnings.findMany({
               where: batchable,
@@ -1221,7 +1235,8 @@ async function authorizeOrgFirstSendTx(
     return {
       kind: "failed",
       reason,
-      shortfall: verdict.kind === "fail" && verdict.cause === "SHORTFALL",
+      shortfall:
+        verdict.kind === "fail" && verdict.cause !== "DESTINATION_REFUSED",
       failure,
     };
   }
@@ -1471,7 +1486,11 @@ function orgMoneyChecks(
   payout: { id: string; amountPaise: number; netPayoutPaise: number | null },
 ): Pick<
   PayoutSendChecks,
-  "activeDispute" | "refundInFlightOrOwed" | "memberOverageUnpaid" | "shortfall"
+  | "practiceMoney"
+  | "activeDispute"
+  | "refundInFlightOrOwed"
+  | "memberOverageUnpaid"
+  | "shortfall"
 > {
   const gated = async (payment: Prisma.PaymentWhereInput) =>
     (await tx.organizationEarnings.findFirst({
@@ -1479,6 +1498,10 @@ function orgMoneyChecks(
       select: { id: true },
     })) !== null;
   return {
+    practiceMoney: async () => {
+      const practice = practicePaymentWhere();
+      return practice !== null && gated(practice);
+    },
     activeDispute: () => gated(DISPUTE_GATED_PAYMENT_WHERE),
     refundInFlightOrOwed: async () =>
       (await gated(REFUND_GATED_PAYMENT_WHERE)) ||
@@ -2050,13 +2073,19 @@ export async function processPendingOrgPayouts(
         );
       }
       if (out.shortfall) {
+        // Practice money is expected around the go-live moment; a shortfall is a fault.
+        const practice = failedForPracticeMoney(out.shortfall);
         refusals.add(
-          "org-payout.shortfall-before-send",
+          practice
+            ? "org-payout.before-go-live"
+            : "org-payout.shortfall-before-send",
           new Error(
-            "Organisation payout failed before its send: its earnings no longer cover it",
+            practice
+              ? "Organisation payout failed before its send: it holds practice money"
+              : "Organisation payout failed before its send: its earnings no longer cover it",
           ),
           { payoutId: p.id, reason: out.shortfall },
-          { level: "error" },
+          practice ? { expected: true } : { level: "error" },
         );
       }
       if (out.accountRefusal) {
@@ -2525,6 +2554,9 @@ async function stageOrgPayoutEmailsInTx(
     currency: params.currency,
     orgName: params.orgName,
     reason: params.reason,
+    message: failedForPracticeMoney(params.reason)
+      ? PRACTICE_PAYOUT_WORDS
+      : undefined,
     withheldText,
     dashboardUrl: `${getAppUrl()}/dashboard/organization/${params.organizationId}/payouts`,
   });
@@ -3378,7 +3410,7 @@ export async function createOrgPayoutBatches(opts?: {
       status: "READY",
       orgPayoutId: null,
       createdAt: { lt: periodEnd },
-      payment: NO_MONEY_OWED_PAYMENT,
+      payment: payableOrgPayment(),
     },
     orderBy: { organizationId: "asc" },
     _count: true,

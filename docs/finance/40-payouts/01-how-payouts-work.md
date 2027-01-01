@@ -154,16 +154,17 @@ A request that times out is never marked `FAILED` on a guess, because the money 
 
 ## Rules and their enforcers
 
-| Rule                                           | Enforcer                                                                           |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| A `BATCHED` earning always names a payout      | CHECKs `expert_earnings_batched_has_payout` and `org_earnings_batched_has_payout`  |
-| A payout moves only from the status read       | Conditional `updateMany` in both payout services                                   |
-| An unknown gateway answer never fails a payout | `isDefinitiveGatewayRejection`, `classifyPayoutStatusRead` (`shared-lifecycle.ts`) |
-| New payout details wait 48 hours               | `payoutAccountHold` (`payout-requirements.ts`)                                     |
-| A frozen account is never paid                 | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`)                                      |
-| A payout a gate held is approved by a person   | CHECK `expert_payout_held_never_auto_approved`                                     |
-| Nothing is sent while the live flag is off     | `decidePayoutSend`, `processApprovedPayouts`, `processOrgPayout`                   |
-| Stop holds minting and sending on both rails   | `readPayoutControlsForMint`, the send-start lock (`payout-controls.ts`)            |
+| Rule                                           | Enforcer                                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| A `BATCHED` earning always names a payout      | CHECKs `expert_earnings_batched_has_payout` and `org_earnings_batched_has_payout`         |
+| A payout moves only from the status read       | Conditional `updateMany` in both payout services                                          |
+| An unknown gateway answer never fails a payout | `isDefinitiveGatewayRejection`, `classifyPayoutStatusRead` (`shared-lifecycle.ts`)        |
+| New payout details wait 48 hours               | `payoutAccountHold` (`payout-requirements.ts`)                                            |
+| A frozen account is never paid                 | `payoutAccountHold` (`PAYOUT_ACCOUNT_FROZEN`)                                             |
+| A payout a gate held is approved by a person   | CHECK `expert_payout_held_never_auto_approved`                                            |
+| Nothing is sent while the live flag is off     | `decidePayoutSend`, `processApprovedPayouts`, `processOrgPayout`                          |
+| Money from before the go-live moment pays none | `lib/payments/go-live.ts` ([practice money](11-practice-money-and-the-go-live-moment.md)) |
+| Stop holds minting and sending on both rails   | `readPayoutControlsForMint`, the send-start lock (`payout-controls.ts`)                   |
 
 ## Where in code
 

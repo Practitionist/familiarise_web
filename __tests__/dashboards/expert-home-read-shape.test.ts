@@ -253,6 +253,8 @@ describe("expert Home read shape", () => {
         where: {
           expertProfileId: "cp-1",
           status: { in: ["READY", "BATCHED"] },
+          // No go-live moment is set here, so no payment is left out.
+          payment: {},
         },
       }),
     );

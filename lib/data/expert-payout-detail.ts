@@ -49,6 +49,7 @@ async function detailFailureLine(
       status: true,
       amountPaise: true,
       processedAt: true,
+      failureReason: true,
       ...PAYOUT_FAILURE_FACTS_SELECT,
       expertProfile: { select: { payoutsPausedAt: true } },
     },

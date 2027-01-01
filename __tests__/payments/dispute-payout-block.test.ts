@@ -103,7 +103,10 @@ beforeEach(() => {
 describe("expert rail — live-dispute disbursement block (#1020)", () => {
   it("a disputed earning blocks submission BEFORE the CAS claim or any gateway call", async () => {
     mocks.expertPayout.findMany.mockResolvedValue([APPROVED]);
-    mocks.expertEarnings.findFirst.mockResolvedValue({ id: "ce_1" });
+    mocks.expertEarnings.findFirst.mockImplementation(
+      async (args: { where: { payment?: { disputes?: unknown } } }) =>
+        args.where.payment?.disputes ? { id: "ce_1" } : null,
+    );
 
     const results = await processApprovedPayouts();
 
