@@ -44,6 +44,7 @@ export function PaymentsHeld({
   walletFrozen,
   dunningSuspended,
   walletHeldPaise,
+  walletPracticePaise,
   disputePause,
   fundingSource,
   help,
@@ -51,6 +52,8 @@ export function PaymentsHeld({
   walletFrozen: boolean;
   dunningSuspended: boolean;
   walletHeldPaise: number;
+  /** Topped up before our payments went live: no booking may spend it. */
+  walletPracticePaise: number;
   disputePause: BillingSummary["disputePause"];
   /** Only an organisation paying from its wallet can add money to it. */
   fundingSource: BillingSummary["fundingSource"];
@@ -86,6 +89,15 @@ export function PaymentsHeld({
           </strong>{" "}
           {howToPay(disputePause, paysFromWallet)} Sessions already booked still
           happen.
+        </Note>
+      )}
+      {walletPracticePaise > 0 && (
+        <Note action={help}>
+          <strong className="font-semibold">
+            {inr(walletPracticePaise)} in your wallet is practice money.
+          </strong>{" "}
+          It was added before our payments went live, so it can’t pay for a
+          booking. Money you add now can.
         </Note>
       )}
       {walletHeldPaise > 0 && (

@@ -10,6 +10,7 @@ export const billingSummarySchema = z.object({
   dunningSuspended: z.boolean().default(false),
   /** Wallet money on hold while the bank decides about a top-up. */
   walletHeldPaise: z.number().default(0),
+  walletPracticePaise: z.number().default(0),
   /** Why a lost dispute pauses new bookings: what is owed again, or an amount the bank has not given. */
   disputePause: z
     .object({

@@ -10,6 +10,17 @@ import { MAX_PAYOUT_ATTEMPTS } from "@/lib/payments/payouts/constants";
 export type PayoutFailureNoticeKind =
   "BAD_ACCOUNT" | "RETRYING" | "RETRIES_EXHAUSTED" | "OTHER";
 
+/** The first word of a stored failure reason: the payout held practice money, from before the go-live moment. */
+export const BEFORE_GO_LIVE_CODE = "BEFORE_GO_LIVE";
+
+/** Whether a payout failed for practice money, by its stored reason. */
+export const failedForPracticeMoney = (reason: string | null | undefined) =>
+  reason?.startsWith(BEFORE_GO_LIVE_CODE) ?? false;
+
+/** What the expert or the organisation reads about a payout that held practice money. */
+export const PRACTICE_PAYOUT_WORDS =
+  "This payout held money from practice bookings, paid before our payments went live. Practice bookings aren't paid out. Anything else in it goes out with the next weekly payout.";
+
 const rupees = (paise: number) =>
   formatCurrencyAmountDroppingZeroFraction(paise, "INR");
 

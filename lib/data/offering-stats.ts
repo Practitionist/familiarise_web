@@ -4,6 +4,7 @@ import type { AppointmentStatus } from "@prisma/client";
 
 import prisma from "@/lib/prisma";
 import { liveParticipant } from "@/lib/booking/participants";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { UNTOUCHED_PLAN } from "@/lib/offerings/delete-guard";
 import { OPEN_INTEREST } from "@/lib/booking/interest/lifecycle";
@@ -232,7 +233,7 @@ async function readEarningsByPlan(expertProfileId: string): Promise<{
 
   const grouped = await prisma.expertEarnings.groupBy({
     by: ["paymentId"],
-    where: { expertProfileId },
+    where: { expertProfileId, payment: realPaymentWhere() },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });
   if (grouped.length === 0) {

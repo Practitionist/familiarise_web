@@ -346,6 +346,15 @@ describe("deciding on a payout", () => {
     expect(sent).toEqual([]);
   });
 
+  it("says a payout that held practice bookings is not sent, and never that they join the next one", async () => {
+    one = { ...ONE, status: "FAILED", failedBecause: "practice" };
+    payout();
+    expect(
+      await screen.findByText(/Practice bookings aren't paid out\./),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/The money is safe/)).toBeNull();
+  });
+
   it("cancels one that waits", async () => {
     payout();
     await press("Cancel it");
