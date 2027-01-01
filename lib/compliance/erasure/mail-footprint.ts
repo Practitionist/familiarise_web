@@ -11,6 +11,7 @@
  * counts and for support to trace a message, with no address or content.
  */
 
+import { forgetMovedAddressTx } from "@/lib/auth/company-address-record";
 import { createHash } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -89,6 +90,7 @@ export async function scrubMailFootprintTx(
     keepNewsletter?: boolean;
   },
 ): Promise<MailFootprintScrub> {
+  await forgetMovedAddressTx(tx, input.userId);
   const email = normaliseEmail(input.email);
   const sameAddress = equalsIgnoringCase(email);
   const theirs = {
