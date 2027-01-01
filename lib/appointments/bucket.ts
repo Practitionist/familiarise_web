@@ -15,6 +15,7 @@ import {
 } from "./status";
 import { liveOccurrences, allOccurrencesOver } from "./occurrences";
 import { sessionGapOf } from "./normalize";
+import { awaitsFirstTimes } from "./mentorship-progress";
 import type {
   AppointmentBucket,
   NeedsActionReason,
@@ -105,6 +106,21 @@ export function deriveBucket(
     return input.holdOpen === false
       ? { bucket: "cancelled", needsActionReason: null }
       : { bucket: "needsAction", needsActionReason: "PAY_NOW" };
+  }
+  // A paid plan with no times yet waits on the expert, never on an answer.
+  if (
+    !input.moving &&
+    awaitsFirstTimes({
+      kind: input.kind,
+      status,
+      paid: input.paid,
+      liveSessions: liveOccurrences(occurrences).length,
+    })
+  ) {
+    return {
+      bucket: viewer === "learner" ? "waiting" : "needsAction",
+      needsActionReason: "AWAITING_SCHEDULING",
+    };
   }
   // An unpaid pay-first hold is the learner's to pay; a paid one or a move is not.
   if (
