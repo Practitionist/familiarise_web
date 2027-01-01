@@ -24,9 +24,8 @@
  * IRP upload is handled by the separate `irp-uploader.ts` cron.
  */
 
-import { addIstDays } from "@/lib/compliance/ist-period";
 import prisma from "@/lib/prisma";
-import { istDayOfMonth } from "@/lib/compliance/ist-period";
+import { addIstDays, istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
