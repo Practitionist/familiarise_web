@@ -411,6 +411,8 @@ const VERDICT_SELECT = {
     select: {
       id: true,
       organizationId: true,
+      classId: true,
+      webinarId: true,
       appointmentType: true,
       class: { select: { classPlan: { select: { title: true } } } },
       webinar: { select: { webinarPlan: { select: { title: true } } } },
@@ -497,7 +499,7 @@ export async function applyDisputeVerdictToBooking(
 /** A class or webinar seat and the payment that carries it. */
 type DisputedSeat = { payment: DisputedPayment; booking: DisputedBooking };
 const seatOf = (payment: DisputedPayment): DisputedSeat | null =>
-  payment.appointment?.class || payment.appointment?.webinar
+  payment.appointment?.classId || payment.appointment?.webinarId
     ? { payment, booking: payment.appointment }
     : null;
 
@@ -533,7 +535,8 @@ async function settleLostSeat(
     where: { id: payment.id },
     select: { refundOwedKey: true },
   });
-  const unabsorbed = await netOwedOfDisputeReturn(tx, payment.id, returned);
+  const unabsorbed =
+    returned > 0 ? await netOwedOfDisputeReturn(tx, payment.id, returned) : 0;
   const absorbedElsewhere =
     owedBefore?.refundOwedKey &&
     returnsUndeliveredSessionsOf(owedBefore.refundOwedKey, payment.id)
