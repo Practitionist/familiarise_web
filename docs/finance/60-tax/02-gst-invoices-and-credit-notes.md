@@ -89,6 +89,7 @@ The mint returns without a document when:
 
 - the payment is not `SUCCEEDED`, or is soft-deleted;
 - it is organisation-funded (`billableToOrgInvoiceId`, or a `WALLET`, `LICENSE`, `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` leg), which is invoiced on the organisation series;
+- it is a [test sale](../40-payouts/11-practice-money-and-the-go-live-moment.md#tax-documents);
 - it is not stamped `gstRegime = REGISTERED`, including a payment with no stamp ([why](05-gst-registration-and-tax-regime.md#invoices-never-become-retroactive));
 - the platform GSTIN is unset or malformed. The booking still stands, because a made-up GSTIN is worse than no invoice; the gap is logged once per process and downloads answer 503;
 - a `PENDING` or `SUCCEEDED` refund already exists. Its credit note can only be minted against an invoice, so ops raise that pair by hand. The check runs inside the mint's transaction before a number is taken;
@@ -132,7 +133,7 @@ Every GST job (healer, register, e-invoice, accrual settlement) records an unset
 | Organisation invoice     | `<PREFIX>-<FY>-<SEQ4>`    | `WIPRO-2026-0001`  | per organisation and financial year |
 | Organisation credit note | `<PREFIX>-CN-<FY>-<SEQ4>` | `WIP-CN-2026-0001` | per organisation and financial year |
 
-The consumer series is platform-wide, with prefix `PLATFORM_INVOICE_PREFIX` (`FAM`, `lib/company.ts`, not an environment variable). Organisation series take the organisation's `invoiceNumberPrefix` or slug. `fitPrefixToRule46` (`lib/payments/billing/invoice-numbering.ts`) cuts the prefix so no number passes the sixteen characters Rules 46(b) and 53 allow; `-CN-` costs three more, so `wipro` fits an invoice and becomes `WIP` on a credit note. The financial year is the year it starts, in India time, so 31 March 2027 at 23:00 IST is FY 2026.
+The consumer series is platform-wide, with prefix `PLATFORM_INVOICE_PREFIX` (`FAM`, `lib/company.ts`). Organisation series take the organisation's `invoiceNumberPrefix` or slug. `fitPrefixToRule46` (`lib/payments/billing/invoice-numbering.ts`) cuts the prefix so no number passes the sixteen characters Rules 46(b) and 53 allow; `-CN-` costs three more, so `wipro` fits an invoice and becomes `WIP` on a credit note. The financial year is the year it starts, in India time, so 31 March 2027 at 23:00 IST is FY 2026.
 
 ### Why a number comes from a per-year counter
 
@@ -145,8 +146,6 @@ The rule asks for numbers that are consecutive and unique within a financial yea
 | One counter for all organisations | One organisation's number would leak another's volume, and the yearly reset gets harder |
 | `MAX(number) + 1` at insert       | Two month-end runs read the same maximum, one fails on the unique index, and they retry |
 | Allocate when the PDF is rendered | The number is needed when the row commits, since the e-invoice registration hashes it   |
-
-**Example.** Wipro's first invoice of FY 2026 is `WIPRO-2026-0001` and its first credit note `WIP-CN-2026-0001`.
 
 **Look again when** the platform issues from a second legal entity, which needs its own series, or a series nears its ceiling.
 

@@ -13,6 +13,12 @@ import {
   acceptsNewReferees,
   readReferralProgramConfig,
 } from "./program-config";
+import { realPaymentWhere } from "@/lib/payments/go-live";
+import {
+  PRACTICE_VOID_REASON,
+  practiceCreditIds,
+  restartReferral,
+} from "./practice-credit";
 import { refundInitiatedByBuyer } from "./refund-cause";
 import { isDisposableEmail, normaliseEmail } from "./email-signals";
 import type { ReferralRequestSignals } from "./signal-hash";
@@ -207,27 +213,34 @@ export async function applyReferralCode(
             userId: newUserId,
             paymentStatus: "SUCCEEDED",
             deletedAt: null,
+            ...realPaymentWhere(),
           },
         });
         if (priorPaid > 0) return null;
 
         const existingReferral = await tx.referral.findUnique({
           where: { referredUserId: newUserId },
-          select: { id: true },
+          select: { id: true, status: true, voidReason: true },
         });
-        if (existingReferral) return null;
+        // One referral per person; only one that a practice purchase ended starts over.
+        const startsOver =
+          existingReferral?.status === "VOID" &&
+          existingReferral.voidReason === PRACTICE_VOID_REASON;
+        if (existingReferral && !startsOver) return null;
 
-        const created = await tx.referral.create({
-          data: {
-            referralCodeId: referralCode.id,
-            referredUserId: newUserId,
-            status: "SIGNED_UP",
-            referrerRewardAmountPaise: cfg.referrerRewardPaise,
-            configVersion: cfg.version,
-            ipHash: signals.ipHash,
-            userAgent: signals.userAgent,
-          },
-        });
+        const applied = {
+          referralCodeId: referralCode.id,
+          status: "SIGNED_UP" as const,
+          referrerRewardAmountPaise: cfg.referrerRewardPaise,
+          configVersion: cfg.version,
+          ipHash: signals.ipHash,
+          userAgent: signals.userAgent,
+        };
+        const created = existingReferral
+          ? await restartReferral(tx, existingReferral.id, applied, now)
+          : await tx.referral.create({
+              data: { ...applied, referredUserId: newUserId },
+            });
 
         await tx.referralCode.update({
           where: { id: referralCode.id },
@@ -239,6 +252,7 @@ export async function applyReferralCode(
             kind: "WELCOME_BONUS",
             userId: newUserId,
             referralId: created.id,
+            signedUpAt: created.signedUpAt,
             counterpartyName: referrer.name || "Your friend",
             amountPaise: cfg.discountMaxPaise,
           });
@@ -257,13 +271,16 @@ export async function applyReferralCode(
   return ref;
 }
 
-/** Credits the user can spend now: VESTED, INR, with balance, not past expiry. */
-export function spendableCreditsWhere(
+/** Credits the user can spend now: VESTED, INR, with balance, not past expiry, not earned through a practice purchase. */
+export async function spendableCreditsWhere(
+  db: Pick<Tx, "$queryRaw">,
   userId: string,
   now: Date = new Date(),
-): PrismaNamespace.ReferralCreditWhereInput {
+): Promise<PrismaNamespace.ReferralCreditWhereInput> {
+  const practice = await practiceCreditIds(db, userId, now);
   return {
     userId,
+    ...(practice.length > 0 && { id: { notIn: practice } }),
     state: "VESTED",
     remainingAmountPaise: { gt: 0 },
     OR: [{ expiresAt: null }, { expiresAt: { gt: now } }],
@@ -281,7 +298,7 @@ export async function getUserCredits(
   credits: ReferralCreditRow[];
 }> {
   const credits = await db.referralCredit.findMany({
-    where: spendableCreditsWhere(userId),
+    where: await spendableCreditsWhere(db, userId),
     orderBy: { expiresAt: "asc" },
   });
 
@@ -295,10 +312,10 @@ export async function getUserCredits(
 
 /**
  * Credit the buyer's own unpaid orders hold that releasing them would make
- * spendable again: usage on a credit that is vested, INR, unreversed and unexpired.
+ * spendable again: usage on a spendable credit that is unreversed and unexpired.
  */
 export async function releasableHeldCreditsPaise(
-  db: Pick<Tx, "referralCreditUsage">,
+  db: Pick<Tx, "referralCreditUsage" | "$queryRaw">,
   userId: string,
   paymentIds: string[],
   now: Date = new Date(),
@@ -307,6 +324,7 @@ export async function releasableHeldCreditsPaise(
   const held = await db.referralCreditUsage.aggregate({
     where: {
       paymentId: { in: paymentIds },
+      creditId: { notIn: await practiceCreditIds(db, userId, now) },
       credit: {
         userId,
         state: "VESTED",
