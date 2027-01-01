@@ -14,6 +14,7 @@ vi.mock("../../lib/url", () => ({ getAppUrl: () => "https://app.test" }));
 
 import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { toPlainText } from "react-email";
 import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
 import { OrgBillingReceiptEmail } from "@/emails/orgs/OrgBillingReceiptEmail";
@@ -29,6 +30,9 @@ async function renderEmail(element: React.ReactElement) {
   const html = renderToStaticMarkup(element);
   return { html, text: html };
 }
+
+/** What a reader of the plain-text part sees, on one line. */
+const wordsOf = (html: string) => toPlainText(html).replace(/\s+/g, " ");
 
 it("refund processed: amount, credit note, receipt CTA and the /refund link", async () => {
   const { html, text } = await renderEmail(
@@ -100,21 +104,23 @@ it("refund failed: amount and a mailto CTA to the support inbox", async () => {
 const billingWords = async (
   props: Partial<React.ComponentProps<typeof OrgBillingReceiptEmail>>,
 ) =>
-  (
-    await renderEmail(
-      <OrgBillingReceiptEmail
-        kind="INVOICE_ISSUED"
-        recipientName="Asha"
-        orgName="Acme"
-        invoiceNumber="ACME-2026-0007"
-        amountText="₹50,000.00"
-        dueDateText="1 Sep 2026"
-        dashboardUrl="https://app.test/i"
-        creditFrom="ACME-2026-0001"
-        {...props}
-      />,
-    )
-  ).text.replace(/<[^>]+>/g, "");
+  wordsOf(
+    (
+      await renderEmail(
+        <OrgBillingReceiptEmail
+          kind="INVOICE_ISSUED"
+          recipientName="Asha"
+          orgName="Acme"
+          invoiceNumber="ACME-2026-0007"
+          amountText="₹50,000.00"
+          dueDateText="1 Sep 2026"
+          dashboardUrl="https://app.test/i"
+          creditFrom="ACME-2026-0001"
+          {...props}
+        />,
+      )
+    ).text,
+  );
 
 it("org invoice emails: what earlier credit paid, and what is left to pay", async () => {
   expect(await billingWords({})).not.toContain("Credit");
@@ -187,13 +193,15 @@ it("a refused member: the sponsor reads who, what is used up and what to do", as
       actionUrl="https://app.test/p"
     />,
   );
-  const words = text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  const words = wordsOf(text);
   expect(words).toContain("A member’s booking was refused: Coaching");
   expect(words).toContain(
     "Priya Nair could not book under Coaching at Acme. They have used 4 of 4 sessions, and too little is left for this booking.",
   );
   expect(words).toContain("raise the programme’s limit");
-  expect(words).toContain("once until 1 February 2027");
+  expect(words).toContain(
+    "the only notice for the period that ends on 1 February 2027",
+  );
 });
 
 it("a mentorship past the limit: the sponsor reads whose, and to raise the limit", async () => {
@@ -209,7 +217,7 @@ it("a mentorship past the limit: the sponsor reads whose, and to raise the limit
       actionUrl="https://app.test/p"
     />,
   );
-  const words = text.replace(/<[^>]+>/g, "").replace(/\s+/g, " ");
+  const words = wordsOf(text);
   expect(words).toContain("A mentorship needs more than your limit: Coaching");
   expect(words).toContain(
     "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching at Acme. They have used 4 of 4 sessions, so the next session could not be set.",
@@ -257,7 +265,7 @@ it("org invoice overdue: invoice, amount, reminder number and the pay CTA", asyn
     />,
   );
   expect(text).toContain("INV-42 is 14 days overdue");
-  expect(text.replace(/<[^>]+>/g, "")).toContain(
+  expect(wordsOf(text)).toContain(
     "was due on 1 Sep 2026, and ₹50,000.00 of it is still unpaid.",
   );
   expect(text).toContain("reminder 2");

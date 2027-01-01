@@ -329,7 +329,7 @@ describe("Novu workflow templates", () => {
         periodEnd: "1 February 2027",
       },
       "A member’s booking was refused",
-      "Priya Nair could not book under Coaching. They have used 4 of 4 sessions, and too little is left. Raise the limit to let them book. We tell you once until 1 February 2027.",
+      "Priya Nair could not book under Coaching. They have used 4 of 4 sessions, and too little is left. Raise the limit to let them book. This is the only notice for the period that ends on 1 February 2027.",
     ],
     [
       "org-program-exhausted",
@@ -341,7 +341,7 @@ describe("Novu workflow templates", () => {
         mentorship: true,
       },
       "A mentorship needs more than your limit",
-      "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching. They have used 4 of 4 sessions. Raise the limit to continue. We tell you once until 1 February 2027.",
+      "Priya Nair’s mentorship needs more sessions than your limit allows under Coaching. They have used 4 of 4 sessions. Raise the limit to continue. This is the only notice for the period that ends on 1 February 2027.",
     ],
     [
       "class-session-refunded",

@@ -176,7 +176,7 @@ The cascade pins one clock (`cascadeNow`) across the note and the ledger's GST r
 `gst-outward-register-export` runs in hourly slices from 04:45 to 22:45 UTC on the 2nd of each month (10:15 IST on the 2nd to 04:15 IST on the 3rd), for the previous India month, ahead of the 11th GSTR-1 deadline. Every slice repeats the whole export:
 
 1. **Heals** up to 25 payments of the period with no invoice, oldest first, and warns if any were minted. The run's summary counts those still without one (`withoutInvoice`); once issued, each is in its issue month's file.
-2. **Reads** every personal invoice, issued organisation invoice (not `DRAFT`, `VOID` or `CANCELLED`) and credit note, leaving out commercial notes (they reverse no tax; their count is warned).
+2. **Reads** every personal invoice, issued organisation invoice (not `DRAFT` or `CANCELLED`) and credit note, leaving out commercial notes (they reverse no tax; their count is warned). A `VOID` invoice stays; its credit note takes the tax back.
 3. **Uploads** the CSV to the private `org-invoices` bucket at `compliance/gst/<first day>_<last day>.csv`, overwriting.
 4. **Stamps** `gstr1ExportedAt` on exactly the uploaded documents, only after the upload and only where null. A document issued after the read waits for a later file.
 

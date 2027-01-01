@@ -116,6 +116,7 @@ describe("handleOverageMemberSuccess", () => {
         paymentStatus: "SUCCEEDED",
         gatewayPaymentId: "pay_1",
         paymentMethod: "UPI",
+        capturedAt: expect.any(Date),
       },
     });
   });
@@ -129,7 +130,7 @@ describe("handleOverageMemberSuccess", () => {
     // #1846 SM-B2 — the status just read rides the WHERE.
     expect(tx.payment.updateMany).toHaveBeenCalledWith({
       where: { id: "side1", paymentStatus: "PENDING" },
-      data: { paymentStatus: "SUCCEEDED" },
+      data: { paymentStatus: "SUCCEEDED", capturedAt: expect.any(Date) },
     });
     // the CARD leg minted with the side charge gets the gateway order id
     expect(tx.paymentLeg.updateMany).toHaveBeenCalledWith({
@@ -219,7 +220,7 @@ describe("handleOverageMemberSuccess", () => {
 
     expect(tx.payment.updateMany).toHaveBeenLastCalledWith({
       where: { id: "side1", paymentStatus: "FAILED" },
-      data: { paymentStatus: "SUCCEEDED" },
+      data: { paymentStatus: "SUCCEEDED", capturedAt: expect.any(Date) },
     });
     expect(mockTransition).toHaveBeenLastCalledWith(
       tx,

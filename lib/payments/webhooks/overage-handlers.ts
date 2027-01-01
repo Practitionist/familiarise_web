@@ -249,6 +249,13 @@ async function settleOverageSidePaymentInTx(
     ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     ...capturedInstrument(method),
   };
+  const stampCapture = () =>
+    captureStamp(tx, {
+      evidence: captureTime,
+      orderId: paymentIntentId,
+      gatewayPaymentId,
+      payable: side,
+    });
 
   // A parentless EXPIRED row is the tombstone of a replaced order: park the capture and auto-refund it.
   if (!side.parentPaymentId) {
@@ -258,12 +265,7 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
-        capturedAt: await captureStamp(tx, {
-          evidence: captureTime,
-          orderId: paymentIntentId,
-          gatewayPaymentId,
-          payable: side,
-        }),
+        capturedAt: await stampCapture(),
         description: autoRefundPendingDescription(
           `capture landed on replaced overage order ${paymentIntentId}`,
         ),
@@ -301,6 +303,7 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
+        capturedAt: await stampCapture(),
         description: autoRefundPendingDescription(
           `capture amount ${capturedPaise}p != expected ${side.amountPaise}p`,
         ),
@@ -321,12 +324,14 @@ async function settleOverageSidePaymentInTx(
     };
   }
 
+  const captured = {
+    paymentStatus: PaymentStatus.SUCCEEDED,
+    ...capturedGatewayId,
+    capturedAt: await stampCapture(),
+  };
   let claimed = await tx.payment.updateMany({
     where: { id: side.id, paymentStatus: side.paymentStatus },
-    data: {
-      paymentStatus: PaymentStatus.SUCCEEDED,
-      ...capturedGatewayId,
-    },
+    data: captured,
   });
   if (claimed.count === 0) {
     const current = await tx.payment.findUnique({
@@ -336,10 +341,7 @@ async function settleOverageSidePaymentInTx(
     if (current?.paymentStatus !== PaymentStatus.FAILED) return null;
     claimed = await tx.payment.updateMany({
       where: { id: side.id, paymentStatus: PaymentStatus.FAILED },
-      data: {
-        paymentStatus: PaymentStatus.SUCCEEDED,
-        ...capturedGatewayId,
-      },
+      data: captured,
     });
     if (claimed.count === 0) return null;
   }

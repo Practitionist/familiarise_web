@@ -173,7 +173,7 @@ export async function getOrgAnalytics(
     assignmentsByMember,
     recentWallet,
     unpaidInvoices,
-    paidInvoiceAgg,
+    paidInvoiceReceipts,
     pastDueInvoiceCount,
     earningsAggregate,
     licenseSubscription,
@@ -243,18 +243,17 @@ export async function getOrgAnalytics(
         })
       : Promise.resolve([]),
     org.billingAccount?.fundingSource === "INVOICE" && baId
-      ? prisma.organizationInvoice.aggregate({
+      ? prisma.organizationInvoiceReceipt.findMany({
           where: {
-            billingAccountId: baId.id,
-            status: "PAID",
-            paidAt: { gte: thirtyDaysAgo },
-            // One that credit or credit notes settled brought no money.
-            receipts: { some: {} },
+            invoice: {
+              billingAccountId: baId.id,
+              status: "PAID",
+              paidAt: { gte: thirtyDaysAgo },
+            },
           },
-          _sum: { totalPaise: true },
-          _count: { _all: true },
+          select: { invoiceId: true, amountPaise: true, returnedPaise: true },
         })
-      : Promise.resolve(null),
+      : Promise.resolve([]),
     org.billingAccount?.fundingSource === "INVOICE" && baId
       ? prisma.organizationInvoice.count({
           where: {
@@ -419,6 +418,11 @@ export async function getOrgAnalytics(
     }
   }
 
+  // Money that came and stayed: credit, a refund or a lost dispute is none.
+  const keptReceipts = paidInvoiceReceipts.filter(
+    (r) => r.amountPaise > r.returnedPaise,
+  );
+
   const monthlySeries: OrgMonthlySeriesPoint[] = monthKeys.map((month) => {
     const b = buckets.get(month)!;
     return {
@@ -508,9 +512,12 @@ export async function getOrgAnalytics(
             outstandingCount: unpaidInvoices.length,
             outstandingPaise,
             pastDueCount: pastDueInvoiceCount,
-            paidLast30dCount: paidInvoiceAgg?._count._all ?? 0,
-            // _sum bypasses the result extension: bigint until sumPaise'd.
-            paidLast30dPaise: sumPaise(paidInvoiceAgg?._sum.totalPaise),
+            paidLast30dCount: new Set(keptReceipts.map((r) => r.invoiceId))
+              .size,
+            paidLast30dPaise: keptReceipts.reduce(
+              (sum, r) => sum + r.amountPaise - r.returnedPaise,
+              0,
+            ),
           }
         : null,
     subscription: licenseSubscription

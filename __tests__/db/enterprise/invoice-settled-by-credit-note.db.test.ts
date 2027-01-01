@@ -18,6 +18,7 @@ import {
 import {
   BIG,
   CREDIT,
+  credit,
   issue,
   left,
   lose,
@@ -344,4 +345,33 @@ describe("what everyone reads", () => {
       paidLast30dPaise: 0,
     });
   });
+});
+
+it("the money paid in the last 30 days is what came and stayed, not the invoice's total", async () => {
+  const org = await unpaid();
+  const { orgId, invoiceId } = org;
+  await prisma.billingAccount.updateMany({
+    where: { ownerOrgId: orgId },
+    data: { fundingSource: "INVOICE" },
+  });
+  const paidLast30d = async () => {
+    const invoices = (await getOrgAnalytics(orgId))?.invoices;
+    return [invoices?.paidLast30dCount, invoices?.paidLast30dPaise];
+  };
+  // ₹2,000.00 of the ₹11,800.00 is credited, so ₹9,800.00 is paid.
+  await credit(invoiceId, 200_000);
+  await payByCard(org, invoiceId);
+  expect(await paidLast30d()).toEqual([1, 980_000]);
+
+  await prisma.organizationInvoiceReceipt.updateMany({
+    where: { invoiceId },
+    data: { returnedPaise: 300_000 },
+  });
+  expect(await paidLast30d()).toEqual([1, 680_000]);
+
+  await prisma.organizationInvoiceReceipt.updateMany({
+    where: { invoiceId },
+    data: { returnedPaise: 980_000 },
+  });
+  expect(await paidLast30d()).toEqual([0, 0]);
 });

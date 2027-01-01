@@ -239,9 +239,10 @@ function renderOrgDunningBody(args: {
               , so the next session could not be set.
             </Text>
             <Text style={paragraph}>
-              Raise the programme’s limit to continue. We tell you this once
-              until {periodEnd}, when the period ends, even if other bookings
-              are refused.
+              Raise the programme’s limit to continue. This is the only notice
+              for the period that ends on {periodEnd}, even if other bookings
+              are refused. A member whose period has other dates has a notice of
+              their own.
             </Text>
           </>
         );
@@ -256,8 +257,9 @@ function renderOrgDunningBody(args: {
           </Text>
           <Text style={paragraph}>
             To let them book, raise the programme’s limit. Until then they can
-            pay for sessions themselves. We tell you this once until {periodEnd}
-            , when the period ends, even if other bookings are refused.
+            pay for sessions themselves. This is the only notice for the period
+            that ends on {periodEnd}, even if other bookings are refused. A
+            member whose period has other dates has a notice of their own.
           </Text>
         </>
       );
