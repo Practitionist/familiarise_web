@@ -14,7 +14,30 @@ import { cn } from "@/utils/tailwind";
 const NO_LINK =
   "This page works only from the link in our email. Reply to that email if the link does not open.";
 
-export function KeepAccountByLink() {
+const ACCOUNT = {
+  url: "/api/privacy/keep-account",
+  title: "Keep your account",
+  lead: "Our support team opened a request to delete your Familiarise account. Press the button to stop it.",
+  button: "Keep my account",
+  busy: "Stopping the request…",
+  done: "Your account stays open",
+  doneLead: "Nothing was deleted. We sent a confirmation to your email.",
+};
+const ADDRESS: typeof ACCOUNT = {
+  url: "/api/privacy/keep-address",
+  title: "Keep your email address",
+  lead: "Our support team was asked to move your Familiarise account to another email address. Press the button to stop it.",
+  button: "Stop the move",
+  busy: "Stopping the move…",
+  done: "Your account stays where it is",
+  doneLead: "Nothing was changed. Our support team sees that you stopped it.",
+};
+
+/** One button that stops what an email told the account's holder about, without a sign-in. */
+export function KeepAccountByLink({
+  what,
+}: Readonly<{ what: "account" | "address" }>) {
+  const copy = what === "account" ? ACCOUNT : ADDRESS;
   const token = useLinkToken();
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState<"open" | "over" | "kept">("open");
@@ -24,7 +47,7 @@ export function KeepAccountByLink() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/privacy/keep-account", {
+      const res = await fetch(copy.url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ token }),
@@ -49,22 +72,13 @@ export function KeepAccountByLink() {
 
   if (token === undefined) return <AuthCardSkeleton />;
   if (state === "kept") {
-    return (
-      <AuthTaskPage
-        title="Your account stays open"
-        lead="Nothing was deleted. We sent a confirmation to your email."
-      />
-    );
+    return <AuthTaskPage title={copy.done} lead={copy.doneLead} />;
   }
   const shown = token ? error : NO_LINK;
   return (
     <AuthTaskPage
-      title="Keep your account"
-      lead={
-        token &&
-        state === "open" &&
-        "Our support team opened a request to delete your Familiarise account. Press the button to stop it."
-      }
+      title={copy.title}
+      lead={token && state === "open" && copy.lead}
     >
       {shown ? <AuthNotice>{shown}</AuthNotice> : null}
       {token && state === "open" && (
@@ -74,7 +88,7 @@ export function KeepAccountByLink() {
           disabled={busy}
           onClick={() => void keep()}
         >
-          {busy ? "Stopping the request…" : "Keep my account"}
+          {busy ? copy.busy : copy.button}
         </button>
       )}
     </AuthTaskPage>

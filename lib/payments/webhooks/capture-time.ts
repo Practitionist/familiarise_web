@@ -1,4 +1,4 @@
-import type { Tx } from "@/lib/prisma";
+import type { PrismaLike, Tx } from "@/lib/prisma";
 import { webinarSaleClosed } from "@/lib/booking/webinar-sale";
 import { recordSystemEventSafe } from "@/lib/enterprise/system-events";
 import { readGoLive } from "@/lib/payments/go-live";
@@ -57,8 +57,8 @@ export function isCaptureDeferred(
 }
 
 /** The earliest time a signed `payment.captured` or `order.paid` for this payment stored in the inbox carries. */
-async function storedCaptureTime(
-  tx: Tx,
+export async function storedCaptureTime(
+  tx: Pick<PrismaLike, "webhookEvent">,
   ids: {
     orderId: string | null;
     gatewayPaymentId?: string | null;
@@ -127,7 +127,7 @@ export async function captureStamp(
   tx: Tx,
   args: {
     evidence: CaptureTimeEvidence | undefined;
-    orderId: string;
+    orderId: string | null;
     gatewayPaymentId: string | undefined;
     /** The order's own row; an order made after the moment cannot hold practice money. */
     payable: { id: string; createdAt: Date };

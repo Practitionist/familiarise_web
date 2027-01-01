@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 import DownloadPage from "../../app/auth/data-export/page";
 import KeepPage from "../../app/auth/keep-account/page";
+import KeepAddressPage from "../../app/auth/keep-address/page";
 
 const fetchMock = vi.fn();
 const answer = (status: number, body: object) =>
@@ -25,6 +26,12 @@ afterEach(() => {
 
 const PAGES = [
   ["keep-account", KeepPage, "Keep my account", "Your account stays open"],
+  [
+    "keep-address",
+    KeepAddressPage,
+    "Stop the move",
+    "Your account stays where it is",
+  ],
   ["data-export", DownloadPage, "Download my data", "Your file is downloading"],
 ] as const;
 

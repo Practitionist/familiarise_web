@@ -40,8 +40,38 @@ import {
   longDay,
 } from "@/lib/dashboard/org-commerce/days";
 import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
-import type { CoveredPlanType } from "@prisma/client";
+import type { CoveredPlanType, OrgStatus } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
+
+/** What the organisation may owe at once: its own limit and, until we verified it, the starter limit, the lower one. */
+export function invoiceCreditLimitPaise(
+  creditLimitPaise: number | null,
+  orgStatus: OrgStatus,
+): number | null {
+  const limits = [
+    creditLimitPaise,
+    orgStatus === "ACTIVE" ? null : getInvoiceCreditLimitPaise(),
+  ].filter((limit): limit is number => limit !== null);
+  return limits.length > 0 ? Math.min(...limits) : null;
+}
+
+/** {@link invoiceCreditLimitPaise} as it stands in the booking's transaction, which holds the account row. */
+export async function readCreditLimitPaise(
+  tx: Pick<Tx, "organization">,
+  organizationId: string,
+): Promise<number | null> {
+  const { status, billingAccount } = await tx.organization.findUniqueOrThrow({
+    where: { id: organizationId },
+    select: {
+      status: true,
+      billingAccount: { select: { creditLimitPaise: true } },
+    },
+  });
+  return invoiceCreditLimitPaise(
+    billingAccount?.creditLimitPaise ?? null,
+    status,
+  );
+}
 
 /**
  * The credit limit counts the organisation's own part of the booking too, so `exposure + part > limit` refuses, and a
@@ -270,7 +300,7 @@ export async function resolveOrgFunding(
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;
-  // The effective INVOICE credit limit, which the Serializable booking transaction checks once the member's part is known.
+  // The INVOICE credit limit as priced; the booking transaction reads it again and checks that one.
   let creditEffectiveLimit: number | null = null;
   // Set when org funding strips the buyer's referral credits; the UI says so.
   let referralCreditsDropped = false;
@@ -408,12 +438,6 @@ export async function resolveOrgFunding(
       referralCreditsDropped = true;
     }
 
-    // INVOICE fundingSource: enforce creditLimitPaise:
-    // unverified orgs (PENDING_VERIFICATION) get an automatic
-    // governance credit-limit even when the BillingAccount.creditLimitPaise
-    // column is null — the default ₹50k starter blocks the
-    // book-everything-then-ghost abuse pattern. The cap auto-lifts
-    // once the org is verified OR pays its first invoice.
     if (fundingSource === "INVOICE") {
       // K-02 / #687 — an org may not accrue INVOICE debt without a verified
       // domain. The credit-limit gate below caps unverified-STATUS orgs; this
@@ -421,16 +445,10 @@ export async function resolveOrgFunding(
       // gate governance.ts documents for INVOICE funding but had no caller.
       await assertVerifiedDomainOrThrow(prisma, org.id, "INVOICE_FUNDING");
 
-      const explicitLimit = org.billingAccount?.creditLimitPaise ?? null;
-      const isVerified = org.status === "ACTIVE";
-      const governanceLimit = isVerified ? null : getInvoiceCreditLimitPaise();
-      const effectiveLimit =
-        explicitLimit === null
-          ? governanceLimit
-          : governanceLimit === null
-            ? explicitLimit
-            : Math.min(explicitLimit, governanceLimit);
-      creditEffectiveLimit = effectiveLimit;
+      creditEffectiveLimit = invoiceCreditLimitPaise(
+        org.billingAccount?.creditLimitPaise ?? null,
+        org.status,
+      );
     }
 
     // Resolve a currently-active ProgramAssignment for this member that

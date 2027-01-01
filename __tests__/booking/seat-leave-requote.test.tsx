@@ -11,7 +11,12 @@ import * as React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { NOW, storedSeat } from "../fixtures/stored-bookings";
-import { learnerRows, learnerToast } from "../fixtures/learner-adapter-mocks";
+import {
+  learnerRouter,
+  learnerRows,
+  learnerToast,
+} from "../fixtures/learner-adapter-mocks";
+import { NoLongerRegistered } from "@/app/dashboard/learner/[learnerId]/(features)/appointments/[appointmentId]/NoLongerRegistered";
 
 vi.mock("@/hooks/use-toast", async () =>
   (
@@ -67,6 +72,7 @@ import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
+import { useAppointmentDetailQuery } from "@/components/appointments/detail/use-appointment-detail-query";
 import {
   confirmClassExit,
   openClassExit,
@@ -105,11 +111,16 @@ const left = { ok: true, status: 200, json: async () => ({ removed: true }) };
 
 /** GETs answer the preview; DELETEs answer in turn. */
 function serve(preview: unknown, deletes: unknown[]) {
-  const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+  const fetchMock = vi.fn((url: string, init?: RequestInit) =>
     Promise.resolve(
       init?.method === "DELETE"
         ? deletes.shift()
-        : { ok: true, status: 200, json: async () => preview },
+        : {
+            ok: true,
+            status: 200,
+            json: async () =>
+              url.includes("/cancel/preview") ? preview : { data: null },
+          },
     ),
   );
   globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -122,7 +133,15 @@ function serve(preview: unknown, deletes: unknown[]) {
       }));
 }
 
-function Harness({ vm }: { vm: AppointmentVM }) {
+function Harness({
+  vm,
+  useRead = () => undefined,
+}: {
+  vm: AppointmentVM;
+  /** A read the screen makes beside the adapter. */
+  useRead?: () => unknown;
+}) {
+  useRead();
   const adapter = useLearnerAppointmentsAdapter();
   const leave = adapter.overflowItems(vm).find((i) => i.key === "leave");
   return (
@@ -135,7 +154,11 @@ function Harness({ vm }: { vm: AppointmentVM }) {
   );
 }
 
-beforeEach(() => learnerToast.mockReset());
+beforeEach(() => {
+  learnerToast.mockReset();
+  learnerRouter.push.mockReset();
+  learnerRouter.refresh.mockReset();
+});
 
 it("a re-quoted leave stays open on the new amount and the second click commits it", async () => {
   learnerRows.webinar = [storedSeat("paid")];
@@ -182,6 +205,71 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
       body: { expectedRefundPaise: 25_000, ...shown },
     },
   ]);
+});
+
+it("leaving from the booking page never reads that booking again, and Back shows the seat given back", async () => {
+  learnerRows.webinar = [storedSeat("paid")];
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
+    NOW,
+  );
+  const appointmentId = vm.appointmentId;
+  if (!appointmentId) throw new Error("the seat has no booking");
+  serve(seatQuote(50_000), [left]);
+  const queryClient = new QueryClient();
+  // The page stays mounted, and keeps its read, until the list it goes to has loaded.
+  const useRead = () =>
+    useAppointmentDetailQuery(appointmentId, "learner", "u-l");
+  // The router keeps the page it rendered for Back, until a refresh empties what it keeps.
+  let kept: React.ReactNode = <Harness vm={vm} useRead={useRead} />;
+  const order: string[] = [];
+  learnerRouter.push.mockImplementation((href: string) => order.push(href));
+  learnerRouter.refresh.mockImplementation(() => {
+    order.push("refresh");
+    kept = null;
+  });
+  const shown = (page: React.ReactNode) => (
+    <QueryClientProvider client={queryClient}>{page}</QueryClientProvider>
+  );
+  const screenNow = render(shown(kept));
+  const reads = () =>
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(
+        ([url]) => url === `/api/appointments/${appointmentId}`,
+      ).length;
+  await waitFor(() => expect(reads()).toBe(1));
+  fireEvent.click(screen.getByRole("button", { name: "open leave" }));
+  await screen.findByText("₹500.00");
+  fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
+  await waitFor(() =>
+    expect(learnerToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Left event" }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Yes, Leave" }),
+    ).not.toBeInTheDocument(),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(reads()).toBe(1);
+  // The list is opened first, so the refresh is the list's own.
+  expect(order).toEqual([
+    "/dashboard/learner/cee-1/appointments?tab=cancelled",
+    "refresh",
+  ]);
+
+  screenNow.rerender(shown(null));
+  // Back: the page still kept, else the server's, which knows the seat is released.
+  screenNow.rerender(
+    shown(kept ?? <NoLongerRegistered learnerId="cee-1" canRegisterAgain />),
+  );
+  expect(
+    screen.getByText("You are no longer registered for this event"),
+  ).toBeInTheDocument();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(reads()).toBe(1);
 });
 
 it("the class exit shows its refund and sends it on the exit door", async () => {
