@@ -3,7 +3,7 @@ import { createHmac, randomInt } from "node:crypto";
 import {
   storedVerificationIdentifier,
   verificationsOf,
-} from "@/lib/auth/account-lifecycle";
+} from "@/lib/auth/verification-rows";
 import { movesOf, recordOf } from "@/lib/auth/company-address-record";
 import {
   lockAccount,

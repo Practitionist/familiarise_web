@@ -46,7 +46,7 @@ sequenceDiagram
 | Fewer than two facts, or no video call                             | Refused, `IDENTITY_NOT_CHECKED`, at both steps               |
 | Five wrong codes, 30 minutes, or a change of address or membership | The code stops working                                       |
 
-The password, passkeys and every connected sign-in are removed, Google and LinkedIn included, because a Google account on a company address belongs to the company as well. Every device is signed out and every older link stops working. Bookings and payments stay with the person. The organisation keeps its own records.
+The password, passkeys and every connected sign-in are removed, Google and LinkedIn included, because a Google account on a company address belongs to the company as well. Every device is signed out, a sign-in that is [under way at that moment](ending-sign-ins.md) ends too, and every older link stops working. Bookings and payments stay with the person. The organisation keeps its own records.
 
 **Example.** Priya Anderson leaves Acme on 29 January 2027, and Acme removes her. On 3 February she calls support by video and names her last booking and an invoice number. The admin types `priya@home.example`, she reads the code out, and at 11:20 the account is hers alone. She chooses a new password with **Forgot password?**
 

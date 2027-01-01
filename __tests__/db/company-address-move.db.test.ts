@@ -4,12 +4,36 @@
  * Moving the account of somebody who left an organisation off its address, on
  * Postgres, through the real doors.
  */
+import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
+import bcrypt from "bcrypt";
 import type { MemberStatus } from "@prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/erasure-vendors-succeed";
 
 const mail = vi.hoisted(() => [] as { to: string; text: string }[]);
+/** Run after a sign-in has checked its password and before it writes its session. */
+const signIn = vi.hoisted(() => ({
+  meanwhile: null as (() => Promise<unknown>) | null,
+}));
+// In a request of its own: the library would otherwise count it as part of the sign-in's.
+const outside = AsyncResource.bind((run: () => Promise<unknown>) => run());
+vi.mock("../../lib/sso/enforce-session", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/sso/enforce-session")
+  >("../../lib/sso/enforce-session");
+  return {
+    ...actual,
+    assertSsoSessionAllowed: async (
+      ...args: Parameters<typeof actual.assertSsoSessionAllowed>
+    ) => {
+      const run = signIn.meanwhile;
+      signIn.meanwhile = null;
+      if (run) await outside(run);
+      return actual.assertSsoSessionAllowed(...args);
+    },
+  };
+});
 vi.mock("../../lib/auth-server", async () =>
   (
     await vi.importActual<typeof import("./harness-signed-in")>(
@@ -170,6 +194,39 @@ describe("moving away", () => {
         where: { value: { startsWith: userId } },
       }),
     ).toBe(0);
+  });
+
+  it("ends a sign-in with the old password that is under way", async () => {
+    const password = "correct-horse-battery-1";
+    await prisma.account.updateMany({
+      where: { userId, providerId: "credential" },
+      data: { password: await bcrypt.hash(password, 4) },
+    });
+    const { auth } = await import("../../lib/auth");
+    const logIn = () =>
+      auth.handler(
+        new Request("http://localhost:3000/api/auth/sign-in/email", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+          },
+          body: JSON.stringify({ email: oldEmail, password }),
+        }),
+      );
+    expect((await logIn()).status).toBe(200);
+
+    let moved: number | undefined;
+    signIn.meanwhile = async () => {
+      moved = (await moveTo(next)).status;
+    };
+    expect(await answer(await logIn())).toEqual({
+      status: 401,
+      code: "SIGN_IN_ENDED",
+    });
+    expect(moved).toBe(200);
+    expect(await emailOf(userId)).toBe(next);
+    expect(await prisma.session.count({ where: { userId } })).toBe(0);
   });
 
   it("names neither the account nor its person in the code mail, and no address in either log", async () => {
