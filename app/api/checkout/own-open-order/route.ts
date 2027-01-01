@@ -5,6 +5,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { ownOpenOrderHoldsForCheckout } from "@/lib/payments/checkout/own-open-order";
 import { checkoutSchema } from "@/schemas/checkout";
+import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * The buyer's own open order for this item, so a page that finds the time taken can
@@ -32,6 +33,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       paymentId: held.paymentId,
       heldCreditsPaise: held.creditsPaise,
+      currency: SETTLEMENT_CURRENCY,
     });
   } catch (error) {
     reportSentryError(error, { subsystem: "checkout", op: "own-open-order" });

@@ -13,7 +13,10 @@ import { buildExpertEarningsPayload } from "@/lib/data/expert-earnings-analytics
 import { resolveOrgScope, scopeToWhereOrgId } from "@/lib/api/scope/parse";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { readPayoutRequirements } from "@/lib/data/expert-payout-setup";
-import { withAmountCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withAmountCurrency,
+  withSettlementCurrency,
+} from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/expert/earnings
@@ -119,6 +122,7 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(
       withAmountCurrency({
         ...payload,
+        eligibility: withSettlementCurrency(payload.eligibility),
         payoutRequirements,
         livePayoutsEnabled: ENABLE_LIVE_PAYOUTS,
       }),

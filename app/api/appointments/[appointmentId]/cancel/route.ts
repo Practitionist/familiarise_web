@@ -162,6 +162,7 @@ import {
   WRITE_RUN_RESERVE_MS,
 } from "@/lib/api/request-budget";
 import { asOutOfTime } from "@/lib/booking/out-of-time";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** What the cancel's commit leaves of the request for the refund drive and the notices that follow it. */
 const AFTER_COMMIT_RESERVE_MS = WRITE_FLOOR_MS + WRITE_RUN_RESERVE_MS;
@@ -1596,7 +1597,7 @@ export async function POST(
         undefined,
         deadline.until,
       );
-      return NextResponse.json(committed.replay);
+      return NextResponse.json(withAmountCurrency(committed.replay));
     }
     const {
       holdNotices,
@@ -1925,7 +1926,9 @@ export async function POST(
       );
     }
 
-    return NextResponse.json({ ...result, refund, eventRefund });
+    return NextResponse.json(
+      withAmountCurrency({ ...result, refund, eventRefund }),
+    );
   } catch (error) {
     await reportSeatSessionsUnknownFrom(error);
     if (isRefusal(error)) {

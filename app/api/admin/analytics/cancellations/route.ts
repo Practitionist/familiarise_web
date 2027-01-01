@@ -205,14 +205,14 @@ export async function GET(req: NextRequest) {
     }
 
     return NextResponse.json({
-      summary: {
+      summary: withSettlementCurrency({
         totalCancellations,
         cancellationRate: `${cancellationRate}%`,
         totalBookingsInPeriod: totalBookings,
         potentialRefundAmount,
         actualRefundedAmount: sumPaise(refunds._sum?.amountPaise),
         refundCount: refunds._count,
-      },
+      }),
       byReason,
       byType,
       monthlyTrend,

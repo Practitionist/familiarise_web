@@ -1,9 +1,8 @@
 /**
- * Every JSON answer under `app/` names its currency beside each amount.
- * With the type checker, each `NextResponse.json` / `Response.json` body is walked,
- * and an object holding a number-like `…Paise` key with no `currency` key fails.
- * A body typed `any`, `unknown` or a bare type parameter is not seen, so a shared
- * helper that sends one stamps it itself (`withAmountCurrency`). Docs:
+ * Every JSON answer built under `app/` or `lib/` names its currency beside each amount.
+ * With the type checker, each `NextResponse.json` / `Response.json` body is walked, and an object
+ * holding a number-like `…Paise` or `…Amount` key with no currency key fails. A body typed `any`,
+ * `unknown` or a bare type parameter is not seen, so a helper that sends one stamps it itself. Docs:
  * `docs/finance/10-money-in/04-razorpay-gateway-and-currency.md`.
  */
 import path from "path";
@@ -11,32 +10,23 @@ import ts from "typescript";
 
 const ROOT = path.join(__dirname, "..", "..");
 
-/** Route files still sending an amount without a currency, with why they wait. */
-const WAITING: Record<string, string> = {
-  "app/api/appointments/[appointmentId]/cancel/route.ts":
-    "changed by the open pricing and member-refund work",
-  "app/api/checkout/own-open-order/route.ts":
-    "changed by the open parallel-plans work",
-  "app/api/organizations/[orgId]/billing/route.ts":
-    "changed by the open practice-bookings work",
-  "app/api/organizations/[orgId]/earnings/route.ts":
-    "changed by the open practice-bookings work",
-  "app/api/plans/consultations/[consultationPlanId]/route.ts":
-    "changed by the open pricing work",
-  "app/api/user/experts/route.ts": "changed by the open explore speed work",
-};
-
-const AMOUNT_KEY = /Paise$/;
+const AMOUNT_KEY = /(Paise|[aA]mount)$/;
+const CURRENCY_KEY = /^currency$|Currency$/;
 const SKIPPED_OBJECTS = new Set(["Date", "Map", "Set", "Buffer", "Uint8Array"]);
 const MAX_DEPTH = 8;
 
 const configPath = path.join(ROOT, "tsconfig.json");
 const config = ts.readConfigFile(configPath, ts.sys.readFile);
 const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, ROOT);
-const sources = parsed.fileNames.filter((f) =>
-  f.startsWith(path.join(ROOT, "app") + path.sep),
+const sources = new Set(
+  parsed.fileNames.filter((f) =>
+    /^(app|lib)[\\/]/.test(path.relative(ROOT, f)),
+  ),
 );
-const program = ts.createProgram(sources, { ...parsed.options, noEmit: true });
+const program = ts.createProgram([...sources], {
+  ...parsed.options,
+  noEmit: true,
+});
 const checker = program.getTypeChecker();
 
 function typeOfProperty(symbol: ts.Symbol): ts.Type {
@@ -86,7 +76,7 @@ function walk(
   seen.add(type);
   const props = checker.getPropertiesOfType(type);
   const amounts = props.filter(isAmount).map((p) => p.getName());
-  if (amounts.length && !props.some((p) => p.getName() === "currency")) {
+  if (amounts.length && !props.some((p) => CURRENCY_KEY.test(p.getName()))) {
     found.push(`${at || "<body>"} { ${amounts.join(", ")} }`);
   }
   for (const prop of props) {
@@ -103,7 +93,7 @@ function walk(
 
 const offenders = new Map<string, string[]>();
 for (const sf of program.getSourceFiles()) {
-  if (!sources.includes(sf.fileName)) continue;
+  if (!sources.has(sf.fileName)) continue;
   const rel = path.relative(ROOT, sf.fileName).split(path.sep).join("/");
   const visit = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && node.arguments[0]) {
@@ -131,24 +121,13 @@ for (const sf of program.getSourceFiles()) {
   visit(sf);
 }
 
-const failures: string[] = [];
-for (const [file, found] of offenders) {
-  if (file in WAITING) continue;
-  failures.push(`${file}\n${found.map((f) => `    ${f}`).join("\n")}`);
-}
-const stale = Object.keys(WAITING).filter((file) => !offenders.has(file));
-
-if (failures.length) {
+if (offenders.size > 0) {
   console.error(
-    "Amounts sent without a currency beside them. Wrap the body in withAmountCurrency (lib/payments/settlement-currency.ts):\n" +
-      failures.map((f) => `  - ${f}`).join("\n"),
+    "Amounts sent without a currency beside them. Wrap the body in withAmountCurrency, or an amount whose key does not end in Paise in withSettlementCurrency (lib/payments/settlement-currency.ts):\n" +
+      [...offenders]
+        .map(([file, found]) => `  - ${file}\n    ${found.join("\n    ")}`)
+        .join("\n"),
   );
+  process.exit(1);
 }
-if (stale.length) {
-  console.error(
-    "These files now name their currency; delete them from WAITING in scripts/ci/check-amount-currency.ts:\n" +
-      stale.map((f) => `  - ${f}`).join("\n"),
-  );
-}
-if (failures.length || stale.length) process.exit(1);
-console.log(`Every amount in ${sources.length} app files names its currency.`);
+console.log(`Every amount in ${sources.size} files names its currency.`);
