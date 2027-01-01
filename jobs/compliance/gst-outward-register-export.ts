@@ -42,7 +42,7 @@ import {
 import {
   assertSalesCanBeJudged,
   dated,
-  saleKind,
+  saleKindAt,
   taxablePaymentWhere,
 } from "@/lib/payments/go-live";
 import {
@@ -79,7 +79,7 @@ function resolvePeriod(period?: string): {
 
 /**
  * The period's SUCCEEDED, real consumer payments that have no tax invoice, oldest first, by {@link supplyDate}. Only an
- * order that crosses a period edge before its capture was recorded needs the gateway's own time.
+ * order that crosses a period edge or the go-live moment before its capture was recorded needs the gateway's own time.
  */
 async function withoutInvoiceIn(
   periodStart: Date,
@@ -101,10 +101,16 @@ async function withoutInvoiceIn(
   for (const payment of payments) {
     const recordedAt = payment.capturedAt ?? payment.createdAt;
     const suppliedAt =
-      payment.createdAt >= periodStart && recordedAt < periodEnd
+      payment.createdAt >= periodStart &&
+      recordedAt < periodEnd &&
+      saleKindAt(payment.createdAt) === "REAL"
         ? recordedAt
         : await supplyDate(prisma, payment);
-    if (suppliedAt >= periodStart && suppliedAt < periodEnd) {
+    if (
+      suppliedAt >= periodStart &&
+      suppliedAt < periodEnd &&
+      saleKindAt(suppliedAt) === "REAL"
+    ) {
       inPeriod.push(payment.id);
     }
   }
@@ -151,9 +157,6 @@ type ReportedIds = {
   orgCreditNotes: string[];
 };
 
-/** What dates a sale for `saleKind`. */
-const SALE_DATE = { capturedAt: true, createdAt: true } as const;
-
 async function collectRows(
   periodStart: Date,
   periodEnd: Date,
@@ -180,7 +183,6 @@ async function collectRows(
         sacCode: true,
         paymentId: true,
         needsBuyerAddress: true,
-        payment: { select: SALE_DATE },
       },
       orderBy: { issuedAt: "asc" },
     }),
@@ -227,7 +229,6 @@ async function collectRows(
             sacCode: true,
             paymentId: true,
             needsBuyerAddress: true,
-            payment: { select: SALE_DATE },
           },
         },
       },
@@ -277,7 +278,7 @@ async function collectRows(
   const consumerInvoices = real(
     issued,
     (inv) => inv.invoiceNumber,
-    (inv) => saleKind(inv.payment) !== "REAL",
+    (inv) => saleKindAt(inv.suppliedAt) !== "REAL",
   );
   const orgInvoices = real(
     orgIssued,
@@ -287,7 +288,7 @@ async function collectRows(
   const consumerCreditNotes = real(
     consumerNotes,
     (note) => note.creditNoteNumber,
-    (note) => saleKind(note.consumerInvoice.payment) !== "REAL",
+    (note) => saleKindAt(note.consumerInvoice.suppliedAt) !== "REAL",
   );
   const orgCreditNotes = real(
     orgNotes,

@@ -43,13 +43,12 @@ it("mints a zero-tax commercial credit note for a supply past the cutoff", async
     consumerInvoice: {
       findUnique: vi.fn().mockResolvedValue({
         id: "ci_1",
-        suppliedAt: new Date("2024-05-01T00:00:00Z"),
+        suppliedAt: new Date("2027-02-01T00:00:00Z"),
         taxableValuePaise: 100_000,
         cgstPaise: 9_000,
         sgstPaise: 9_000,
         igstPaise: 0,
         totalPaise: 118_000,
-        payment: { capturedAt: new Date(), createdAt: new Date() },
       }),
     },
     $executeRaw: vi.fn().mockResolvedValue(1),
@@ -60,6 +59,7 @@ it("mints a zero-tax commercial credit note for a supply past the cutoff", async
     refundId: "rf_1",
     amountPaise: 118_000,
     reason: "cancellation",
+    now: new Date("2027-12-01T06:00:00Z"),
   });
 
   expect(create).toHaveBeenCalledWith(

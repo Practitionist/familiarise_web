@@ -63,7 +63,7 @@ Where the journal cannot tell which money left, it holds too much, never too lit
 
 ## Tax documents
 
-A test sale is no supply, so it gets no tax invoice. `saleKind` (`lib/payments/go-live.ts`) decides, and it is stricter than the payout rule: **while no moment is set, every sale is a test**, and under a wrong value no document is made until the value is right. Setting the GST number early is therefore safe. Once live Razorpay keys are in, a missing moment counts as a wrong one, and the invoice repair and the GST register fail, so a real sale without an invoice is never silent.
+A test sale is no supply, so it gets no tax invoice. `saleKind` (`lib/payments/go-live.ts`) decides, and it is stricter than the payout rule: **while no moment is set, every sale is a test**, and under a wrong value no document is made until the value is right. Setting the GST number early is therefore safe. A person's sale must be real by our record and by its [supply date](../60-tax/02-gst-invoices-and-credit-notes.md#personal-tax-invoices), which is Razorpay's signed time: a capture taken at 17:59 and recorded at 18:01 is a test. Once live Razorpay keys are in, a missing moment counts as a wrong one, and the invoice repair and the GST register fail, so a real sale without an invoice is never silent.
 
 | Document                                      | For a test sale                                                                                                                                                                 |
 | --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

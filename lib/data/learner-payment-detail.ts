@@ -29,7 +29,10 @@ import {
   toRow,
   type LearnerPaymentRow,
 } from "@/lib/data/learner-payments";
-import { saleKind } from "@/lib/payments/go-live";
+import {
+  SUPPLY_DATE_SELECT,
+  taxSaleKind,
+} from "@/lib/payments/billing/supply-date";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface PaymentTimelineStep {
@@ -108,7 +111,7 @@ export async function readLearnerPaymentDetail(args: {
     relationLoadStrategy: "join",
     select: {
       ...paymentRowSelect(userId),
-      capturedAt: true,
+      ...SUPPLY_DATE_SELECT,
       creditUsages: { select: { amountPaise: true } },
     },
   });
@@ -166,7 +169,7 @@ export async function readLearnerPaymentDetail(args: {
     })),
     taxDocumentsAvailable: getPlatformSupplier() !== null,
     gstUnregistered: payment.gstRegime === "UNREGISTERED",
-    testPayment: saleKind(payment) === "TEST",
+    testPayment: (await taxSaleKind(prisma, payment)) === "TEST",
     refundTimeline: presentation.timeline
       .filter((step) => step.kind)
       .map((step) => ({

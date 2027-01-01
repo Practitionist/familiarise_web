@@ -63,7 +63,7 @@ const db = vi.hoisted(() => ({
         paymentIntent: `order_${id}`,
         gatewayPaymentId: null,
         capturedAt: null,
-        createdAt: new Date("2026-10-10T06:00:00Z"),
+        createdAt: new Date("2027-10-10T06:00:00Z"),
       })),
     ),
   },
@@ -167,7 +167,6 @@ it("stamps only the documents the uploaded file carries, not one issued in the p
           sacCode: "999293",
           paymentId: "p1",
           needsBuyerAddress: false,
-          payment: { capturedAt: n.issuedAt, createdAt: n.issuedAt },
         },
       }))) as never);
   // A ₹118 credit note issued in the same month after the read, before the upload finished.

@@ -14,6 +14,9 @@ import {
   signWebhooksWithSuiteSecret,
   webinarHold,
 } from "./harness-webhook";
+import { runOnRealMoney } from "../../fixtures/gst-registered";
+
+runOnRealMoney();
 
 signWebhooksWithSuiteSecret();
 gatewayKeysForSuite();

@@ -79,7 +79,7 @@ async function numbered(paidAt: Date) {
   });
   const { invoiceNumber } = await prisma.consumerInvoice.update({
     where: { paymentId },
-    data: { issuedAt: paidAt },
+    data: { issuedAt: paidAt, suppliedAt: paidAt },
   });
   return { paymentId, invoiceNumber };
 }
@@ -95,6 +95,77 @@ it.each([
   expect(await mint(paymentId)).toEqual({ consumerInvoiceId: null });
   expect(await counter()).toBe(before);
 });
+
+/** Ordered before the moment and recorded after it, with the time Razorpay signed the capture with. */
+async function recordedLate(signedAt: Date) {
+  const placed = await sale(AFTER);
+  const gatewayPaymentId = `pay_${randomUUID()}`;
+  await prisma.payment.update({
+    where: { id: placed.paymentId },
+    data: { createdAt: BEFORE, gatewayPaymentId },
+  });
+  await prisma.webhookEvent.create({
+    data: {
+      provider: "RAZORPAY",
+      eventId: `payment.captured:${gatewayPaymentId}:${randomUUID()}`,
+      eventType: "payment.captured",
+      signature: "signed",
+      receivedAt: AFTER,
+      payload: {
+        event: "payment.captured",
+        created_at: signedAt.getTime() / 1000,
+      },
+    },
+  });
+  return placed;
+}
+const minutesFromMoment = (n: number) =>
+  new Date(new Date(MOMENT).getTime() + n * 60_000);
+
+it.each([
+  ["one minute before the moment: a test", -1],
+  ["one minute after it: real", 1],
+])(
+  "a capture signed %s, whenever we recorded it, and every reader says the same",
+  async (_, minutes) => {
+    await prisma.payment.updateMany({
+      where: { consumerInvoice: null, gstRegime: "REGISTERED" },
+      data: { gstRegime: "UNREGISTERED" },
+    });
+    const suppliedAt = minutesFromMoment(minutes);
+    const isReal = minutes > 0;
+    const { paymentId, learner } = await recordedLate(suppliedAt);
+    const detail = () =>
+      readLearnerPaymentDetail({
+        paymentId,
+        learnerId: learner.learnerProfileId,
+        userId: learner.userId,
+        viewerZone: "Asia/Kolkata",
+      });
+    // The register never counts the test as missing, and its repair mints only the real one.
+    const before = await counter();
+    expect(
+      await runGstOutwardRegisterExport({ limit: 10, period: PERIOD }),
+    ).toMatchObject({
+      mintedByHealer: isReal ? 1 : 0,
+      skippedByHealer: 0,
+      withoutInvoice: 0,
+    });
+    const heal = await healConsumerInvoices({
+      limit: 10,
+      now: new Date(AFTER.getTime() + 86_400_000),
+    });
+    expect(heal).toMatchObject({ minted: 0, failed: 0 });
+    if (!isReal) expect(await counter()).toBe(before);
+    expect(
+      await prisma.consumerInvoice.findUnique({
+        where: { paymentId },
+        select: { suppliedAt: true },
+      }),
+    ).toEqual(isReal ? { suppliedAt } : null);
+    expect(await detail()).toMatchObject({ testPayment: !isReal });
+  },
+);
 
 it("a real sale is invoiced", async () => {
   const { paymentId } = await sale(AFTER);

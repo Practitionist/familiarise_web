@@ -39,7 +39,7 @@ import {
   isPastGstCreditNoteCutoff,
 } from "@/lib/compliance/gst-credit-note-cutoff";
 import { REGISTERED_OFFICE } from "@/lib/company";
-import { saleKind } from "@/lib/payments/go-live";
+import { saleKind, saleKindAt } from "@/lib/payments/go-live";
 import {
   configuredGstin,
   getPlatformSupplier,
@@ -339,6 +339,10 @@ export async function mintConsumerInvoice(
     profileStateCode,
   );
 
+  // The record can be our own clock; the gateway's time has the last word before a number is taken.
+  const suppliedAt = await supplyDate(tx, payment);
+  if (saleKindAt(suppliedAt) !== "REAL") return { consumerInvoiceId: null };
+
   const issuedAt = new Date();
   const { invoiceNumber, fiscalYear } = await generateConsumerInvoiceNumber(
     tx,
@@ -383,7 +387,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      suppliedAt: await supplyDate(tx, payment),
+      suppliedAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
@@ -561,14 +565,13 @@ export async function mintConsumerCreditNote(
       sgstPaise: true,
       igstPaise: true,
       totalPaise: true,
-      payment: { select: { capturedAt: true, createdAt: true } },
     },
   });
   if (!invoice || invoice.totalPaise <= 0) {
     return { consumerCreditNoteId: null };
   }
   // A test that took a real number is settled by the accountant, never by a note of the real series.
-  if (saleKind(invoice.payment) === "TEST") {
+  if (saleKindAt(invoice.suppliedAt) === "TEST") {
     return { consumerCreditNoteId: null };
   }
 

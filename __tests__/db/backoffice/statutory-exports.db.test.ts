@@ -4,7 +4,15 @@
  * reversal once, under the section it was withheld in. The TDS tab shows the
  * same amount credited as the draft.
  */
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { randomUUID } from "node:crypto";
 
 import {
@@ -51,7 +59,6 @@ import { z } from "zod";
 import { GET as tdsTab } from "../../../app/api/admin/tds/route";
 import { runGstOutwardRegisterExport } from "../../../jobs/compliance/gst-outward-register-export";
 import { runTdsReturnDraftExport } from "../../../jobs/compliance/tds-26q-draft-export";
-import { isPastGstCreditNoteCutoff } from "../../../lib/compliance/gst-credit-note-cutoff";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { applyRefundCascade } from "../../../lib/payments/operations/refund";
 import { mintConsumerInvoice } from "../../../lib/payments/billing/consumer-invoice";
@@ -70,6 +77,7 @@ afterAll(() => {
   else process.env.PLATFORM_GSTIN = OLD_GSTIN;
 });
 beforeEach(() => mockUpload.stored.clear());
+afterEach(() => vi.useRealTimers());
 
 /** A month no other suite writes to. */
 const GST_PERIOD = "2031-05";
@@ -154,12 +162,12 @@ it("a sale belongs to the India month it was captured in, or created in when it 
   const run = (period: string) =>
     runGstOutwardRegisterExport({ limit: 50, period });
   const missing = async () => ({
-    december: (await run("2017-12")).withoutInvoice,
-    january: (await run("2018-01")).withoutInvoice,
-    february: (await run("2018-02")).withoutInvoice,
+    december: (await run("2033-12")).withoutInvoice,
+    january: (await run("2034-01")).withoutInvoice,
+    february: (await run("2034-02")).withoutInvoice,
   });
   const before = await missing();
-  const openedInDecember = ist("2017-12-31T23:59:00");
+  const openedInDecember = ist("2033-12-31T23:59:00");
   /** Refunded before the repair, so the minter leaves it to a person and it stays counted. */
   const refundedSale = async (dates: Parameters<typeof seedSale>[0]) => {
     const paymentId = await seedSale(dates);
@@ -175,15 +183,15 @@ it("a sale belongs to the India month it was captured in, or created in when it 
   };
   for (const capturedAt of [
     // The first and the last instant of January in India, and one between.
-    ist("2018-01-01T00:00:00"),
-    ist("2018-01-01T00:01:00"),
-    ist("2018-01-31T23:59:59.999"),
+    ist("2034-01-01T00:00:00"),
+    ist("2034-01-01T00:01:00"),
+    ist("2034-01-31T23:59:59.999"),
   ]) {
     await refundedSale({ createdAt: openedInDecember, capturedAt });
   }
   await refundedSale({
     createdAt: openedInDecember,
-    capturedAt: ist("2018-02-01T00:00:00"),
+    capturedAt: ist("2034-02-01T00:00:00"),
   });
   await refundedSale({ createdAt: openedInDecember });
   const after = await missing();
@@ -194,10 +202,10 @@ it("a sale belongs to the India month it was captured in, or created in when it 
   }).toEqual({ december: 1, january: 3, february: 1 });
 
   // One nobody refunded is invoiced by January's run, as a January supply.
-  const capturedAt = ist("2018-01-01T00:01:00");
+  const capturedAt = ist("2034-01-01T00:01:00");
   const paymentId = await seedSale({ createdAt: openedInDecember, capturedAt });
-  expect((await run("2017-12")).mintedByHealer).toBe(0);
-  expect((await run("2018-01")).mintedByHealer).toBe(1);
+  expect((await run("2033-12")).mintedByHealer).toBe(0);
+  expect((await run("2034-01")).mintedByHealer).toBe(1);
   expect(
     await prisma.consumerInvoice.findUniqueOrThrow({
       where: { paymentId },
@@ -210,12 +218,12 @@ it("a capture signed in January and processed in February is January's, whether 
   const ist = (at: string) => new Date(`${at}+05:30`);
   const run = (period: string) =>
     runGstOutwardRegisterExport({ limit: 50, period });
-  const signedAt = ist("2016-01-31T23:50:00");
+  const signedAt = ist("2035-01-31T23:50:00");
   const lateSale = async () => {
     const gatewayPaymentId = `pay_dbtier_${randomUUID()}`;
     const paymentId = await seedSale({
-      createdAt: ist("2016-01-31T23:45:00"),
-      capturedAt: ist("2016-02-01T09:00:00"),
+      createdAt: ist("2035-01-31T23:45:00"),
+      capturedAt: ist("2035-02-01T09:00:00"),
     });
     await prisma.payment.update({
       where: { id: paymentId },
@@ -227,7 +235,7 @@ it("a capture signed in January and processed in February is January's, whether 
         eventId: `payment.captured:${gatewayPaymentId}:evt_dbtier`,
         eventType: "payment.captured",
         signature: "signed",
-        receivedAt: ist("2016-02-01T09:00:00"),
+        receivedAt: ist("2035-02-01T09:00:00"),
         payload: {
           event: "payment.captured",
           created_at: signedAt.getTime() / 1_000,
@@ -238,8 +246,8 @@ it("a capture signed in January and processed in February is January's, whether 
   };
   const refunded = await lateSale();
   const missing = async () => [
-    (await run("2016-01")).withoutInvoice,
-    (await run("2016-02")).withoutInvoice,
+    (await run("2035-01")).withoutInvoice,
+    (await run("2035-02")).withoutInvoice,
   ];
   await prisma.refund.create({
     data: {
@@ -255,8 +263,8 @@ it("a capture signed in January and processed in February is January's, whether 
   expect(february).toBe(0);
 
   const paymentId = await lateSale();
-  expect((await run("2016-02")).mintedByHealer).toBe(0);
-  expect((await run("2016-01")).mintedByHealer).toBe(1);
+  expect((await run("2035-02")).mintedByHealer).toBe(0);
+  expect((await run("2035-01")).mintedByHealer).toBe(1);
   expect(
     await prisma.consumerInvoice.findUniqueOrThrow({
       where: { paymentId },
@@ -266,15 +274,13 @@ it("a capture signed in January and processed in February is January's, whether 
 }, 60_000);
 
 it("a refund takes back in the ledger the GST its credit note takes back, by the invoice's supply date", async () => {
-  // Opened on the last evening of a year whose notes are closed, captured on the first day of one still open.
-  const thisYear = new Date().getUTCFullYear();
-  const closed = isPastGstCreditNoteCutoff(
-    new Date(`${thisYear}-03-31T12:00Z`),
+  // Opened on the last evening of a year whose notes are closed by then, captured on the first day of one still open.
+  vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(
+    new Date("2027-12-15T06:00:00Z"),
   );
-  const year = closed ? thisYear : thisYear - 1;
   const paymentId = await seedSale({
-    createdAt: new Date(`${year}-03-31T23:59:00+05:30`),
-    capturedAt: new Date(`${year}-04-01T00:01:00+05:30`),
+    createdAt: new Date("2027-03-31T23:59:00+05:30"),
+    capturedAt: new Date("2027-04-01T00:01:00+05:30"),
   });
   await prisma.$transaction((tx) => mintConsumerInvoice(tx, { paymentId }));
   await postLedgerTxn(prisma, {

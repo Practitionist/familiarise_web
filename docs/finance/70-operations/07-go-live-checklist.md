@@ -174,8 +174,8 @@ The owner's booking gate of 3 Dec 2026 (classes and paid plans are not promoted 
 
   ```sql
   SELECT 'person' AS buyer, i."invoiceNumber", i."issuedAt", i."totalPaise"
-  FROM "ConsumerInvoice" i JOIN "Payment" p ON p.id = i."paymentId"
-  WHERE COALESCE(p."capturedAt", p."createdAt") < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>'
+  FROM "ConsumerInvoice" i
+  WHERE i."suppliedAt" < TIMESTAMPTZ '<PAYMENTS_LIVE_FROM>'
   UNION ALL
   SELECT 'organisation', "invoiceNumber", "issuedAt", "totalPaise"
   FROM "OrganizationInvoice"
