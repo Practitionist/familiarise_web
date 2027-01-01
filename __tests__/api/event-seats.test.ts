@@ -20,6 +20,7 @@ vi.mock("../../lib/prisma", () => ({
   default: { appointmentParticipant: { findMany: vi.fn() } },
 }));
 
+import { paidParticipant } from "@/lib/booking/participants";
 import prisma from "@/lib/prisma";
 import { GET } from "@/app/api/participants/event-seats/route";
 
@@ -42,14 +43,14 @@ describe("GET /api/participants/event-seats", () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it("asks only for the caller's own live learner seats", async () => {
+  it("asks only for the caller's own registered learner seats", async () => {
     mockRequireApiAuth.mockResolvedValue({ session: { user: { id: "u-1" } } });
     findMany.mockResolvedValue([]);
     await GET();
     const { where } = findMany.mock.calls[0][0];
     expect(where.userId).toBe("u-1");
     expect(where.role).toBe("LEARNER");
-    expect(where.status).toEqual({ in: ["HELD", "CONFIRMED", "ATTENDED"] });
+    expect(where.OR).toEqual(paidParticipant().OR);
   });
 
   it("returns distinct plan ids, split by kind, and is never cached", async () => {

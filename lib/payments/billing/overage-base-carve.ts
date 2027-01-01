@@ -65,17 +65,17 @@ export const UNPAID_MEMBER_OVERAGE = {
   ],
 } satisfies Prisma.OverageEventWhereInput;
 
+/** A member's own payment that is still owed. */
+export const UNPAID_MEMBER_CHARGE = {
+  overageEvents: { some: UNPAID_MEMBER_OVERAGE },
+} satisfies Prisma.PaymentWhereInput;
+
 /**
  * A parent payment with a member overage still owed: its earnings neither
  * release nor batch, whichever status they are parked in.
  */
 export const MEMBER_OVERAGE_UNPAID_PAYMENT = {
-  childPayments: { some: { overageEvents: { some: UNPAID_MEMBER_OVERAGE } } },
-} satisfies Prisma.PaymentWhereInput;
-
-/** {@link MEMBER_OVERAGE_UNPAID_PAYMENT} negated. */
-export const NO_MEMBER_OVERAGE_UNPAID_PAYMENT = {
-  childPayments: { none: { overageEvents: { some: UNPAID_MEMBER_OVERAGE } } },
+  childPayments: { some: UNPAID_MEMBER_CHARGE },
 } satisfies Prisma.PaymentWhereInput;
 
 /**

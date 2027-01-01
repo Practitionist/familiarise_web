@@ -3,16 +3,16 @@ title: Booking rules at a glance
 type: reference
 audience: the owner and anyone who needs a rule or its number without reading code
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2027-01-01
 ---
 
 # Booking rules at a glance
 
-What are the rules, with their numbers, for each kind of booking? One table per product. The rules every booking shares come first.
+The rules and their numbers for each kind of booking, one table per product. Shared rules come first.
 
-**Who can change it:** **Code** means only a code change. **Expert** means the expert sets it, on the plan or in settings. **Admin** and **Organisation** mean they set it in their own pages. A test compares the numbers here with the code, so a changed number fails until this page is updated.
+**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
 
-A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not deliver.
+A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
 ## 1. Every booking
 
@@ -34,9 +34,9 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 | A14 | No new bookings while the learner's account deletion request is open                  | Until it is taken back or refused     | Code              | `assertAccountTakesBookingsInTx` (`lib/booking/account-closing.ts`)       | [Trials](./09-trials.md)                                |
 | A15 | Teams an expert may join while an organisation holds them exclusively                 | That organisation's plans             | Code              | `inviteCollaborator` (`lib/collaborators/service.ts`)                     | [Teams](../collaborators/02-permissions-and-roles.md)   |
 
-An expert who cancels a confirmed booking gets one strike. Their organisation and our staff never cause one.
+An expert who cancels a confirmed booking gets one strike; their organisation and our staff cause none.
 
-**Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout being prepared. Example: ₹800 for session 3 is ready on Monday, staff void session 3 on Tuesday, and Friday's payout leaves it out. If the session is later ruled held, or made up, the pay is dated and released again. In full: [pay for a session not held](./30-pay-for-a-session-not-held.md).
+**Pay for a session later ruled not held.** On a class or a mentorship, pay already released (K11, M15) is taken back if it has not been sent to the bank, also out of a payout in preparation. Example: staff void session 3 on Tuesday, so Friday's payout leaves out its ₹800. If the session is later ruled held, or made up, the pay is dated and released again. In full: [pay for a session not held](./30-pay-for-a-session-not-held.md).
 
 **When the bank already has that pay, it depends on whose fault it was.** The learner's refund is the same either way. A payout we marked failed counts as at the bank once the bank confirms it. If staff later correct whose fault it was, the ₹1,200 follows, both ways ([how](./30-pay-for-a-session-not-held.md#staff-correct-whose-fault-it-was)). Above ₹5,000, an admin makes the correction.
 
@@ -47,11 +47,11 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 **A learner who left, was removed or was banned, or whose seat ended with a lost payment dispute,** and paid for a session later ruled not held gets that session's price back once the ruling is final, by itself and once. On a class cancelled as a whole, staff decide each seat. Example: a learner keeps session 1 (₹1,500) and leaves; session 1 is confirmed cut short, so ₹1,500 goes back and the expert's unsent ₹1,200 is taken back.
 
-**A second refund waits for the first.** While one refund is being sent, the next on the same payment waits and is then paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
+**A second refund on the same payment waits until the first is sent,** then is paid by itself. Example: ₹24,000 is being sent when session 8 is confirmed as missed; its ₹1,500 follows.
 
-**A payment dispute, a refund or a staff hold for a complaint stops a payout not yet sent.** This includes a refund staff send by hand. Until our request to the bank starts, the payout is cancelled: only that booking's pay waits, and the rest goes with the next payout. Once the request has started the payout goes out: a staff hold is refused, and what a dispute or a refund takes comes back from later payouts. Example: a ₹3,600 payout holds ₹1,200 of booking A and ₹2,400 of booking B; booking A is disputed before the send, so nothing is sent, ₹1,200 is held and ₹2,400 goes with the next payout. In full: [one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent).
+**A payment dispute, a refund or a staff hold for a complaint stops a payout not yet sent.** This includes a refund staff send by hand. Until our request to the bank starts, the payout is cancelled: only that booking's pay waits, and the rest goes with the next payout. Once the request has started the payout goes out: a staff hold is refused, and what a dispute or a refund takes comes back from later payouts. Example: a ₹3,600 payout holds ₹1,200 of booking A, disputed before the send: ₹1,200 is held and ₹2,400 goes with the next payout. In full: [one refund per obligation](../finance/30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent).
 
-**An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: the sessions were held, so the share is earned, and the expert is paid for them on the same basis. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is released seven days later, while the class runs on. If session 1 still waits for its verdict or its refund, so does the ₹300.
+**An organisation's share of a learner who left** is paid after that learner's own sessions, not after the class: those were held, so the share is earned. Example: the learner keeps session 1 (₹1,500) and leaves; the organisation's ₹300 is released seven days later. If session 1 still waits for its verdict or its refund, so does the ₹300.
 
 ## 2. One-to-one sessions
 
@@ -80,24 +80,28 @@ An expert who cancels a confirmed booking gets one strike. Their organisation an
 
 Moves and the learner's refund follow C11 to C14. The refund is on the sessions not yet held.
 
-| Id  | Rule                                                                                                 | Number                                                                 | Who can change it | Enforced by                                                                | Why                                                     |
-| --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------- | -------------------------------------------------------------------------- | ------------------------------------------------------- |
-| M1  | Sessions a week                                                                                      | 1 to 7                                                                 | Expert            | `sessionsPerWeekSchema` (`schemas/plans.ts`)                               | [Offerings](./02-event-types-and-validation.md)         |
-| M2  | Length of a session                                                                                  | 30 minutes to 4 hours                                                  | Expert            | `sessionDurationInHoursSchema` (`schemas/plans.ts`)                        | [Offerings](./02-event-types-and-validation.md)         |
-| M3  | Length of the plan                                                                                   | 1 to 24 months, or 1 to 52 weeks                                       | Expert            | `MentorshipPlanSchema` (`schemas/plans.ts`)                                | [Offerings](./02-event-types-and-validation.md)         |
-| M4  | How far ahead a plan may start                                                                       | 90 days                                                                | Code              | `PLAN_START_HORIZON_DAYS` (`lib/payments/checkout/renewal.ts`)             | [Plans](./16-recurring-events-journey.md)               |
-| M5  | Who sets the times                                                                                   | The expert, one plan week at a time                                    | Code              | `mentorshipEntitlement` (`lib/booking/entitlement.ts`)                     | [Plans](./16-recurring-events-journey.md)               |
-| M6  | First sessions must have times after payment, or the plan is refunded in full                        | 48 hours                                                               | Code              | `PAID_UNALLOCATED_HOURS` (`scripts/appointments/expire-stale-requests.ts`) | [Requests](./11-requests-and-approval.md)               |
-| M7  | Reminders to the expert before that                                                                  | 12, 24 and 36 hours                                                    | Code              | `MENTORSHIP_NUDGE_HOURS` (`scripts/appointments/expire-stale-requests.ts`) | [Requests](./11-requests-and-approval.md)               |
-| M8  | Reminders to set a later week's times, after it starts                                               | 0, 1 and 3 days                                                        | Code              | `WEEK_NUDGE_DAYS` (`lib/booking/week-nudge.ts`)                            | [Plans](./16-recurring-events-journey.md)               |
-| M9  | Clients an expert takes on plans                                                                     | No limit until set, then 1 to 500                                      | Expert            | `MAX_ACTIVE_PLAN_CLIENTS_RANGE` (`schemas/plan-clients.ts`)                | [Plans](./16-recurring-events-journey.md)               |
-| M10 | Sessions a learner may give back to the plan                                                         | 2 per plan, 24 hours ahead                                             | Code              | `RETURN_CAP` (`lib/booking/session-return-rules.ts`)                       | [Plans](./16-recurring-events-journey.md)               |
-| M11 | Sessions an expert may give up with no strike, 24 hours ahead; a late or a further one adds a strike | 2 per plan                                                             | Code              | `FREE_DROPS` (`lib/booking/session-drop-rules.ts`)                         | [Moving](./07-rescheduling-flow.md)                     |
-| M12 | The plan runs longer for each of those                                                               | 7 days                                                                 | Code              | `RETURN_EXTENSION_MS` (`lib/booking/session-return-rules.ts`)              | [Plans](./16-recurring-events-journey.md)               |
-| M13 | The expert does not come                                                                             | The session goes back to the plan; one strike                          | Code              | `planNoShowEffect` (`lib/booking/plan-no-show-rules.ts`)                   | [Outcomes](./26-session-outcomes.md)                    |
-| M14 | Sessions never used by the plan's end                                                                | Their share is refunded                                                | Code              | `mentorshipPlanEnd` (`lib/booking/entitlement.ts`)                         | [Plans](./16-recurring-events-journey.md)               |
-| M15 | The expert's pay is released after each week's last session                                          | 7 days                                                                 | Code              | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                   | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
-| M16 | A session has ended with no result yet when the plan is cancelled                                    | Its result decides: held, the expert is paid; not held, it is refunded | Code              | `resolveBookingRefundContext` (`lib/booking/cancellation-scope.ts`)        | [Cancelling](./08-cancellation-flow.md)                 |
+| Id  | Rule                                                                                                 | Number                                                                 | Who can change it | Enforced by                                                                 | Why                                                     |
+| --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
+| M1  | Sessions a week                                                                                      | 1 to 7                                                                 | Expert            | `sessionsPerWeekSchema` (`schemas/plans.ts`)                                | [Offerings](./02-event-types-and-validation.md)         |
+| M2  | Length of a session                                                                                  | 30 minutes to 4 hours                                                  | Expert            | `sessionDurationInHoursSchema` (`schemas/plans.ts`)                         | [Offerings](./02-event-types-and-validation.md)         |
+| M3  | Length of the plan                                                                                   | 1 to 24 months, or 1 to 52 weeks                                       | Expert            | `MentorshipPlanSchema` (`schemas/plans.ts`)                                 | [Offerings](./02-event-types-and-validation.md)         |
+| M4  | How far ahead a plan may start                                                                       | 90 days                                                                | Code              | `PLAN_START_HORIZON_DAYS` (`lib/booking/lead-time.ts`)                      | [Plans](./16-recurring-events-journey.md)               |
+| M5  | Who sets the times                                                                                   | The expert, one plan week at a time                                    | Code              | `mentorshipEntitlement` (`lib/booking/entitlement.ts`)                      | [Plans](./16-recurring-events-journey.md)               |
+| M6  | First sessions must have times after payment, or the plan is refunded in full                        | 48 hours                                                               | Code              | `PAID_UNALLOCATED_HOURS` (`scripts/appointments/expire-stale-requests.ts`)  | [Requests](./11-requests-and-approval.md)               |
+| M7  | Reminders to the expert before that                                                                  | 12, 24 and 36 hours                                                    | Code              | `MENTORSHIP_NUDGE_HOURS` (`scripts/appointments/expire-stale-requests.ts`)  | [Requests](./11-requests-and-approval.md)               |
+| M8  | Reminders to set a later week's times, after it starts                                               | 0, 1 and 3 days                                                        | Code              | `WEEK_NUDGE_DAYS` (`lib/booking/week-nudge.ts`)                             | [Plans](./16-recurring-events-journey.md)               |
+| M9  | Clients an expert takes on plans                                                                     | No limit until set, then 1 to 500                                      | Expert            | `MAX_ACTIVE_PLAN_CLIENTS_RANGE` (`schemas/plan-clients.ts`)                 | [Plans](./16-recurring-events-journey.md)               |
+| M10 | Sessions a learner may give back to the plan                                                         | 2 per plan, 24 hours ahead                                             | Code              | `RETURN_CAP` (`lib/booking/session-return-rules.ts`)                        | [Plans](./16-recurring-events-journey.md)               |
+| M11 | Sessions an expert may give up with no strike, 24 hours ahead; a late or a further one adds a strike | 2 per plan                                                             | Code              | `FREE_DROPS` (`lib/booking/session-drop-rules.ts`)                          | [Moving](./07-rescheduling-flow.md)                     |
+| M12 | The plan runs longer for each of those                                                               | 7 days                                                                 | Code              | `RETURN_EXTENSION_MS` (`lib/booking/session-return-rules.ts`)               | [Plans](./16-recurring-events-journey.md)               |
+| M13 | The expert does not come                                                                             | The session goes back to the plan; one strike                          | Code              | `planNoShowEffect` (`lib/booking/plan-no-show-rules.ts`)                    | [Outcomes](./26-session-outcomes.md)                    |
+| M14 | Sessions never used by the plan's end                                                                | Their share is refunded                                                | Code              | `mentorshipPlanEnd` (`lib/booking/entitlement.ts`)                          | [Plans](./16-recurring-events-journey.md)               |
+| M15 | The expert's pay is released after each week's last session                                          | 7 days                                                                 | Code              | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                    | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
+| M16 | A session has ended with no result yet when the plan is cancelled                                    | Its result decides: held, the expert is paid; not held, it is refunded | Code              | `resolveBookingRefundContext` (`lib/booking/cancellation-scope.ts`)         | [Cancelling](./08-cancellation-flow.md)                 |
+| M17 | Too few open hours never stop a sale: the buyer ticks that some first sessions have no time yet      | Counted over the first four weeks, or the whole of a shorter plan      | Code              | `assertMentorshipDemandRoom` (`lib/payments/checkout/mentorship-demand.ts`) | [Plans](./16-recurring-events-journey.md)               |
+| M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
+
+**M18, example** (owner, 1 January 2027). Full until 7 January: picked on 1 January, it starts on 8 January. Full until 1 April: not sold.
 
 ## 4. Webinars
 
@@ -152,9 +156,7 @@ A missed class session is not a strike. It counts towards K9.
 
 A paid trial is paid for as in C8, and the learner's refund follows C14.
 
-## 7. Extra sessions
-
-Free sessions a host adds to a sold class or mentorship.
+## 7. Free sessions a host adds
 
 | Id  | Rule                                      | Number                         | Who can change it | Enforced by                                                        | Why                              |
 | --- | ----------------------------------------- | ------------------------------ | ----------------- | ------------------------------------------------------------------ | -------------------------------- |
@@ -198,7 +200,7 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 | **(planned)** In such a class, learners may leave after 14 days with no session ahead                                                                                                     | K9      |
 | **(planned)** A learner may give back one newly added class session within 48 hours of the notice, if they already have a booking then or the date is outside the days the class promised | K7      |
 | **(planned)** A class that promised recordings and has none for a session held: the host has 7 days to upload one or hold a free extra session. No automatic refund                       | K7      |
-| **(planned)** An expert hears, at most once a week for each plan, that a mentorship sale was lost because their open hours are too few                                                    | M1      |
+| **(planned)** An expert hears when a mentorship they sold needs more open hours                                                                                                           | M17     |
 
 ## Where in code
 

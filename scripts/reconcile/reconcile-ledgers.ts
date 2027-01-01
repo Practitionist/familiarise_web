@@ -53,6 +53,8 @@ export const RECONCILE_FINDING_KINDS = [
   "OVERAGE_CHARGESTATUS_INTEGRITY",
   // A booking its member pays whole was cancelled and nothing of their charge went back.
   "MEMBER_CHARGE_AFTER_CANCEL",
+  // A booking gave a programme period back more than that period had counted for it.
+  "PROGRAM_PERIOD_RETURNED_TOO_MUCH",
   "REFUND_BOOKING_COHERENCE",
   "REVERSED_EARNING_WITHOUT_REFUND_TXN",
   "COMPLETED_PAYOUT_WITHOUT_LEDGER_TXN",
@@ -472,6 +474,57 @@ async function stepAssignmentMeters(ctx: StepCtx): Promise<void> {
         },
       });
     }
+  }
+}
+
+/** Each booking's uses by period, ended ones too: a counter can agree with rows that took a use off the wrong period. */
+async function stepPeriodReturns(ctx: StepCtx): Promise<void> {
+  const periods = await ctx.db.programAssignment.findMany({
+    ...pageOptions(),
+    where: {
+      ...pageWhere(ctx),
+      ...(ctx.opts.organizationId && {
+        program: { contract: { organizationId: ctx.opts.organizationId } },
+      }),
+    },
+    select: {
+      id: true,
+      program: { select: { contract: { select: { organizationId: true } } } },
+    },
+  });
+  recordPage(ctx, periods);
+  if (periods.length === 0) return;
+  const below = await ctx.db.usageLedgerEntry.groupBy({
+    by: ["programAssignmentId", "paymentId"],
+    where: {
+      programAssignmentId: { in: periods.map((p) => p.id) },
+      paymentId: { not: null },
+    },
+    _sum: { engagementsConsumed: true, priceAtBookingPaise: true },
+    having: {
+      OR: [
+        { engagementsConsumed: { _sum: { lt: 0 } } },
+        { priceAtBookingPaise: { _sum: { lt: 0 } } },
+      ],
+    },
+  });
+  for (const row of below) {
+    const uses = row._sum?.engagementsConsumed ?? 0;
+    ctx.findings.push({
+      kind: "PROGRAM_PERIOD_RETURNED_TOO_MUCH",
+      programAssignmentId: row.programAssignmentId ?? undefined,
+      organizationId: periods.find((p) => p.id === row.programAssignmentId)
+        ?.program.contract.organizationId,
+      paymentId: row.paymentId ?? undefined,
+      expectedPaise: 0,
+      actualPaise: uses,
+      deltaPaise: uses,
+      details: {
+        unit: "engagements",
+        pricePaise: sumPaise(row._sum?.priceAtBookingPaise),
+        note: "A payment's UsageLedgerEntry rows for this period come to less than zero, so a use counted in another period was given back to this one. Compare its rows by programAssignmentId; reverseBookingUtilization() gives each use back to the period that counted it.",
+      },
+    });
   }
 }
 
@@ -1956,6 +2009,7 @@ const STEPS: readonly (readonly [string, (ctx: StepCtx) => Promise<void>])[] = [
     },
   ],
   ["memberChargeAfterCancel", stepMemberChargeAfterCancel],
+  ["periodReturns", stepPeriodReturns],
 ];
 
 const countsSchema = z.object({

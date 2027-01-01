@@ -8,7 +8,8 @@
  * half-hour lattice, one session per start day up to the per-day cap.
  *
  * A session counts on the zone-day it starts, so one that runs past midnight
- * still counts. Counted sessions never overlap, so a verdict of "ok" is never
+ * still counts, unless it would end after its week: the allocator's week window
+ * is closed then. Counted sessions never overlap, so a verdict of "ok" is never
  * optimistic. Spacing is ignored, because the allocator packs when it cannot
  * space.
  */
@@ -16,15 +17,23 @@
 import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
-import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
+import {
+  placeOwedAround,
+  placeOwedSessions,
+  type OwedWeek,
+} from "@/lib/booking/owed-sessions";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
+import type { PlanRoom } from "@/schemas/plan-feasibility";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { WEEKLY_COVERAGE_SELECT } from "@/utils/scheduling-engine/availabilityCoverage";
 import {
+  buildCohostCommitmentFilter,
   buildDeadHoldFilter,
+  buildOccupiedAppointmentFilter,
   OCCUPYING_OCCURRENCE_WHERE,
+  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   partitionWeeklyRows,
@@ -58,15 +67,12 @@ export interface FeasibilityInput {
   weeks: number;
   /** Where week one starts, e.g. the plan week being filled; `notBeforeMs` when absent. */
   weeksFromMs?: number;
+  /** Starts of this plan's own live sessions: they fill its weeks instead of competing for them. */
+  ownSessionStarts?: readonly number[];
+  /** Where the plan ends: no session of it fits past this instant. */
+  planEndsMs?: number;
   /** Other sold plans' unplaced sessions, placed first so the buyer gets only what is left. */
-  reservedSessions?: readonly ReservedSessions[];
-}
-
-/** One sold plan's sessions still owed in one assessed week (zero-based). */
-export interface ReservedSessions {
-  week: number;
-  sessionMinutes: number;
-  count: number;
+  reservedSessions?: readonly OwedWeek[];
 }
 
 export interface WeekCapacity {
@@ -74,8 +80,10 @@ export interface WeekCapacity {
   weekStartMs: number;
   /** Sessions that fit this week ignoring existing bookings, capped by the cadence. */
   publishedCapacity: number;
-  /** Sessions that fit this week around existing bookings, capped by the cadence. */
+  /** Sessions this week holds: the plan's own plus those that fit around existing bookings, capped by the cadence. */
   placeable: number;
+  /** The plan's own live sessions among `placeable`. */
+  own: number;
 }
 
 export type FeasibilityReasonCode =
@@ -159,7 +167,8 @@ export function subtractSpans(
 
 /**
  * Sessions per zone-day, each on the day it starts: placed back to back from
- * the earliest lattice start in sorted, disjoint spans, at most `perDayCap` a day.
+ * the earliest lattice start in sorted, disjoint spans, at most `perDayCap` a day,
+ * on top of the plan's own sessions in `ownStarts`. None runs past the end of its week.
  */
 function sessionsByStartDay(
   spans: readonly TimeSpan[],
@@ -167,8 +176,15 @@ function sessionsByStartDay(
   sessionMs: number,
   perDayCap: number,
   notBeforeMs: number,
+  ownStarts: readonly number[] = [],
 ): number[] {
-  const counts = new Array<number>(days.length - 1).fill(0);
+  const counts = days
+    .slice(0, -1)
+    .map(
+      (from, i) =>
+        ownStarts.filter((start) => start >= from && start < days[i + 1])
+          .length,
+    );
   const horizon = days[days.length - 1];
   let day = 0;
   for (const span of spans) {
@@ -176,7 +192,10 @@ function sessionsByStartDay(
     let cursor = ceilAtom(Math.max(span.startMs, notBeforeMs, days[0]));
     while (cursor + sessionMs <= end && cursor < horizon) {
       while (days[day + 1] <= cursor) day += 1;
-      if (counts[day] < perDayCap) {
+      const weekEnd = days[(Math.floor(day / 7) + 1) * 7];
+      if (cursor + sessionMs > weekEnd) {
+        cursor = ceilAtom(weekEnd);
+      } else if (counts[day] < perDayCap) {
         counts[day] += 1;
         cursor += sessionMs;
       } else {
@@ -187,50 +206,27 @@ function sessionsByStartDay(
   return counts;
 }
 
-/** The earliest lattice start in `spans` that begins on [fromMs, dayEndMs) and fits `sessionMs`. */
-function earliestStart(
-  spans: readonly TimeSpan[],
-  fromMs: number,
-  dayEndMs: number,
-  sessionMs: number,
-): number | null {
-  for (const span of spans) {
-    const start = ceilAtom(Math.max(span.startMs, fromMs));
-    if (start >= dayEndMs) break;
-    if (start + sessionMs <= floorAtom(span.endMs)) return start;
-  }
-  return null;
-}
-
 /**
- * Places other plans' owed sessions earliest-first, one a day per plan (the
- * allocator's auto order), and returns the time they take. Sessions that fit
- * nowhere take nothing.
+ * The zone-days on [fromMs, toMs) a plan can still take a session on: those
+ * without one of its own, each clipped to the range.
  */
-function placeReservedSessions(
-  free: readonly TimeSpan[],
-  days: readonly number[],
-  reservations: readonly ReservedSessions[],
-  notBeforeMs: number,
+export function openPlanDays(
+  plan: Pick<OwedWeek, "fromMs" | "toMs" | "zone" | "placedStarts">,
 ): TimeSpan[] {
-  const taken: TimeSpan[] = [];
-  for (const reservation of reservations) {
-    const sessionMs = reservation.sessionMinutes * 60_000;
-    let left = reservation.count;
-    const lastDay = Math.min(reservation.week * 7 + 7, days.length - 1);
-    for (let day = reservation.week * 7; day < lastDay && left > 0; day += 1) {
-      const start = earliestStart(
-        subtractSpans(free, taken),
-        Math.max(days[day], notBeforeMs),
-        days[day + 1],
-        sessionMs,
-      );
-      if (start === null) continue;
-      taken.push({ startMs: start, endMs: start + sessionMs });
-      left -= 1;
-    }
-  }
-  return taken;
+  const count = Math.max(0, Math.ceil((plan.toMs - plan.fromMs) / DAY_MS) + 1);
+  const days = zoneDayBoundaries(plan.fromMs, plan.zone, count);
+  return days
+    .slice(0, -1)
+    .map((startMs, i) => ({ startMs, endMs: days[i + 1] }))
+    .filter(
+      (day) =>
+        !plan.placedStarts.some((at) => at >= day.startMs && at < day.endMs),
+    )
+    .map((day) => ({
+      startMs: Math.max(day.startMs, plan.fromMs),
+      endMs: Math.min(day.endMs, plan.toMs),
+    }))
+    .filter((day) => day.startMs < day.endMs);
 }
 
 function clip(
@@ -281,11 +277,18 @@ export function zoneDayBoundaries(
 export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   const sessionMs = input.sessionMinutes * 60_000;
   const windows = mergeSpans(input.windows);
-  const free = subtractSpans(windows, input.busy);
   const days = zoneDayBoundaries(
     input.weeksFromMs ?? input.notBeforeMs,
     input.zone,
     input.weeks * 7,
+  );
+  const free = clip(
+    subtractSpans(windows, input.busy),
+    input.notBeforeMs,
+    Math.min(
+      input.planEndsMs ?? Number.POSITIVE_INFINITY,
+      days[days.length - 1],
+    ),
   );
 
   const longestWindowMinutes = longestSpanMinutes(windows);
@@ -297,34 +300,74 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.perDayCap,
     input.notBeforeMs,
   );
-  const reservedTime = placeReservedSessions(
-    free,
-    days,
-    input.reservedSessions ?? [],
-    input.notBeforeMs,
-  );
-  const placeableByDay = sessionsByStartDay(
-    reservedTime.length > 0 ? subtractSpans(free, reservedTime) : free,
-    days,
-    sessionMs,
-    input.perDayCap,
-    input.notBeforeMs,
-  );
+  const placeableAround = (reserved: readonly TimeSpan[]) =>
+    sessionsByStartDay(
+      reserved.length > 0 ? subtractSpans(free, reserved) : free,
+      days,
+      sessionMs,
+      input.perDayCap,
+      input.notBeforeMs,
+      input.ownSessionStarts,
+    );
   const weekTotal = (byDay: readonly number[], week: number) =>
     byDay.slice(week * 7, week * 7 + 7).reduce((sum, n) => sum + n, 0);
+  const owed = input.reservedSessions ?? [];
+  let reservedTime = placeOwedSessions(free, owed);
+  let placeableByDay = placeableAround(reservedTime);
+  const withoutOwed = owed.length > 0 ? placeableAround([]) : placeableByDay;
+  // A week left short tries the sold sessions at other times of it; no fewer of them may fit.
+  for (let week = 0; owed.length > 0 && week < input.weeks; week += 1) {
+    const short = weekTotal(placeableByDay, week);
+    if (short >= Math.min(input.sessionsPerWeek, weekTotal(withoutOwed, week)))
+      continue;
+    const fromMs = days[week * 7];
+    const toMs = days[(week + 1) * 7];
+    const inWeek = (at: number) => at >= fromMs && at < toMs;
+    const weekOwed = owed.filter((plan) => inWeek(plan.fromMs));
+    if (weekOwed.length === 0) continue;
+    const moved = placeOwedAround(
+      clip(free, fromMs, toMs),
+      weekOwed,
+      reservedTime.filter((span) => inWeek(span.startMs)),
+      {
+        days: openPlanDays({
+          fromMs: Math.max(fromMs, input.notBeforeMs),
+          toMs,
+          zone: input.zone,
+          placedStarts: input.ownSessionStarts ?? [],
+        }),
+        weekEndMs: toMs,
+        sessionMs,
+        sessions: input.sessionsPerWeek,
+      },
+    );
+    if (!moved) continue;
+    const others = reservedTime.filter((span) => !inWeek(span.startMs));
+    const around = placeableAround([...others, ...moved]);
+    if (weekTotal(around, week) > short) {
+      reservedTime = [...others, ...moved];
+      placeableByDay = around;
+    }
+  }
 
   const weeks: WeekCapacity[] = [];
   let bestWeekPublishedSessions = 0;
   for (let week = 0; week < input.weeks; week += 1) {
+    const weekStartMs = days[week * 7];
+    const weekEndMs = days[(week + 1) * 7];
+    const own = (input.ownSessionStarts ?? []).filter(
+      (at) => at >= weekStartMs && at < weekEndMs,
+    ).length;
     const published = weekTotal(publishedByDay, week);
     bestWeekPublishedSessions = Math.max(bestWeekPublishedSessions, published);
     weeks.push({
-      weekStartMs: days[week * 7],
+      weekStartMs,
       publishedCapacity: Math.min(input.sessionsPerWeek, published),
       placeable: Math.min(
         input.sessionsPerWeek,
         weekTotal(placeableByDay, week),
       ),
+      own: Math.min(input.sessionsPerWeek, own),
     });
   }
 
@@ -382,23 +425,16 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   };
 }
 
-/** Sessions the first assessed week can hold around existing bookings. */
-export function firstWeekPlaceable(report: FeasibilityReport): number {
-  return report.weeks[0]?.placeable ?? 0;
-}
-
-/** The buyer-facing notice, or null when the plan fits comfortably. */
-export function buyerFeasibilityNotice(
-  report: FeasibilityReport,
+/** The sessions the assessed weeks owe a buyer, and how many of them have open time. */
+export function planRoom(
+  report: Pick<FeasibilityReport, "weeks">,
   sessionsPerWeek: number,
-): string | null {
-  if (report.verdict === "ok") return null;
-  const typical = Math.min(
-    sessionsPerWeek,
-    ...report.weeks.map((week) => week.placeable),
-  );
-  if (typical >= sessionsPerWeek) return null;
-  return `This expert currently has room for about ${typical} of ${sessionsPerWeek} sessions a week. Sessions that can't be scheduled before the plan ends are refunded.`;
+): PlanRoom {
+  return {
+    weeks: report.weeks.length,
+    fits: report.weeks.reduce((sum, week) => sum + week.placeable, 0),
+    needed: report.weeks.length * sessionsPerWeek,
+  };
 }
 
 /** The published rows and held time for one expert over a range, as spans. */
@@ -413,6 +449,7 @@ export async function readFeasibilitySpans(
   const profile = await db.expertProfile.findUnique({
     where: { id: expertProfileId },
     select: {
+      userId: true,
       scheduleType: true,
       availabilityWindowsWeekly: { select: WEEKLY_COVERAGE_SELECT },
       availabilityWindowsCustom: {
@@ -449,10 +486,23 @@ export async function readFeasibilitySpans(
 
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      expertProfileId,
       ...OCCUPYING_OCCURRENCE_WHERE,
       endsAt: { gt: from },
       startsAt: { lt: to },
+      // The expert's own sessions, those they co-host and those they attend as a learner:
+      // the allocator treats all three as busy.
+      OR: [
+        { expertProfileId },
+        {
+          appointment: { OR: buildCohostCommitmentFilter(expertProfileId) },
+        },
+        {
+          appointment: {
+            OR: buildOccupiedAppointmentFilter(),
+            participants: { some: timeHoldingParticipant(now, profile.userId) },
+          },
+        },
+      ],
       appointment: { deletedAt: null, NOT: buildDeadHoldFilter(now) },
     },
     select: { startsAt: true, endsAt: true },
@@ -464,21 +514,16 @@ export async function readFeasibilitySpans(
   return { windows: clip(windows, range.fromMs, range.toMs), busy };
 }
 
-/** The client a feasibility read needs: the hours, the held time and the sold plans. */
-type FeasibilityDb = Pick<
-  Tx,
-  "expertProfile" | "appointmentOccurrence" | "mentorship"
->;
+/** The client a feasibility read needs: the hours and the held time. */
+type FeasibilityDb = Pick<Tx, "expertProfile" | "appointmentOccurrence">;
 
-/** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */
+/** Read and assess in one call, for a plan being written or already sold; a sale asks `judgePlanStart`. */
 export async function assessExpertFeasibility(
   db: FeasibilityDb,
   params: Omit<FeasibilityInput, "windows" | "busy" | "reservedSessions"> & {
     expertProfileId: string;
-    /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
+    /** Plan editing ignores today's bookings; a sold plan's page counts them. */
     countBookings: boolean;
-    /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
-    planDemand?: { excludeMentorshipIds: readonly string[] };
   },
   now: Date = new Date(),
 ): Promise<FeasibilityReport> {
@@ -491,29 +536,25 @@ export async function assessExpertFeasibility(
     { fromMs: fromMs - DAY_MS, toMs },
     now,
   );
-  const reservedSessions =
-    params.countBookings && params.planDemand
-      ? await readUnplacedPlanSessions(db, {
-          expertProfileId: params.expertProfileId,
-          weekStarts: zoneDayBoundaries(
-            weeksFromMs,
-            params.zone,
-            params.weeks * 7,
-          ).filter((_, day) => day % 7 === 0),
-          excludeMentorshipIds: params.planDemand.excludeMentorshipIds,
-          now,
-        })
-      : undefined;
   return assessFeasibility({
     ...params,
     windows: spans.windows,
     busy: params.countBookings ? spans.busy : [],
-    reservedSessions,
   });
 }
 
 /** Plan weeks the editor checks: four is the roll-forward horizon the plan is sold against. */
 export const PLAN_FEASIBILITY_WEEKS = 4;
+
+/** The weeks a purchase is judged on: never one after a short plan ends. */
+export function purchaseFeasibilityWeeks(plan: {
+  durationInWeeks: number | null;
+}): number {
+  return Math.min(
+    PLAN_FEASIBILITY_WEEKS,
+    plan.durationInWeeks ?? PLAN_FEASIBILITY_WEEKS,
+  );
+}
 
 export interface PlanFeasibilityRefusal {
   status: 422;
@@ -588,25 +629,32 @@ export async function planPublishFeasibility(
 
 /**
  * What the allocate page tells the expert about a mentorship's coming
- * weeks, counting today's bookings: nothing when every week fits, otherwise
- * which weeks can't and what happens to sessions that never get a time.
+ * weeks, counting today's bookings: nothing when every session due there or
+ * still left in the plan fits, otherwise how many can't and what happens to them.
  */
 export function hostFeasibilityWarnings(
   report: FeasibilityReport,
   sessionsPerWeek: number,
+  /** Sold sessions still without a time, in any week. */
+  sessionsLeft: number,
 ): string[] {
+  const { fits, needed } = planRoom(report, sessionsPerWeek);
+  const newThatFit = report.weeks.reduce(
+    (sum, week) => sum + week.placeable - week.own,
+    0,
+  );
+  const missing = Math.min(needed - fits, sessionsLeft - newThatFit);
+  if (missing <= 0) return [];
   if (report.verdict === "impossible") {
     return [
       ...report.reasons.map((reason) => reason.message),
       "Sessions that never get a time are refunded to the client when the plan ends.",
     ];
   }
-  const short = report.weeks.filter(
-    (week) => week.placeable < sessionsPerWeek,
-  ).length;
-  if (short === 0) return [];
+  const weeks = report.weeks.length;
+  const span = weeks === 1 ? "week" : `${weeks} weeks`;
   return [
-    `${short} of the next ${report.weeks.length} weeks can't fit ${sessionsPerWeek} sessions around your other bookings. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
+    `${missing} ${missing === 1 ? "session" : "sessions"} of this plan can't fit in your open hours in the next ${span}. Open more hours, or sessions that never get a time are refunded to the client when the plan ends.`,
   ];
 }
 

@@ -90,6 +90,28 @@ beforeEach(() => {
   mockStageNotice.mockResolvedValue({});
 });
 
+it.each([
+  ["an empty code", { password: "pw", totpCode: "" }, "TOTP_REQUIRED"],
+  ["a short code", { password: "pw", totpCode: "123" }, "TOTP_REQUIRED"],
+  ["no code", { password: "pw" }, "TOTP_REQUIRED"],
+  ["no password", { password: "", totpCode: "" }, "INVALID_BODY"],
+])(
+  "an operator with %s is asked for what is missing",
+  async (_, body, code) => {
+    signedIn("STAFF");
+    const res = await call(body);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toMatchObject({
+      code,
+      error:
+        code === "TOTP_REQUIRED"
+          ? "Enter the 6-digit code from your authenticator app."
+          : "Enter your password.",
+    });
+    expect(mockVerifyPassword).not.toHaveBeenCalled();
+  },
+);
+
 describe("step-up two-factor lockout", () => {
   it("checks the caller's expected user", async () => {
     signedIn("LEARNER");

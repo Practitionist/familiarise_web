@@ -86,11 +86,11 @@ Most doors share one body, `lapseApprovedRequest`. Its `WHERE` carries the unpai
 
 Three other writers use their own compare-and-set with a different payment outcome:
 
-| Writer                                                        | What differs                                                                                                                                              |
-| ------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cleanupAbandonedPayments`                                    | Acts only with no confirmed session and no successful payment on the wrapper                                                                              |
-| `closeStartedBeforePayment` (`payments/webhooks/handlers.ts`) | No money predicate, because the capture is refunded in full after the commit. Reason `PAID_AFTER_SESSION_STARTED`                                         |
-| `cleanupFailedPaymentAppointment` (same file)                 | Moves a `PENDING`, unpaid or `APPROVED` request only when no live session remains, after the failure handler has returned credit, code use and engagement |
+| Writer                                                        | What differs                                                                                                                                                                                                                                                                   |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `cleanupAbandonedPayments`                                    | Acts only with no confirmed session and no successful payment on the wrapper                                                                                                                                                                                                   |
+| `closeStartedBeforePayment` (`payments/webhooks/handlers.ts`) | No money predicate, because the capture is refunded in full after the commit. Reason `PAID_AFTER_SESSION_STARTED`                                                                                                                                                              |
+| `cleanupFailedPaymentAppointment` (same file)                 | Moves a `PENDING`, unpaid or `APPROVED` request only when no live session remains, after the failure handler has returned credit, code use and engagement. A mentorship holds no session, so `endUnpaidMentorship` ends it `EXPIRED` once none of its payments is paid or open |
 
 A referral credit returned without a refund stays spent if it had already expired ([referral credits](../finance/20-ledger/07-referral-credits.md)).
 

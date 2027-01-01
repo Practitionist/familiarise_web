@@ -456,7 +456,6 @@ const QUARTER_GROUPS = [
     certificateNumber: null,
     isReportedInForm26Q: true,
     _sum: { tdsAmountPaise: BigInt(40_000) },
-    _max: { cumulativeAmountCreditedPaise: BigInt(9_000_000) },
     _count: 2,
   },
   {
@@ -467,7 +466,6 @@ const QUARTER_GROUPS = [
     certificateNumber: null,
     isReportedInForm26Q: false,
     _sum: { tdsAmountPaise: BigInt(-5_000) },
-    _max: { cumulativeAmountCreditedPaise: BigInt(8_500_000) },
     _count: 1,
   },
   {
@@ -478,7 +476,6 @@ const QUARTER_GROUPS = [
     certificateNumber: null,
     isReportedInForm26Q: false,
     _sum: { tdsAmountPaise: BigInt(60_000) },
-    _max: { cumulativeAmountCreditedPaise: BigInt(6_000_000) },
     _count: 3,
   },
   {
@@ -489,29 +486,42 @@ const QUARTER_GROUPS = [
     certificateNumber: "CERT-9",
     isReportedInForm26Q: true,
     _sum: { tdsAmountPaise: BigInt(10_000) },
-    _max: { cumulativeAmountCreditedPaise: BigInt(1_000_000) },
     _count: 1,
   },
 ];
 
-/** The grouped reads answer in turn: the quarter's groups, then the earlier quarters' year-to-date figures. */
-function serveGroups(...answers: unknown[][]) {
-  let read = 0;
-  Object.defineProperty(mockRows, "tDSRecord.groupBy", {
-    configurable: true,
-    enumerable: true,
-    get: () => answers[read++] ?? [],
-  });
-}
+/** A record of a completed payout of `paise`, as the credit reading selects it. */
+const credited = (
+  quarter: number,
+  deductee: { expertProfileId: string } | { organizationId: string },
+  paise: number,
+) => {
+  const payout = { id: `po-${paise}`, status: "COMPLETED" };
+  const expert = "expertProfileId" in deductee;
+  return {
+    expertProfileId: null,
+    organizationId: null,
+    ...deductee,
+    quarter,
+    tdsSection: "194O",
+    tdsRateBps: 10,
+    cumulativeAmountCreditedPaise: paise,
+    tdsAmountPaise: paise / 1_000,
+    isReversal: false,
+    isReportedInForm26Q: false,
+    payout: expert ? { ...payout, amountPaise: paise } : null,
+    orgPayout: expert ? null : { ...payout, netPayoutPaise: paise },
+  };
+};
 
 function serveQuarter() {
-  serveGroups(QUARTER_GROUPS, [
-    {
-      expertProfileId: "cp-a",
-      organizationId: null,
-      _max: { cumulativeAmountCreditedPaise: BigInt(5_000_000) },
-    },
-  ]);
+  mockRows["tDSRecord.groupBy"] = QUARTER_GROUPS;
+  mockRows["tDSRecord.findMany"] = [
+    credited(1, { expertProfileId: "cp-a" }, 5_000_000),
+    credited(2, { expertProfileId: "cp-a" }, 4_000_000),
+    credited(2, { expertProfileId: "cp-b" }, 6_000_000),
+    credited(2, { organizationId: "org-1" }, 1_000_000),
+  ];
   mockRows["expertProfile.findMany"] = [
     {
       id: "cp-a",
@@ -538,16 +548,17 @@ function serveQuarter() {
 describe("TDS quarter view", () => {
   const QUARTER = "/api/admin/tds?view=quarter&fy=2026-27";
 
-  it("reads the one quarter asked for, and the year-to-date figure from the quarters before it", async () => {
+  it("reads the one quarter asked for, and the year's records up to it for what was credited", async () => {
     serveQuarter();
     const res = await get(tdsGet, `${QUARTER}&quarter=2`);
     expect(res.status).toBe(200);
-    const [quarter, earlier] = calls("tDSRecord.groupBy");
+    const [quarter] = calls("tDSRecord.groupBy");
+    const [records] = calls("tDSRecord.findMany");
     expect(quarter.where).toEqual({ financialYear: "2026-27", quarter: 2 });
-    // The earlier quarters are read for this quarter's deductees only.
-    expect(earlier.where).toEqual({
+    // Records are read for this quarter's deductees only.
+    expect(records.where).toEqual({
       financialYear: "2026-27",
-      quarter: { lt: 2 },
+      quarter: { lte: 2 },
       OR: [
         { expertProfileId: { in: ["cp-a", "cp-b"] } },
         { organizationId: { in: ["org-1"] } },
@@ -578,7 +589,7 @@ describe("TDS quarter view", () => {
       panLast4: "234F",
       isPanVerified: true,
       sections: ["194O"],
-      // 90,000.00 credited to date, less the 50,000.00 of the quarter before.
+      // The quarter's completed payouts; the 50,000.00 of the quarter before is not in it.
       creditedPaise: 4_000_000,
       // A reversal nets against the quarter's withholding.
       tdsPaise: 35_000,
@@ -600,19 +611,13 @@ describe("TDS quarter view", () => {
     });
   });
 
-  it("reads no earlier quarter for the year's first", async () => {
-    serveQuarter();
-    await get(tdsGet, `${QUARTER}&quarter=1`);
-    expect(calls("tDSRecord.groupBy")).toHaveLength(1);
+  it("reads no record for a quarter with no deductee", async () => {
+    await get(tdsGet, `${QUARTER}&quarter=3`);
     expect(calls("tDSRecord.groupBy")[0].where).toEqual({
       financialYear: "2026-27",
-      quarter: 1,
+      quarter: 3,
     });
-  });
-
-  it("reads no earlier quarter for a quarter with no deductee", async () => {
-    await get(tdsGet, `${QUARTER}&quarter=3`);
-    expect(calls("tDSRecord.groupBy")).toHaveLength(1);
+    expect(calls("tDSRecord.findMany")).toEqual([]);
   });
 
   it("takes at most the cap of grouped rows and one more, a deductee's groups together", async () => {
@@ -673,7 +678,7 @@ describe("TDS quarter view", () => {
     );
     const lines = (await res.text()).replace("\uFEFF", "").trim().split("\r\n");
     expect(lines).toEqual([
-      "Deductee,Type,Email,PAN,PAN verified,Section,Gross credited,TDS withheld,Challan,Certificate,Filing",
+      "Deductee,Type,Email,PAN,PAN verified,Section,Credited after refunds,TDS withheld,Challan,Certificate,Filing",
       "Bela Shah,Expert,bela@example.test,,No,194O,60000.00,600.00,,,Not filed",
       "Asha Rao,Expert,asha@example.test,XXXXXX234F,Yes,194O,40000.00,350.00,0510308/00042,,Not filed",
       "Acme Learning Pvt Ltd,Organisation,,XXXXXX999Z,,194J,10000.00,100.00,,CERT-9,Filed",
@@ -691,7 +696,6 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
     certificateNumber: null,
     isReportedInForm26Q: filed,
     _sum: { tdsAmountPaise: BigInt(1_000) },
-    _max: { cumulativeAmountCreditedPaise: BigInt(100_000) },
     _count: 1,
   });
   const deductee = (i: number) => `cp-${String(i).padStart(5, "0")}`;
@@ -706,7 +710,7 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
   const WHOLE_DEDUCTEES = TDS_QUARTER_GROUP_CAP - 1;
 
   it("lists only deductees whose every group was read, and says how many", async () => {
-    serveGroups(OVER_CAP);
+    mockRows["tDSRecord.groupBy"] = OVER_CAP;
     const body = tdsQuarterPageSchema.parse(
       await (await get(tdsGet, `${QUARTER}&pageSize=2`)).json(),
     );
@@ -717,16 +721,16 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
     for (const row of body.rows) {
       expect(row).toMatchObject({ tdsPaise: 1_000, recordCount: 1 });
     }
-    // The earlier quarters are read for the kept deductees, not the one left out.
-    const earlier = calls("tDSRecord.groupBy")[1].where as {
+    // Records are read for the kept deductees, not the one left out.
+    const records = calls("tDSRecord.findMany")[0].where as {
       OR: [{ expertProfileId: { in: string[] } }, unknown];
     };
-    expect(earlier.OR[0].expertProfileId.in).toHaveLength(WHOLE_DEDUCTEES);
-    expect(earlier.OR[0].expertProfileId.in).not.toContain("cp-last");
+    expect(records.OR[0].expertProfileId.in).toHaveLength(WHOLE_DEDUCTEES);
+    expect(records.OR[0].expertProfileId.in).not.toContain("cp-last");
   });
 
   it("still says so when a search narrows what is listed", async () => {
-    serveGroups(OVER_CAP);
+    mockRows["tDSRecord.groupBy"] = OVER_CAP;
     const body = tdsQuarterPageSchema.parse(
       await (await get(tdsGet, `${QUARTER}&q=nobody`)).json(),
     );
@@ -735,7 +739,7 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
   });
 
   it("marks the export as incomplete", async () => {
-    serveGroups(OVER_CAP);
+    mockRows["tDSRecord.groupBy"] = OVER_CAP;
     const res = await get(tdsGet, `${QUARTER}&format=csv`);
     expect(res.headers.get(CSV_EXPORT_TRUNCATED_HEADER)).toBe("1");
     // A header line and one line for each whole deductee.
@@ -745,7 +749,7 @@ describe("a TDS quarter with more grouped rows than one read takes", () => {
   });
 
   it("does not mark the export of a quarter the read held whole", async () => {
-    serveGroups(OVER_CAP.slice(0, TDS_QUARTER_GROUP_CAP));
+    mockRows["tDSRecord.groupBy"] = OVER_CAP.slice(0, TDS_QUARTER_GROUP_CAP);
     const res = await get(tdsGet, `${QUARTER}&format=csv`);
     expect(res.headers.get(CSV_EXPORT_TRUNCATED_HEADER)).toBeNull();
     // The last deductee's one group inside the cap is its whole quarter here.

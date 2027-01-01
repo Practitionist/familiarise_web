@@ -103,6 +103,7 @@ export type CheckoutPlanFields = Omit<
   | "organizationId"
   | "consumerStateCode"
   | "shownTotalPaise"
+  | "acceptedUnplacedSessions"
 >;
 
 export interface CheckoutHeaderUser {
@@ -177,6 +178,13 @@ export interface CheckoutPlanAdapter {
   renderFooter: (ctx: FooterContext) => ReactNode;
   /** Null hides the Razorpay button (nothing to buy yet). */
   checkoutPlanFields: CheckoutPlanFields | null;
+  /**
+   * Sessions the buyer accepted may get no time. Apart from the item's fields, so
+   * the tick re-reads neither the buyer's open order nor their code.
+   */
+  acceptedUnplacedSessions?: number;
+  /** What the buyer must accept, directly above the pay button. */
+  renderAbovePay?: (ctx: FooterContext) => ReactNode;
   soldOut: boolean;
   /** How long a gateway payment's time or seat is held, where it is held. */
   holdNote?: string;
@@ -492,6 +500,7 @@ export function PlanCheckoutShell({
           error: error.description ?? error.message,
           errorType: error.errorType,
           code: error.code,
+          body: error.body,
         })
       ) {
         return;
@@ -565,6 +574,7 @@ export function PlanCheckoutShell({
       if (!adapter.checkoutPlanFields) return null;
       return createCheckoutData({
         ...adapter.checkoutPlanFields,
+        acceptedUnplacedSessions: adapter.acceptedUnplacedSessions,
         paymentGateway: gateway,
         discountCode: appliedDiscount?.code,
         useReferralCredits:
@@ -579,6 +589,7 @@ export function PlanCheckoutShell({
     },
     [
       adapter.checkoutPlanFields,
+      adapter.acceptedUnplacedSessions,
       appliedDiscount?.code,
       isFree,
       selectedOrganizationId,
@@ -892,6 +903,7 @@ export function PlanCheckoutShell({
           </Button>
         </div>
       )}
+      {adapter.renderAbovePay?.(footerCtx)}
       <PayBar total={totalKnown ? formatInr(pricing.total) : null}>
         {payButton}
         {process.env.NODE_ENV === "development" &&

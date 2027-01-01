@@ -87,6 +87,7 @@ import {
   activeHolds,
   caseHoldEvents,
   holdPaymentForCase,
+  payBehind,
   releaseCaseHoldRows,
 } from "./case-holds";
 import {
@@ -373,8 +374,13 @@ async function readCaseHolds(tx: Tx, caseId: string): Promise<HoldSummary[]> {
       open.delete(event.toValue);
     }
   }
-  for (const hold of open.values())
-    hold.earningsHeld = heldByPayment.get(hold.paymentId) ?? 0;
+  for (const hold of open.values()) {
+    const behind = await payBehind(tx, hold.paymentId);
+    hold.earningsHeld = behind.reduce(
+      (sum, id) => sum + (heldByPayment.get(id) ?? 0),
+      0,
+    );
+  }
   return holds.reverse();
 }
 
@@ -2027,7 +2033,7 @@ async function applyHoldTx(
 ) {
   await linkedPayment(tx, caseId, input.paymentId);
   const [active] = activeHolds(
-    await caseHoldEvents(tx, [caseId], input.paymentId),
+    await caseHoldEvents(tx, [caseId], [input.paymentId]),
   );
   if (active)
     return {
@@ -2075,7 +2081,7 @@ async function releaseHoldTx(
   if (!applied?.toValue)
     throw new CaseActionError("NOT_FOUND", "Hold not found.", 404);
   const paymentId = applied.toValue;
-  const [active] = activeHolds(await caseHoldEvents(tx, [caseId], paymentId));
+  const [active] = activeHolds(await caseHoldEvents(tx, [caseId], [paymentId]));
   if (active?.id !== applied.id)
     return {
       holdId: applied.id,
