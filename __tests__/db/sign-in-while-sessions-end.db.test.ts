@@ -6,6 +6,7 @@
 import { AsyncResource } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import bcrypt from "bcrypt";
+import { symmetricEncrypt } from "better-auth/crypto";
 import {
   afterAll,
   beforeAll,
@@ -73,6 +74,7 @@ import {
 } from "../../lib/auth/session-revoke";
 import { storedVerificationIdentifier } from "../../lib/auth/verification-rows";
 import prisma from "../../lib/prisma";
+import { totpCode } from "../../tests/e2e/support/totp";
 import { holdOpen } from "./erasure-harness";
 import { seedUser, waitForLockWaiters } from "./seed";
 import {
@@ -174,6 +176,93 @@ describe("with a password", () => {
       },
     });
     expect(signedIn(await logIn())).toBe(true);
+  });
+});
+
+describe("when the check itself fails", () => {
+  it("refuses the sign-in and leaves no session, cookie or link", async () => {
+    // Postgres can't read this as a transaction number, so the query fails.
+    await prisma.user.update({
+      where: { id: userId },
+      data: { signInsValidFrom: new Date(), signInsEndedByTx: "unreadable" },
+    });
+    const res = await logIn();
+    expect(res.status).toBe(401);
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
+
+    const { domain, providerId } = await sso.organisation();
+    await prisma.user.update({
+      where: { id: userId },
+      data: { email: sso.identify(`asha@${domain}`).email },
+    });
+    expect(signedIn(await sso.signIn(providerId))).toBe(false);
+    expect(await sessions()).toBe(0);
+    expect(await prisma.account.count({ where: { userId, providerId } })).toBe(
+      0,
+    );
+  });
+});
+
+describe("with a two-factor code", () => {
+  const TOTP_SECRET = "a-secret-of-thirty-two-characters";
+
+  /** Gives the right password and answers with the waiting step. */
+  async function passwordStep() {
+    const { secret } = await sso.auth.$context;
+    const encrypt = (data: string) => symmetricEncrypt({ key: secret, data });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { role: "STAFF", twoFactorEnabled: true },
+    });
+    await prisma.twoFactor.create({
+      data: {
+        userId,
+        secret: await encrypt(TOTP_SECRET),
+        backupCodes: await encrypt("[]"),
+      },
+    });
+    const first = await logIn();
+    await expect(first.json()).resolves.toMatchObject({
+      twoFactorRedirect: true,
+    });
+    const jar = cookies(first);
+    return () =>
+      sso.auth.handler(
+        new Request("http://localhost:3000/api/auth/two-factor/verify-totp", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            origin: "http://localhost:3000",
+            cookie: cookieHeader(jar),
+          },
+          body: JSON.stringify({ code: totpCode(TOTP_SECRET) }),
+        }),
+      );
+  }
+
+  it("signs in when nothing ended meanwhile", async () => {
+    const giveCode = await passwordStep();
+    expect(signedIn(await giveCode())).toBe(true);
+    expect(await sessions()).toBe(1);
+  });
+
+  it("refuses the right code when all sessions ended while it was waited for", async () => {
+    const giveCode = await passwordStep();
+    await endAll();
+    const res = await giveCode();
+    expect(res.status).toBe(401);
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
+  });
+
+  it("leaves no session when they end while the code is being checked", async () => {
+    const giveCode = await passwordStep();
+    meanwhile.session = endAll;
+    const res = await giveCode();
+    await expect(res.json()).resolves.toMatchObject({ code: "SIGN_IN_ENDED" });
+    expect(signedIn(res)).toBe(false);
+    expect(await sessions()).toBe(0);
   });
 });
 
