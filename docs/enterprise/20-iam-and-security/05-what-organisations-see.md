@@ -120,7 +120,7 @@ flowchart TD
 
 ### A "No show" complaint
 
-A member (or the expert) who reports that somebody did not come opens a support case. The paying organisation learns nothing of it until every session the case is about has a final result. Then Support lists it with the member's name and the outcome, for example "No show · outcome: Expert never joined"; what came back is on Billing. Nobody at an organisation reads its words.
+A member (or the expert) who reports that somebody did not come opens a support case. The paying organisation learns nothing of it until every session the case is about has a final result. Then Support lists it with the member's name and the outcome, for example "No Show", "outcome: Expert never joined"; what came back is on Billing. Nobody at an organisation reads its words.
 
 `lib/support/payer-no-show-cases.ts` decides which cases these are and asks `payer-attendance.ts` whether they are settled:
 

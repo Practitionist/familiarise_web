@@ -79,7 +79,7 @@ describe("organization support triage", () => {
     rows = [{ ...row, category: "NO_SHOW", outcome: "Expert never joined" }];
     renderTriage(0);
     expect(
-      await screen.findByText(/No show · outcome: Expert never joined/),
+      await screen.findByText(/No Show · .*outcome: Expert never joined/),
     ).toBeTruthy();
   });
 

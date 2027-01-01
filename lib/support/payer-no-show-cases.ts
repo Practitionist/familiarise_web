@@ -74,6 +74,7 @@ export async function readPayerNoShowCases(
   now: Date,
 ): Promise<PayerNoShowCases> {
   const rows = await db.supportCase.findMany({
+    relationLoadStrategy: "join",
     where: { AND: [cases, NO_SHOW_CASE] },
     select: {
       id: true,
