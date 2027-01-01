@@ -1,6 +1,7 @@
 import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import {
   isOrgFundedByOrg,
   resolveOrgActor,
@@ -21,6 +22,7 @@ type CancelActorRequest = {
 
 /** The booking facts the cancel actor reads; both the preview and the POST load at least this. */
 export type CancelActorAppointment = {
+  id: string;
   organizationId: string | null;
   consultationId?: string | null;
   mentorshipId?: string | null;
@@ -48,6 +50,8 @@ export type CancelActor = {
   orgActor: OrgActor | null;
   /** May cancel at all (a privileged non-party still needs the back-office door). */
   authorized: boolean;
+  /** Tied to the booking (`knowsBooking`): a refusal is a 403, and not the unknown id's 404. */
+  knowsBooking: boolean;
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
   expertUserId: string | null;
@@ -148,12 +152,15 @@ export async function resolveCancelActor(
     : (orgActor?.organizationId ?? null);
   // True also after they left the plan's organisation; alone it sets only the refund tier.
   const isNamedOnPlan = !!user.expertProfileId && expertUserId === user.id;
+  const authorized = isParticipant || isPrivilegedUser || orgActor !== null;
   return {
     isParticipant,
     isPrivilegedUser,
     isHostOrgOperator,
     orgActor,
-    authorized: isParticipant || isPrivilegedUser || orgActor !== null,
+    authorized,
+    knowsBooking:
+      authorized || (await knowsBooking(prisma, user.id, appointment.id)),
     isLearner,
     expertUserId,
     learnerUserId,

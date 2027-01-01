@@ -13,6 +13,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const membership = vi.hoisted(() => ({ role: "MANAGER", status: "ACTIVE" }));
 const activeExpertCount = vi.hoisted(() => vi.fn(async (_args: unknown) => 0));
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
@@ -43,6 +47,7 @@ vi.mock("@/lib/booking/org-actor", () => ({
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 
 const appointment = {
+  id: "appt-1",
   organizationId: "org-host",
   consultation: {
     requestedById: "cee-buyer",
@@ -110,6 +115,7 @@ describe("the expert named on a plan", () => {
       requestedBy: { user: { id: "u-buyer" } },
     };
     return {
+      id: `appt-${kind}`,
       organizationId,
       consultationId: kind === "consultation" ? "con-1" : null,
       mentorshipId: kind === "mentorship" ? "men-1" : null,

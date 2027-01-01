@@ -9,7 +9,10 @@ import {
 } from "@/emails/components/styles";
 
 export type ReferralBonusEmailKind =
-  "BONUS_EARNED" | "WELCOME_BONUS" | "CREDITS_APPLIED";
+  | "BONUS_EARNED"
+  | "WELCOME_BONUS"
+  | "CREDITS_APPLIED"
+  | "PRACTICE_CREDIT_REMOVED";
 
 export interface ReferralBonusEmailProps {
   kind: ReferralBonusEmailKind;
@@ -32,6 +35,8 @@ export function referralBonusSubject(
       return `Welcome discount: ${args.amountText} on an eligible first booking`;
     case "CREDITS_APPLIED":
       return `${args.amountText} referral credit applied to your booking`;
+    case "PRACTICE_CREDIT_REMOVED":
+      return `Your ${args.amountText} test referral credit was removed`;
   }
 }
 
@@ -80,6 +85,14 @@ export function ReferralBonusEmail({
             </>
           ) : null}
           .
+        </Text>
+      ) : null}
+
+      {kind === "PRACTICE_CREDIT_REMOVED" ? (
+        <Text style={paragraph}>
+          Your <strong>{amountText}</strong> referral credit came from a test
+          purchase, so it was removed when we opened for real payments. Credit
+          from a real purchase stays yours.
         </Text>
       ) : null}
 

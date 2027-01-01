@@ -17,6 +17,9 @@ import {
   mintConsumerCreditNote,
   mintConsumerInvoice,
 } from "../../../lib/payments/billing/consumer-invoice";
+import { runOnRealMoney } from "../../fixtures/gst-registered";
+
+runOnRealMoney();
 
 const OLD_GSTIN = process.env.PLATFORM_GSTIN;
 beforeAll(() => {

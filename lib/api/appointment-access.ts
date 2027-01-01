@@ -25,6 +25,7 @@ import {
   type TAppointmentDetail,
 } from "@/lib/data/appointment-detail";
 import { supportError } from "@/lib/api/support-http";
+import { knowsBooking } from "@/lib/booking/knows-booking";
 import { seatOrganizationId } from "@/lib/booking/participants";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
 
@@ -160,7 +161,9 @@ export async function authorizeAppointment(
       }
     }
   }
-  return { code: "FORBIDDEN", status: 403 };
+  return (await knowsBooking(prisma, session.user.id, appointmentId))
+    ? { code: "FORBIDDEN", status: 403 }
+    : { code: "NOT_FOUND", status: 404 };
 }
 
 /** Map a coded authz failure onto the support error envelope. */

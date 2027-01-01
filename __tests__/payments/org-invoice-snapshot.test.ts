@@ -248,6 +248,8 @@ describe("a licence draft raised before the buyer had any GST state", () => {
     invoiceFindFirst.mockResolvedValue({
       ...draft,
       id: "inv-1",
+      // The read's own shape: the lines that bill a booking, and a licence draft has none.
+      lineItems: [],
       createdAt: new Date("2027-02-01T00:00:00Z"),
       organization: {
         name: "Acme",

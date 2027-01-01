@@ -25,6 +25,10 @@ import {
   vi,
   type Mock,
 } from "vitest";
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

@@ -114,6 +114,10 @@ const txStub = await vi.hoisted(async () => {
   };
 });
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,

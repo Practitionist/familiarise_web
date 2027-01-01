@@ -28,7 +28,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { AppointmentStatus } from "@prisma/client";
+import { AppointmentStatus, type Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import {
@@ -69,6 +69,95 @@ const AllocateOrgBookingBodySchema = z
     }
   });
 
+/** What the route reads of the booking: its request's status and the expert its plan names. */
+const ORG_ALLOCATE_SELECT = {
+  id: true,
+  organizationId: true,
+  consultationId: true,
+  mentorshipId: true,
+  consultation: {
+    select: {
+      status: true,
+      consultationPlan: { select: { expertProfileId: true } },
+    },
+  },
+  mentorship: {
+    select: {
+      status: true,
+      mentorshipPlan: { select: { expertProfileId: true } },
+    },
+  },
+} satisfies Prisma.AppointmentSelect;
+
+type OrgAllocateBooking = Prisma.AppointmentGetPayload<{
+  select: typeof ORG_ALLOCATE_SELECT;
+}>;
+
+/** The booking the organisation may place, or the answer when it may not. */
+async function placeableBooking(
+  appointment: OrgAllocateBooking | null,
+  orgId: string,
+): Promise<{ booking: OrgAllocateBooking } | { refusal: NextResponse }> {
+  const refuse = (error: string, code: string, status: number) => ({
+    refusal: NextResponse.json({ error, code }, { status }),
+  });
+  if (!appointment || !isActForOrgBooking(appointment)) {
+    return refuse(
+      "Appointment not found or not eligible for organization slot allocation.",
+      "APPOINTMENT_NOT_FOUND",
+      404,
+    );
+  }
+  if (!(await isOrgFundedByOrg(appointment, orgId))) {
+    return refuse(
+      "Only bookings funded by the organization's wallet, invoice, or license rail can be allocated on behalf of the organization.",
+      "NOT_ORG_FUNDED",
+      403,
+    );
+  }
+  // A sponsor org schedules only what the expert already approved; the
+  // narrowed CAS from-set below holds the same line at write time.
+  const requestStatus =
+    appointment.consultation?.status ?? appointment.mentorship?.status;
+  if (requestStatus !== AppointmentStatus.APPROVED) {
+    return refuse(
+      "The expert has to approve this booking before the organisation can set its times.",
+      "EXPERT_APPROVAL_REQUIRED",
+      409,
+    );
+  }
+  const expertProfileId =
+    appointment.consultation?.consultationPlan.expertProfileId ??
+    appointment.mentorship?.mentorshipPlan.expertProfileId;
+  if (expertProfileId && (await expertHasLeftOrg(orgId, expertProfileId))) {
+    return refuse(EXPERT_LEFT_ORG_MESSAGE, "EXPERT_LEFT_ORGANISATION", 409);
+  }
+  return { booking: appointment };
+}
+
+/** A refused allocation's answer, with a Retry-After when the allocator named one. */
+function allocationRefusal(
+  result: Awaited<ReturnType<typeof allocate>>,
+): NextResponse {
+  return NextResponse.json(
+    {
+      error: result.error ?? "Could not set the times for this booking.",
+      code: result.errorCode,
+      placeableSessions: result.placeableSessions,
+      requiredSessions: result.requiredSessions,
+      takenSlotStarts: result.takenSlotStarts,
+      retryAfterSeconds: result.retryAfterSeconds,
+    },
+    {
+      status: result.httpStatus ?? 409,
+      headers:
+        result.retryAfterSeconds === undefined
+          ? undefined
+          : { "Retry-After": String(result.retryAfterSeconds) },
+    },
+  );
+}
+
 export async function POST(
   req: NextRequest,
   {
@@ -106,7 +195,7 @@ export async function POST(
   const body = parsed.data;
 
   try {
-    const appointment = await prisma.appointment.findFirst({
+    const found = await prisma.appointment.findFirst({
       relationLoadStrategy: "join",
       where: {
         organizationId: orgId,
@@ -116,73 +205,12 @@ export async function POST(
           { mentorshipId: appointmentId },
         ],
       },
-      select: {
-        id: true,
-        organizationId: true,
-        consultationId: true,
-        mentorshipId: true,
-        consultation: {
-          select: {
-            status: true,
-            consultationPlan: { select: { expertProfileId: true } },
-          },
-        },
-        mentorship: {
-          select: {
-            status: true,
-            mentorshipPlan: { select: { expertProfileId: true } },
-          },
-        },
-      },
+      select: ORG_ALLOCATE_SELECT,
     });
 
-    if (!appointment || !isActForOrgBooking(appointment)) {
-      return NextResponse.json(
-        {
-          error:
-            "Appointment not found or not eligible for organization slot allocation.",
-          code: "APPOINTMENT_NOT_FOUND",
-        },
-        { status: 404 },
-      );
-    }
-
-    const fundedByOrg = await isOrgFundedByOrg(appointment, orgId);
-    if (!fundedByOrg) {
-      return NextResponse.json(
-        {
-          error:
-            "Only bookings funded by the organization's wallet, invoice, or license rail can be allocated on behalf of the organization.",
-          code: "NOT_ORG_FUNDED",
-        },
-        { status: 403 },
-      );
-    }
-
-    // A sponsor org schedules only what the expert already approved; the
-    // narrowed CAS from-set below holds the same line at write time.
-    const requestStatus =
-      appointment.consultation?.status ?? appointment.mentorship?.status;
-    if (requestStatus !== AppointmentStatus.APPROVED) {
-      return NextResponse.json(
-        {
-          error:
-            "The expert has to approve this booking before the organisation can set its times.",
-          code: "EXPERT_APPROVAL_REQUIRED",
-        },
-        { status: 409 },
-      );
-    }
-
-    const expertProfileId =
-      appointment.consultation?.consultationPlan.expertProfileId ??
-      appointment.mentorship?.mentorshipPlan.expertProfileId;
-    if (expertProfileId && (await expertHasLeftOrg(orgId, expertProfileId))) {
-      return NextResponse.json(
-        { error: EXPERT_LEFT_ORG_MESSAGE, code: "EXPERT_LEFT_ORGANISATION" },
-        { status: 409 },
-      );
-    }
+    const placeable = await placeableBooking(found, orgId);
+    if ("refusal" in placeable) return placeable.refusal;
+    const appointment = placeable.booking;
 
     const eventType = appointment.consultationId
       ? ("consultation" as const)
@@ -231,25 +259,7 @@ export async function POST(
         }),
     );
 
-    if (!result.success) {
-      return NextResponse.json(
-        {
-          error: result.error ?? "Could not set the times for this booking.",
-          code: result.errorCode,
-          placeableSessions: result.placeableSessions,
-          requiredSessions: result.requiredSessions,
-          takenSlotStarts: result.takenSlotStarts,
-          retryAfterSeconds: result.retryAfterSeconds,
-        },
-        {
-          status: result.httpStatus ?? 409,
-          headers:
-            result.retryAfterSeconds === undefined
-              ? undefined
-              : { "Retry-After": String(result.retryAfterSeconds) },
-        },
-      );
-    }
+    if (!result.success) return allocationRefusal(result);
 
     return NextResponse.json({
       data: result.appointments,

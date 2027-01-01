@@ -653,6 +653,14 @@ export async function handlePaymentSuccess(
               return { outcome: "parked_not_inr" };
             }
           }
+          // A re-bought seat's closed order keeps no marker, so a late delivery of its parked capture is known by its row.
+          if (
+            payment?.paymentStatus === "EXPIRED" &&
+            gatewayPaymentId &&
+            (await isCaptureParked(tx, gatewayPaymentId, { notInr: true }))
+          ) {
+            return { outcome: "parked_not_inr" };
+          }
           // A capture on an order no row names, or not in INR, is parked once and left; it never books.
           if (!payment || notInr) {
             if (gatewayPaymentId && gatewayAmountPaise !== undefined) {

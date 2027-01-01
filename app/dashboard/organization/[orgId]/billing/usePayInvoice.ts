@@ -12,6 +12,10 @@ import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { refusalText, sendJson } from "@/lib/dashboard/org-commerce/request";
 import { buildCheckoutOptions } from "@/lib/payments/client/checkout-options";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { buildRazorpayPrefill } from "@/lib/payments/razorpay-prefill";
 import { billingKey, invoiceDetailUrl, invoicesKey } from "./billing-api";
 
@@ -75,14 +79,14 @@ export function usePayInvoice(orgId: string) {
           }),
         );
         // The window stays open to try again, so only closing it ends the attempt.
-        rzp.on("payment.failed", () =>
+        rzp.on("payment.failed", ({ error }) => {
+          reportUnmappedGatewayFailure(error, "org-invoice");
           toast({
             title: "The payment didn’t go through",
-            description:
-              "Nothing was taken. Try again in the same window, or use another card.",
+            description: gatewayFailureMessage(error).description,
             variant: "destructive",
-          }),
-        );
+          });
+        });
         rzp.open();
       });
       if (outcome !== "captured") return { order, outcome };
