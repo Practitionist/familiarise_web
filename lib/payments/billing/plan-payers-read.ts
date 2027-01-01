@@ -35,7 +35,7 @@ import {
 } from "@/lib/payments/operations/plan-payers";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
@@ -336,7 +336,7 @@ async function planCharge(
       memberPaid: paid
         ? {
             ...member,
-            refundablePaise: refundableBalancePaise(paid.amountPaise, paid),
+            refundablePaise: owedBalancePaise(paid.amountPaise, paid),
           }
         : null,
       memberUnpaid: isMembers && live.length > 0 && !paid ? member : null,

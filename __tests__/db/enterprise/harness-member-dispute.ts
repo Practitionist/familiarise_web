@@ -43,7 +43,7 @@ export async function disputed(
   };
 }
 
-type Booking = Pick<PaidWhole, "parentId">;
+export type Booking = Pick<PaidWhole, "parentId">;
 /** The booking's pay as it stands: each row's status, what is left of it, and the disputes that hold it. */
 export async function payOf({ parentId }: Booking) {
   const rows = await prisma.expertEarnings.findMany({

@@ -57,6 +57,8 @@ flowchart TB
 - **`CHARGED`:** use **Issue refund** on the booking's payment for all that is left. The member gets their ₹1,319.24 back and the expert's pay comes back.
 - **`PENDING`:** the member has not paid, so Issue refund refuses (`MEMBER_NOT_PAID`), and no door cancels the charge by itself. Tell the member not to pay it. After 14 days `timeout-member-overages` fails it and the ₹1,180.00 is back on the booking's payment; refund that payment then, so the sponsor does not bear it. If the member pays first, treat it as `CHARGED`.
 
+`PROGRAM_PERIOD_RETURNED_TOO_MUCH` is a count, not money: one booking gave a programme period back more uses than that period counted for it, so another period of the same booking gave back too few. The counters can agree with the rows, so no money journal fixes it: leave out step 3.3. List the payment's `UsageLedgerEntry` rows by `programAssignmentId`, work out from its counted sessions (`BookingUtilization.appointmentIds`) what each period should have given back, and ask the owner to review the rows and both counters together and correct them in one change. Two uses returned to June and none to July, with one counted in each: one moves from June to July.
+
 Read `details.unit` before the `*Paise` fields. `paise` is money. Any other value (`engagements`, `events`, `seats`, `transactions`) means those fields hold counts.
 
 ## Step 3: correct

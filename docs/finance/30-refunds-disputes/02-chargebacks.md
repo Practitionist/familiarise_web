@@ -116,7 +116,7 @@ sequenceDiagram
 
 **Decided** 1 December 2026 by the owner. **Enforced by** `settleDisputeVerdict` returning before `settleLostDispute`, and `fillUnrecordedDeduction`'s compare-and-set on the missing figure.
 
-A loss with no `amount_deducted` could be a partial one, and reversing the whole sale then cannot be undone. So nothing is booked: no earnings reversal, journal, credit note, tax or referral change, the holds stay, and the booking stays frozen. Refunds meanwhile still count the whole disputed amount, so none can be too large. An owed refund on the payment waits whole and the figure nets it. Booking the whole disputed amount, and treating a closure with no figure as won, are both superseded.
+A loss with no `amount_deducted` could be a partial one, and reversing the whole sale then cannot be undone. So nothing is booked: no earnings reversal, journal, credit note, tax or referral change, the holds stay, and the booking stays frozen. Refunds meanwhile still count the whole disputed amount, so none can be too large. An owed refund on the payment waits whole and the figure nets it.
 
 | Considered                              | Why not                                   |
 | --------------------------------------- | ----------------------------------------- |
@@ -175,6 +175,7 @@ A member can pay for a session past their sponsor's limit, or for a whole bookin
 - Pay is held by whole rows, as for a charge not paid yet, so the sponsor's sessions wait too. Nothing of the sponsor's money moves; the plan is not paused.
 - What went back once counts once. If we refund the session later, or refunded it before, its pay is not taken twice (`memberLossOf`).
 - **A whole class or webinar seat they paid ends**, as below, and sessions not held leave the sponsor's limit. Half of a ₹5,276.96 class taken with 1 of 4 held: the bank gave ₹2,638.48, we send ₹1,319.24, and the expert keeps one session's pay. A single session, a mentorship and a seat the sponsor paid in part stay.
+- A refund we owe them waits for the bank's figure, then sends what is left.
 
 ### The booking follows the money
 

@@ -430,6 +430,7 @@ export async function resolveBookingRefundContext(
         : s.completionStatus === "RESCHEDULED",
     )
     .map((s) => ({
+      sessionId: s.id,
       startsAt: neverReplaced(s)
         ? nowMs + NEVER_REPLACED_NOTICE_HOURS * 3_600_000
         : s.startsAt.getTime(),

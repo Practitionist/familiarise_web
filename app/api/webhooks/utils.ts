@@ -92,7 +92,6 @@ import { getAppUrl } from "@/lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import {
   confirmTopUp,
-  walletCredit,
   walletDebit,
   WalletInsufficientFundsError,
 } from "@/lib/api/organizations/wallet";
@@ -949,18 +948,7 @@ export async function handleRefundCreated(
             toSettlementCurrency(currency);
             const mapped = mapGatewayRefundStatus(status);
             if (mapped === "SUCCEEDED") {
-              // Per-refund idempotency — keyed on the LEDGER JOURNAL, not the
-              // credit note. The journal (`invoice-refund:<refundId>`) is the
-              // one write that happens for EVERY booked refund, while
-              // mintInvoiceRefundCreditNote legitimately returns null for DRAFT/
-              // unissued invoices — a CN-only probe let redeliveries of those
-              // re-run the audit log and (pre-#1128-fix) double the wallet
-              // credit. postLedgerTxn's own idempotency stays as the second
-              // layer; this probe just short-circuits before any side effects.
-              // (The old invoice-status guard collapsed distinct refunds: the
-              // first partial flipped the invoice REFUNDED and every later
-              // partial was skipped wholesale — real cash left via the gateway
-              // with no credit note, no wallet credit, no journal.)
+              // Once per refund, by its journal: an unissued invoice gets no credit note, so the note can't tell.
               const alreadyBooked = await tx.ledgerTransaction.findUnique({
                 where: { idempotencyKey: `invoice-refund:${refundId}` },
                 select: { id: true },
@@ -1054,23 +1042,8 @@ export async function handleRefundCreated(
                     err,
                   ),
                 );
-              // Balanced reversal journal. The credit side goes wherever the
-              // value went: back to GATEWAY_CLEARING when the gateway returns the money, or
-              // to the org's WALLET when the refund is granted as in-app credit
-              // (fundingSource WALLET). The debit side comes from invoiceRefundDebits.
-              //
-              // #1128 (doctrine §1) — no swallow: a failed journal or wallet
-              // credit propagates, the tx rolls back and the CN is never minted
-              // without its money truth. The stuck-event sweeper re-drives the
-              // errored row and the `invoice-refund:<refundId>` key keeps that safe.
-              const ba = await tx.billingAccount.findFirst({
-                where: { ownerOrgId: invoice.organizationId },
-                select: { id: true, fundingSource: true },
-              });
-              const creditAsWallet =
-                !!ba &&
-                ba.fundingSource === "WALLET" &&
-                !!invoice.organizationId;
+              // Every refund here left through the gateway, so no wallet is credited, however the organisation pays now.
+              // A failed journal rolls the credit note back; the event is run again and its key keeps that safe.
               await postLedgerTxn(tx, {
                 idempotencyKey: `invoice-refund:${refundId}`,
                 kind: "INVOICE_REFUND",
@@ -1083,32 +1056,13 @@ export async function handleRefundCreated(
                     amountPaise: bookedPaise,
                     creditNoteId,
                   })),
-                  creditAsWallet
-                    ? {
-                        account: {
-                          kind: "WALLET",
-                          organizationId: invoice.organizationId,
-                        },
-                        direction: "CREDIT",
-                        amountPaise: bookedPaise,
-                      }
-                    : {
-                        account: gatewayCashAccount(),
-                        direction: "CREDIT",
-                        amountPaise: bookedPaise,
-                      },
+                  {
+                    account: gatewayCashAccount(),
+                    direction: "CREDIT",
+                    amountPaise: bookedPaise,
+                  },
                 ],
               });
-              if (creditAsWallet && ba) {
-                // Cache mirror of the Cr WALLET leg above — written only after
-                // the journal succeeded so the two can never diverge here.
-                await walletCredit(tx, {
-                  billingAccountId: ba.id,
-                  amountPaise: bookedPaise,
-                  reason: "REFUND",
-                  notes: `Invoice ${invoice.invoiceNumber} refund (${refundId})`,
-                });
-              }
               console.log(
                 `💸 Invoice refund ${refundId} booked for invoice ${invoice.id}`,
               );

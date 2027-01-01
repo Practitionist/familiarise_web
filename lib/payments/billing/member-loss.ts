@@ -150,7 +150,8 @@ export async function memberLossOf(
   let basePaise = 0;
   for (const side of sides) {
     const charge = charges.find((e) => e.paymentId === side.id);
-    if (!charge || side.amountPaise <= 0) continue;
+    // Of a charge given back all but a paisa, nothing may be left to measure.
+    if (!charge || side.amountPaise <= 0 || charge.marginalPaise <= 0) continue;
     const disputes = side.disputes.filter((d) => d.id !== exceptDisputeRowId);
     const lost = lostBeyondReturns(
       { ...side, disputes },

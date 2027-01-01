@@ -13,7 +13,7 @@ What happens to the money when a booking is refunded, or an extra session leaves
 
 **Decided** 29 December 2026 by the owner. **Enforced by** `completeInvoiceIssue` (`lib/payments/billing/invoice-credit.ts`), the last step of every issue: the rollup, the licence invoice, a manual invoice and a held draft.
 
-A credit note on an invoice that is already paid leaves the organisation in credit. Its next invoice uses that credit by itself, in the transaction that issues it, the oldest credit first. A draft takes none until it is issued. The total and its GST never change; only what is left to pay falls.
+A credit note on an invoice that is already paid leaves the organisation in credit. Its next invoice uses that credit by itself, in the transaction that issues it, the oldest credit note first, whichever invoice it is on. What an invoice has used counts as its oldest credit. A draft takes none until it is issued. The total and its GST never change; only what is left to pay falls.
 
 | Credit     | The next invoice | Left to pay                   | Credit left for the one after |
 | ---------- | ---------------- | ----------------------------- | ----------------------------- |
@@ -52,12 +52,13 @@ When credit notes leave ₹0.00 to pay on an `ISSUED` or `OVERDUE` invoice, it b
 
 An invoice that its credit notes settle brings no money, so it is no proof that the sponsor pays. It releases only the pay of its own bookings. Amazon and Razorpay pay a seller out after the buyer's funds arrive too.
 
-| What settled the invoice                              | Did money come?                                                                         | What is released                       |
-| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
-| A card payment or bank transfer                       | Yes                                                                                     | Its bookings, and those not billed yet |
-| A part payment and credit notes                       | Yes                                                                                     | The same                               |
-| Credit of an earlier invoice                          | Yes, once: notes stop at an invoice's total, so an invoice nobody paid leaves no credit | The same                               |
-| Credit notes alone, or the bank took the payment back | No                                                                                      | Its own bookings                       |
+| What settled the invoice                                                                                       | Did money come?                                                                         | What is released                       |
+| -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
+| A card payment or bank transfer                                                                                | Yes                                                                                     | Its bookings, and those not billed yet |
+| A part payment and credit notes                                                                                | Yes                                                                                     | The same                               |
+| Credit of an earlier invoice                                                                                   | Yes, once: notes stop at an invoice's total, so an invoice nobody paid leaves no credit | The same                               |
+| Practice money, or credit it left ([test payments](../40-payouts/11-practice-money-and-the-go-live-moment.md)) | No                                                                                      | Nothing, until real money comes        |
+| Credit notes alone, or the bank took the payment back                                                          | No                                                                                      | Its own bookings                       |
 
 **Example.** A new sponsor's only ₹1,180.00 invoice is credited in full, and ₹8,000.00 of pay for later bookings is held. It stays held until the sponsor pays its next invoice or we verify it, and the expert reads "Waiting for Acme's first paid invoice".
 
@@ -94,7 +95,7 @@ An open dispute debt, a wallet balance or a wallet debt is not taken off the amo
 
 **Enforced by** `substituteReplacedSessions` (`lib/booking/allocation/commit/mentorship-cap.ts`).
 
-An expert drops a session, a learner gives one back, the expert misses one, or an outage loses one. The session returns to the plan, and the expert sets another. The new session takes the use of the old one: no new use, no charge, and no refusal on a programme that blocks.
+A session that was not held returns to the plan, and the expert sets another. The new session takes the use of the old one: no new use, no charge, and no refusal on a programme that blocks.
 
 **Example.** Four sessions on a limit of three, so one costs ₹3,354.00. The expert drops any of them and sets another: still four uses and one charge.
 
@@ -109,10 +110,9 @@ An expert drops a session, a learner gives one back, the expert misses one, or a
 
 - A session is on the plan by the allocator's own test (`holdsPlanWeek`), so what may be placed and what counts can't differ.
 - Until it is replaced, a session that went back keeps its use and its charge. If it never is, [the plan's close returns it](#who-has-paid-what-once-a-mentorship-closes).
-- The new session takes the use in the period that counted the old one, whenever it is set.
 - A use that a refund gave back is not taken again. A session that was held never gives its use back that way. **Example.** ₹3,540.00 of goodwill on a ₹14,160.00 plan gives one use back and leaves all four sessions on it. One is dropped and set again: that one counts.
 
-**Two periods.** A use goes back to the period that counted it (`returnByPeriod`): two sessions held in January's and February's one dropped leave 2 and 0.
+**Two periods.** A use stays with the period that counted it, also when another session takes it. What goes back, and what a late cancel keeps, is each session's own (`returnByPeriod`): two held in January's and February's one dropped leave 2 and 0.
 
 ## What a refund gives back of the limit
 
@@ -138,7 +138,7 @@ This is the limit the sponsor organisation (it pays for its members; a hybrid al
 
 **Decided** 30 December 2026 by the owner. **Enforced by** `payersShare` (`lib/payments/operations/plan-payers.ts`), which the quote and the settlement both use, and `settleGivenBackSessions` (`lib/payments/billing/removed-sessions.ts`).
 
-**Once a mentorship closes, each payer has paid for the sessions held, and for the part not refunded of one the learner cancelled too late, and for nothing else.** The payers are the sponsor organisation (it pays for its members; a hybrid also hosts) and, for a session past its limit, the member when the programme charges the member. The sessions given back come off those extra ones first.
+**Once a mentorship closes, each payer has paid for the sessions held, and for the part not refunded of one the learner cancelled too late, and for nothing else.** The payers are the sponsor organisation and, for a session past its limit, the member when the programme charges the member. The sessions given back come off those extra ones first.
 
 **Example.** Four sessions of ₹3,000.00 and ₹540.00 GST on a limit of three. The fourth costs a 10 % surcharge and its GST on top, ₹354.00: ₹3,354.00 past the limit. Three are held.
 

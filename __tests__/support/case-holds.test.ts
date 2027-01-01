@@ -94,6 +94,7 @@ function world() {
         id: where.id,
         parentPaymentId: null,
       }),
+      findMany: async () => [],
     },
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
@@ -101,13 +102,14 @@ function world() {
         async ({
           where,
         }: {
-          where: { caseId: { in: string[] }; toValue?: string };
+          where: { caseId: { in: string[] }; toValue?: { in: string[] } };
         }) =>
           events
             .filter(
               (e) =>
                 where.caseId.in.includes(e.caseId as string) &&
-                (where.toValue === undefined || e.toValue === where.toValue),
+                (where.toValue === undefined ||
+                  where.toValue.in.includes(e.toValue as string)),
             )
             .reverse(),
       ),
