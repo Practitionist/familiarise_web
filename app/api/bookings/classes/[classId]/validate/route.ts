@@ -26,6 +26,11 @@ import {
   conflictDetailsBySlot,
   findTentativeOccurrenceIdsForEvent,
 } from "@/lib/booking/validate-conflict-view";
+import {
+  readPickedTimes,
+  settleWithAllocator,
+} from "@/lib/booking/validate-final-answer";
+import { requestDeadline } from "@/lib/api/request-budget";
 import { applyRateLimit, eventMutationLimiter } from "@/lib/rate-limit";
 
 const classInclude = {
@@ -47,6 +52,7 @@ export async function POST(
   request: NextRequest,
   { params }: { params: Promise<{ classId: string }> },
 ) {
+  const deadline = requestDeadline();
   try {
     const authResult = await requireApiAuth();
     if (authResult.error) return authResult.error;
@@ -101,8 +107,8 @@ export async function POST(
         );
       }
 
-      // Convert slots to Date objects
-      const slotDates = body.slots.map((slot) => new Date(slot));
+      const picked = await readPickedTimes("class", classId, body.slots);
+      const slotDates = picked.starts.map((slot) => new Date(slot));
 
       // Exclude this class's own tentative occurrences during re-allocation
       const excludeOccurrenceIds = await findTentativeOccurrenceIdsForEvent(
@@ -145,20 +151,9 @@ export async function POST(
       };
       const conflictDetails = conflictDetailsBySlot(validationResult.conflicts);
 
-      // If validation passed, all slots are valid
-      if (validationResult.isValid) {
-        return NextResponse.json({
-          data: {
-            conflicts: [],
-            outsideAvailability: [],
-            validSlots: body.slots,
-          },
-        });
-      }
-
-      const result = categorizeValidationErrors({
+      const perTime = categorizeValidationErrors({
         errors: validationResult.errors,
-        slots: body.slots,
+        slots: picked.starts,
         conflictDetails,
         viewer,
         resolveFallbackType: (message) =>
@@ -169,7 +164,8 @@ export async function POST(
               : "Consultation",
       });
 
-      return NextResponse.json({ data: result });
+      const answer = await settleWithAllocator(picked, perTime, deadline);
+      return "response" in answer ? answer.response : NextResponse.json(answer);
     } catch (validationError) {
       // Zod validation errors - return 400 Bad Request
       // The issue paths are developer detail: logged, never the user copy.

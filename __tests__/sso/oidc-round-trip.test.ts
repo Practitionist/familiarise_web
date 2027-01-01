@@ -97,6 +97,9 @@ const fakePrisma = vi.hoisted(() => ({
   },
   $transaction: async (fn: (tx: unknown) => unknown) => fn(fakePrisma),
 }));
+vi.mock("@/lib/enterprise/joined-notice", () => ({
+  stageJoinedNoticesTx: vi.fn(async () => ({ bells: [], email: null })),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {

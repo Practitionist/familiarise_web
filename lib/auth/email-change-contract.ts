@@ -65,4 +65,13 @@ export const EMAIL_CHANGE_REFUSALS = {
   },
 } as const;
 
+/** The undo's answer; the flag is there only when an erasure had already started. */
+export const emailChangeUndoneSchema = z.object({
+  erasureUnderWay: z.literal(true).optional(),
+});
+
+/** The undo worked, but an erasure had already started. */
+export const ERASURE_UNDER_WAY =
+  "Somebody asked us to erase this account, and that has already started. It can't be stopped, so the account and its data will be erased. Write to support straight away if you did not ask for this.";
+
 export type EmailChangeRefusal = keyof typeof EMAIL_CHANGE_REFUSALS;

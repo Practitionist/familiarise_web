@@ -541,6 +541,8 @@ export type ConsumerInvoicePdfData = {
   sgstPaise: number;
   igstPaise: number;
   totalPaise: number;
+  /** What the buyer paid in money; the rest of the total came from referral credits. */
+  paidPaise: number;
   placeOfSupply: string | null;
   placeOfSupplySource: PlaceOfSupplySource;
   /** What was supplied. Falls back to a generic consulting-services line when
@@ -601,6 +603,17 @@ export function ConsumerInvoiceDocument({
           ]}
           grandTotalLabel="Total"
           grandTotalPaise={data.totalPaise}
+          settlement={
+            data.paidPaise < data.totalPaise
+              ? [
+                  {
+                    label: "Paid with referral credits",
+                    paise: data.totalPaise - data.paidPaise,
+                  },
+                  { label: "Paid by you", paise: data.paidPaise },
+                ]
+              : []
+          }
           footnote={
             data.placeOfSupplySource === "SUPPLIER_DEFAULT_12_2_B"
               ? SECTION_12_2_B_FOOTNOTE

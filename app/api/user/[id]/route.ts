@@ -30,6 +30,7 @@ import { purgeExpertSurfaces } from "@/lib/data/public-cache";
 import { readJsonBody } from "@/lib/api/parse";
 import { timeZoneSchema } from "@/schemas/common/time-zone";
 import { DisplayNameSchema } from "@/schemas/auth";
+import { siteLinkSchema } from "@/schemas/url";
 import { optionalE164PhoneSchema } from "@/schemas/phone";
 /**
  * Convert empty strings to undefined so Prisma skips the field update.
@@ -225,6 +226,20 @@ export async function PUT(
       );
     }
 
+    const parsedLinkedin = siteLinkSchema("linkedin")
+      .nullish()
+      .safeParse(linkedinUrl);
+    if (!parsedLinkedin.success) {
+      return NextResponse.json(
+        {
+          error: parsedLinkedin.error.issues[0]?.message,
+          code: "VALIDATION",
+          field: "linkedinUrl",
+        },
+        { status: 400 },
+      );
+    }
+
     // The form sends "" while no zone is chosen: the stored one stays.
     const parsedTimezone = currentTimezone
       ? timeZoneSchema.safeParse(currentTimezone)
@@ -264,7 +279,7 @@ export async function PUT(
       gender: parseEnumOrUndefined(gender, Gender),
       city: clearableText(city),
       country: clearableText(country),
-      linkedinUrl: clearableText(linkedinUrl),
+      linkedinUrl: clearableText(parsedLinkedin.data),
       bio: clearableText(bio),
     };
     const select = {

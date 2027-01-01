@@ -6,7 +6,7 @@ import { BadgeCheck, Star } from "lucide-react";
 import { User } from "@prisma/client";
 import type { ExpertDetailData } from "../types";
 import { NOT_ENOUGH_RATINGS, reviewerCountLabel } from "@/lib/reviews-display";
-import { webHref } from "@/schemas/url";
+import { siteLink, webHref } from "@/schemas/url";
 import { TEXT_LINK } from "@/components/explore/details/styles";
 import { WRAP } from "@/components/marketing/Section";
 import { formatCalendarDay } from "@/utils/calendar-day";
@@ -101,11 +101,11 @@ export function ProfileHeader({
   const headline = expertDetails.headline?.trim();
   const job = expertDetails.user?.workExperiences?.find((w) => w.isCurrent);
   const facts = factsOf(expertDetails, userDetails.timezone);
-  // A stored value that is not a web link is not offered as one.
+  // A stored value that is not a web link, or not on the site its label names, is not offered.
   const links = [
-    { label: "LinkedIn", href: webHref(userDetails.linkedinUrl) },
-    { label: "Twitter", href: webHref(expertDetails.twitterUrl) },
-    { label: "GitHub", href: webHref(expertDetails.githubUrl) },
+    { label: "LinkedIn", href: siteLink("linkedin", userDetails.linkedinUrl) },
+    { label: "Twitter", href: siteLink("x", expertDetails.twitterUrl) },
+    { label: "GitHub", href: siteLink("github", expertDetails.githubUrl) },
     { label: "Website", href: webHref(expertDetails.websiteUrl) },
   ].flatMap(({ label, href }) => (href ? [{ label, href }] : []));
 

@@ -26,6 +26,7 @@ import { COSTS, CTA } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/pricing" },
   title: `${PAGE_META.pricing.title} | Familiarise`,
   description: PAGE_META.pricing.description,
 };
@@ -136,7 +137,17 @@ export default async function PricingPage() {
         </ul>
         <p className={`${LEAD} mt-6`}>
           All prices are in Indian rupees (INR). Razorpay processes your
-          payment, and your card details are not stored on our servers.
+          payment, and your card details are not stored on our servers. To reach
+          Razorpay about a payment, use{" "}
+          <a
+            href="https://razorpay.com/support/"
+            target="_blank"
+            rel="noreferrer"
+            className="underline underline-offset-4"
+          >
+            its support page
+          </a>
+          .
         </p>
       </Section>
       <Trust flush />

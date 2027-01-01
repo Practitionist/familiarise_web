@@ -10,6 +10,7 @@ import {
 import { setExpectedUser } from "@/lib/auth/identity-header";
 import {
   followSignOutElsewhere,
+  isSigningOut,
   leaveEndedSession,
   reloadAsSignedInUser,
   signInHref,
@@ -86,7 +87,8 @@ export default function AuthSyncProvider() {
   const stampedIdentityRef = useRef<string | null>(null);
 
   const leave = useCallback((go: () => Promise<void>) => {
-    if (leavingRef.current) return;
+    // The end of the session is this tab's own doing, and it already has somewhere to go.
+    if (leavingRef.current || isSigningOut()) return;
     leavingRef.current = true;
     void go();
   }, []);

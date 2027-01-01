@@ -7,6 +7,7 @@ import { onboardingScreen } from "../screens/onboarding";
 import { signInScreen } from "../screens/sign-in";
 import { signUpScreen } from "../screens/sign-up";
 import { verifyEmailScreen } from "../screens/verify-email";
+import { expectAccessible } from "../support/accessibility";
 import { openDatabase } from "../support/database";
 import { NEW_SIGN_UP, PASSWORD, UNONBOARDED_LEARNER } from "../support/people";
 import { expect, test } from "../support/test";
@@ -45,6 +46,7 @@ test("a new person signs up and is asked for the emailed code", async ({
 }) => {
   const signUp = signUpScreen(page);
   await signUp.open();
+  await expectAccessible(page);
   await signUp.signUp(NEW_SIGN_UP, PASSWORD);
 
   const verify = verifyEmailScreen(page);
@@ -52,6 +54,7 @@ test("a new person signs up and is asked for the emailed code", async ({
   await expect(verify.sentTo(NEW_SIGN_UP.email)).toBeVisible();
   await expect(verify.codeField).toBeVisible();
   await expect(verify.verifyButton).toBeDisabled();
+  await expectAccessible(page);
 
   // The code is written after the response.
   await expect.poll(() => waitingCodes(NEW_SIGN_UP.email)).toBe(1);
@@ -76,8 +79,10 @@ test("a verified newcomer onboards as a learner and lands on the dashboard", asy
 
   const onboarding = onboardingScreen(page);
   await expect(onboarding.email).toHaveValue(email);
+  await expectAccessible(page);
   await onboarding.tellAboutYourself(name, "1995-04-12");
   await expect(onboarding.finishButton).toBeDisabled();
+  await expectAccessible(page);
   expect(await account(email)).toMatchObject({
     onboardingCompleted: false,
     learnerProfile: null,

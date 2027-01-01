@@ -23,6 +23,7 @@ import { CTA, FAQS, WAYS } from "./data";
 export const revalidate = 3600;
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/webinars" },
   title: "Live Webinars With Room for Questions | Familiarise",
   description:
     "One topic, one live session, in your browser. Listen, ask a question or raise your hand. The price is shown before you register.",

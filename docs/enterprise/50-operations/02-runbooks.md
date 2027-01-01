@@ -62,9 +62,9 @@ Read every invoice in the second list, also where the licence is still running: 
 Launch ships `Content-Security-Policy-Report-Only`. `next.config.mjs` reads
 `ENABLE_CSP_ENFORCE` **at build time**; only `true` switches the header to
 `Content-Security-Policy`. Only an enforced build sends violations, straight to Sentry's security
-endpoint (derived from `NEXT_PUBLIC_SENTRY_DSN`) via `report-uri` and
+endpoint (derived from `CSP_REPORT_DSN`, a client key of their own) via `report-uri` and
 `report-to csp-endpoint`; there is no app-side report route. A report-only build,
-or a build without a DSN, sends no reports.
+or a build without that key, sends no reports.
 
 > ⚠️ **Every change here is a redeploy, not a config push.** The value is baked
 > into the `headers()` output when the config is evaluated.
@@ -81,10 +81,13 @@ or a build without a DSN, sends no reports.
    `CSP_DIRECTIVES` (`next.config.mjs`), deploy, and keep observing until only
    noise remains. A cluster on one suspicious `blocked-uri` (for example a
    `data:` payload) is an attack the window surfaced: leave it out.
-3. **Enforce.** Set `ENABLE_CSP_ENFORCE=true` in the production build
-   environment and redeploy. `curl -sI` the site and confirm the header key is
+3. **Enforce.** In Sentry, create a client key for the reports (Project
+   Settings, Client Keys) and set its DSN as `CSP_REPORT_DSN` in the production
+   build environment. Set `ENABLE_CSP_ENFORCE=true` there too and redeploy. `curl -sI` the site and confirm the header key is
    `content-security-policy`. Violation reports to Sentry start with this build,
-   so watch the error quota for the first day.
+   so watch the error quota for the first day. If they flood it, disable that
+   client key in Sentry: the reports stop, the policy stays enforced and the
+   app's errors still arrive.
 4. **Smoke.** Load `/`, `/auth/signin`, an org billing page and a Razorpay
    checkout end to end. Checkout is the highest-risk path: a missing
    `frame-src` or `script-src` entry breaks payments for everyone.
