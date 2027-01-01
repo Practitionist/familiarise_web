@@ -832,17 +832,19 @@ describe("Google", () => {
     const { id } = await prisma.user.findUniqueOrThrow({
       where: { email: gmail },
     });
-    world.sso.mockImplementationOnce(async () => {
+    const links = () =>
+      prisma.account.count({ where: { userId: id, providerId: "google" } });
+    let written = 0;
+    // Asked first before the link is written, then before the session is.
+    world.sso.mockResolvedValueOnce(null).mockImplementationOnce(async () => {
+      written = await links();
       await revokeAllUserSessions(prisma, id);
       throw new Error("the sign-in rules could not be read");
     });
     const answer = await withGoogle(googleToken(claims()));
     expect(answer.status).toBeGreaterThanOrEqual(400);
-    expect(
-      await prisma.account.count({
-        where: { userId: id, providerId: "google" },
-      }),
-    ).toBe(0);
+    expect(written).toBe(1);
+    expect(await links()).toBe(0);
   });
 
   it("keeps no ID token, at the link or a later sign-in", async () => {

@@ -17,10 +17,11 @@ import {
   vi,
 } from "vitest";
 
-/** Run before the write of the provider link or the session, or as the last thing after the session's. */
+/** Run before the provider link or the session is written, or as the last thing of the hook after it. */
 const meanwhile = vi.hoisted(() => ({
   session: null as (() => Promise<unknown>) | null,
   link: null as (() => Promise<unknown>) | null,
+  afterLink: null as (() => Promise<unknown>) | null,
   afterSession: null as (() => Promise<unknown>) | null,
 }));
 const outside = AsyncResource.bind((run: () => Promise<unknown>) => run());
@@ -55,6 +56,20 @@ vi.mock("../../lib/sso/account-domain", async () => {
     ) => {
       await once("link");
       return actual.assertSsoAccountLink(...args);
+    },
+  };
+});
+vi.mock("../../lib/auth/account-lifecycle", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/auth/account-lifecycle")
+  >("../../lib/auth/account-lifecycle");
+  return {
+    ...actual,
+    notifyAccountLinked: async (
+      ...args: Parameters<typeof actual.notifyAccountLinked>
+    ) => {
+      await actual.notifyAccountLinked(...args);
+      await once("afterLink");
     },
   };
 });
@@ -113,6 +128,7 @@ afterAll(() => sso.stop());
 beforeEach(async () => {
   meanwhile.session = null;
   meanwhile.link = null;
+  meanwhile.afterLink = null;
   meanwhile.afterSession = null;
   ({ userId } = await seedUser());
   ({ email } = await prisma.user.update({
@@ -334,11 +350,15 @@ describe("with the organisation's provider", () => {
 
   it("leaves no link that was written before the sessions ended", async () => {
     const providerId = await member();
-    meanwhile.session = endAll;
+    const links = () => prisma.account.count({ where: { userId, providerId } });
+    let written = 0;
+    meanwhile.afterLink = async () => {
+      written = await links();
+      await endAll();
+    };
     expect(signedIn(await sso.signIn(providerId))).toBe(false);
-    expect(await prisma.account.count({ where: { userId, providerId } })).toBe(
-      0,
-    );
+    expect(written).toBe(1);
+    expect(await links()).toBe(0);
   });
 
   it("leaves no link to the provider either", async () => {
