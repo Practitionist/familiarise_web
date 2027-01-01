@@ -23,6 +23,7 @@ import { PURPOSE_CODES, SIGNUP_PURPOSES } from "@/lib/compliance/purpose-codes";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { memberRoleLabel } from "@/lib/labels/org-labels";
 import { isOnboardingBlocked } from "@/lib/enterprise/org-status";
+import { stageJoinedNoticesTx } from "@/lib/enterprise/joined-notice";
 import { transitionMembership } from "@/lib/enterprise/transitions";
 import {
   applyMembershipPersonaEffects,
@@ -30,9 +31,8 @@ import {
   recomputeExpertIsIndependent,
 } from "@/lib/api/organizations/membership-transitions";
 import { notifyOrgInviteAccepted } from "@/lib/novu/org-workflows";
-import { notifyAccountSecurityNotice } from "@/lib/novu/service";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
-import { attemptOnboardingEmail, stageOrgWelcomeEmail } from "@/lib/email";
+import { attemptOnboardingEmail } from "@/lib/email";
 import {
   ONBOARDING_EMAIL_TYPES,
   stageOrgInviteAcceptedOperatorEmail,
@@ -450,29 +450,15 @@ export async function POST(req: NextRequest) {
           },
           { tx },
         )) ?? [];
-      const welcomeBellResults =
-        (await notifyAccountSecurityNotice(
-          userId,
-          {
-            kind: "WELCOME",
-            message: `You joined ${org.name} as ${joinLabel}.`,
-            dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/home`,
-          },
-          { tx },
-        )) ?? [];
-      const joinerBells = welcomeBellResults.flatMap((r) =>
-        r.success && r.staged ? [r.staged] : [],
-      );
-      const stagedWelcome = await stageOrgWelcomeEmail(
-        {
-          userId,
-          orgMembershipId: created.id,
-          orgName: org.name,
-          role: joinLabel,
-          dashboardUrl: `${origin}/dashboard/organization/${inv.organizationId}/home`,
-        },
-        tx,
-      );
+      const joinedNotices = await stageJoinedNoticesTx(tx, {
+        userId,
+        orgMembershipId: created.id,
+        organizationId: inv.organizationId,
+        orgName: org.name,
+        role: normalizedRole,
+        persona,
+        joinedBy: inv.id,
+      });
       const operatorRows = tx.orgMembership?.findMany
         ? await tx.orgMembership.findMany({
             where: {
@@ -500,8 +486,8 @@ export async function POST(req: NextRequest) {
         membership: created,
         organization: org,
         alreadyMember: false,
-        stagedBells: [...rosterBells, ...joinerBells],
-        stagedWelcome,
+        stagedBells: [...rosterBells, ...joinedNotices.bells],
+        stagedWelcome: joinedNotices.email,
         stagedOperatorEmails,
       };
     });

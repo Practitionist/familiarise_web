@@ -64,6 +64,10 @@ const ERASURE = {
   requestedAt: "2026-12-01T08:40:00.000Z",
   completedAt: null,
   reason: "I no longer use the service",
+  processAfter: null as string | null,
+  openedFor: null as "locked-out" | "unused" | null,
+  warning: null as object | null,
+  notes: null as string | null,
   owedSteps: [],
   selfService: false,
   user: { id: USER_ID, name: "Olivia Rao", email: "olivia@example.test" },
@@ -157,7 +161,7 @@ describe("tabs", () => {
 });
 
 describe("erasure requests", () => {
-  it("list who asked, when, why and the status, with no invented due date", async () => {
+  it("list who asked, when, why and the status, with our own target and no legal deadline", async () => {
     renderPage();
     const row = within(
       (await screen.findByText("Olivia Rao wants their data erased")).closest(
@@ -172,7 +176,11 @@ describe("erasure requests", () => {
         .getByRole("link", { name: "olivia@example.test" })
         .getAttribute("href"),
     ).toBe(`/dashboard/admin/users/${USER_ID}`);
-    expect(document.body.textContent).not.toMatch(/due by/i);
+    // The 30 days are our own decision; no law sets a date, so the row must not claim one.
+    expect(row.getByText(/our own target/i)).toHaveTextContent(
+      "31 Dec 2026, 2:10 pm IST",
+    );
+    expect(document.body.textContent).not.toMatch(/due by|deadline/i);
     // The existing actions are still on an open request.
     expect(row.getByRole("button", { name: "Erase" })).toBeTruthy();
     expect(row.getByRole("button", { name: "Refuse" })).toBeTruthy();
@@ -224,7 +232,65 @@ it("a request its owner took back says when and offers no decision", async () =>
   expect(row.getByText(/Taken back by the account holder/)).toHaveTextContent(
     "2 Dec 2026, 2:10 pm IST",
   );
+  expect(row.queryByText(/our own target/i)).toBeNull();
   expect(row.queryByRole("button")).toBeNull();
+});
+
+it.each([
+  [{ state: "undelivered", why: "it bounced" }, /Warning not delivered/],
+  [{ state: "waiting" }, /Warning not sent yet/],
+])("says on the request and before erasing that %o", async (warning, words) => {
+  renderPage("", {
+    ...ERASURE,
+    processAfter: "2026-12-08T08:40:00.000Z",
+    openedFor: "locked-out",
+    warning,
+  });
+  expect(await screen.findByText(words)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Erase" }));
+  expect(await screen.findByRole("dialog")).toHaveTextContent(words);
+});
+
+it("says why the clean-up closed a request", async () => {
+  renderPage("?status=WITHDRAWN", {
+    ...ERASURE,
+    status: "WITHDRAWN",
+    completedAt: "2026-12-02T08:40:00.000Z",
+    openedFor: "unused",
+    notes: "Not erased: the warning reached nobody, it bounced",
+  });
+  expect(await screen.findByText(/the warning reached nobody/)).toBeTruthy();
+  expect(screen.queryByText(/Taken back by the account holder/)).toBeNull();
+});
+
+it("a request support opened can be refused, and erased only once its waiting days are over", async () => {
+  const at = (days: number) =>
+    new Date(Date.now() + days * 86_400_000).toISOString();
+  renderPage("", {
+    ...ERASURE,
+    processAfter: at(3),
+    openedFor: "locked-out",
+  });
+  await screen.findByText(/Opened by support; can start after/);
+  // The waiting days are part of the 30, which count from the opening day.
+  expect(screen.getByText(/our own target/i)).toHaveTextContent(
+    "31 Dec 2026, 2:10 pm IST",
+  );
+  expect(screen.getByRole("button", { name: "Refuse" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
+  cleanup();
+
+  renderPage("", {
+    ...ERASURE,
+    processAfter: at(-1),
+    openedFor: "locked-out",
+  });
+  expect(await screen.findByRole("button", { name: "Erase" })).toBeTruthy();
+  cleanup();
+
+  renderPage("", { ...ERASURE, processAfter: at(-1), openedFor: "unused" });
+  await screen.findByText(/it is erased by itself after/);
+  expect(screen.queryByRole("button", { name: "Erase" })).toBeNull();
 });
 
 describe("deciding an erasure request", () => {

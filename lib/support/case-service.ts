@@ -755,46 +755,82 @@ export async function stageSupportCaseIntakeTx(
           ...notificationScope(created.organizationId),
         },
       });
-      const recipients = await tx.user.findMany({
-        where: { id: { in: threadPartyIds } },
-        select: { id: true, email: true },
-      });
-      // The receipt names the case and links to it; what was written stays behind sign-in.
-      const summary =
-        created.ownershipScope === "PERSONAL"
-          ? "Your support case is open. Sign in to read it and our replies."
-          : "An organization support case was received.";
-      const text = `Reference: ${created.referenceNumber}\n\n${summary}\n\n${href}`;
-      const html = text
-        .replace(
-          /[&<>"']/g,
-          (character) =>
-            ({
-              "&": "&amp;",
-              "<": "&lt;",
-              ">": "&gt;",
-              '"': "&quot;",
-              "'": "&#39;",
-            })[character] ?? character,
-        )
-        .replace(/\n/g, "<br>");
-      // Keep outbox writes sequential on the transaction’s single connection.
-      for (const recipient of recipients) {
-        await stageEmail(
-          {
-            from: DEFAULT_FROM_ADDRESS,
-            to: recipient.email,
-            subject: `Support case — ${created.referenceNumber}`,
-            html,
-            text,
-            // Bound to the account, so a send after an address change is refused.
-            deliveryPolicy: { userId: recipient.id, category: null },
-          },
-          "SUPPORT_TICKET_RECEIVED",
-          { tx, entityRef: `case-created:${created.id}` },
-        );
-      }
+      await stageComplaintReceiptEmailsTx(
+        tx,
+        created,
+        threadPartyIds,
+        initialSender,
+      );
     }
+  }
+}
+
+/**
+ * Stages the receipt email: the reference and the link to the case page, which
+ * shows the complaint as recorded and offers it as a file. What was written
+ * stays behind sign-in. Written in the case's own transaction.
+ */
+export async function stageComplaintReceiptEmailsTx(
+  tx: Tx,
+  created: Pick<
+    SupportCase,
+    "id" | "referenceNumber" | "organizationId" | "ownershipScope"
+  >,
+  recipientIds: readonly string[],
+  initialSender?: "USER" | "AGENT" | "SYSTEM",
+) {
+  if (recipientIds.length === 0) return;
+  const href = supportRequestHref(
+    caseKeyOf({ kind: "case", id: created.id }),
+    created.organizationId,
+  );
+  const recipients = await tx.user.findMany({
+    where: { id: { in: [...recipientIds] } },
+    select: { id: true, email: true },
+  });
+  const summary =
+    created.ownershipScope === "PERSONAL"
+      ? "Your support case is open. Sign in to read it and our replies."
+      : "An organization support case was received.";
+  const text = [
+    `Reference: ${created.referenceNumber}`,
+    summary,
+    // A staff-opened case has no complaint of the recipient's to copy.
+    ...(initialSender === "AGENT"
+      ? []
+      : [
+          "Sign in at the link below to read your complaint as we recorded it and to download a copy.",
+        ]),
+    href,
+  ].join("\n\n");
+  const html = text
+    .replace(
+      /[&<>"']/g,
+      (character) =>
+        ({
+          "&": "&amp;",
+          "<": "&lt;",
+          ">": "&gt;",
+          '"': "&quot;",
+          "'": "&#39;",
+        })[character] ?? character,
+    )
+    .replace(/\n/g, "<br>");
+  // Keep outbox writes sequential on the transaction’s single connection.
+  for (const recipient of recipients) {
+    await stageEmail(
+      {
+        from: DEFAULT_FROM_ADDRESS,
+        to: recipient.email,
+        subject: `Support case — ${created.referenceNumber}`,
+        html,
+        text,
+        // Bound to the account, so a send after an address change is refused.
+        deliveryPolicy: { userId: recipient.id, category: null },
+      },
+      "SUPPORT_TICKET_RECEIVED",
+      { tx, entityRef: `case-created:${created.id}` },
+    );
   }
 }
 

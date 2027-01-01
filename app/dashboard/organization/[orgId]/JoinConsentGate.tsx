@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { z } from "zod";
 
 import {
   AlertDialog,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { FieldError } from "@/components/ui/field-error";
 import { useSession } from "@/lib/auth-client";
 import { dataConsentHref } from "@/lib/dashboard/account-href";
+import { LeaveOrganization } from "./LeaveOrganization";
 import {
   PURPOSE_CODES,
   PURPOSE_CODE_META,
@@ -22,21 +24,42 @@ import {
   normalizePurposeCode,
 } from "@/lib/compliance/purpose-codes";
 
-/** The purposes a signup grants (lib/auth.ts user.create hook). A member who
- * joined through SSO JIT was never shown them, so this step asks. */
+/** The purposes onboarding grants. A company sign-in adds a member without
+ * asking for them, so this step does. */
 const JOIN_PURPOSES = SIGNUP_PURPOSES;
 
-interface Artifact {
-  purposeCodes: string[];
+const ownConsent = z.object({
+  data: z.array(
+    z.object({
+      purposeCodes: z.array(z.string()),
+      withdrawnAt: z.string().nullable(),
+    }),
+  ),
+  joinedAt: z.string().optional(),
+});
+
+/**
+ * Whether the member still has to agree: they never did, or they had withdrawn
+ * before they joined. Someone who withdrew since then has decided and is left
+ * alone; Account › Data consent is where they change their mind.
+ */
+function mustAsk({ data, joinedAt }: z.infer<typeof ownConsent>): boolean {
+  const core = data.filter((a) =>
+    a.purposeCodes.some(
+      (c) => normalizePurposeCode(c) === PURPOSE_CODES.PRIMARY_PROCESSING,
+    ),
+  );
+  return core.every(
+    (a) =>
+      a.withdrawnAt !== null &&
+      joinedAt !== undefined &&
+      Date.parse(a.withdrawnAt) < Date.parse(joinedAt),
+  );
 }
 
 /**
- * #1846 bucket C rule 3 — SSO JIT stays automatic because the
- * employer's IdP vouches for the person, but the member's first sign-in shows
- * the DPDP consent step. It reuses the user-level consent record, so no
- * schema: the step shows only while the member has NO core-processing
- * artifact at all, granted or withdrawn. Someone who withdrew later is not
- * nagged here; Account › Data consent is where they change their mind.
+ * The consent step of a member whom a company sign-in added. Joining stays
+ * automatic, because the employer vouches for the person; the dashboard waits.
  */
 export function JoinConsentGate({
   orgId,
@@ -47,7 +70,7 @@ export function JoinConsentGate({
   const queryClient = useQueryClient();
   const queryKey = ["org-join-consent", orgId, userId];
 
-  const { data: neverAsked } = useQuery({
+  const { data: due } = useQuery({
     queryKey,
     queryFn: async () => {
       // Always the viewer's own records: an operator holding consent.read
@@ -56,12 +79,8 @@ export function JoinConsentGate({
       const res = await fetch(`/api/organizations/${orgId}/consent?${qs}`);
       // Fail open: a failed read must not lock anyone out of the dashboard.
       if (!res.ok) return false;
-      const body = (await res.json()) as { data: Artifact[] };
-      return !body.data.some((a) =>
-        a.purposeCodes.some(
-          (c) => normalizePurposeCode(c) === PURPOSE_CODES.PRIMARY_PROCESSING,
-        ),
-      );
+      const own = ownConsent.safeParse(await res.json());
+      return own.success && mustAsk(own.data);
     },
     enabled: !!userId,
     staleTime: Infinity,
@@ -88,7 +107,7 @@ export function JoinConsentGate({
   const reviewHref = session?.user ? dataConsentHref(session.user) : null;
 
   return (
-    <AlertDialog open={neverAsked === true}>
+    <AlertDialog open={due === true}>
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Before you start with {orgName}</AlertDialogTitle>
@@ -121,6 +140,11 @@ export function JoinConsentGate({
             {grant.isPending ? "Saving…" : "I agree"}
           </Button>
         </AlertDialogFooter>
+        <LeaveOrganization
+          orgId={orgId}
+          name={orgName}
+          note={`If you don't agree, you can leave. Until you agree, ${orgName} can't book sessions for you.`}
+        />
       </AlertDialogContent>
     </AlertDialog>
   );

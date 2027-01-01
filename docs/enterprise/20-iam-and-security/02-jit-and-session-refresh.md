@@ -20,7 +20,8 @@ There is no direct add: `POST /api/organizations/[orgId]/members` answers 405 `U
 | Role and persona       | The invitation's                                                  | A pending invitation for that email, else `MEMBER` with `LEARNER` |
 | A removed member       | The same row is reactivated                                       | Never reactivated, and neither is a suspended one                 |
 | Expert with no profile | Refused (`NOT_AN_EXPERT`)                                         | A profile is created, awaiting platform verification              |
-| Consent                | Recorded as they accept                                           | Asked on the first dashboard visit                                |
+| Consent                | Recorded as they accept                                           | Asked on the first dashboard visit, if none is live               |
+| Told that they joined  | Bell and email, with the page to leave from                       | The same                                                          |
 
 The SSO settings route accepts no default other than `LEARNER` (`JitDefaultPersonaSchema`), and the role is always `MEMBER`. To give someone more, invite them with the role first, or change it on the Members page after they join. A platform profile is otherwise created only by the person's own action; SSO joining is the exception, because the identity provider has vouched for them.
 
@@ -68,7 +69,9 @@ The transaction is Serializable, retried on a conflict, so that two joins cannot
 | `ROLE_NOT_SUPPORTED`            | The persona needs a capability the organisation lacks, so a host-only one gives no default join. An invitation stays unused | `SSO` system event |
 | `SEAT_CAP_REACHED`              | The organisation is pending verification and already has 5 active members (`UNVERIFIED_ORG_SEAT_CAP`)                       | `SSO` system event |
 
-A person who joined this way has no consent rows, so the first dashboard visit goes to `/onboarding/gate` (date of birth, 18 or over, and consent) and never to the consumer wizard.
+A new account that joined this way has no consent rows, so the first dashboard visit goes to `/onboarding/gate` (date of birth, 18 or over, and consent) and never to the consumer wizard. An account that finished onboarding earlier is asked by `JoinConsentGate` when the organisation opens, if it never agreed or had withdrawn before it joined; a withdrawal made since then is left alone.
+
+Both doors stage the same bell and email in the transaction that creates the membership (`stageJoinedNoticesTx` in `lib/enterprise/joined-notice.ts`): what the person joined, and the page on which they can leave.
 
 ## Invitations sent again
 
