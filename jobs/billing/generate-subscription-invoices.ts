@@ -25,7 +25,7 @@
  */
 
 import prisma from "@/lib/prisma";
-import { istDayOfMonth } from "@/lib/compliance/ist-period";
+import { addIstDays, istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
 import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
@@ -115,8 +115,7 @@ function openTermEnd(
 
 /** Unreminded subscriptions renewing within the window, on a contract still billed. */
 function renewalReminderWhere(now: Date): Prisma.BillingSubscriptionWhereInput {
-  const horizon = new Date(now);
-  horizon.setDate(horizon.getDate() + RENEWAL_REMINDER_WINDOW_DAYS);
+  const horizon = addIstDays(now, RENEWAL_REMINDER_WINDOW_DAYS);
   return {
     renewalReminderSentAt: null,
     nextInvoiceAt: { gt: now, lte: horizon },
