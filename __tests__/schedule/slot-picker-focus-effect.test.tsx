@@ -351,6 +351,9 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   it("leads a fresh mentorship with what fits this cycle, not the plan's lifetime total", () => {
     // #1766 — the heading reads the row's frozen entitlement through the one
     // helper: a 3-a-week plan's first cycle takes 3, whatever the total is.
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    const end = new Date(start.getTime() + 12 * 24 * 3600_000);
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],
@@ -359,7 +362,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
         sessionsRefunded: 0,
         sessionsPerWeek: 3,
         durationInMonths: 12,
-        schedulingPeriodStartsAt: new Date(2026, 0, 1).toISOString(),
+        schedulingPeriodStartsAt: start.toISOString(),
         schedulingTimezone: "Asia/Kolkata",
       },
     });
@@ -368,8 +371,8 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
       sessionDurationInHours: 1,
       sessionsPerWeek: 3,
       totalSessions: 144,
-      allowedStart: new Date(2026, 0, 1),
-      allowedEnd: new Date(2026, 0, 13, 23, 59, 59, 999),
+      allowedStart: start,
+      allowedEnd: end,
     });
 
     expect(host.textContent).toMatch(/Week \d+ of \d+ · pick 3 for/);

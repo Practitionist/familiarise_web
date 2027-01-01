@@ -60,6 +60,7 @@ export default async function PayExistingOrderPage({
   }
 
   const { summary } = state;
+  const takenOff = summary.originalAmount + summary.taxAmount - summary.amount;
   const money = (paise: number) =>
     formatCurrencyAmount(paise, summary.currency);
 
@@ -95,6 +96,14 @@ export default async function PayExistingOrderPage({
             <PriceRow label="Price">{money(summary.originalAmount)}</PriceRow>
             {summary.taxAmount > 0 && (
               <PriceRow label="GST">{money(summary.taxAmount)}</PriceRow>
+            )}
+            {takenOff > 0 && (
+              <PriceRow
+                label="Discounts and credits"
+                className="text-emerald-800"
+              >
+                −{money(takenOff)}
+              </PriceRow>
             )}
           </div>
           <PriceTotal>{money(summary.amount)}</PriceTotal>

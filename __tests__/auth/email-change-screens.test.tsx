@@ -114,6 +114,19 @@ it("undoes nothing on open; the button sends the token and drops it from the add
   expect(leave).toHaveBeenCalledWith("/auth/forgot-password");
 });
 
+it("says plainly that an erasure which has started can't be stopped", async () => {
+  fetchMock.mockResolvedValue(
+    answer(200, { status: true, erasureUnderWay: true }),
+  );
+  searchParams = new URLSearchParams("token=tok_1");
+  render(<UndoPage />);
+  press("Undo the change");
+  expect(await screen.findByText("Your email is back")).toBeVisible();
+  expect(
+    screen.getByText(/already started. It can't be stopped/),
+  ).toBeVisible();
+});
+
 it("keeps the button after a limit, and offers a new link after a refusal", async () => {
   fetchMock
     .mockResolvedValueOnce(answer(429, { error: "Too many requests." }))
