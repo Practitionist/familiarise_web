@@ -475,7 +475,7 @@ function quoteUnusedSessions(
   const fullOwed = Math.min(owed, outages + (input.expertAbsentVoids ?? 0));
   const fullPlaced = Math.max(0, fullOwed - neverScheduled);
   const atTheirNotice = scheduled
-    .sort((a, b) => a.startsAt - b.startsAt)
+    .toSorted((a, b) => a.startsAt - b.startsAt)
     .slice(0, scheduled.length - fullPlaced);
   const { perBps, startBps } = sessionsByTier({
     policy: input.policy,

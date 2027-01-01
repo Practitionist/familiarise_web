@@ -366,33 +366,6 @@ export function disputeReasonLabel(
   return raw;
 }
 
-/**
- * Where a dispute stands, as the clause after "has been resolved". The
- * template used to downcase the enum inline (`WON` → "won" works, but
- * `WARNING_CLOSED` → "warning closed" is gateway jargon), so the mapping
- * lives here with the other status labels.
- */
-const DISPUTE_STATUS_LABEL: Record<string, string> = {
-  needs_response: "needs a response",
-  under_review: "under review",
-  warning_needs_response: "needs a response to an early warning",
-  warning_under_review: "under review after an early warning",
-  warning_closed: "closed after an early warning",
-  won: "won",
-  lost: "lost",
-};
-
-export function disputeStatusLabel(
-  status: string | null | undefined,
-): string | undefined {
-  const raw = status?.trim();
-  if (!raw) return undefined;
-  const key = raw.toLowerCase().replace(/[\s-]+/g, "_");
-  return Object.hasOwn(DISPUTE_STATUS_LABEL, key)
-    ? DISPUTE_STATUS_LABEL[key]
-    : key.replace(/_/g, " ");
-}
-
 /** A collaborator's role as prose ("Co-host", not "CO_HOST"), from the one role table. */
 export function collaboratorRoleLabel(role: string | null | undefined): string {
   const raw = role?.trim();
