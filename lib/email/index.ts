@@ -180,18 +180,26 @@ export const sendWelcomeEmail = defineDirectEmailSender<{
   defaults: { entityRef: userRef(userId), budgetMs: EMAIL_BUDGET_MS.AUTH },
 }));
 
+function resetPasswordLink(token: string, callbackUrl?: string | null): string {
+  const query = new URLSearchParams({ token });
+  if (callbackUrl) query.set("callbackUrl", callbackUrl);
+  return `${getAppUrl()}/auth/reset-password?${query}`;
+}
+
 export const sendPasswordResetEmail = defineDirectEmailSender<{
   email: string;
   name: string;
   token: string;
+  /** The page the person was on their way to, checked by the caller. */
+  callbackUrl?: string | null;
   userId?: string;
   invite?: boolean;
-}>(({ email, name, token, userId, invite = false }) => ({
+}>(({ email, name, token, callbackUrl, userId, invite = false }) => ({
   // Its own cap bucket, so password-reset floods cannot spend the invitation's.
   emailType: invite ? "STAFF_INVITE" : "PASSWORD_RESET",
   element: PasswordResetEmail({
     name,
-    resetLink: `${getAppUrl()}/auth/reset-password?token=${encodeURIComponent(token)}`,
+    resetLink: resetPasswordLink(token, callbackUrl),
     invite,
   }),
   envelope: {
@@ -668,10 +676,11 @@ export async function sendContactInquiryEmail(
     subject: string;
     message: string;
     category?: string | null;
-    referenceNumber?: string | null;
+    referenceNumber: string;
   },
   opts: SendOptions = {},
 ) {
+  const isGrievance = category === "grievance";
   return send(
     "CONTACT_INQUIRY",
     ContactInquiryEmail({
@@ -687,13 +696,11 @@ export async function sendContactInquiryEmail(
     {
       from: SENDERS.notifications,
       to: contactInboxAddress(),
-      subject: referenceNumber
-        ? `[Grievance ${referenceNumber}] ${subject}`
-        : `[Contact] ${subject}`,
+      subject: `[${isGrievance ? "Grievance" : "Contact"} ${referenceNumber}] ${subject}`,
       replyTo: email,
     },
     {
-      entityRef: referenceNumber
+      entityRef: isGrievance
         ? `grievance:${referenceNumber}`
         : `contact:${email}`,
       budgetMs: EMAIL_BUDGET_MS.CONTACT_AND_NEWSLETTER,
