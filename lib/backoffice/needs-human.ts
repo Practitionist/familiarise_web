@@ -204,29 +204,36 @@ export async function readStuckOwedRefunds() {
     },
   });
   const priced = await atSessionPrice(prisma, rows);
+  const item = (row: (typeof rows)[number]) => ({
+    id: `stuck-owed:${row.id}`,
+    createdAt: row.refundOwedAt ?? row.createdAt,
+    paymentId: row.id,
+    occurrenceId: null,
+    unitPaise: null,
+    kind: "stuck-owed-refund" as const,
+    caseId: null,
+    creditPlan: false,
+  });
   return priced.map((row) => {
-    const owed =
+    const owedPaise =
       row.refundOwedPaise === null
-        ? "the full balance"
-        : inr(inPayersMoney(row, Number(row.refundOwedPaise)));
+        ? null
+        : inPayersMoney(row, Number(row.refundOwedPaise));
+    const owed = owedPaise === null ? "the full balance" : inr(owedPaise);
     const who = row.user?.name ?? "A buyer";
     const booking = row.appointment ? planTitle(row.appointment) : "a booking";
+    if (owedPaise === 0 && row.paidByMember) {
+      return {
+        ...item(row),
+        message: `${who} no longer owes all of their extra charge for ${booking}, and lowering it failed ${row.refundOwedAttempts} times. They have not paid, so nothing can be refunded by hand yet.`,
+      };
+    }
     const message = `${
       row.disputes.length > 0
         ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
         : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
     } Its earnings stay held until this is settled.`;
-    return {
-      id: `stuck-owed:${row.id}`,
-      message,
-      createdAt: row.refundOwedAt ?? row.createdAt,
-      paymentId: row.id,
-      occurrenceId: null,
-      unitPaise: null,
-      kind: "stuck-owed-refund" as const,
-      caseId: null,
-      creditPlan: false,
-    };
+    return { ...item(row), message };
   });
 }
 

@@ -21,8 +21,11 @@ import {
   RETURNED_REFUND_STATUSES,
 } from "@/lib/payments/refundable-balance";
 import type { PrismaLike } from "@/lib/prisma";
-import { isGoodwillOwedKey } from "@/lib/payments/billing/member-paid-record";
-import { pricedPaise, recordedOn } from "./member-paid-record";
+import {
+  isGoodwillOwedKey,
+  pricedPaise,
+  recordedOn,
+} from "./member-paid-record";
 
 /** One charge a member pays for a booking, as a share of it is taken. */
 export interface MemberCharge {

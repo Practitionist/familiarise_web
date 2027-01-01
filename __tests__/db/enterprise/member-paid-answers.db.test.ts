@@ -592,6 +592,25 @@ describe("our team", () => {
       memberBack: 40_000 + cap,
     });
   });
+  it("a charge not paid that could not be lowered is listed without a refund of ₹0.00", async () => {
+    const c = await KINDS.webinar(false);
+    await prisma.payment.update({
+      where: { id: c.parentId },
+      data: {
+        refundOwedKey: `cancel:${c.appointmentId}:pay:${c.parentId}`,
+        refundOwedPaise: PRICE / 2,
+        refundOwedAt: new Date(),
+        refundOwedAttempts: 50,
+      },
+    });
+    const { readStuckOwedRefunds } =
+      await import("../../../lib/backoffice/needs-human");
+    const row = (await readStuckOwedRefunds()).find(
+      (r) => r.paymentId === c.parentId,
+    );
+    expect(row?.message).toContain("They have not paid");
+    expect(row?.message).not.toContain("₹0.00");
+  });
   it("reads a class seat at its price", async () => {
     const c = await KINDS.class(true);
     const view = await readClassSeries(c.eventId);
