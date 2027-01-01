@@ -24,6 +24,10 @@ import {
   CREDIT_NOTE_REFUND_STATUSES,
   mintConsumerInvoice,
 } from "@/lib/payments/billing/consumer-invoice";
+import {
+  assertSalesCanBeJudged,
+  taxablePaymentWhere,
+} from "@/lib/payments/go-live";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
 
 /** Leaves the capture path's own post-commit mint time to land first. */
@@ -54,6 +58,7 @@ export async function healConsumerInvoices(opts: {
     reportConfigSkip("heal-consumer-invoices", skipped);
     return { scanned: 0, minted: 0, declined: 0, failed: 0, skipped };
   }
+  assertSalesCanBeJudged();
   // Fail-closed: every mint takes a number from the gapless Rule 46 series.
   return withCronLock(
     "heal-consumer-invoices",
@@ -104,6 +109,7 @@ async function readCohort(
 ): Promise<string[]> {
   const where = {
     ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
+    AND: [taxablePaymentWhere()],
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
     consumerInvoice: null,

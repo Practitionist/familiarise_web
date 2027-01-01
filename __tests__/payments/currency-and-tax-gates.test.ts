@@ -65,6 +65,9 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryMessage: vi.fn(),
 }));
 import { reportSentryMessage } from "../../lib/observability/report";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 describe("a vendor currency code is checked against INR", () => {
   it("reads a missing code as INR and normalises case and padding", () => {
@@ -291,7 +294,7 @@ describe("a payment with no declared state", () => {
             gstRegime: "REGISTERED",
             consumerStateCode: null,
             billableToOrgInvoiceId: null,
-            createdAt: new Date("2026-08-10T06:00:00Z"),
+            createdAt: new Date("2027-08-10T06:00:00Z"),
             userId: "usr_1",
             legs: [{ source: "CARD" }],
             creditUsages: [],
@@ -389,7 +392,7 @@ describe("the mint gate stays out of Sentry", () => {
       gstRegime: "REGISTERED",
       consumerStateCode: "29",
       billableToOrgInvoiceId: null,
-      createdAt: new Date("2026-08-10T06:00:00Z"),
+      createdAt: new Date("2027-08-10T06:00:00Z"),
       userId: "usr_1",
       legs: [],
       creditUsages: [],

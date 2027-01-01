@@ -133,7 +133,13 @@ export function PaymentDetailClient({
   const nothingCharged =
     moneyState.state === "FREE" ||
     (neverCharged(detail) && detail.creditHeldPaise === 0);
+  const isTest =
+    detail.testPayment &&
+    row.status === "SUCCEEDED" &&
+    moneyState.state !== "SPONSORED" &&
+    !nothingCharged;
   const taxDocsPending =
+    !isTest &&
     !detail.gstUnregistered &&
     !detail.taxDocumentsAvailable &&
     (detail.invoicePdfHref !== null ||
@@ -235,19 +241,25 @@ export function PaymentDetailClient({
       )}
 
       <Section title="Documents" variant="card">
+        {isTest && (
+          <p className="mb-2 text-sm text-muted-foreground">
+            Test payment, not a tax invoice. No real money was taken for it.
+          </p>
+        )}
         {taxDocsPending && (
           <p className="mb-2 text-sm text-muted-foreground">
             Your tax invoice is not available yet. It will appear here once it
             is ready.
           </p>
         )}
-        {detail.gstUnregistered && row.status === "SUCCEEDED" && (
+        {!isTest && detail.gstUnregistered && row.status === "SUCCEEDED" && (
           <p className="mb-2 text-sm text-muted-foreground">
             No GST was charged on this payment, so it has a receipt rather than
             a tax invoice.
           </p>
         )}
         {documents.length === 0 ? (
+          !isTest &&
           !taxDocsPending &&
           !detail.gstUnregistered && (
             <p className="text-sm text-muted-foreground">

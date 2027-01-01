@@ -1,4 +1,5 @@
 /** Monthly invoice rollup; the lease and Serializable invoice writer prevent double billing. */
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import prisma from "@/lib/prisma";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
@@ -181,6 +182,7 @@ export async function settleInvoiceAccruals(
           billableToOrgInvoiceId: null,
           paymentStatus: "SUCCEEDED",
           gstRegime: "REGISTERED",
+          ...realPaymentWhere(),
           ...(opts.windowStart ? { createdAt: { lt: opts.windowStart } } : {}),
           legs: {
             some: {

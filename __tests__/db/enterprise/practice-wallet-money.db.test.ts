@@ -37,6 +37,7 @@ import {
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { practiceWalletPaise } from "../../../lib/payments/wallet-practice-money";
 import prisma from "../../../lib/prisma";
+import { nextWholeSecond } from "../../fixtures/whole-second";
 import { seedLearner } from "../booking/harness";
 import {
   creditedTopUp,
@@ -55,12 +56,7 @@ afterEach(() => {
 
 /** The moment is now: every row written so far is from before it, every later one from after it. */
 async function goLiveNow() {
-  await new Promise((resolve) => setTimeout(resolve, 5));
-  const [{ now }] = await prisma.$queryRaw<
-    Array<{ now: Date }>
-  >`SELECT clock_timestamp() AS "now"`;
-  process.env.PAYMENTS_LIVE_FROM = now.toISOString();
-  await new Promise((resolve) => setTimeout(resolve, 5));
+  process.env.PAYMENTS_LIVE_FROM = await nextWholeSecond();
 }
 
 const left = (org: Org) => practiceWalletPaise(prisma, org.orgId);
