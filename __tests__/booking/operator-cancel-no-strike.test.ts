@@ -42,6 +42,7 @@ vi.mock("@/lib/booking/org-actor", () => ({
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
 
 const appointment = {
+  id: "appt-1",
   organizationId: "org-host",
   consultation: {
     requestedById: "cee-buyer",
@@ -107,6 +108,7 @@ describe("the expert named on a plan", () => {
       requestedBy: { user: { id: "u-buyer" } },
     };
     return {
+      id: `appt-${kind}`,
       organizationId,
       consultationId: kind === "consultation" ? "con-1" : null,
       mentorshipId: kind === "mentorship" ? "men-1" : null,

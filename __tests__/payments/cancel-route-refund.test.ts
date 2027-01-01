@@ -152,6 +152,7 @@ vi.mock("../../lib/prisma", () => ({
     // A group event's seat holders and its plan's accepted collaborators.
     appointmentParticipant: {
       findMany: vi.fn(async () => [{ userId: "attendee-1" }]),
+      findFirst: vi.fn(async () => null),
     },
     collaborator: {
       findMany: vi.fn(async () => [
@@ -164,6 +165,9 @@ vi.mock("../../lib/prisma", () => ({
     // #1166 — what `isOrgAdminOfAppointment` reads.
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
+      // A membership in any status is what tells a refused member from a stranger.
+      findFirst: async (...a: unknown[]) =>
+        (await mockMembershipFindUnique(...a)) ? { id: "mem-any" } : null,
     },
   },
 }));

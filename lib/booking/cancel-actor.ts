@@ -17,6 +17,7 @@ type CancelActorRequest = {
 
 /** The booking facts the cancel actor reads; both the preview and the POST load at least this. */
 export type CancelActorAppointment = {
+  id: string;
   organizationId: string | null;
   consultationId?: string | null;
   mentorshipId?: string | null;
@@ -44,6 +45,8 @@ export type CancelActor = {
   orgActor: OrgActor | null;
   /** May cancel at all (a privileged non-party still needs the back-office door). */
   authorized: boolean;
+  /** Named on the booking, holding a seat on it, or a member of its host or funding organisation in any status: refused as 403, not as an unknown id. */
+  knowsBooking: boolean;
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
   expertUserId: string | null;
@@ -65,6 +68,29 @@ function planOf(appointment: CancelActorAppointment): CancelActorPlan {
     appointment.class?.classPlan ??
     null
   );
+}
+
+/** A seat in any status on the booking. */
+async function holdsSeat(userId: string, appointmentId: string) {
+  const seat = await prisma.appointmentParticipant.findFirst({
+    where: { appointmentId, userId },
+    select: { id: true },
+  });
+  return seat !== null;
+}
+
+/** A membership in any status in one of these organisations. */
+async function isMemberOfAny(
+  userId: string,
+  organizationIds: (string | null)[],
+): Promise<boolean> {
+  const ids = organizationIds.filter((id): id is string => id !== null);
+  if (ids.length === 0) return false;
+  const membership = await prisma.orgMembership.findFirst({
+    where: { userId, organizationId: { in: ids } },
+    select: { id: true },
+  });
+  return membership !== null;
 }
 
 /** An active member of the organisation that owns the plan, holding `catalog.manage` there. */
@@ -131,12 +157,22 @@ export async function resolveCancelActor(
   const isBuyer = user.id === learnerUserId;
   // True also after they left the plan's organisation; alone it sets only the refund tier.
   const isNamedOnPlan = !!user.expertProfileId && expertUserId === user.id;
+  const authorized = isParticipant || isPrivilegedUser || orgActor !== null;
   return {
     isParticipant,
     isPrivilegedUser,
     isHostOrgOperator,
     orgActor,
-    authorized: isParticipant || isPrivilegedUser || orgActor !== null,
+    authorized,
+    knowsBooking:
+      authorized ||
+      isBuyer ||
+      (!!user.expertProfileId && hostProfileId === user.expertProfileId) ||
+      (await holdsSeat(user.id, appointment.id)) ||
+      (await isMemberOfAny(user.id, [
+        plan?.organizationId ?? null,
+        appointment.organizationId,
+      ])),
     isLearner,
     expertUserId,
     learnerUserId,

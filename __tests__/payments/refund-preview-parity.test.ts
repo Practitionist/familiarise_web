@@ -163,10 +163,13 @@ vi.mock("../../lib/prisma", () => ({
     appointmentOccurrence: { findMany: vi.fn().mockResolvedValue([]) },
     rescheduleRequest: { findMany: vi.fn().mockResolvedValue([]) },
     dispute: { findFirst: vi.fn().mockResolvedValue(null) },
+    // The viewer holds no seat on the booking.
+    appointmentParticipant: { findFirst: vi.fn().mockResolvedValue(null) },
     // The expert is an active expert of the plan's host organisation.
     orgMembership: {
       findUnique: vi.fn().mockResolvedValue(null),
       count: vi.fn().mockResolvedValue(1),
+      findFirst: vi.fn().mockResolvedValue(null),
     },
     systemEvent: { findFirst: vi.fn().mockResolvedValue(null) },
     referralCreditUsage: {
@@ -1089,17 +1092,24 @@ describe("preview and POST share one cancel actor", () => {
     );
   });
 
-  it("a stranger is refused by both", async () => {
-    const { previewRes, cancelRes } = await quoteThenCancel({
-      name: "no relation to the booking",
-      kind: "consultation",
-      policy: DEFAULT_POLICY,
-      liveSlotHours: [48],
-      grossPaise: 500_000,
-      actor: "operator",
+  it("a stranger is answered by both as if the booking did not exist", async () => {
+    const { previewRes, preview, cancelRes, cancelled } = await quoteThenCancel(
+      {
+        name: "no relation to the booking",
+        kind: "consultation",
+        policy: DEFAULT_POLICY,
+        liveSlotHours: [48],
+        grossPaise: 500_000,
+        actor: "operator",
+      },
+    );
+    expect(previewRes.status).toBe(404);
+    expect(cancelRes.status).toBe(404);
+    expect(preview).toEqual({
+      error: "Appointment not found",
+      code: "NOT_FOUND",
     });
-    expect(previewRes.status).toBe(403);
-    expect(cancelRes.status).toBe(403);
+    expect(cancelled).toEqual(preview);
     expect(mockRefundBookingPayment).not.toHaveBeenCalled();
   });
 });
