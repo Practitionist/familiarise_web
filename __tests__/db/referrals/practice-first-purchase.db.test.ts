@@ -3,7 +3,15 @@
  * code, gets the welcome offer, and the expert's fee follows the first real sale. Nothing changes while no moment is set.
  */
 import { randomUUID } from "node:crypto";
-import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  expect,
+  it,
+  vi,
+} from "vitest";
 
 import { planB2cPlatformFeePaise } from "../../../lib/payments/pricing/platform-fee";
 import {
