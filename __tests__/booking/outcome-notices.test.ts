@@ -129,7 +129,6 @@ function cardPayment(
       amountPaise: number;
       status: "SUCCEEDED" | "FAILED" | "PENDING";
       dedupeKey: string | null;
-      metadata: null;
     }[],
     disputes: [],
     legs,
@@ -370,7 +369,6 @@ it("promises nothing more to a seat already refunded for this session, and still
     amountPaise: 20_000,
     status: "SUCCEEDED" as const,
     dedupeKey,
-    metadata: null,
   });
   // Ops refunded this session for one seat; the other's payment carries a refund for another session.
   const refunded = {
@@ -424,7 +422,6 @@ it("tells a seat whose refund for this session is still in progress that it is b
         amountPaise: 20_000,
         status: "PENDING" as const,
         dedupeKey: "occ:occ-1:pay:pay-moving",
-        metadata: null,
       },
     ],
   };

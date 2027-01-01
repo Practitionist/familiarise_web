@@ -422,12 +422,22 @@ async function replayCommittedCancel(
     select: {
       id: true,
       refundOwedKey: true,
+      refunds: {
+        select: {
+          dedupeKey: true,
+          status: true,
+          amountPaise: true,
+          metadata: true,
+        },
+      },
     },
   });
   let refund: Omit<CancelRefund, "refundPct"> | null = null;
   for (const p of payments) {
     const key = cancelRefundKey(appointment.id, p.id);
-    const row = await readAnsweredRefund(key);
+    const stored = p.refunds.find((r) => r.dedupeKey === key);
+    const row =
+      stored && (await answeredRefund(prisma, { ...stored, paymentId: p.id }));
     if (row?.toMember) {
       refund = {
         amountRefundedPaise: row.amountPaise,
@@ -453,20 +463,6 @@ async function replayCommittedCancel(
         : null),
     eventRefund: null,
   };
-}
-
-/** The refund under a door's key as it is answered now; null while there is none. */
-async function readAnsweredRefund(dedupeKey: string) {
-  const row = await prisma.refund.findUnique({
-    where: { dedupeKey },
-    select: {
-      paymentId: true,
-      amountPaise: true,
-      status: true,
-      metadata: true,
-    },
-  });
-  return row && answeredRefund(prisma, row);
 }
 
 const unpaidChargeOf = (

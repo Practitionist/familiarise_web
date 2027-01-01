@@ -38,6 +38,7 @@ import {
   priceOfMemberPaise,
 } from "../../../lib/payments/billing/paid-by-member";
 import { pruneSystemEvents } from "../../../lib/observability/system-event-retention";
+import { prepareProposedOutcomeNotices } from "../../../lib/booking/outcome-notices";
 import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import { readSeatOrder } from "../../../lib/booking/seat-session-refund";
 import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
@@ -455,6 +456,30 @@ describe("a member who has not paid is told what they no longer owe", () => {
       }),
     ).toBe(0);
   });
+  it.each([true, false])(
+    "the expert was absent: the notice of the verdict names the member's money only once paid (%s)",
+    async (paid) => {
+      const c = await KINDS.consultation(paid);
+      const { id } = await endFirst(c);
+      const session = await prisma.appointmentOccurrence.findUniqueOrThrow({
+        where: { id },
+        select: { startsAt: true, endsAt: true },
+      });
+      const notices = await prepareProposedOutcomeNotices({
+        ...session,
+        occurrenceId: id,
+        appointmentId: c.appointmentId,
+        outcome: "HOST_ABSENT",
+        outcomeAt: new Date(),
+      });
+      const verdict = JSON.stringify(
+        notices?.bells.filter((bell) => bell.recipients.includes(c.userId)),
+      );
+      expect(verdict).toContain("session-outcome-proposed");
+      expect(verdict.includes("₹1,319.24")).toBe(paid);
+      expect(verdict).not.toContain("₹1,180");
+    },
+  );
   it("removed by the host: the notice names the cancelled charge", async () => {
     const c = await KINDS.webinar(false);
     const left = await leaveEventSeat({

@@ -83,14 +83,7 @@ const SEAT_PAYMENT = {
   amountPaise: true,
   paymentIntent: true,
   ...REFUNDABLE_BALANCE_SELECT,
-  refunds: {
-    select: {
-      amountPaise: true,
-      status: true,
-      dedupeKey: true,
-      metadata: true,
-    },
-  },
+  refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
   // With the refunds and disputes above, what `planNoShowReopens` reads.
   refundOwedKey: true,
