@@ -960,15 +960,27 @@ interface ReferralBonusEmailBase {
   dashboardUrl?: string;
 }
 
-/** A reward is keyed by its referral; a redemption by the payment that used it. */
+/** A reward is keyed by its referral, a redemption by the payment that used it, a removal by its person. */
 export type ReferralBonusEmailArgs = ReferralBonusEmailBase &
   (
     | {
-        kind: Exclude<ReferralBonusEmailKind, "CREDITS_APPLIED">;
+        kind: "BONUS_EARNED" | "WELCOME_BONUS";
         referralId: string;
       }
+    | { kind: "PRACTICE_CREDIT_REMOVED" }
     | { kind: "CREDITS_APPLIED"; paymentId: string }
   );
+
+function referralEmailRef(args: ReferralBonusEmailArgs): string {
+  switch (args.kind) {
+    case "CREDITS_APPLIED":
+      return `payment:${args.paymentId}:referral-credits-applied`;
+    case "PRACTICE_CREDIT_REMOVED":
+      return `user:${args.userId}:practice-credit-removed`;
+    default:
+      return `referral:${args.referralId}:${args.kind.toLowerCase()}`;
+  }
+}
 
 function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
   userIds: string[];
@@ -994,10 +1006,7 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
       emailType: `REFERRAL_${args.kind}`,
       category: "PAYMENTS",
       from: SENDERS.payments,
-      entityRef:
-        args.kind === "CREDITS_APPLIED"
-          ? `payment:${args.paymentId}:referral-credits-applied`
-          : `referral:${args.referralId}:${args.kind.toLowerCase()}`,
+      entityRef: referralEmailRef(args),
       subject: () => referralBonusSubject({ kind: args.kind, amountText }),
       render: (r: EmailRecipient): ReactElement =>
         ReferralBonusEmail({

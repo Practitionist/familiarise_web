@@ -64,6 +64,22 @@ export async function stageReferralReward(
   };
 }
 
+/** Tells a referrer that credit earned through practice purchases was taken back. */
+export async function stagePracticeCreditRemoved(
+  tx: Tx,
+  args: { userId: string; amountPaise: number },
+): Promise<StagedNotificationBundle> {
+  const list = await stageReferralBonusEmail(tx, {
+    kind: "PRACTICE_CREDIT_REMOVED",
+    ...args,
+    currency: "INR",
+    dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+  });
+  return {
+    emails: [{ list, emailType: "REFERRAL_PRACTICE_CREDIT_REMOVED" }],
+  };
+}
+
 export interface CreditsApplied {
   userId: string;
   paymentId: string;

@@ -489,6 +489,7 @@ export async function readLearnerPayments(args: {
     query,
     args.now ?? new Date(),
   );
+  const spendable = await spendableCreditsWhere(prisma, userId);
   const [payments, total, credits, creditAgg, creditUsages] = await Promise.all(
     [
       findPayments(
@@ -506,7 +507,7 @@ export async function readLearnerPayments(args: {
       // Balances come from the uncapped table over the spendable credits only,
       // so total − used = remaining.
       prisma.referralCredit.aggregate({
-        where: spendableCreditsWhere(userId),
+        where: spendable,
         _sum: {
           amountPaise: true,
           usedAmountPaise: true,
@@ -578,6 +579,7 @@ export async function readLearnerMoneySummary(args: {
 }): Promise<LearnerMoneySummary> {
   const { learnerId, userId } = args;
   const since = istMonthStart(args.now ?? new Date());
+  const spendable = await spendableCreditsWhere(prisma, userId);
   const [paid, creditAgg] = await Promise.all([
     prisma.payment.findMany({
       where: {
@@ -598,7 +600,7 @@ export async function readLearnerMoneySummary(args: {
       },
     }),
     prisma.referralCredit.aggregate({
-      where: spendableCreditsWhere(userId),
+      where: spendable,
       _sum: { remainingAmountPaise: true },
     }),
   ]);

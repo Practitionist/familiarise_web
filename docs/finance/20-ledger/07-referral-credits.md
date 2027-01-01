@@ -22,7 +22,7 @@ Only `VESTED` credit can be spent.
 ```mermaid
 stateDiagram-v2
   accTitle: ReferralCreditState
-  accDescr: A programme credit waits as pending and either vests or is voided. A vested credit expires, or is reversed by an admin or a lost chargeback. An administrator's credit starts vested.
+  accDescr: A programme credit waits as pending and either vests or is voided. A vested credit expires, or is reversed by an admin, a lost chargeback or the go-live moment. An administrator's credit starts vested.
   [*] --> PENDING: capture
   [*] --> VESTED: admin issue
   PENDING --> VESTED: vest sweep
@@ -34,13 +34,13 @@ stateDiagram-v2
 
 `vest-referral-credits` (`lib/referrals/vesting.ts`, every 30 minutes) decides each qualifying referral:
 
-| Outcome    | When                                                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| **Vest**   | the session was delivered, its earnings hold has passed, and every check below passes                                        |
-| **Wait**   | a refund is pending, a dispute is live, the programme is off, or the weekly cap or monthly budget is used up                 |
-| **Hold**   | a review rule trips; an ADMIN releases or voids it                                                                           |
-| **Reopen** | the expert or the platform refunded a buyer's booking, so the referee may qualify again                                      |
-| **Void**   | the buyer's own refund, a lost dispute, no delivery in the window, self-dealing, a shared payer, or a lifetime or yearly cap |
+| Outcome    | When                                                                                                                                              |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Vest**   | the session was delivered, its earnings hold has passed, and every check below passes                                                             |
+| **Wait**   | a refund is pending, a dispute is live, the programme is off, or the weekly cap or monthly budget is used up                                      |
+| **Hold**   | a review rule trips; an ADMIN releases or voids it                                                                                                |
+| **Reopen** | the expert or the platform refunded a buyer's booking, so the referee may qualify again                                                           |
+| **Void**   | a practice purchase, the buyer's own refund, a lost dispute, no delivery in the window, self-dealing, a shared payer, or a lifetime or yearly cap |
 
 A `VOID` credit returns to `PENDING` only if it never vested, was never reversed and was never used. A vested credit expires `creditExpiryDays` later. A `PENDING` credit holds nothing in the ledger.
 
@@ -54,14 +54,14 @@ The buyer opts in. Credit applies last, to the tax-inclusive total, only when th
 
 Each movement is a two-line `REFERRAL_CREDIT` journal. "Raise" is Dr `PLATFORM_PROMO` / Cr `REFERRAL_CREDIT_LIABILITY`; "lower" is the reverse. Draws, restores and releases post only for a credit whose `vestedAt` is set.
 
-| Event                             | Liability | Key                                           |
-| --------------------------------- | --------- | --------------------------------------------- |
-| Vest                              | raise     | `referral-vest:<creditId>`                    |
-| Admin issue                       | raise     | `referral-issue:<creditId>`                   |
-| Draw at checkout                  | lower     | `referral-redeem:<usageId>`                   |
-| Restore                           | raise     | `referral-restore:<usageId>:<restored total>` |
-| Expiry (breakage)                 | lower     | `referral-breakage:<creditId>`                |
-| Admin reversal or lost chargeback | lower     | `referral-reverse:<creditId>`                 |
+| Event                                                | Liability | Key                                           |
+| ---------------------------------------------------- | --------- | --------------------------------------------- |
+| Vest                                                 | raise     | `referral-vest:<creditId>`                    |
+| Admin issue                                          | raise     | `referral-issue:<creditId>`                   |
+| Draw at checkout                                     | lower     | `referral-redeem:<usageId>`                   |
+| Restore                                              | raise     | `referral-restore:<usageId>:<restored total>` |
+| Expiry (breakage)                                    | lower     | `referral-breakage:<creditId>`                |
+| Admin reversal, lost chargeback or practice purchase | lower     | `referral-reverse:<creditId>`                 |
 
 **Example.** Charlotte referred Priya. On Monday 11 January 2027 at 09:00 IST her ₹500.00 reward vests, and the liability is 50,000 paise. She then books Hannah's ₹2,000.00 session with a 10 % code, where the floor leaves ₹116.45 for credit.
 
@@ -107,11 +107,17 @@ If the platform loses a chargeback on the referee's qualifying payment, the rewa
 
 For the credit above, `referral-reverse:` lowers the liability by 38,355, and the row ends with `amountPaise` 11,645 and nothing remaining. A spent, reserved or expired credit with nothing to void is still stamped reversed, so a later restore stays unspendable. A second delivery of the verdict finds it already reversed. A balance that moves during the settlement aborts it, so the webhook is retried.
 
-## 7. Expiry and breakage
+## 7. Credit from a practice purchase
+
+From the [go-live moment](../40-payouts/11-practice-money-and-the-go-live-moment.md#referral-credit) a reward whose qualifying payment is practice money is not spendable, and `vest-referral-credits` ends it through the same reversal as a lost chargeback: key `referral-reverse:`, referral `VOID` with reason `PRACTICE_PURCHASE`, one transaction and one email for each referrer. The referrer's count and total of rewards go down with it. A waiting reward is voided, and the fee waivers of an expert referral end.
+
+**Example.** Charlotte's ₹500.00 came from a test purchase and ₹200.00 of it is in an order. She loses ₹300.00. If the order is cancelled later, the ₹200.00 returns to a dead credit.
+
+## 8. Expiry and breakage
 
 Checkout ignores a credit once its date passes. `expire-referral-credits` runs on the first of each month, moves it to `EXPIRED` and releases the unused balance. Both referral jobs are held while maintenance is `DEGRADED`.
 
-## 8. Rules and their enforcers
+## 9. Rules and their enforcers
 
 | Rule                                              | Enforcer                                                                                                     |
 | ------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |

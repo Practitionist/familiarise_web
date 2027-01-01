@@ -160,34 +160,31 @@ async function bonusCreditLineage(
 export const CHARGEBACK_REVERSAL_ACTOR = "system:chargeback";
 
 /**
- * A lost chargeback on a payment that qualified VESTED referrals (a learner's and an expert's can
- * share one payment): each referrer's credit loses its unspent balance (the spent part is
- * absorbed) and the experts' unused waiver sessions end. Idempotent: a credit is reversed once.
+ * Each referrer's credit loses its unspent balance (the spent part is absorbed) and the experts'
+ * unused waiver sessions end. Idempotent: a credit is reversed once. `reversedPaise` is what could
+ * still be spent.
  */
-export async function voidVestedReferralRewards(
+export async function revokeReferralRewards(
   tx: Tx,
-  input: { paymentId: string; disputeId: string; now: Date },
+  referrals: { id: string; referralCode: { userId: string } }[],
+  by: { reversedBy: string; reason: string; now: Date },
 ): Promise<{ reversedPaise: number; waiversRevoked: number }> {
-  const referrals = await tx.referral.findMany({
-    where: { qualifyingPaymentId: input.paymentId, status: "VESTED" },
-    select: { id: true, referralCode: { select: { userId: true } } },
-  });
   if (referrals.length === 0) return { reversedPaise: 0, waiversRevoked: 0 };
 
   let reversedPaise = 0;
   for (const creditId of await bonusCreditLineage(tx, referrals)) {
     const outcome = await reverseCreditBalance(tx, {
       creditId,
-      reversedBy: CHARGEBACK_REVERSAL_ACTOR,
-      reason: `chargeback lost (dispute ${input.disputeId})`,
-      now: input.now,
+      ...by,
       retireEmpty: true,
     });
-    // A balance that moved underneath must not settle the dispute with the credit still live.
+    // A balance that moved underneath must not commit with the credit still live.
     if (outcome.kind === "CHANGED") {
       throw new Error(`REFERRAL_CREDIT_CHANGED: credit ${creditId}`);
     }
-    if (outcome.kind === "REVERSED") reversedPaise += outcome.reversedPaise;
+    if (outcome.kind === "REVERSED" && outcome.before.state === "VESTED") {
+      reversedPaise += outcome.reversedPaise;
+    }
   }
   const waivers = await tx.expertFeeWaiver.updateMany({
     where: {
@@ -197,4 +194,23 @@ export async function voidVestedReferralRewards(
     data: { sessionsRemaining: 0 },
   });
   return { reversedPaise, waiversRevoked: waivers.count };
+}
+
+/**
+ * A lost chargeback on a payment that qualified VESTED referrals; a learner's and an expert's can
+ * share one payment.
+ */
+export async function voidVestedReferralRewards(
+  tx: Tx,
+  input: { paymentId: string; disputeId: string; now: Date },
+): Promise<{ reversedPaise: number; waiversRevoked: number }> {
+  const referrals = await tx.referral.findMany({
+    where: { qualifyingPaymentId: input.paymentId, status: "VESTED" },
+    select: { id: true, referralCode: { select: { userId: true } } },
+  });
+  return revokeReferralRewards(tx, referrals, {
+    reversedBy: CHARGEBACK_REVERSAL_ACTOR,
+    reason: `chargeback lost (dispute ${input.disputeId})`,
+    now: input.now,
+  });
 }
