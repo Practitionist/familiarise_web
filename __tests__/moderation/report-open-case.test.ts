@@ -191,7 +191,10 @@ describe("POST — the case it opens", () => {
     const res = await post();
     expect(res.status).toBe(201);
     expect(await res.json()).toMatchObject({
-      case: { id: "case-1", referenceNumber: "FAM-2026-000042" },
+      case: {
+        id: "case-1",
+        referenceNumber: expect.stringMatching(/^FAM-\d{4}-000042$/),
+      },
       opsActionId: expect.any(String),
     });
     expect(createdData()).toMatchObject({

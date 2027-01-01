@@ -3,7 +3,7 @@ title: TDS rules and returns
 type: reference
 audience: engineers changing tax code, and finance staff preparing a quarterly return
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-31
 ---
 
 # TDS rules and returns
@@ -68,7 +68,7 @@ flowchart TD
 
 **When.** The fifth of January, April, July and October, at 01:55 and 02:55 UTC (07:25 and 08:25 IST); the second run normally rebuilds the same file. It builds the quarter that has just closed (`closedIndianFyQuarterOf`): on 5 April, January to March. For another quarter, call the twin with `?fy=2026-27&quarter=2` and the cron secret; each argument defaults to the closed quarter's value, and a malformed one answers 400 `INVALID_PERIOD`. The lock is fail-closed. The job runs while maintenance is DEGRADED.
 
-**What goes in.** Experts and organisations, one line for each deductee and section, so a record keeps the section it was withheld under and a reversal lands on its own record's section; the PAN and earlier-quarter baseline are looked up once per deductee. Records already marked filed are excluded, and the draft says how many. The amount credited on a line is the sum of the quarter's completed payout amounts for that deductee and section (the expert payout amount, or the organisation net payout), net of reversal base reductions. A record with no linked payout adds its own credit instead: the rise in the deductee's running total since the previous credit record, or, for the first record of the quarter, its tax divided by its rate (with no rate, its total less the earlier-quarter baseline). A deductee whose records are all unlinked, in one section, is credited the quarter's highest total less the highest of earlier quarters, net of reductions. So a line that mixes linked and unlinked records can exceed its completed linked payouts without being an error. For example, ₹10,000.00 paid through a linked payout and an unlinked record whose total rose by ₹3,000.00 files ₹13,000.00.
+**What goes in.** Experts and organisations, one line for each deductee and section, so a record keeps the section it was withheld under and a reversal lands on its own record's section; the PAN and earlier-quarter baseline are looked up once per deductee. Records already marked filed are excluded, and the draft says how many; a line whose records are all filed is left out whole, so a second export never repeats a filed credit. The amount credited on a line is the sum of the quarter's completed payout amounts for that deductee and section (the expert payout amount, or the organisation net payout), net of reversal base reductions. A record with no linked payout adds its own credit instead: the rise in the deductee's running total since the previous credit record, or, for the first record of the quarter, its tax divided by its rate (with no rate, its total less the earlier-quarter baseline). A deductee whose records are all unlinked and unfiled, in one section, is credited the highest total of the quarter's credit records less the highest of earlier quarters, net of reductions. A reversal never adds credit: its row repeats its original's running total, which can belong to an earlier year. So a line that mixes linked and unlinked records can exceed its completed linked payouts without being an error. For example, ₹10,000.00 paid through a linked payout and an unlinked record whose total rose by ₹3,000.00 files ₹13,000.00.
 
 A record's year and quarter come from the payout's deduction date, `tdsDeductedAt` (the first submission, never moved by a retry), and from completion only when it carries none.
 
@@ -78,21 +78,24 @@ A record's year and quarter come from the payout's deduction date, `tdsDeductedA
 
 **Getting the file and recording the filing.** `GET /api/admin/compliance/tds-return?financialYear=2026-27&quarter=3` (admin only, because the file holds decrypted PANs) answers a signed URL valid for ten minutes, or 404 with no complete export. The "Record filing" dialog of the TDS tab (`POST /api/admin/tds`, admin only) marks exactly the records of the export named by `exportedAt` (`GET /api/admin/tds?view=export` shows its time and count). It answers 409 `EXPORT_MISSING` with no export and 409 `EXPORT_REPLACED` when a newer one replaced it. A record written after the export, such as a later reversal, stays due. The column `isReportedInForm26Q` keeps its name and means "a person filed this", for Form 140 too. The draft job never marks anything, so it is safe to re-run; re-run it after any change to the quarter's records, before downloading. `/api/admin/tds` also takes the filing date (today or earlier in India) and the challan, BSR, acknowledgement and certificate numbers, and answers 404 unless `ENABLE_TDS_ADMIN_VIEW` is on.
 
+**Example, a refund across years.** A ₹10,000.00 payout filed in Q4 of FY 2025-26 withheld ₹10.00, when Hannah's running total was ₹8,00,000.00. A refund in May 2026 returns it, so Q1 of FY 2026-27 has a line under `194O` (code 1035) with nothing credited and a reversal of -1000 paise.
+
 **Example.** Hannah's two payouts are first sent in October to December 2026 (Q3 of FY 2026-27), withholding 51,000 and 1,000 paise. A refund then reverses 2,000 paise of the first. On 5 January 2027 the CSV has one row for her with `tds_deducted_paise` 52000 and a second with `is_reversal` true and -2000. LearnPro Academy, withheld 6,000 paise that quarter, is a separate `ORGANIZATION` line.
 
 When the return is due, and when the tax must be deposited, are in the [statutory calendar](04-msme-statutory-exports-and-calendar.md#the-statutory-dates-the-jobs-are-timed-against).
 
 ## Rules and their enforcers
 
-| Rule                                                       | Enforcer                                                       | Test                                                          | Repair                                    |
-| ---------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------- |
-| The 194-O base and exemption follow their three conditions | `resolve194OTaxablePaise`                                      | `__tests__/payments/payout-194o-individual-exempt.test.ts`    | Correct the entity type or verify the PAN |
-| The draft names Form 140 from FY 2026-27                   | `buildTdsReturnDraft`                                          | `__tests__/compliance/tds-return-draft.test.ts`               | None needed                               |
-| The draft builds the closed quarter                        | `closedIndianFyQuarterOf`                                      | `__tests__/compliance/tds-return-draft.test.ts`               | Pass `?fy=` and `?quarter=`               |
-| Reversals are separate lines and net against the quarter   | `buildTdsReturnDraft`, `buildTdsReturnCsv`                     | `__tests__/compliance/tds-return-draft.test.ts`               | None needed                               |
-| A filing marks its export's records and no others          | `tdsReturnCoverageSchema`, `filedRecordIds`                    | `__tests__/db/backoffice/tds-filing-covers-export.db.test.ts` | Re-run the export, then record the filing |
-| The full PAN never reaches a log                           | The draft carries four characters; decryption only for the CSV | `__tests__/compliance/tds-return-draft.test.ts`               | Rotate access to the private bucket       |
-| A record has one deductee and its own rail's payout        | `tds_record_deductee_xor`, `tds_record_payout_rail_matches`    | None (database constraint)                                    | None needed                               |
+| Rule                                                        | Enforcer                                                       | Test                                                          | Repair                                    |
+| ----------------------------------------------------------- | -------------------------------------------------------------- | ------------------------------------------------------------- | ----------------------------------------- |
+| The 194-O base and exemption follow their three conditions  | `resolve194OTaxablePaise`                                      | `__tests__/payments/payout-194o-individual-exempt.test.ts`    | Correct the entity type or verify the PAN |
+| The draft names Form 140 from FY 2026-27                    | `buildTdsReturnDraft`                                          | `__tests__/compliance/tds-return-draft.test.ts`               | None needed                               |
+| The draft builds the closed quarter                         | `closedIndianFyQuarterOf`                                      | `__tests__/compliance/tds-return-draft.test.ts`               | Pass `?fy=` and `?quarter=`               |
+| Reversals are separate lines and net against the quarter    | `buildTdsReturnDraft`, `buildTdsReturnCsv`                     | `__tests__/compliance/tds-return-draft.test.ts`               | None needed                               |
+| A section keeps its own line, and a filed record its return | `accumulateByDeductee`, `buildSourceRows`                      | `__tests__/db/backoffice/statutory-exports.db.test.ts`        | None needed                               |
+| A filing marks its export's records and no others           | `tdsReturnCoverageSchema`, `filedRecordIds`                    | `__tests__/db/backoffice/tds-filing-covers-export.db.test.ts` | Re-run the export, then record the filing |
+| The full PAN never reaches a log                            | The draft carries four characters; decryption only for the CSV | `__tests__/compliance/tds-return-draft.test.ts`               | Rotate access to the private bucket       |
+| A record has one deductee and its own rail's payout         | `tds_record_deductee_xor`, `tds_record_payout_rail_matches`    | None (database constraint)                                    | None needed                               |
 
 ## Where in code
 
