@@ -444,14 +444,6 @@ const BUSINESS_ERROR_ENTRIES = [
     userMessage:
       "We can't delete this account yet because some payments or payouts are still being settled. Please try again once they finish.",
   },
-  // #1440 — the admin recovery route lost the link-write CAS (or the row was
-  // already linked): an answer, not a fault.
-  {
-    code: "ALREADY_RECOVERED",
-    errorType: ErrorTypes.LOCK_CONTENTION,
-    httpStatus: 409,
-    userMessage: "This payment already has an appointment linked.",
-  },
   // #1584 P1-GW01c — an org payout batch asked for a gateway that cannot
   // disburse it; the route answers the code directly, registered for parity.
   {
@@ -814,6 +806,18 @@ export function isBusinessErrorCode(code: unknown): code is BusinessErrorCode {
   return (
     typeof code === "string" &&
     BUSINESS_ERROR_CODES.some((entry) => entry.code === code)
+  );
+}
+
+/** An error that carries a registered business code: a refusal to answer with, never a fault. */
+export function isBusinessRefusal(
+  error: unknown,
+): error is { code: BusinessErrorCode } {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    "code" in error &&
+    isBusinessErrorCode(error.code)
   );
 }
 

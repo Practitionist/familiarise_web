@@ -283,7 +283,7 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
     input.notBeforeMs,
     Math.min(
       input.planEndsMs ?? Number.POSITIVE_INFINITY,
-      days[days.length - 1],
+      days.at(-1) ?? Number.POSITIVE_INFINITY,
     ),
   );
 

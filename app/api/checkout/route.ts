@@ -5,7 +5,7 @@ import { handleCheckout } from "@/lib/payments/checkout";
 import {
   classifyError,
   logClassifiedError,
-  isBusinessErrorCode,
+  isBusinessRefusal,
   ErrorTypes,
   withErrorReference,
 } from "@/lib/errors/classification/payment-error-classification";
@@ -173,9 +173,7 @@ export async function POST(req: NextRequest) {
           }),
       ).catch((cause: unknown) => {
         // A refusal is the answer; only a fault is a failed lookup.
-        if (isBusinessErrorCode((cause as { code?: unknown } | null)?.code)) {
-          throw cause;
-        }
+        if (isBusinessRefusal(cause)) throw cause;
         throw new Error("Checkout replay lookup failed", { cause });
       });
     const replay = await lookUpKey();
@@ -504,7 +502,7 @@ export async function POST(req: NextRequest) {
     // #1467 entitlement codes — paging as a checkout incident. Report it the
     // way the modelled refusals inside handleCheckout are reported instead.
     let errorId: string | undefined;
-    if (isBusinessErrorCode((error as { code?: unknown } | null)?.code)) {
+    if (isBusinessRefusal(error)) {
       reportSentryError(error, { subsystem: "checkout", expected: true });
     } else {
       errorId =
