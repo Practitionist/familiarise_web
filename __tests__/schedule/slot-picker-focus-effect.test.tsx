@@ -289,6 +289,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     act(() => root.unmount());
     host.remove();
   });
@@ -351,6 +352,7 @@ describe("UnifiedCalendar allocate-page states (#1764, #1766)", () => {
   it("leads a fresh mentorship with what fits this cycle, not the plan's lifetime total", () => {
     // #1766 — the heading reads the row's frozen entitlement through the one
     // helper: a 3-a-week plan's first cycle takes 3, whatever the total is.
+    vi.useFakeTimers({ now: new Date(2026, 0, 5), toFake: ["Date"] });
     setCalendarData({
       eventSlots: [],
       eventOccurrences: [],

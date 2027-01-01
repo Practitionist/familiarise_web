@@ -359,6 +359,11 @@ describe("the referral programme", () => {
     version: 7,
   };
   async function change(answer: unknown = {}) {
+    // What was spent counts only in the month of `currentPeriod`.
+    vi.useFakeTimers({
+      now: new Date("2026-12-15T06:00:00.000Z"),
+      toFake: ["Date"],
+    });
     serve({ [CONFIG]: { config }, [`PATCH ${CONFIG}`]: answer });
     renderConsole(<ProgramEconomicsTab />);
     expect(await screen.findByText(/₹4,000/)).toBeInTheDocument();
