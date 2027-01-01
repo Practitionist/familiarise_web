@@ -200,7 +200,10 @@ describe("moving away", () => {
     const password = "correct-horse-battery-1";
     await prisma.account.updateMany({
       where: { userId, providerId: "credential" },
-      data: { password: await bcrypt.hash(password, 4) },
+      data: {
+        accountId: userId,
+        password: await bcrypt.hash(password, 4),
+      },
     });
     const { auth } = await import("../../lib/auth");
     const logIn = () =>
