@@ -397,7 +397,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_CREATED,
     name: "Dispute opened",
-    description: "The expert and ops, when a chargeback is raised.",
+    description: "The buyer whose bank raised it.",
     category: "PAYMENTS",
     inApp: {
       subject: "Payment dispute",
@@ -419,11 +419,11 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.DISPUTE_RESOLVED,
     name: "Dispute resolved",
-    description: "The expert and ops, when the gateway closes a dispute.",
+    description: "The buyer who raised it, once their bank has decided.",
     category: "PAYMENTS",
     inApp: {
-      subject: "Dispute resolved",
-      body: "The dispute of {{payload.amount}} has been resolved{% if payload.status %} — {{payload.status | downcase | replace: '_', ' '}}{% endif %}.",
+      subject: "Your bank's decision",
+      body: "{% if payload.outcome %}{{payload.outcome}}{% else %}The dispute of {{payload.amount}} has been decided.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
