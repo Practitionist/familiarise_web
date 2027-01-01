@@ -65,7 +65,7 @@ The supplier is Practitionist (OPC) Private Limited, Haryana. `lib/company.ts` h
 
 ## The outward register, not an in-app GSTR builder
 
-`jobs/compliance/gst-outward-register-export.ts` produces a monthly CSV register of every consumer invoice, organisation invoice, and credit note issued in the period, with a trailing `supply_date` column (the consumer invoice's supply date, the organisation invoice's issue date, or the original invoice's date on a credit note), on the third of the month for the previous IST calendar month, ahead of the eleventh-of-the-month GSTR-1 deadline. The chartered accountant files GSTR-1 and GSTR-3B from that export; the platform does not build an in-app GSTR-1 or GSTR-3B JSON generator, because the register is the one artifact both the platform's own reconciliation and the CA's filing tooling need, and a second, parallel builder would be a second place for the two to drift.
+`jobs/compliance/gst-outward-register-export.ts` produces a monthly CSV register of every consumer invoice, organisation invoice, and credit note issued in the period, with a trailing `supply_date` column (the consumer invoice's supply date, the organisation invoice's issue date, or the original invoice's date on a credit note), on the second of the month for the previous IST calendar month, ahead of the eleventh-of-the-month GSTR-1 deadline. The chartered accountant files GSTR-1 and GSTR-3B from that export; the platform does not build an in-app GSTR-1 or GSTR-3B JSON generator, because the register is the one artifact both the platform's own reconciliation and the CA's filing tooling need, and a second, parallel builder would be a second place for the two to drift.
 
 ## Open questions for the chartered accountant
 

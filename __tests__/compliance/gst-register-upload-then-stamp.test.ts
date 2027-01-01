@@ -58,6 +58,7 @@ const stamp = vi.hoisted(
 const db = vi.hoisted(() => ({
   payment: {
     findMany: vi.fn(async () => [{ id: "p1" }, { id: "p2" }]),
+    count: vi.fn(async () => 3),
   },
   consumerInvoice: { findMany: vi.fn(async () => []), updateMany: stamp() },
   organizationInvoice: {
@@ -106,6 +107,7 @@ it("bounds the healer, uploads the period CSV, then stamps", async () => {
   );
   expect(mockMint).toHaveBeenCalledTimes(2);
   expect(result.mintedByHealer).toBe(2);
+  expect(result.withoutInvoice).toBe(3);
   expect(mockUpload.mock.calls[0][0].storagePath).toBe(
     "compliance/gst/2026-10-01_2026-10-31.csv",
   );

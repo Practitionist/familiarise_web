@@ -340,7 +340,7 @@ describe("the referral programme", () => {
     isActive: true,
     isPaused: false,
     monthlyBudgetPaise: 500_000,
-    currentPeriod: "2026-12",
+    currentPeriod: new Date().toISOString().slice(0, 7),
     currentMonthSpentPaise: 400_000,
     referrerRewardPaise: 30_000,
     discountBps: 1000,
@@ -359,11 +359,6 @@ describe("the referral programme", () => {
     version: 7,
   };
   async function change(answer: unknown = {}) {
-    // What was spent counts only in the month of `currentPeriod`.
-    vi.useFakeTimers({
-      now: new Date("2026-12-15T06:00:00.000Z"),
-      toFake: ["Date"],
-    });
     serve({ [CONFIG]: { config }, [`PATCH ${CONFIG}`]: answer });
     renderConsole(<ProgramEconomicsTab />);
     expect(await screen.findByText(/₹4,000/)).toBeInTheDocument();
