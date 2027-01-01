@@ -17,6 +17,7 @@ import { z } from "zod";
 import { HttpsUrlSchema } from "@/schemas/url";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import {
   OUTBOUND_WEBHOOK_EVENTS,
@@ -103,6 +104,8 @@ export async function POST(
     requireActive: true,
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
 
   const rl = await applyRateLimit(orgWebhookLimiter, `org:${orgId}`);
   if (rl) return rl;
