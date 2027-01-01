@@ -69,8 +69,10 @@ beforeEach(() => mockUpload.stored.clear());
 const GST_PERIOD = "2019-05";
 const inPeriod = new Date("2019-05-10T06:00:00Z");
 
-/** A registered ₹1,180 sale paid in the period, ₹180 of it GST. */
-async function seedSale() {
+/** A registered ₹1,180 sale, ₹180 of it GST; paid in the period unless `dates` says otherwise. */
+async function seedSale(
+  dates: { createdAt: Date; capturedAt?: Date } = { createdAt: inPeriod },
+) {
   const startsAt = futureAt(3, 10);
   const booking = await seedOneToOne(
     "consultation",
@@ -89,7 +91,7 @@ async function seedSale() {
     data: {
       taxAmountPaise: BigInt(18_000),
       gstRegime: "REGISTERED",
-      createdAt: inPeriod,
+      ...dates,
     },
   });
   return booking.payment.id;
@@ -139,6 +141,63 @@ it("the register run counts the period's payments its bounded healer left withou
     runGstOutwardRegisterExport({ limit: 1, period: GST_PERIOD });
   expect(await run()).toMatchObject({ mintedByHealer: 1, withoutInvoice: 1 });
   expect(await run()).toMatchObject({ mintedByHealer: 1, withoutInvoice: 0 });
+}, 60_000);
+
+it("a sale belongs to the India month it was captured in, or created in when it has no capture time", async () => {
+  const ist = (at: string) => new Date(`${at}+05:30`);
+  const run = (period: string) =>
+    runGstOutwardRegisterExport({ limit: 50, period });
+  const missing = async () => ({
+    december: (await run("2017-12")).withoutInvoice,
+    january: (await run("2018-01")).withoutInvoice,
+    february: (await run("2018-02")).withoutInvoice,
+  });
+  const before = await missing();
+  const openedInDecember = ist("2017-12-31T23:59:00");
+  /** Refunded before the repair, so the minter leaves it to a person and it stays counted. */
+  const refundedSale = async (dates: Parameters<typeof seedSale>[0]) => {
+    const paymentId = await seedSale(dates);
+    await prisma.refund.create({
+      data: {
+        paymentId,
+        refundId: `rfnd_dbtier_${randomUUID()}`,
+        amountPaise: 118_000,
+        status: "SUCCEEDED",
+        paymentGateway: "RAZORPAY",
+      },
+    });
+  };
+  for (const capturedAt of [
+    // The first and the last instant of January in India, and one between.
+    ist("2018-01-01T00:00:00"),
+    ist("2018-01-01T00:01:00"),
+    ist("2018-01-31T23:59:59.999"),
+  ]) {
+    await refundedSale({ createdAt: openedInDecember, capturedAt });
+  }
+  await refundedSale({
+    createdAt: openedInDecember,
+    capturedAt: ist("2018-02-01T00:00:00"),
+  });
+  await refundedSale({ createdAt: openedInDecember });
+  const after = await missing();
+  expect({
+    december: after.december - before.december,
+    january: after.january - before.january,
+    february: after.february - before.february,
+  }).toEqual({ december: 1, january: 3, february: 1 });
+
+  // One nobody refunded is invoiced by January's run, as a January supply.
+  const capturedAt = ist("2018-01-01T00:01:00");
+  const paymentId = await seedSale({ createdAt: openedInDecember, capturedAt });
+  expect((await run("2017-12")).mintedByHealer).toBe(0);
+  expect((await run("2018-01")).mintedByHealer).toBe(1);
+  expect(
+    await prisma.consumerInvoice.findUniqueOrThrow({
+      where: { paymentId },
+      select: { suppliedAt: true },
+    }),
+  ).toEqual({ suppliedAt: capturedAt });
 }, 60_000);
 
 /** A quarter no other suite writes to. */

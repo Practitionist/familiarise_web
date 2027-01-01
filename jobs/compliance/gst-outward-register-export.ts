@@ -40,6 +40,7 @@ import {
   CONSUMER_INVOICEABLE_PAYMENT_WHERE,
   mintConsumerInvoice,
 } from "@/lib/payments/billing/consumer-invoice";
+import { dated } from "@/lib/payments/go-live";
 import { uploadPrivateFinanceObject } from "@/lib/storage/private-finance-object";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
@@ -64,13 +65,13 @@ function resolvePeriod(period?: string): {
   return { periodStart, periodEnd: nextMonthStart(periodStart) };
 }
 
-/** The period's SUCCEEDED consumer payments that have no tax invoice. */
+/** The SUCCEEDED consumer payments captured in the period that have no tax invoice. */
 const withoutInvoiceWhere = (periodStart: Date, periodEnd: Date) =>
   ({
     ...CONSUMER_INVOICEABLE_PAYMENT_WHERE,
     paymentStatus: "SUCCEEDED",
     deletedAt: null,
-    createdAt: { gte: periodStart, lt: periodEnd },
+    AND: [dated({ gte: periodStart, lt: periodEnd })],
     consumerInvoice: null,
   }) satisfies Prisma.PaymentWhereInput;
 

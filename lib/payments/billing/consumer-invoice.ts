@@ -242,6 +242,7 @@ export async function mintConsumerInvoice(
       consumerStateCode: true,
       billableToOrgInvoiceId: true,
       createdAt: true,
+      capturedAt: true,
       userId: true,
       legs: { select: { source: true } },
       creditUsages: { select: { originalAmountPaise: true } },
@@ -377,7 +378,7 @@ export async function mintConsumerInvoice(
       // The supply happened when the buyer paid, not when we got around to
       // documenting it; `issuedAt` is always now (a back-dated issue date on a
       // gapless series is a Rule 46 breach).
-      suppliedAt: payment.createdAt,
+      suppliedAt: payment.capturedAt ?? payment.createdAt,
       issuedAt,
       needsBuyerAddress:
         totalPaise >= RULE_46_ADDRESS_THRESHOLD_PAISE &&
