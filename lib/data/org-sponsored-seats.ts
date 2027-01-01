@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { LIVE_PARTICIPANT_STATUSES } from "@/lib/booking/participants";
+import { openIn, readOpenVerdicts } from "@/lib/booking/payer-attendance";
 import {
   notOrgFundedLegsWhere,
   orgFundedLegsWhere,
@@ -10,7 +11,7 @@ import {
  * #1852 decision 3 — the sponsor view. A webinar or class hosted by someone
  * else can seat this org's members on this org's money. Appointments ›
  * Everyone lists those seats and nothing else: the member, the session title,
- * the date and whether they attended. It never names the other attendees, and
+ * the date and, once it is final, whether they attended. It never names the other attendees, and
  * says nothing about the host beyond the session title (ADR 20: each org sees,
  * pays for and reports on only its own seats).
  *
@@ -82,8 +83,10 @@ export interface SponsoredSeatRow {
   member: { name: string | null; email: string };
   sessionTitle: string;
   startsAt: string | null;
-  attended: boolean;
+  /** Null while no session is over yet; `WAITING` until a verdict is final; `NOT_HELD` when every session was voided. */
+  attendance: SeatAttendance | null;
 }
+export type SeatAttendance = "WAITING" | "ATTENDED" | "ABSENT" | "NOT_HELD";
 
 const SEAT_SELECT = {
   id: true,
@@ -101,8 +104,12 @@ const SEAT_SELECT = {
           completionStatus: { notIn: ["CANCELLED", "RESCHEDULED"] },
         },
         orderBy: { startsAt: "asc" },
-        take: 1,
-        select: { startsAt: true },
+        select: {
+          id: true,
+          startsAt: true,
+          endsAt: true,
+          completionStatus: true,
+        },
       },
     },
   },
@@ -114,7 +121,7 @@ type SeatRecord = Prisma.AppointmentParticipantGetPayload<{
 
 export function toSponsoredSeatRow(
   seat: SeatRecord,
-  attended: boolean,
+  attendance: SeatAttendance | null,
 ): SponsoredSeatRow {
   const appt = seat.appointment;
   return {
@@ -125,8 +132,30 @@ export function toSponsoredSeatRow(
       appt.class?.classPlan.title ??
       "Group session",
     startsAt: appt.occurrences[0]?.startsAt.toISOString() ?? null,
-    attended,
+    attendance,
   };
+}
+
+/** One seat's attendance from its sessions with a final verdict; the rest say only that they wait. */
+function seatAttendance(
+  seat: SeatRecord,
+  open: ReadonlySet<string>,
+  joined: ReadonlySet<string>,
+  now: Date,
+): SeatAttendance | null {
+  const { occurrences } = seat.appointment;
+  const over = occurrences.filter((o) => o.endsAt <= now);
+  const final = over.filter((o) => !open.has(o.id));
+  if (final.some((o) => joined.has(`${o.id}:${seat.userId}`))) {
+    return "ATTENDED";
+  }
+  if (open.size > 0) return "WAITING";
+  // Attendance records are deleted after three years; the seat keeps its mark.
+  if (seat.status === "ATTENDED") return "ATTENDED";
+  if (over.length === 0 || over.length < occurrences.length) return null;
+  return over.every((o) => o.completionStatus === "VOIDED")
+    ? "NOT_HELD"
+    : "ABSENT";
 }
 
 export async function getOrgSponsoredGroupSeats(
@@ -145,27 +174,28 @@ export async function getOrgSponsoredGroupSeats(
     }),
   ]);
 
-  // Attended = the seat was marked ATTENDED, or Stream's settled record of one
-  // of the session's calls shows the member. Read only for these members on these sessions.
-  const joined =
+  const now = new Date();
+  const ids = seats.map((s) => s.appointmentId);
+  // Stream's settled record of the sessions' calls, read only for these members on these sessions.
+  const [open, joined] =
     seats.length === 0
-      ? []
-      : await prisma.meetingPresence.findMany({
-          where: {
-            meeting: { attendanceSettledAt: { not: null } },
-            OR: seats.map((s) => ({
-              userId: s.userId,
-              occurrence: { appointmentId: s.appointmentId },
-            })),
-          },
-          distinct: ["appointmentOccurrenceId", "userId"],
-          select: {
-            userId: true,
-            occurrence: { select: { appointmentId: true } },
-          },
-        });
+      ? [new Map<string, ReadonlySet<string>>(), []]
+      : await Promise.all([
+          readOpenVerdicts(prisma, { id: { in: ids } }, now),
+          prisma.meetingPresence.findMany({
+            where: {
+              meeting: { attendanceSettledAt: { not: null } },
+              OR: seats.map((s) => ({
+                userId: s.userId,
+                occurrence: { appointmentId: s.appointmentId },
+              })),
+            },
+            distinct: ["appointmentOccurrenceId", "userId"],
+            select: { userId: true, appointmentOccurrenceId: true },
+          }),
+        ]);
   const joinedKeys = new Set(
-    joined.map((j) => `${j.occurrence.appointmentId}:${j.userId}`),
+    joined.map((j) => `${j.appointmentOccurrenceId}:${j.userId}`),
   );
 
   return {
@@ -173,8 +203,7 @@ export async function getOrgSponsoredGroupSeats(
     items: seats.map((s) =>
       toSponsoredSeatRow(
         s,
-        s.status === "ATTENDED" ||
-          joinedKeys.has(`${s.appointmentId}:${s.userId}`),
+        seatAttendance(s, openIn(open, s.appointmentId), joinedKeys, now),
       ),
     ),
   };

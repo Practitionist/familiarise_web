@@ -1,14 +1,19 @@
 /**
  * A class seat bought again after its first hold lapsed is dated from the hold that was paid, on real Postgres:
  * a session that started before that hold is not the seat's to report on or to be refunded for. A seat held
- * before the start and paid inside its hold after it is the control.
+ * before the start and paid inside its hold after it is the control. A seat the checkout writes also keeps the
+ * refund ladder it was sold under, which its leave quote prices and words.
  */
 import { expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "./harness";
 import { seedBuyer } from "./harness-host";
-import { classCheckoutInput, seedLateJoinClass } from "./harness-class-series";
+import {
+  classCheckoutInput,
+  seedLateJoinClass,
+  soldUnderTwoDayLadder,
+} from "./harness-class-series";
 import { refundOnRowsEachTest } from "./harness-refunds";
 
 vi.mock("../../../lib/payments/index", async () =>
@@ -56,6 +61,9 @@ import {
   releasedSeatOwedTx,
   stampWholeEventRefundsOwed,
 } from "../../../lib/payments/operations/event-refunds";
+import { quoteSeatLeave } from "../../../lib/booking/seat-leave";
+import { CLASS_LEAVE_RULE } from "../../../lib/payments/operations/cancellation-policy";
+import { PLATFORM_CANCELLATION_POLICY_ID } from "../../../lib/payments/operations/cancellation-policy-store";
 
 refundOnRowsEachTest();
 
@@ -239,4 +247,44 @@ it("a series cancel and a release owe the re-bought seat the session it paid for
     }),
   );
   expect(owed).toEqual({ amountPaise: PRICE / 2 });
+});
+
+it("a bought seat keeps the platform ladder it was sold under, and its quote prices and words that ladder", async () => {
+  anchor = Date.now();
+  const cls = await seedTwoSessionClass();
+  const buyer = await seedBuyer();
+  await checkout(cls, buyer.userId);
+  await capture(cls, buyer.userId, new Date());
+  // Hand-set: session 1 starts in 30 hours, session 2 stays two days further out.
+  const startsAt = new Date(anchor + 30 * 60 * MIN);
+  await prisma.appointmentOccurrence.update({
+    where: { id: cls.occurrenceIds[0] },
+    data: { startsAt, endsAt: new Date(startsAt.getTime() + 60 * MIN) },
+  });
+  const seat = await prisma.appointmentParticipant.findFirstOrThrow({
+    where: { appointmentId: cls.appointmentId, userId: buyer.userId },
+    select: { id: true, status: true, cancellationPolicyId: true },
+  });
+  expect(seat.status).toBe("CONFIRMED");
+  expect(seat.cancellationPolicyId).toBe(PLATFORM_CANCELLATION_POLICY_ID);
+  const quote = () => quoteSeatLeave("class", cls.classId, buyer.userId);
+  expect(await quote()).toMatchObject({
+    refused: false,
+    estimatedRefundPaise: PRICE,
+    leaveRule: CLASS_LEAVE_RULE,
+  });
+
+  // The seat was sold under an older ladder that wanted 48 hours' notice: session 1 is then halved.
+  await soldUnderTwoDayLadder(seat.id);
+  expect(await quote()).toMatchObject({
+    refused: false,
+    estimatedRefundPaise: PRICE / 4 + PRICE / 2,
+    leaveRule:
+      "Leave any time: each remaining session is refunded in full with 48 hours' notice, half from 2 to 48 hours, and not within 2 hours.",
+  });
+  // The support chat offers the percentage that leave pays for the next session.
+  expect(
+    (await buildSupportContext("t", cls.appointmentId, buyer.userId))
+      ?.refundPctIfCancelledNow,
+  ).toBe(50);
 });
