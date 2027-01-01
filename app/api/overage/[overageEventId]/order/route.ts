@@ -63,6 +63,7 @@ export async function POST(
           taxAmountPaise: true,
           gstRegime: true,
           paymentGateway: true,
+          paymentMethod: true,
         },
       },
     },
