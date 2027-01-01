@@ -69,8 +69,8 @@ const claimOf = (tx: Tx, email: string) =>
   });
 
 /**
- * Away from an organisation's proven domain, once its membership there has ended, to an address no
- * organisation has proven; or back to exactly the address the last such move left.
+ * Away from an organisation's proven domain to an address no organisation has proven, or back to
+ * exactly the address the last such move left. Both only once the membership there has ended.
  */
 async function assertMovable(
   tx: Tx,
@@ -109,10 +109,12 @@ async function assertMovable(
     typeof move.organizationId === "string" &&
     move.oldAddressHash === oldAddressHash(to)
   ) {
+    const { organizationId } = move;
+    const ended = await endedMembership(tx, account.id, organizationId);
     return {
       kind: "back",
-      organizationId: move.organizationId,
-      basis: `back:${last.id}`,
+      organizationId,
+      basis: `back:${last.id}:${ended}`,
     };
   }
 
@@ -129,13 +131,22 @@ async function assertMovable(
       "The new address belongs to an organisation too. Ask for a personal one.",
     );
   }
+  const { organizationId } = claim;
+  return {
+    kind: "away",
+    organizationId,
+    basis: await endedMembership(tx, account.id, organizationId),
+  };
+}
+
+/** Refuses unless the membership has ended; the answer changes when it comes back or ends again. */
+async function endedMembership(
+  tx: Tx,
+  userId: string,
+  organizationId: string,
+): Promise<string> {
   const membership = await tx.orgMembership.findUnique({
-    where: {
-      userId_organizationId: {
-        userId: account.id,
-        organizationId: claim.organizationId,
-      },
-    },
+    where: { userId_organizationId: { userId, organizationId } },
     select: { id: true, status: true, updatedAt: true },
   });
   if (membership?.status !== "REMOVED") {
@@ -146,11 +157,7 @@ async function assertMovable(
         : "This person was never a member of the organisation that owns this address.",
     );
   }
-  return {
-    kind: "away",
-    organizationId: claim.organizationId,
-    basis: `${membership.id}:${membership.updatedAt.toISOString()}`,
-  };
+  return `${membership.id}:${membership.updatedAt.toISOString()}`;
 }
 
 const codeHash = (

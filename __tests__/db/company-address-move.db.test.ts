@@ -411,6 +411,30 @@ describe("moving back", () => {
       }),
     ).toBe(1);
   });
+
+  it("is refused once the person belongs to the organisation again, at both doors", async () => {
+    await moveTo(next);
+    const sendBack = () => call(sendCode, userId, { email: oldEmail });
+    expect((await sendBack()).status).toBe(200);
+    const code = codeSentTo(oldEmail);
+    const moveBack = () => call(move, userId, { email: oldEmail, code });
+
+    for (const status of ["ACTIVE", "SUSPENDED"] as const) {
+      await setMembership(status);
+      for (const door of [sendBack, moveBack]) {
+        expect(await answer(await door())).toMatchObject({
+          code: "MEMBERSHIP_NOT_ENDED",
+        });
+      }
+    }
+    // The code was for the membership as it had ended before.
+    await setMembership("REMOVED");
+    expect(await answer(await moveBack())).toMatchObject({
+      code: "MOVE_CODE_WRONG",
+    });
+    expect(await emailOf(userId)).toBe(next);
+    expect((await moveTo(oldEmail)).status).toBe(200);
+  });
 });
 
 it("keeps the log row as long as the account, and forgets the address at erasure", async () => {

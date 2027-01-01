@@ -62,6 +62,11 @@ It could undo a [normal change of email](./email-change.md#2-the-undo) for 7 day
 
 If we checked the wrong person, the same screen moves the account back, with the same checks, a reason of its own and a code to that address. Only the exact address of the last move works. The address the account leaves is told.
 
+Somebody who belongs to the organisation again is refused like above, because a move would take away every way in to an account they use. They rejoin without one:
+
+- The organisation invites their **personal address**. They accept with the account they have, which keeps its bookings and its address.
+- If they use the company's sign-in or an invitation to the company address instead, they get a **second, separate account** there. Nothing moves between the two.
+
 ## What is recorded
 
 One row per step in `OpsActionLog`, and one in the organisation's audit log for the move. No row holds an address. The move's row holds a keyed hash of the old address, so that the way back can be checked; staff never see it. How long the row stays is in [contacts, invitations and sign-in data](../compliance/07-contacts-invitations-and-sign-in-data.md).
