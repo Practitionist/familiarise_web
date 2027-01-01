@@ -22,6 +22,7 @@ import {
   markExpertPayoutReversed,
   markOrgPayoutReversed,
 } from "@/lib/payments/payouts";
+import { bookPayoutFee } from "@/lib/payments/ledger/payout-fee";
 import { resolveRazorpayXCredentials } from "@/lib/payments/payouts/razorpay-payouts";
 import {
   type PayoutLookup,
@@ -444,7 +445,9 @@ async function reconcilePayoutStatusUnlocked(
           errors,
           failures,
         });
-        if (read.kind === "REVERSED") {
+        if (read.kind === "COMPLETED" && lookup.kind === "status") {
+          await bookPayoutFee(completed.providerPayoutId, lookup.fee);
+        } else if (read.kind === "REVERSED") {
           noteUnknownFailureCode(failures, completed.id, read.gatewayFailure);
           const rev = await markExpertPayoutReversed(
             completed.providerPayoutId,
@@ -514,7 +517,9 @@ async function reconcilePayoutStatusUnlocked(
           errors,
           failures,
         });
-        if (read.kind === "REVERSED") {
+        if (read.kind === "COMPLETED" && lookup.kind === "status") {
+          await bookPayoutFee(orgCompleted.gatewayPayoutId, lookup.fee);
+        } else if (read.kind === "REVERSED") {
           const rev = await markOrgPayoutReversed(
             orgCompleted.id,
             read.gatewayReason ||

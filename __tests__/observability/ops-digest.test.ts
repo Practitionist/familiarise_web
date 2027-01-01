@@ -263,6 +263,10 @@ describe("daily ops digest", () => {
       expect(sentEmail().text).toContain(
         `${line}: RAZORPAYX_EGRESS_PROXY_URL not configured`,
       );
+      // Every setting that decides whether money moves is read out in one line.
+      expect(sentEmail().text).toMatch(
+        /ENABLE_LIVE_PAYOUTS: (true|false); PAYMENTS_LIVE_FROM: \S+; ENABLE_DUNNING_SUSPEND: false; TDS_ENGINE: unset/,
+      );
     },
   );
 

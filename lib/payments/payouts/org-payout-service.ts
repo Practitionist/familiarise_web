@@ -51,6 +51,7 @@ import {
   recordOrgTdsReversal,
 } from "@/lib/payments/tax/tds-service";
 import { resolveEffectiveTdsRate } from "@/lib/compliance/tds";
+import { returnPayoutFee } from "@/lib/payments/ledger/payout-fee";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   clawbackRecoveredPaise,
@@ -98,6 +99,7 @@ import {
   PRACTICE_PAYOUT_WORDS,
 } from "@/lib/dashboard/payout-failure-words";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { moneyHeldPayouts } from "./held-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
 import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
@@ -2053,8 +2055,13 @@ export async function processPendingOrgPayouts(
   const practiceIds = await practiceOrgPayoutIds(pending.map((p) => p.id));
   const payable = pending.filter((p) => !practiceIds.has(p.id));
 
-  // One balance read per run, for what this run can disburse, as on the expert rail; reported once.
-  const slice = payable.slice(0, opts.limit);
+  // One balance read per run, for what this run can disburse, as on the expert rail; reported once. One the gate
+  // would hold for money owed on a payment takes no share of it, so it never keeps those behind it waiting.
+  const held = await moneyHeldPayouts(
+    "org",
+    payable.map((p) => p.id),
+  );
+  const slice = payable.filter((p) => !held.has(p.id)).slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
@@ -3181,6 +3188,7 @@ export async function markOrgPayoutReversed(
               id: true,
               organizationId: true,
               orgPayoutAccountId: true,
+              gatewayPayoutId: true,
               netPayoutPaise: true,
               amountPaise: true,
               tdsAmountPaise: true,
@@ -3224,6 +3232,7 @@ export async function markOrgPayoutReversed(
               }),
             });
           }
+          await returnPayoutFee(tx, payout);
 
           await recordOrgTdsReversal(tx, {
             orgPayoutId: payoutId,

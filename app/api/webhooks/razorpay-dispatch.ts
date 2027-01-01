@@ -55,6 +55,7 @@ import {
 import prisma from "@/lib/prisma";
 import { recordDisputeFee } from "@/lib/payments/dispute-fee";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
+import { payoutFeeOf } from "@/lib/payments/ledger/payout-fee";
 import {
   isParkedOutcome,
   parkUnappliedCapture,
@@ -137,6 +138,9 @@ const payoutEntitySchema = z.object({
   error: razorpayPayoutErrorSchema,
   utr: z.string().nullable().optional(),
   reference_id: z.string().nullable().optional(),
+  /** Read by `payoutFeeOf`, so a fee we cannot read never stops the payout's own status. */
+  fees: z.unknown().optional(),
+  tax: z.unknown().optional(),
 });
 
 function payloadFee(entity: {
@@ -771,6 +775,7 @@ export async function processRazorpayWebhookEvent(
           failure_reason: failureReason,
           utr: payoutEvent.utr ?? undefined,
           reference_id: payoutEvent.reference_id ?? undefined,
+          fee: payoutFeeOf(payoutEvent),
           // The reason code a failure is classified by; `error` carries it on older payloads.
           failure: {
             code:

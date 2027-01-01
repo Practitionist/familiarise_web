@@ -13,6 +13,10 @@ import {
 import prisma from "../../../lib/prisma";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import { releaseTopUpHoldsAfterDisputeTx } from "@/lib/backoffice/top-up-hold";
+import {
+  bookPayoutFee,
+  type PayoutFee,
+} from "@/lib/payments/ledger/payout-fee";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { bookTopUpRefund } from "@/lib/payments/operations/wallet-refund";
 import { prorate } from "@/lib/payments/utils/money";
@@ -3478,6 +3482,8 @@ export async function handleRazorpayPayoutWebhook(
     failure_reason?: string;
     utr?: string;
     reference_id?: string;
+    /** What RazorpayX took for the payout, once it names it. */
+    fee?: PayoutFee;
     /** RazorpayX's reason code and source; the expert rail classifies its failures by it. */
     failure?: GatewayFailure;
   },
@@ -3603,6 +3609,7 @@ export async function handleRazorpayPayoutWebhook(
           `[orgPayoutWebhook] non-terminal event ${eventType} for ${orgPayout.id} — no-op`,
         );
     }
+    await bookPayoutFee(payoutData.id, payoutData.fee);
     console.log(
       `✅ Org payout ${orgPayout.id} (gateway=${payoutData.id}) webhook ${eventType} processed`,
     );
@@ -3683,6 +3690,7 @@ export async function handleRazorpayPayoutWebhook(
       { rail: "expert", id: boundPayoutId },
       payoutData.status,
     );
+    await bookPayoutFee(payoutData.id, payoutData.fee);
   }
 
   console.log(

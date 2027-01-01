@@ -27,6 +27,7 @@ import {
 import { isSponsoredPayment } from "@/lib/appointments/payment-display";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import {
+  LISTED_EARNINGS,
   bucketOf,
   payoutNet,
   sanitizePayoutFailure,
@@ -389,7 +390,11 @@ async function getExpertBucketTotals(
   const grouped = (payment: Prisma.PaymentWhereInput) =>
     prisma.expertEarnings.groupBy({
       by: ["status"],
-      where: { expertProfileId, payment: { ...inScope, AND: [payment] } },
+      where: {
+        expertProfileId,
+        ...LISTED_EARNINGS,
+        payment: { ...inScope, AND: [payment] },
+      },
       _sum: { expertSharePaise: true, refundedSharePaise: true },
       _count: true,
     });

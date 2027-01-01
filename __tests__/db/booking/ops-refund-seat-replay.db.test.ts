@@ -167,6 +167,15 @@ it("resending a ₹100 partial refund's key with no amount replays it and keeps 
   ]);
   expect(mockCreateRefund).toHaveBeenCalledTimes(1);
   expect(mockRevokeSeat).not.toHaveBeenCalled();
+  // Each press is logged; the one that moved no money says so.
+  const logged = await prisma.opsActionLog.findMany({
+    where: { targetId: payment.id, action: "refund.issue" },
+    orderBy: { createdAt: "asc" },
+    select: { after: true },
+  });
+  expect(
+    logged.map((row) => (row.after as { replayed?: boolean }).replayed),
+  ).toEqual([undefined, true]);
   expect(
     await prisma.appointmentParticipant.findFirstOrThrow({
       where: { appointmentId: webinar.appointmentId, userId: buyer.userId },

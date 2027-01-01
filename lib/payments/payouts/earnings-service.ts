@@ -47,6 +47,7 @@ import {
 } from "@/lib/payments/pricing/platform-fee";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
 import { recordSystemErrorSafe } from "@/lib/enterprise/system-events";
+import { LISTED_EARNINGS } from "@/lib/dashboard/earnings-state";
 import { realPaymentWhere } from "@/lib/payments/go-live";
 import { hasUnappliedReceipt } from "@/lib/payments/ledger/unapplied-receipts";
 import type { RevenueSplit } from "@/types/collaborators";
@@ -84,18 +85,6 @@ interface OrgEarningsSplit {
   orgShare: number; // in paise (org retains this)
   expertSharePaise: number; // in paise (goes to expert, or 0 if internal)
   payoutRecipient: "SELF" | "ORGANIZATION";
-}
-
-/** Summary of an org's earnings across all statuses */
-interface OrgEarningsSummary {
-  organizationId: string;
-  totalEarnings: number;
-  pendingEarnings: number;
-  readyEarnings: number;
-  /** #837 — in a payout batch, cash not yet disbursed (distinct from PAID). */
-  batchedEarnings: number;
-  paidEarnings: number;
-  heldEarnings: number;
 }
 
 // Payments arrive via the extended client (money as number); the raw Payment model type still says bigint.
@@ -2360,8 +2349,16 @@ export async function createEarningsFromPayment(
 // while being dead. The behaviour has moved into the script (locked, bounded,
 // Serializable) and the dead copy is deleted rather than kept as a trap.
 
+const NET_SHARE = { expertSharePaise: true, refundedSharePaise: true } as const;
+
+/** What refunds left of a sum of expert shares. */
+const netSharePaise = (sum: {
+  expertSharePaise?: bigint | number | null;
+  refundedSharePaise?: bigint | number | null;
+}): number => sumPaise(sum.expertSharePaise) - sumPaise(sum.refundedSharePaise);
+
 /**
- * Get expert earnings summary.
+ * Get expert earnings summary: each status's shares, less what refunds took back.
  *
  * `organizationId` is an OPTIONAL view-scope filter (#org-appts #1024):
  * omitted (`undefined`) = no filter, identical to pre-#1024 behavior, for
@@ -2387,7 +2384,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PENDING,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2395,7 +2392,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.READY,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2403,7 +2400,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.BATCHED,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2411,7 +2408,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PAID,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2419,7 +2416,7 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.HELD,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
       prisma.expertEarnings.aggregate({
         where: {
@@ -2427,17 +2424,17 @@ export async function getExpertEarningsSummary(
           status: EarningStatus.PENDING_TRUST,
           ...orgFilter,
         },
-        _sum: { expertSharePaise: true },
+        _sum: NET_SHARE,
       }),
     ],
   );
 
-  const pendingEarnings = sumPaise(pending._sum.expertSharePaise);
-  const readyEarnings = sumPaise(ready._sum.expertSharePaise);
-  const batchedEarnings = sumPaise(batched._sum.expertSharePaise);
-  const paidEarnings = sumPaise(paid._sum.expertSharePaise);
-  const heldEarnings = sumPaise(held._sum.expertSharePaise);
-  const pendingTrustEarnings = sumPaise(pendingTrust._sum.expertSharePaise);
+  const pendingEarnings = netSharePaise(pending._sum);
+  const readyEarnings = netSharePaise(ready._sum);
+  const batchedEarnings = netSharePaise(batched._sum);
+  const paidEarnings = netSharePaise(paid._sum);
+  const heldEarnings = netSharePaise(held._sum);
+  const pendingTrustEarnings = netSharePaise(pendingTrust._sum);
 
   return {
     expertProfileId,
@@ -2518,7 +2515,7 @@ export async function getExpertEarningsAfter(
   take: number,
 ) {
   const rows = await prisma.expertEarnings.findMany({
-    where: keysetWhere(where, cursor),
+    where: keysetWhere({ ...where, ...LISTED_EARNINGS }, cursor),
     include: EXPERT_EARNING_INCLUDE,
     orderBy: NEWEST_FIRST,
     // One row past the page tells a full last page from one with more behind it.
@@ -2559,6 +2556,7 @@ export async function getExpertEarnings(
     prisma.expertEarnings.findMany({
       where: {
         expertProfileId,
+        ...LISTED_EARNINGS,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2571,6 +2569,7 @@ export async function getExpertEarnings(
     prisma.expertEarnings.count({
       where: {
         expertProfileId,
+        ...LISTED_EARNINGS,
         ...(status ? { status } : {}),
         ...orgFilter,
       },
@@ -2587,59 +2586,6 @@ export async function getExpertEarnings(
 // ============================================
 // Organization Earnings Functions
 // ============================================
-
-/**
- * Get org earnings summary (parallels getExpertEarningsSummary)
- */
-export async function getOrgEarningsSummary(
-  organizationId: string,
-): Promise<OrgEarningsSummary> {
-  const own = { organizationId, payment: realPaymentWhere() };
-  const [pending, ready, batched, paid, held] = await Promise.all([
-    prisma.organizationEarnings.aggregate({
-      where: { ...own, status: EarningStatus.PENDING },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { ...own, status: EarningStatus.READY },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { ...own, status: EarningStatus.BATCHED },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { ...own, status: EarningStatus.PAID },
-      _sum: { orgSharePaise: true },
-    }),
-    prisma.organizationEarnings.aggregate({
-      where: { ...own, status: EarningStatus.HELD },
-      _sum: { orgSharePaise: true },
-    }),
-  ]);
-
-  const pendingEarnings = sumPaise(pending._sum.orgSharePaise);
-  const readyEarnings = sumPaise(ready._sum.orgSharePaise);
-  const batchedEarnings = sumPaise(batched._sum.orgSharePaise);
-  const paidEarnings = sumPaise(paid._sum.orgSharePaise);
-  const heldEarnings = sumPaise(held._sum.orgSharePaise);
-
-  return {
-    organizationId,
-    // #837 — batched money is real cleared earnings in transit; keep it in the total.
-    totalEarnings:
-      pendingEarnings +
-      readyEarnings +
-      batchedEarnings +
-      paidEarnings +
-      heldEarnings,
-    pendingEarnings,
-    readyEarnings,
-    batchedEarnings,
-    paidEarnings,
-    heldEarnings,
-  };
-}
 
 /**
  * Get paginated org earnings list

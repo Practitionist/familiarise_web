@@ -17,6 +17,7 @@ import type {
   EarningsHoldReason,
   GatewayPayoutStatus,
   PayoutStatus,
+  Prisma,
 } from "@prisma/client";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
@@ -30,6 +31,11 @@ import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requ
 import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
+
+/** Earnings a list and its counts show: a free session settles a row of nothing, which is no earning to the expert. */
+export const LISTED_EARNINGS = {
+  grossAmountPaise: { gt: 0 },
+} satisfies Prisma.ExpertEarningsWhereInput;
 
 export const BUCKET_LABEL: Record<EarningBucket, string> = {
   AVAILABLE: "Available",

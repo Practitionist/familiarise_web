@@ -219,6 +219,17 @@ A later rank replaces an earlier one, and within rank 5 only `failed` becomes `r
 
 Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), waiting at most 10 seconds. It takes `available_amount` for `RAZORPAYX_ACCOUNT_NUMBER`. A short or unread balance holds the run: approved payouts stay APPROVED, one page goes out and the next run tries again. For example, with ₹4,000 available and two approved payouts of ₹3,000 and ₹2,000, neither is sent (`RAZORPAYX_BALANCE_INSUFFICIENT`). A 401 on the read holds them too (`RAZORPAYX_BALANCE_UNKNOWN`), since a payout would use the same keys and fail. RazorpayX's own `queue_if_low_balance` covers a balance that drops after the read.
 
+## RazorpayX's own fee on a payout
+
+RazorpayX takes its fee and the GST on it from the same balance, and names both on the payout (`fees`, which includes `tax`) once it processes it. `bookPayoutFee` (`lib/payments/ledger/payout-fee.ts`) books them when the payout is `COMPLETED`: from the webhook, or from the status job when the webhook carried none. The platform pays the fee; the payee's amount never changes.
+
+| Event               | Journal                             | Lines for a fee of ₹5.90                                               |
+| ------------------- | ----------------------------------- | ---------------------------------------------------------------------- |
+| Payout completed    | `payoutfee:<RazorpayX id>`          | Dr `GATEWAY_FEE` 500, `GST_INPUT_CREDIT` 90 / Cr `CASH` 590            |
+| The bank returns it | `payoutfee:<RazorpayX id>:returned` | The same lines flipped, because RazorpayX credits the fee back as well |
+
+A failed or cancelled payout books no fee. The balance check does not add the fee, because it is known only after the payout.
+
 ## Rules and their enforcers
 
 | Rule                                                 | Enforcer                                                  | Test                                                         |
@@ -231,6 +242,7 @@ Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banki
 | Live payouts run only on complete RazorpayX settings | `missingLivePayoutSettings`, the webhook route            | `__tests__/payments/razorpayx-live-settings.test.ts`         |
 | Live payouts never run on test keys                  | `getRazorpayPayoutsService`                               | `__tests__/payments/razorpay-test-key-guard.test.ts`         |
 | A low or unread balance holds the run                | `assertPayoutBalance`                                     | `__tests__/enterprise/payout-balance-preflight.test.ts`      |
+| A payout's fee is booked once and returned with it   | `bookPayoutFee`, `returnPayoutFee`                        | `__tests__/db/booking/payout-fees.db.test.ts`                |
 | RazorpayX's status on a row only moves forward       | `recordGatewayPayoutStatus`                               | `__tests__/db/booking/gateway-payout-status.db.test.ts`      |
 
 ## Where in code

@@ -73,6 +73,7 @@ import {
   getRazorpayPayoutsService,
   isRazorpayPayoutsConfigured,
 } from "./razorpay-payouts";
+import { returnPayoutFee } from "@/lib/payments/ledger/payout-fee";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import {
   clawbackRecoveredPaise,
@@ -138,6 +139,7 @@ import { goHref } from "@/lib/dashboard/go";
 import { formatNotificationMoney } from "@/lib/novu/humanize";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { NOTHING_WITHHELD } from "./cancel-open-payouts";
+import { moneyHeldPayouts, type MoneyHold } from "./held-payouts";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
 import { bearKeptPayAgain } from "./kept-pay";
 import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
@@ -1563,7 +1565,15 @@ export async function processApprovedPayouts(
     // Nor does one that holds practice money: its gate fails it, whatever the balance, so it runs first.
     const practice = await practicePayoutIds(approvedPayouts.map((p) => p.id));
     const failedPractice: PayoutResult[] = [];
+    // Nor does one the gate would hold for money owed on a payment: it is reported and passed.
+    const held = await moneyHeldPayouts(
+      "expert",
+      approvedPayouts
+        .filter((p) => !p.expertProfile.payoutsPausedAt && !practice.has(p.id))
+        .map((p) => p.id),
+    );
     for (const payout of approvedPayouts) {
+      const hold = held.get(payout.id);
       if (payout.expertProfile.payoutsPausedAt) {
         results.push({ payoutId: payout.id, success: false, skipped: true });
       } else if (practice.has(payout.id)) {
@@ -1575,6 +1585,9 @@ export async function processApprovedPayouts(
             await processSinglePayout(payout, failures, opts.signal),
           );
         }
+      } else if (hold) {
+        noteMoneyHold(failures, payout.id, hold);
+        results.push({ payoutId: payout.id, success: false, skipped: true });
       } else {
         disbursable.push(payout);
       }
@@ -2079,16 +2092,14 @@ export async function previewInstantPayout(
 }
 
 type ClaimGateOutcome =
-  | { kind: "dispute_blocked" }
-  | { kind: "refund_blocked" }
-  | { kind: "member_overage_blocked" }
+  | { kind: "money_held"; hold: MoneyHold }
   | {
       kind: "shortfall";
       owedPaise: number;
       shortfallReason: string;
       notice: StagedExpertPayoutNotice | null;
     }
-  /** A gate other than a dispute or a refund holds the payout APPROVED. */
+  /** A gate other than money owed holds the payout APPROVED. */
   | { kind: "held"; reason: string }
   /** Sending it would cross a daily cap: it stays APPROVED for a later IST day. */
   | { kind: "cap_held"; caps: DailyPayoutCap[] }
@@ -2132,13 +2143,11 @@ async function runExpertPayoutClaimGate(
     ...expertMoneyChecks(db, payoutId, amount),
   });
   if (verdict.kind === "hold") {
-    return verdict.hold === "DISPUTE"
-      ? { kind: "dispute_blocked" }
-      : verdict.hold === "REFUND"
-        ? { kind: "refund_blocked" }
-        : verdict.hold === "MEMBER_OVERAGE"
-          ? { kind: "member_overage_blocked" }
-          : { kind: "held", reason: verdict.reason };
+    return verdict.hold === "DISPUTE" ||
+      verdict.hold === "REFUND" ||
+      verdict.hold === "MEMBER_OVERAGE"
+      ? { kind: "money_held", hold: verdict.hold }
+      : { kind: "held", reason: verdict.reason };
   }
   if (verdict.kind === "fail") {
     // Nothing was sent: the payout fails from APPROVED, its earnings return, and the expert is told in the same transaction.
@@ -2186,6 +2195,39 @@ async function runExpertPayoutClaimGate(
   return { kind: "claimed", admittedAt };
 }
 
+/** How a run reports a payout held for money owed on an earning's payment: the op, and why. */
+const MONEY_HOLD_REPORTS: Record<MoneyHold, { op: string; why: string }> = {
+  DISPUTE: {
+    op: "payout.held-by-dispute",
+    why: "an earning's payment has a live dispute",
+  },
+  REFUND: {
+    op: "payout.held-by-refund",
+    why: "an earning's payment has a refund in flight, owed or left to a person",
+  },
+  MEMBER_OVERAGE: {
+    op: "payout.held-by-member-overage",
+    why: "an earning's payment has a member overage still unpaid",
+  },
+};
+
+function noteMoneyHold(
+  failures: RunFailureReporter,
+  payoutId: string,
+  hold: MoneyHold,
+): void {
+  const { op, why } = MONEY_HOLD_REPORTS[hold];
+  console.warn(`[Payouts] Payout ${payoutId} blocked — ${why}`);
+  failures.add(
+    op,
+    new Error(`Payout held: ${why}`),
+    { payoutId },
+    {
+      expected: true,
+    },
+  );
+}
+
 async function claimExpertPayoutForDisbursement(
   payout: ClaimCandidate,
   failures: RunFailureReporter,
@@ -2202,44 +2244,8 @@ async function claimExpertPayoutForDisbursement(
         )
       : await runExpertPayoutClaimGate(prisma, payout);
 
-  if (claimOutcome.kind === "dispute_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a live dispute`,
-    );
-    failures.add(
-      "payout.held-by-dispute",
-      new Error("Payout held: an earning's payment has a live dispute"),
-      { payoutId },
-      { expected: true },
-    );
-    return { blocked: { payoutId, success: false, skipped: true } };
-  }
-  if (claimOutcome.kind === "refund_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a refund in flight, owed or left to a person`,
-    );
-    failures.add(
-      "payout.held-by-refund",
-      new Error(
-        "Payout held: an earning's payment has a refund in flight, owed or left to a person",
-      ),
-      { payoutId },
-      { expected: true },
-    );
-    return { blocked: { payoutId, success: false, skipped: true } };
-  }
-  if (claimOutcome.kind === "member_overage_blocked") {
-    console.warn(
-      `[Payouts] Payout ${payoutId} blocked — an earning's payment has a member overage still unpaid`,
-    );
-    failures.add(
-      "payout.held-by-member-overage",
-      new Error(
-        "Payout held: an earning's payment has a member overage still unpaid",
-      ),
-      { payoutId },
-      { expected: true },
-    );
+  if (claimOutcome.kind === "money_held") {
+    noteMoneyHold(failures, payoutId, claimOutcome.hold);
     return { blocked: { payoutId, success: false, skipped: true } };
   }
   if (claimOutcome.kind === "held") {
@@ -4532,6 +4538,10 @@ export async function markExpertPayoutReversed(
               }),
             });
           }
+          await returnPayoutFee(tx, {
+            id: payout.id,
+            gatewayPayoutId: providerPayoutId,
+          });
 
           if ((payout.tdsAmountPaise ?? 0) > 0 && tx.tDSRecord) {
             await recordTdsReversal(tx, {
