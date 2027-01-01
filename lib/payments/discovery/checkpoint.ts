@@ -73,14 +73,20 @@ export function rememberFailure<T extends Remembered>(
 /** Once this many hand-overs of a run have cost a gateway read and ended deferred, no further one starts. */
 export const GATEWAY_READ_DEFERRALS_PER_RUN = 5;
 
+/** While the memory is full, the run's turns its remembered ids leave for one id outside it. */
+export const TURNS_KEPT_FOR_NEWCOMERS = 1;
+
 /**
  * Whether a hand-over that costs a gateway read may start now. "wait": the
  * handler deferred it within the retry time. "later": the run's bound of
  * deferrals is spent. "outranked": the turns the run has left are kept for
  * ids that have waited longer (one never handed over before any retry, then
  * the oldest try first). Both are remembered as `due` and tried when a later
- * run reaches them. "untried": no room was left to remember it. Only "wait" is
- * a handler's deferral; the caller reports the other three as not attempted.
+ * run reaches them. While the memory is full, remembered ids leave
+ * {@link TURNS_KEPT_FOR_NEWCOMERS} turn for an id outside it, so a full memory
+ * never shuts a new one out; "untried": it found no such turn left and no room
+ * to be remembered. Only "wait" is a handler's deferral; the caller reports the
+ * other three as not attempted.
  */
 export function gatewayReadTurn<T extends Remembered>(
   remembered: Map<string, T>,
@@ -94,7 +100,9 @@ export function gatewayReadTurn<T extends Remembered>(
   if (prior && nowSeconds - prior.triedAt < DEFERRED_RETRY_SECONDS) {
     return "wait";
   }
-  if (!prior && remembered.size >= capacity) return "untried";
+  const full = remembered.size >= capacity;
+  const turnsLeft = GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun;
+  if (!prior && full) return turnsLeft > 0 ? "try" : "untried";
   const mine = prior ?? due;
   let ahead = 0;
   for (const [otherId, other] of remembered) {
@@ -107,10 +115,10 @@ export function gatewayReadTurn<T extends Remembered>(
         : otherUntried;
     if (sooner) ahead++;
   }
-  const turnsLeft = GATEWAY_READ_DEFERRALS_PER_RUN - deferralsThisRun;
-  if (ahead < turnsLeft) return "try";
+  const ownTurns = full ? turnsLeft - TURNS_KEPT_FOR_NEWCOMERS : turnsLeft;
+  if (ahead < ownTurns) return "try";
   if (!prior) remembered.set(id, due);
-  return turnsLeft > 0 ? "outranked" : "later";
+  return ownTurns > 0 ? "outranked" : "later";
 }
 
 /** The ids a run never handed over, by what stopped each. */

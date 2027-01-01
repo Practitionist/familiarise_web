@@ -37,12 +37,18 @@ class MockDeferSignal {
 }
 const mockCalls: string[] = vi.hoisted(() => []);
 const mockHandleDisputeCreated = vi.hoisted(() => vi.fn());
+/** The status each dispute the create path was handed would be stored in, as the real handler stores it. */
+const mockCreatedStatus = vi.hoisted(() => new Map<string, string>());
 const mockHandleDisputeUpdated = vi.hoisted(() => vi.fn());
 vi.mock("../../app/api/webhooks/utils", () => ({
   DeferSignal: MockDeferSignal,
-  handleDisputeCreated: (...a: unknown[]) => {
+  handleDisputeCreated: async (...a: unknown[]) => {
     mockCalls.push("created");
-    return mockHandleDisputeCreated(...a);
+    const outcome = await mockHandleDisputeCreated(...a);
+    if (!(outcome instanceof MockDeferSignal)) {
+      mockCreatedStatus.set(String(a[0]), String(a[5]));
+    }
+    return outcome;
   },
   handleDisputeUpdated: (...a: unknown[]) => {
     mockCalls.push("updated");
@@ -68,6 +74,7 @@ vi.mock("../../lib/observability/report", async () => ({
 import prisma from "../../lib/prisma";
 import { GatewayCurrencyError } from "../../lib/payments/validation/currency-guards";
 import { discoverGatewayDisputes } from "../../lib/payments/discovery/dispute-discovery";
+import { mapDisputeStatus } from "../../lib/payments/dispute-status";
 
 interface DiscoveryPrismaMock {
   dispute: { findMany: Mock; findUnique: Mock };
@@ -143,7 +150,13 @@ beforeEach(() => {
   mockReadCheckpoint.mockResolvedValue(null);
   mockList.mockResolvedValue([]);
   db.dispute.findMany.mockResolvedValue([]);
-  db.dispute.findUnique.mockResolvedValue(null);
+  mockCreatedStatus.clear();
+  db.dispute.findUnique.mockImplementation(
+    async ({ where }: { where: { disputeId: string } }) => {
+      const status = mockCreatedStatus.get(where.disputeId);
+      return status === undefined ? null : { status: mapDisputeStatus(status) };
+    },
+  );
   allPaymentsHeld();
   mockHandleDisputeCreated.mockResolvedValue(undefined);
   mockHandleDisputeUpdated.mockResolvedValue(undefined);
@@ -175,6 +188,17 @@ describe("a dispute the database does not hold", () => {
     );
     expect(mockHandleDisputeUpdated).not.toHaveBeenCalled();
     expect(run).toMatchObject({ listed: 1, imported: 1, errors: [] });
+  });
+
+  it("counts a dispute a webhook stored first, in another status, as not adopted rather than imported", async () => {
+    mockList.mockResolvedValue([listed("disp_raced", { status: "lost" })]);
+    // The webhook wrote the row between the page read and the create; the handler leaves it as it is.
+    mockHandleDisputeCreated.mockResolvedValue(undefined);
+    db.dispute.findUnique.mockResolvedValue({ status: "UNDER_REVIEW" });
+
+    const run = await discoverGatewayDisputes(never);
+
+    expect(run).toMatchObject({ imported: 0, notAdopted: 1, errors: [] });
   });
 
   it("hands a dispute listed as already decided to the handler once, as decided, with its deduction and no invented opening", async () => {
@@ -557,7 +581,7 @@ describe("a dispute on a payment the database does not hold", () => {
     expect(first).toMatchObject({ unknownPayment: 1 });
   });
 
-  it("is passed over untried and reported when a hundred deferrals are already remembered", async () => {
+  it("still hands over a new dispute when a hundred deferrals are already remembered, and keeps the memory at its bound", async () => {
     noPaymentHeld();
     mockReadCheckpoint.mockResolvedValue(
       JSON.stringify({
@@ -570,19 +594,51 @@ describe("a dispute on a payment the database does not hold", () => {
       }),
     );
     mockList.mockResolvedValue([unlinked("disp_extra")]);
+    mockHandleDisputeCreated.mockResolvedValue(deferral("disp_extra"));
 
     const run = await discoverGatewayDisputes(never, hoursLater(1));
 
-    expect(mockHandleDisputeCreated).not.toHaveBeenCalled();
-    expect(run).toMatchObject({ untried: 1, unknownPayment: 0 });
-    expect(mockStanding).toHaveBeenCalledWith(
-      expect.objectContaining({
-        key: "reconcile-disputes:discovery-not-attempted",
-        ids: ["disp_extra"],
-        message: expect.stringContaining("were not handed over"),
+    // A full memory keeps a turn for an id outside it, so a new dispute is never shut out.
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_extra",
+    ]);
+    expect(run).toMatchObject({ untried: 0, unknownPayment: 1 });
+    expect(positionOf(run).deferred).toHaveLength(100);
+    expect(positionOf(run).deferred.map((entry) => entry.id)).not.toContain(
+      "disp_extra",
+    );
+  });
+
+  it("with a full memory, leaves the last turn of a run to an id outside it", async () => {
+    noPaymentHeld();
+    // A hundred remembered, all due again; the list meets five of them before a new one.
+    mockReadCheckpoint.mockResolvedValue(
+      JSON.stringify({
+        skip: 0,
+        cutRuns: 0,
+        deferred: Array.from({ length: 100 }, (_, i) => ({
+          id: `disp_old_${i}`,
+          triedAt: NOW_S - 7 * HOUR_S,
+        })),
       }),
     );
-    expect(positionOf(run).deferred).toHaveLength(100);
+    mockList.mockResolvedValue([
+      ...Array.from({ length: 5 }, (_, i) => unlinked(`disp_old_${i}`)),
+      unlinked("disp_new"),
+    ]);
+    mockHandleDisputeCreated.mockImplementation(async (id: string) =>
+      deferral(id),
+    );
+
+    await discoverGatewayDisputes(never, NOW);
+
+    expect(mockHandleDisputeCreated.mock.calls.map((c) => c[0])).toEqual([
+      "disp_old_0",
+      "disp_old_1",
+      "disp_old_2",
+      "disp_old_3",
+      "disp_new",
+    ]);
   });
 
   it("is forgotten once it has a row, or after seven days without a try", async () => {
@@ -637,6 +693,22 @@ describe("the place in the list", () => {
 
     expect(mockList).toHaveBeenCalledWith(100, 300);
     expect(positionOf(second)).toEqual({ skip: 0, cutRuns: 0, deferred: [] });
+  });
+
+  it("a run whose list read fails, not cut, starts the count of runs cut in a row again and keeps its place", async () => {
+    allKnownOpen();
+    mockList.mockImplementation(async (_count: number, skip: number) =>
+      fullPage(`disp_${skip}`),
+    );
+    const first = await discoverGatewayDisputes(never);
+    expect(positionOf(first)).toEqual({ skip: 300, cutRuns: 1, deferred: [] });
+
+    mockReadCheckpoint.mockResolvedValue(first.checkpoint);
+    mockList.mockRejectedValue(new Error("gateway down"));
+    const failed = await discoverGatewayDisputes(never);
+
+    expect(failed.stoppedShort).toBeNull();
+    expect(positionOf(failed)).toEqual({ skip: 300, cutRuns: 0, deferred: [] });
   });
 
   it("stops at the run deadline inside a page without moving past that page", async () => {

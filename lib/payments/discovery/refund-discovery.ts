@@ -699,7 +699,7 @@ export async function discoverGatewayRefunds(
     : {
         since: state.since,
         window: { ...window, skip },
-        cutRuns: run.stoppedShort ? state.cutRuns + 1 : state.cutRuns,
+        cutRuns: run.stoppedShort ? state.cutRuns + 1 : 0,
         deferred,
       };
   run.checkpoint = JSON.stringify(next);
