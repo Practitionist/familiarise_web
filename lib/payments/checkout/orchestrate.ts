@@ -159,15 +159,6 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "ALREADY_REGISTERED",
   ]);
 
-/**
- * Production checkout flow (real payments)
- * Steps:
- * 1. Validate data and calculate amount
- * 2. Create payment intent with gateway
- * 3. Create payment record with PENDING status
- * 4. Return payment intent for client to complete
- * 5. Appointment will be created via webhook after payment success
- */
 /** Sentry grouping key for a lock race inside the checkout commit. */
 export const CHECKOUT_LOCK_RACE = "checkout-lock-race";
 
@@ -179,6 +170,15 @@ function isCheckoutLockRace(error: unknown): boolean {
   );
 }
 
+/**
+ * Production checkout flow (real payments)
+ * Steps:
+ * 1. Validate data and calculate amount
+ * 2. Create payment intent with gateway
+ * 3. Create payment record with PENDING status
+ * 4. Return payment intent for client to complete
+ * 5. Appointment will be created via webhook after payment success
+ */
 export async function handleCheckout(
   validatedData: CheckoutRequest,
   userId: string,
