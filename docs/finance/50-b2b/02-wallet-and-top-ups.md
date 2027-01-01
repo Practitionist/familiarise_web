@@ -85,7 +85,7 @@ sequenceDiagram
 
 Because the gateway's list is read first, a refund whose reply was lost is found and booked, never sent twice. A send the gateway never answered goes out again under the same idempotency key, and one the gateway itself failed goes out under a new key. A pending refund is waited for even if the wallet reopens. If the wallet is unfrozen before any refund was made, the top-up is credited after all. The same list is read before any late credit, so money an operator already refunded at the dashboard is not left in the wallet. While a refund is owed, the webhook's audit row says so, and owners are not told of a top-up that went back to the card. The refund webhook skips a `FAILED` top-up, and `confirmTopUp` books its refunds.
 
-The limits: the sweep looks back 30 days from the capture, so a refund still failing or pending after that is left to an operator. A refund the sweep completes writes no audit row, so it shows only on the top-up's note and in the ledger. A replay of the client key on a `FAILED` top-up answers 409 rather than reviving it.
+The limits: a refund the sweep completes writes no audit row, so it shows only on the top-up's note and in the ledger. A replay of the client key on a `FAILED` top-up answers 409 rather than reviving it.
 
 ### Why a late top-up is credited
 
@@ -110,7 +110,7 @@ Two jobs close the gap between captured money and credited wallet. Look for what
 flowchart TD
   accTitle: The orphaned-capture sweep
   accDescr: For a captured but unconfirmed top-up the sweep reads the payment from Razorpay, credits it only when order and amount match, and closes a refunded mismatch.
-  A["Captured, not CONFIRMED,<br/>5 min to 30 days old"] --> B{"Razorpay: captured<br/>or refunded?"}
+  A["Captured, not CONFIRMED,<br/>over 5 min old"] --> B{"Razorpay: captured<br/>or refunded?"}
   B -->|no| E["Error in the run"]
   B -->|yes| C{"Same order<br/>and amount?"}
   C -->|yes| D["confirmTopUp at the<br/>gateway amount"]
@@ -130,14 +130,14 @@ A mismatched webhook or `verify` call stops before `confirmTopUp`, so the row is
 
 **Decided** 12 December 2026 by the owner. **Enforced by** `captureMismatch()` in `scripts/cleanup/sweep-orphaned-topup-captures.ts` and the amount checks in `confirmTopUp` and the webhook handler. `closeRefundedMismatch()` closes a refunded one by compare-and-set.
 
-A capture on another order, for another amount, or for a row with no order id is never credited. The sweep passes the gateway's amount to `confirmTopUp`, so the check compares two sources and not the row with itself. Each run names every such row in one alert. Once Razorpay reports it `refunded` in full (a partial refund still reads `captured`), the sweep sets `captureRefundedAt`, names it as closed, and stops reading it. Closing writes no ledger entry, because the money never reached the wallet and left outside our books. A refund after the 30-day window is not seen, so the row stays listed. A later matching payment on the same order is a new capture and is credited.
+A capture on another order, for another amount, or for a row with no order id is never credited. The sweep passes the gateway's amount to `confirmTopUp`, so the check compares two sources and not the row with itself. Each run names every such row in one alert. Once Razorpay reports it `refunded` in full (a partial refund still reads `captured`), the sweep sets `captureRefundedAt`, names it as closed, and stops reading it. Closing writes no ledger entry, because the money never reached the wallet and left outside our books. A later matching payment on the same order is a new capture and is credited.
 
 | Considered                                  | Why not                                                                      |
 | ------------------------------------------- | ---------------------------------------------------------------------------- |
 | A parked-at column, a new status            | A schema or API status change for a case Razorpay should never produce       |
 | A marker in `WalletTopUp.notes`             | Free text that people edit, so a marker could be lost                        |
 | A "close as refunded" button, or manual SQL | The sweep already reads the payment; a person would only repeat what it sees |
-| Leave it listed, or clear `capturedAt`      | The alert repeats for 30 days, or a real fact is erased                      |
+| Leave it listed, or clear `capturedAt`      | The alert repeats until someone acts, or a real fact is erased               |
 
 **Example.** IIT Madras tops up ₹5,000.00 (500,000 paise) and a gateway fault captures ₹500.00 (50,000 paise). The top-up is never credited and is named in each run's alert. An operator refunds the ₹500.00 in the Razorpay dashboard. The next run reads `refunded`, sets `captureRefundedAt` and drops the row from the Backlog tab. The wallet and ledger never changed.
 

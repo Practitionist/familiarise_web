@@ -1,7 +1,8 @@
 /**
  * A top-up whose capture does not match it is never credited, and once Razorpay reports that
  * capture refunded in full the sweep closes it, on real Postgres: it leaves Stuck work and is
- * not read again, and the wallet and ledger never see it.
+ * not read again, and the wallet and ledger never see it. A capture is read at any age, so one
+ * older than 30 days is still credited, or closed once refunded.
  */
 import { beforeEach, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -31,8 +32,13 @@ import { sweepOrphanedTopupCaptures } from "../../../scripts/cleanup/sweep-orpha
 /** ₹1,000.00 authorised; the gateway took ₹100.00. */
 const AUTHORISED = 100_000;
 const CAPTURED = 10_000;
+const TEN_MINUTES = 600_000;
+const FORTY_FIVE_DAYS = 45 * 24 * 3_600_000;
 
-async function mismatchedTopUp() {
+async function capturedTopUp(
+  capturedAgoMs: number,
+  capturedPaise: number = CAPTURED,
+) {
   const org = await prisma.organization.create({
     data: { name: "Acme", slug: `db-tier-${randomUUID()}`, status: "ACTIVE" },
   });
@@ -52,14 +58,14 @@ async function mismatchedTopUp() {
       gatewayPaymentId: `pay_${randomUUID()}`,
       amountPaise: BigInt(AUTHORISED),
       status: "PENDING",
-      capturedAt: new Date(Date.now() - 600_000),
+      capturedAt: new Date(Date.now() - capturedAgoMs),
     },
   });
   const gatewaySays = (status: "captured" | "refunded") =>
     readCapture.mockImplementation(async function () {
       return {
         status,
-        amountPaise: CAPTURED,
+        amountPaise: capturedPaise,
         orderId: topUp.gatewayOrderId,
       };
     });
@@ -88,32 +94,56 @@ async function mismatchedTopUp() {
 
 beforeEach(() => void readCapture.mockReset());
 
-it("stays open while captured, closes once refunded in full, and is not read again", async () => {
-  const { gatewaySays, state } = await mismatchedTopUp();
+it.each([
+  ["ten minutes", TEN_MINUTES],
+  ["45 days", FORTY_FIVE_DAYS],
+])(
+  "captured %s ago, stays open while captured, closes once refunded in full, and is not read again",
+  async (_age, capturedAgoMs) => {
+    const { gatewaySays, state } = await capturedTopUp(capturedAgoMs);
+
+    gatewaySays("captured");
+    const first = await sweepOrphanedTopupCaptures();
+    expect(first).toMatchObject({ mismatched: 1, closed: 0, recredited: 0 });
+    expect(await state()).toEqual({
+      status: "PENDING",
+      closed: false,
+      listed: 1,
+      balance: 0,
+      journals: 0,
+    });
+
+    gatewaySays("refunded");
+    const second = await sweepOrphanedTopupCaptures();
+    expect(second).toMatchObject({ mismatched: 0, closed: 1, recredited: 0 });
+    expect(await state()).toEqual({
+      status: "PENDING",
+      closed: true,
+      listed: 0,
+      balance: 0,
+      journals: 0,
+    });
+
+    readCapture.mockClear();
+    await sweepOrphanedTopupCaptures();
+    expect(readCapture).not.toHaveBeenCalled();
+  },
+);
+
+it("credits a matching capture taken 45 days ago", async () => {
+  const { gatewaySays, state } = await capturedTopUp(
+    FORTY_FIVE_DAYS,
+    AUTHORISED,
+  );
 
   gatewaySays("captured");
-  const first = await sweepOrphanedTopupCaptures();
-  expect(first).toMatchObject({ mismatched: 1, closed: 0, recredited: 0 });
+  const run = await sweepOrphanedTopupCaptures();
+  expect(run).toMatchObject({ mismatched: 0, recredited: 1 });
   expect(await state()).toEqual({
-    status: "PENDING",
+    status: "CONFIRMED",
     closed: false,
-    listed: 1,
-    balance: 0,
-    journals: 0,
-  });
-
-  gatewaySays("refunded");
-  const second = await sweepOrphanedTopupCaptures();
-  expect(second).toMatchObject({ mismatched: 0, closed: 1, recredited: 0 });
-  expect(await state()).toEqual({
-    status: "PENDING",
-    closed: true,
     listed: 0,
-    balance: 0,
-    journals: 0,
+    balance: AUTHORISED,
+    journals: 1,
   });
-
-  readCapture.mockClear();
-  await sweepOrphanedTopupCaptures();
-  expect(readCapture).not.toHaveBeenCalled();
 });
