@@ -117,6 +117,12 @@ const press = (name: RegExp) =>
   fireEvent.click(screen.getByRole("button", { name }));
 
 beforeEach(() => {
+  // The delete-account dialog reads the screen width, which jsdom does not answer.
+  vi.stubGlobal("matchMedia", () => ({
+    matches: true,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
   stubResizeObserver();
   window.scrollTo = vi.fn();
   Element.prototype.scrollIntoView = vi.fn();
@@ -390,7 +396,6 @@ describe("host organisations", () => {
   it("offers nothing to host, and drops a saved choice, while the flag is off", async () => {
     await openSteps(false);
     expect(screen.queryByText("Host experts")).toBeNull();
-    expect(screen.queryByText("Revenue rates")).toBeNull();
     press(/^continue$/i);
     await saved((d) =>
       expect(d.payload.organisation).toMatchObject({
@@ -400,10 +405,10 @@ describe("host organisations", () => {
     );
   }, 15_000);
 
-  it("keeps the choice and its rates step while the flag is on", async () => {
+  it("keeps the choice and says the shares while the flag is on", async () => {
     await openSteps(true);
     screen.getByText("Host experts");
-    screen.getByText("Revenue rates");
+    screen.getByText(/10% to Familiarise, 10% to you and 80% to the expert/);
   }, 15_000);
 });
 

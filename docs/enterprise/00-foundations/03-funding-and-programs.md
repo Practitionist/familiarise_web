@@ -56,11 +56,26 @@ A licensed booking still posts a journal, because the expert has earned a share 
 
 ### Choosing and changing the source
 
-- A new organisation can choose `PERSONAL` (the default), `WALLET` or `LICENSE`. `INVOICE` is credit, so only the platform can grant it (`INVOICE_FUNDING_PLATFORM_ONLY`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
-- Changing the source needs the `billing.fundingSource.switch` permission. It is refused while a wallet holds a balance, a shortfall or an unpaid member overage, and while an invoice is `ISSUED` or `OVERDUE`, so no money is left behind in the old mode.
+- A new organisation can choose `PERSONAL` (the default) or `WALLET`. `INVOICE` is credit and `LICENSE` carries a fee we agree, so only the platform switches them on (`INVOICE_FUNDING_PLATFORM_ONLY`, `LICENCE_SET_BY_US`). For the same reason an organisation may lower its credit limit but not raise it. On an `ACTIVE` organisation an empty `creditLimitPaise` means no limit.
+- Changing the source needs the `billing.fundingSource.switch` permission (owner or billing admin) and an `ACTIVE` organisation. It is refused while anything is still open on the old way, so no money is left behind ([what blocks a change](#what-blocks-a-change)).
 - The same source can be changed later, so a sponsor may start on `PERSONAL` and move to a wallet.
 - A new wallet account starts with a low-balance floor of ₹2,000.00 (200,000 paise). The floor only sends an alert; nothing charges the organisation automatically ([wallet](../../finance/50-b2b/02-wallet-and-top-ups.md)).
-- A contract on a `LICENSE` account must record its fee as a `BillingSubscription`, or it is refused with `LICENSE_ECONOMICS_REQUIRED`. Without it the sessions would be free and never invoiced. A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+- A licence records its fee as a `BillingSubscription`, and only the platform writes one ([who sets up a licence](../30-programs-and-lifecycle/07-contract-lifecycle.md#only-familiarise-sets-up-a-licence)). A programme's `ratePerSeatPaise` bills nothing by itself; the subscription does: `flatFeePaise` for `FLAT_FEE`, or active seats times its own `ratePerSeatPaise` for `PER_SEAT` ([invoices](../../finance/50-b2b/04-invoices-purchase-orders-and-dunning.md)).
+
+### What blocks a change
+
+`assertFundingSwitchable` (`lib/enterprise/funding-switch.ts`) decides inside the transaction that writes, for the organisation's own route and the platform's. It locks the billing account first. A sponsored booking, a top-up and a new contract hold the same row while they commit, so either they finish and the change sees them, or the change wins and they are refused. The refusal is 409 with a list of `blockers`; `describeFundingBlocker` holds the words. `GET .../billing-account/funding-source` returns the same list before anyone chooses. The page offers only `WALLET` and `PERSONAL`, the two an organisation may switch to itself.
+
+| Leaving   | Blocked by                                                                                                                                                                                                                                                       |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WALLET`  | Money in the wallet, a top-up not confirmed, a shortfall, an unpaid extra session, a refund on its way, a wallet booking still ahead, or a frozen wallet                                                                                                         |
+| `INVOICE` | An unpaid or draft invoice, a charge not on an invoice yet, or an extra session not settled                                                                                                                                                                      |
+| `LICENSE` | A licence contract in draft or in force, a licence period not invoiced yet, and everything that blocks `INVOICE`                                                                                                                                                 |
+| Any       | Moving to `LICENSE` is also blocked by an open contract without a licence fee (its sessions would be free). An earlier licence is [checked when we set up the new one](../30-programs-and-lifecycle/07-contract-lifecycle.md#only-familiarise-sets-up-a-licence) |
+
+Ending a licence contract by hand [invoices the days used](../30-programs-and-lifecycle/07-contract-lifecycle.md#days-used-before-a-change), so the period stops blocking by itself and the unpaid invoice blocks instead. A term that ran out is [invoiced by the jobs](../30-programs-and-lifecycle/07-contract-lifecycle.md#the-end-of-a-term). A per-person licence ended with nobody counted still needs an invoice from us.
+
+A wallet booking still ahead blocks because cancelling it returns money to a wallet nobody would look at. Moving to `INVOICE` stays the platform's.
 
 ## Programmes
 
@@ -91,7 +106,7 @@ A credit pool meters what a consultation, webinar or class is charged, **GST inc
 
 The meter moves in one conditional write inside the booking transaction, so under `BLOCK` two bookings cannot both take the last unit.
 
-**A mentorship's cap is checked late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, scheduling a session past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`) although the plan is already paid for. A refund gives the units back to the seat.
+**A mentorship is metered late.** The organisation pays the whole plan at checkout, but the meter runs as sessions are scheduled. Under `BLOCK`, checkout refuses it when no session fits the cap today and warns when only some do. It reserves nothing. A session counts on the day its time is set, so setting one past the cap fails (402, `PROGRAM_CAP_EXHAUSTED`), even for a time in the next period. A refund gives the units back to the seat ([the rule](../../finance/50-b2b/03-rate-cards-and-overage.md#mentorships)).
 
 ## What happens at the cap
 
@@ -103,7 +118,7 @@ The meter moves in one conditional write inside the booking transaction, so unde
 | `CHARGE_ORG`    | It goes through and the organisation owes the over-cap part: on its next invoice, or, from a wallet that already paid the price, only the surcharge and its GST.    |
 | `CHARGE_MEMBER` | **Accepted today.** It goes through, the member gets a separate card payment for the over-cap part, and the expert's earnings are held until that charge is closed. |
 
-On `PERSONAL` funding the meter and `BLOCK` still apply to a member who holds a seat. Under either charging behaviour the booking simply goes through: the card has paid the full price, and checkout records no overage charge.
+On `PERSONAL` funding none of this applies. The member's card paid the full price, so the booking uses none of the cap, is never refused by it and records no overage charge ([who counts](../../finance/50-b2b/03-rate-cards-and-overage.md#who-paid-decides-what-counts)).
 
 Three settings shape the charge. The over-cap part is a slice of the real price rather than a flat per-session fee, because consulting rates differ.
 
@@ -111,7 +126,7 @@ Three settings shape the charge. The over-cap part is a slice of the real price 
 - **Surcharge.** `overageSurchargeBps` marks the over-cap part up, and GST is added on the surcharge alone, because the rest of the price already carries its tax. The payer decides the rate: an organisation's own country for `CHARGE_ORG`, the consumer country for `CHARGE_MEMBER`. In India it is 18 %.
 - **Ceiling.** When the period's over-cap total, surcharge included and tax excluded, would pass `maxOveragePerCyclePaise`, the booking is refused (402, `PROGRAM_CAP_EXHAUSTED`) whatever the behaviour, and no row is written.
 
-A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. The over-cap amount then returns to the organisation's account. On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
+A member charge that was never taken to the gateway is marked `FAILED` after 7 days, and any charge still unpaid after 14 days. What the booking's refunds left of the over-cap amount then returns to the organisation's account, or to its next invoice when the booking was already billed ([unpaid member charges](../../finance/50-b2b/06-unpaid-member-charges.md)). On a licensed booking there is nothing to return it to, so the earnings stay held until an admin settles it. The legs under each funding source are in [rate cards and overage](../../finance/50-b2b/03-rate-cards-and-overage.md#overage-when-a-booking-passes-the-cap).
 
 ## Changing a programme's terms
 
@@ -133,7 +148,7 @@ To amend, supersede: `POST /api/organizations/[orgId]/programs/[programId]/super
 | Overage arithmetic and settlement  | `lib/payments/billing/overage.ts`, `lib/payments/billing/overage-settlement.ts`               |
 | Programme create, edit, supersede  | `app/api/organizations/[orgId]/programs/`                                                     |
 | Accepted pairs, defaults, guidance | `lib/enterprise/reachable-paths.ts`                                                           |
-| Funding source switch              | `app/api/organizations/[orgId]/billing-account/route.ts`                                      |
+| Funding source switch              | `lib/enterprise/funding-switch.ts`, `app/api/organizations/[orgId]/billing-account/route.ts`  |
 | Labels shown to people             | `lib/labels/org-labels.ts`                                                                    |
 
 Programme and seat states are on [programmes](../30-programs-and-lifecycle/02-programs.md).

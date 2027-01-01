@@ -142,19 +142,19 @@ sequenceDiagram
   end
 ```
 
-The refund uses `refundBookingPayment()`, the same function a cancellation uses. It goes back the way the money came (card, organisation wallet or invoice, or platform credits) and reverses earnings, TDS, GST and the journal ([refunds](../finance/30-refunds-disputes/README.md)). By default the buyer **keeps their seat**. "Also release the customer's seat" ends their access, but cancels no booking; for that staff use **Cancel booking** on the Ops panel. A credit refund always releases the seat.
+The refund uses `refundBookingPayment()`, the same function a cancellation uses. It goes back the way the money came (card, organisation wallet or invoice, or platform credits) and reverses earnings, TDS, GST and the journal ([refunds](../finance/30-refunds-disputes/README.md)). The buyer **keeps their place** while money is left; giving back the whole price ends the booking. "Also take away their place" ends their access on a part refund, but cancels no booking; for that staff use **Cancel booking** on the Ops panel. A credit refund always takes the place.
 
-| Rule                 | Limit                                                                                                                                                 | Enforced by                                             |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
-| STAFF per payment    | ₹5,000.00 (500,000 paise) in total, counting every live refund and approved remedy; above it, `ADMIN_REQUIRED`                                        | `assertBoundedRefund()`                                 |
-| STAFF per day        | ₹30,000.00 (3,000,000 paise) per person in a rolling 24 hours, support refunds and platform cancels together; above it, `STAFF_DAILY_LIMIT`           | the same, serialised per person by `lockStaffRefunds()` |
-| ADMIN                | No cap beyond what is still refundable. No second admin approves anything ([why](../finance/70-operations/02-admin-money-doors.md#one-admin-decides)) | `assertBoundedRefund()`                                 |
-| Large actions        | A cash refund of ₹10,000.00 (1,000,000 paise) or more asks the reviewer to type `REFUND`; a daily digest lists large actions for the admins           | the door, `large-action-digest`                         |
-| Chargeback           | A live chargeback blocks any support refund on the payment                                                                                            | `quoteCaseRefund()`                                     |
-| Never more than paid | Refunds issued plus chargebacks lost never exceed the payment                                                                                         | trigger `payment_refunds_within_amount`                 |
-| Maintenance          | Approvals and hold changes answer 503 in any maintenance phase, or when the phase cannot be read                                                      | `assertMoneyDoorsOpen()`                                |
+| Rule                 | Limit                                                                                                                                                     | Enforced by                                             |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
+| STAFF per payment    | ₹5,000.00 (500,000 paise) in total, counting every live refund and approved remedy; above it, `ADMIN_REQUIRED`                                            | `assertBoundedRefund()`                                 |
+| STAFF per day        | ₹30,000.00 (3,000,000 paise) per person in a rolling 24 hours, every door that refunds together, session outcomes included; above it, `STAFF_DAILY_LIMIT` | the same, serialised per person by `lockStaffRefunds()` |
+| ADMIN                | No cap beyond what is still refundable. No second admin approves anything ([why](../finance/70-operations/02-admin-money-doors.md#one-admin-decides))     | `assertBoundedRefund()`                                 |
+| Large actions        | A cash refund of ₹10,000.00 (1,000,000 paise) or more asks the reviewer to type `REFUND`; a daily digest lists large actions for the admins               | the door, `large-action-digest`                         |
+| Chargeback           | A live chargeback blocks any support refund on the payment                                                                                                | `quoteCaseRefund()`                                     |
+| Never more than paid | Refunds issued plus chargebacks lost never exceed the payment                                                                                             | trigger `payment_refunds_within_amount`                 |
+| Maintenance          | Approvals and hold changes answer 503 in any maintenance phase, or when the phase cannot be read                                                          | `assertMoneyDoorsOpen()`                                |
 
-**Payout holds.** If an expert should not be paid yet, staff place a hold: `EarningsHold` rows with reason `SUPPORT_CASE` on that payment's unpaid expert, collaborator and organisation earnings, including earnings written later. It cancels payouts that are not yet sent and refuses with `PAYOUT_IN_FLIGHT` when one is being sent. Only the case releases it, by hand or when the case resolves or closes.
+**Payout holds.** If an expert should not be paid yet, staff place a hold: `EarningsHold` rows with reason `SUPPORT_CASE` on that payment's unpaid expert, collaborator and organisation earnings, including earnings written later. It cancels payouts whose request to the bank has not started, prepared or not, and refuses with `PAYOUT_IN_FLIGHT` when one went to the bank or may have. Only the case releases it, by hand or when the case resolves or closes.
 
 **The other doors.** Staff cancel or reschedule a booking from its Ops panel; the participant routes refuse an operator who is not a party. An ADMIN can cancel a whole class series with refunds in one action (`classSeries.money`).
 
@@ -282,7 +282,7 @@ The code cannot show whether these are done.
 
 - **Old operator Stream users.** Operators who existed before tokens became self-only keep Stream's global `admin` role until they are upserted again once.
 - **Production support tables.** Production once failed because legacy support tables were dropped while it still read them. The runbook records that both databases were rebuilt from the migration history on 12 December 2026; nobody has confirmed the errors stopped.
-- **Grievance Officer.** `COMPANY_INFO.grievanceOfficerName` is still empty, so `/grievance` omits the row.
+- **Grievance Officer.** `GRIEVANCE_OFFICER_CONTACT.name` is still empty, so `/grievance` omits the row.
 - **Counsel sign-off.** The privacy page's source still asks counsel to confirm the retention periods and what is kept.
 - **Launch gates.** The owner and legal gates are tracked in the issues listed below; the code cannot show their state.
 

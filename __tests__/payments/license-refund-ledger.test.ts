@@ -24,6 +24,13 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+vi.mock("../../lib/payments/payouts/payment-hold", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-payout-to-stop")>(
+      "../fixtures/no-payout-to-stop",
+    )
+  ).noPayoutToStop(),
+);
 import {
   mockPostLedgerTxn,
   mockRecordTdsReversal,
@@ -444,6 +451,12 @@ describe("charged batch overages on a partial refund then the remainder", async 
       invoiceLineItemId: null,
     })),
   ];
+  /** Only the CHARGED events: none of these charges failed. */
+  const readCharged = async ({
+    where,
+  }: {
+    where: { chargeStatus: unknown };
+  }) => (where.chargeStatus === "CHARGED" ? charged : []);
   const { transitionOverage } =
     await import("../../lib/payments/billing/overage-transitions");
 
@@ -462,7 +475,7 @@ describe("charged batch overages on a partial refund then the remainder", async 
       refunds: [{ id: "rf-0", amountPaise: GROSS / 4, status: "SUCCEEDED" }],
     });
     const partialTx = txStub();
-    partialTx.overageEvent.findMany.mockResolvedValue(charged);
+    partialTx.overageEvent.findMany.mockImplementation(readCharged);
     await applyRefundCascade(partialTx as never, {
       paymentId: PAYMENT_ID,
       refundId: "rf-0",
@@ -487,7 +500,7 @@ describe("charged batch overages on a partial refund then the remainder", async 
       ],
     });
     const restTx = txStub();
-    restTx.overageEvent.findMany.mockResolvedValue(charged);
+    restTx.overageEvent.findMany.mockImplementation(readCharged);
     await applyRefundCascade(restTx as never, {
       paymentId: PAYMENT_ID,
       refundId: REFUND_ID,

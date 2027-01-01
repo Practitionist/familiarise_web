@@ -20,7 +20,9 @@ vi.mock("@/lib/company", async () => ({
     return mockAudit;
   },
 }));
+vi.mock("@/components/marketing/font", () => ({ hanken: { variable: "" } }));
 vi.mock("next/navigation", () => ({
+  useRouter: () => ({ push: vi.fn() }),
   notFound: () => {
     throw new Error("NEXT_NOT_FOUND");
   },
@@ -47,18 +49,19 @@ describe("the certificate gate", () => {
     const signed = {
       ...mockAudit,
       signatoryName: "A",
+      signatoryDesignation: "Director",
       signedOn: "2026-12-20",
       periodFrom: "2026-01-01",
       periodTo: "2026-12-01",
       nextDueOn: "2027-12-20",
       outcomeSummary: "Done.",
     };
-    expect(isDarkPatternAuditSigned({ ...signed, nextDueOn: "" })).toBe(false);
     expect(isDarkPatternAuditSigned(signed)).toBe(true);
-    expect(isDarkPatternAuditSigned({ ...signed, signedOn: "" })).toBe(false);
-    expect(isDarkPatternAuditSigned({ ...signed, signatoryName: " " })).toBe(
-      false,
-    );
+    for (const field of Object.keys(signed) as (keyof typeof signed)[])
+      expect(isDarkPatternAuditSigned({ ...signed, [field]: " " })).toBe(false);
+    expect(
+      isDarkPatternAuditSigned({ ...signed, signedOn: "31 December" }),
+    ).toBe(false);
   });
 
   it("is not found while the audit is unsigned", () => {
@@ -75,14 +78,16 @@ describe("the certificate gate", () => {
       nextDueOn: "2027-12-20",
       outcomeSummary: "Eleven findings fixed; two open.",
     });
-    render(<ComplianceCertificatePage />);
+    const { container } = render(<ComplianceCertificatePage />);
     expect(screen.getByText(/Asha Rao, Director/)).toBeTruthy();
     expect(screen.getAllByText(/20 December 2026/).length).toBeGreaterThan(0);
     expect(screen.getByText(/20 December 2027/)).toBeTruthy();
+    expect(screen.getByText(/free from them/)).toBeTruthy();
     expect(screen.getByText("Eleven findings fixed; two open.")).toBeTruthy();
-    const hrefs = screen
-      .getAllByRole("link")
-      .map((link) => link.getAttribute("href"));
+    // The certificate's own text, apart from the menu of policies beside it.
+    const hrefs = [...container.querySelectorAll("[data-part=text] a")].map(
+      (link) => link.getAttribute("href"),
+    );
     expect(hrefs).toEqual(
       expect.arrayContaining(["/how-we-rank", "/grievance"]),
     );
@@ -99,6 +104,7 @@ describe("how we rank", () => {
       "Most Reviews:",
       "Most active:",
       "Newest:",
+      "Most people:",
     ]) {
       expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }

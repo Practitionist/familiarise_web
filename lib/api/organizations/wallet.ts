@@ -33,17 +33,15 @@ import type { Prisma } from "@prisma/client";
 export type WalletReason = "TOPUP" | "BOOKING" | "REFUND" | "ADJUSTMENT";
 
 import prisma, { type Db, type PrismaLike, type Tx } from "@/lib/prisma";
-import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { gatewayCashAccount } from "@/lib/payments/ledger/gateway-account";
 import {
   LedgerReplayConflictError,
   postLedgerTxn,
   type Posting,
 } from "@/lib/payments/ledger/post";
-import {
-  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
-  walletEntryReason,
-} from "@/lib/labels/money-labels";
+import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
+import { walletEntryReason } from "@/lib/labels/money-labels";
+import { heldForOpenDisputesPaise } from "@/lib/payments/wallet-dispute";
 
 /**
  * #1477 — an org that has run its wallet down is refusing a booking, not
@@ -154,8 +152,43 @@ export async function walletDebit(
     select: { walletBalancePaise: true, ownerOrgId: true },
   });
   const balanceAfter = readCachedBalance(params.billingAccountId, acct);
+  await refuseHeldSpend(tx, {
+    billingAccountId: params.billingAccountId,
+    ownerOrgId: acct.ownerOrgId,
+    amountPaise: params.amountPaise,
+    balanceAfter,
+  });
   // Every caller must post the matching Dr WALLET line, against ownerOrgId, in this same transaction.
   return { balanceAfter, ownerOrgId: acct.ownerOrgId };
+}
+
+/**
+ * Refuses a debit that took money held for an open dispute, giving it back first for a caller that carries on.
+ * The debit holds the wallet's row lock, which a dispute takes as it opens, so neither misses the other.
+ */
+async function refuseHeldSpend(
+  tx: Tx,
+  debit: {
+    billingAccountId: string;
+    ownerOrgId: string;
+    amountPaise: number;
+    balanceAfter: number;
+  },
+): Promise<void> {
+  const heldPaise = await heldForOpenDisputesPaise(
+    tx,
+    debit.ownerOrgId,
+    debit.balanceAfter + debit.amountPaise,
+  );
+  if (debit.balanceAfter >= heldPaise) return;
+  await tx.billingAccount.updateMany({
+    where: { id: debit.billingAccountId },
+    data: { walletBalancePaise: { increment: debit.amountPaise } },
+  });
+  throw new WalletInsufficientFundsError(
+    debit.billingAccountId,
+    debit.amountPaise,
+  );
 }
 
 /** A checkout wallet debit whose booking journal carries no Dr WALLET line. */
@@ -332,11 +365,16 @@ export async function adjustWallet(
     where: { id: billingAccountId },
     select: { walletBalancePaise: true },
   });
-  return {
-    replayed: false,
-    balanceAfter: readCachedBalance(billingAccountId, acct),
-    ownerOrgId,
-  };
+  const balanceAfter = readCachedBalance(billingAccountId, acct);
+  if (!isCredit) {
+    await refuseHeldSpend(tx, {
+      billingAccountId,
+      ownerOrgId,
+      amountPaise: magnitude,
+      balanceAfter,
+    });
+  }
+  return { replayed: false, balanceAfter, ownerOrgId };
 }
 
 /**
@@ -481,7 +519,7 @@ async function settleTopUp(
     }
     const receivableSettledPaise = Math.min(
       topUp.amountPaise,
-      await openShortfallReceivablePaise(tx, ownerOrgId),
+      (await readWalletDebt(tx, ownerOrgId)).totalPaise,
     );
     const walletPaise = topUp.amountPaise - receivableSettledPaise;
     const credits: Posting[] = [
@@ -645,80 +683,6 @@ export async function confirmTopUp(
     refunds: back.refunds,
   });
   return { ...(settled ?? unchanged), ...lateCaptureRefund };
-}
-
-/**
- * Key prefixes of the ORG_RECEIVABLE shortfalls a top-up settles, and of the top-ups and late overage recarves that settled them.
- * `clawback:` stays off: a payout clawback is recovered from the host's next payout, never a funder's top-up.
- */
-const TOPUP_SETTLED_RECEIVABLE_KEYS = [
-  "overage-restore:",
-  "overage-recarve:",
-  TOPUP_REFUND_SHORTFALL_KEY_PREFIX,
-  "chargeback:",
-  "topup:",
-];
-
-/** The org's open shortfall receivable; invoice accruals stay with the invoices that collect them. */
-export async function openShortfallReceivablePaise(
-  tx: Tx,
-  organizationId: string,
-): Promise<number> {
-  const rows = await tx.ledgerEntry.findMany({
-    where: {
-      account: { kind: "ORG_RECEIVABLE", organizationId },
-      transaction: {
-        OR: TOPUP_SETTLED_RECEIVABLE_KEYS.map((prefix) => ({
-          idempotencyKey: { startsWith: prefix },
-        })),
-      },
-    },
-    select: { direction: true, amountPaise: true },
-  });
-  return Math.max(0, -signedDeltaPaise(rows));
-}
-
-/** Member overage states that can still restore a base onto a wallet parent, or carve it back out. */
-const WALLET_RESTORABLE_OVERAGE_STATUSES = ["PENDING", "FAILED"] as const;
-
-/**
- * Refuses moving an account off WALLET while the wallet still owes a shortfall
- * or a member overage could still restore onto it: no top-up could settle either afterwards.
- */
-export async function assertWalletFundingSwitchable(
-  tx: Tx,
-  billingAccountId: string,
-): Promise<void> {
-  // A no-op write row-locks the account, as confirmTopUp does, before the reads below.
-  const { ownerOrgId } = await tx.billingAccount.update({
-    where: { id: billingAccountId },
-    data: { walletBalancePaise: { increment: 0 } },
-    select: { ownerOrgId: true },
-  });
-  if ((await openShortfallReceivablePaise(tx, ownerOrgId)) > 0) {
-    throw new OpsRefusal(
-      "WALLET_SHORTFALL_OPEN",
-      "Cannot switch funding source while the organization owes a wallet shortfall. Settle it with a top-up first.",
-    );
-  }
-  const unsettled = await tx.overageEvent.count({
-    where: {
-      overageBehavior: "CHARGE_MEMBER",
-      chargeStatus: { in: [...WALLET_RESTORABLE_OVERAGE_STATUSES] },
-      payment: {
-        parentPayment: {
-          billingAccountId,
-          legs: { some: { source: "WALLET" } },
-        },
-      },
-    },
-  });
-  if (unsettled > 0) {
-    throw new OpsRefusal(
-      "WALLET_OVERAGE_UNSETTLED",
-      `Cannot switch funding source while ${unsettled} member overage charge(s) on wallet-funded bookings are unpaid. Wait until they are paid or reversed.`,
-    );
-  }
 }
 
 /**

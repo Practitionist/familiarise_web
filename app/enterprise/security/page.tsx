@@ -9,6 +9,7 @@ import { BusinessPage, Rows } from "../_components/business";
 import { WhoSees } from "./_components/WhoSees";
 
 export const metadata: Metadata = {
+  alternates: { canonical: "/enterprise/security" },
   title: "Security and Privacy | Familiarise for Business",
   description:
     "Who can get into your organisation, what each role can see, and how long recordings are kept.",
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 const HOW = [
   {
     title: "Joining",
-    text: "People join by email invitation, or through single sign-on if you turn it on. Each role sees only what it allows, and organisation actions go into an audit log. An organisation with more than five members needs a verified email domain.",
+    text: "People join by email invitation, or through single sign-on if you turn it on. Each role sees only what it allows, and organisation actions go into an activity log. An organisation with more than five members needs a verified email domain.",
   },
   {
     title: "Single sign-on",

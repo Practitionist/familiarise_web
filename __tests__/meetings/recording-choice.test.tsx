@@ -48,11 +48,31 @@ import {
   silentLobbyText,
 } from "@/app/meetings/[id]/components/RecordingConsentNotice";
 import RecordingControls from "@/app/meetings/[id]/components/RecordingControls";
-import { StageControls } from "@/app/meetings/[id]/components/StageControls";
+import {
+  AskToSpeakDialog,
+  StageRequestList,
+} from "@/app/meetings/[id]/components/StageControls";
+import { useStageControls } from "@/app/meetings/[id]/components/useStageControls";
 import {
   STOP_RETRY_MS,
   useRecordingNotice,
 } from "@/app/meetings/[id]/hooks/useRecordingNotice";
+
+/** The bar's hand, the question before it and the host's list, on the room's own stage hook. */
+function StageControls(props: Parameters<typeof useStageControls>[0]) {
+  const stage = useStageControls(props);
+  return (
+    <>
+      {stage.needsStageRequest && (
+        <button data-testid="raise-hand-button" onClick={stage.toggleHand}>
+          Hand
+        </button>
+      )}
+      <AskToSpeakDialog stage={stage} />
+      <StageRequestList stage={stage} />
+    </>
+  );
+}
 
 const LEARNER: RecordingNotice = {
   required: true,

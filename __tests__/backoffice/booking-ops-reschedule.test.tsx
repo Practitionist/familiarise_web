@@ -89,7 +89,7 @@ function renderPanel() {
 
 async function confirmWithReason() {
   fireEvent.change(
-    await screen.findByLabelText("Reason (kept in the audit log)"),
+    await screen.findByLabelText("Reason (kept in the activity log)"),
     {
       target: { value: "Expert asked to move it" },
     },
@@ -222,7 +222,7 @@ describe("BookingOpsPanel reschedule door", () => {
     expect(screen.queryByRole("button", { name: /rescheduling/ })).toBeNull();
   });
 
-  it("says the expert places the new time after a release, and that nothing puts the old one back", async () => {
+  it("says the expert places the new time after a release, and when the old one comes back", async () => {
     serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
@@ -235,7 +235,7 @@ describe("BookingOpsPanel reschedule door", () => {
       "This only releases the time: the expert places the new time",
     );
     expect(copy).toHaveTextContent(
-      "The original time is not put back on its own",
+      "If no new time is placed within 72 hours, or before the session if that is sooner, the original time is put back",
     );
     expect(copy.textContent).not.toMatch(/customer picks/i);
   });

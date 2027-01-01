@@ -246,7 +246,8 @@ export async function walletOverageGstFindings(
     db.ledgerEntry.findMany({
       where: {
         account: { kind: "GST_PAYABLE" },
-        transaction: { paymentId: { in: paymentIds } },
+        // The payment's own tax is not lowered by a refund, so the refund's journal is left out.
+        transaction: { paymentId: { in: paymentIds }, kind: { not: "REFUND" } },
       },
       select: {
         direction: true,
@@ -373,13 +374,14 @@ async function dropLapsedRecoveries(
   );
 }
 
-/** A repayment or a write-off brings the debt down as a recovery does. */
+/** A repayment or a write-off brings the debt down as a recovery does; money sent back raises it as a debt does. */
 function classify(
   key: string,
   direction: LedgerDirection,
   rail: ClawbackPayee["rail"],
 ): ReceivableEvent["kind"] {
   const kind = classifyReceivableJournal(key, direction, rail);
+  if (kind === "SENT") return "OWED";
   return kind === "REPAID" || kind === "WRITTEN_OFF" ? "RECOVERED" : kind;
 }
 

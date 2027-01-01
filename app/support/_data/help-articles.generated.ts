@@ -153,21 +153,23 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "booking",
     title: "What session types can I book?",
     excerpt:
-      "1-on-1 consultations, mentorships, classes, and webinars — how they differ.",
-    updated: "September 2026",
+      "One-to-one consultations, mentorships, classes, webinars, trials and digital products.",
+    updated: "December 2026",
     contactCategory: "booking",
     related: ["booking/picking-slots", "payments/refunds-explained"],
     sections: [
       {
-        heading: "The four offerings",
+        heading: "What experts offer",
         paragraphs: [
-          "Experts publish four kinds of services. Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
+          "Each has different scheduling, pricing, and cancellation rules, so check the listing before you pay.",
         ],
         list: [
           "1-on-1 consultation: a private session with one expert at a mutually agreed slot.",
-          "Mentorship: ongoing mentoring over a period, with multiple sessions and anytime cancellation (current period is not refunded, access continues till period end).",
+          "Mentorship: ongoing mentoring over a period, with multiple sessions. You can cancel anytime: sessions not yet scheduled are refunded in full, scheduled ones by how much notice you give, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave counts. An organisation that pays can set its own terms, which may refund less than the full price even for sessions not yet scheduled.",
           "Class: a structured group course with a fixed schedule and tiered cancellation deadlines.",
           "Webinar: a large live event or workshop, usually a single date and time.",
+          "Trial: a short first session offered with a mentorship, free or paid. You can take one trial with each expert.",
+          "Digital product: something you buy once and open from your Library. There is no session to book.",
         ],
       },
     ],
@@ -250,7 +252,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "Cancellations, refunds by session type, and no-shows",
     excerpt:
       "Refund percentages and deadlines, the cancellation preview, and what happens on a no-show.",
-    updated: "November 2026",
+    updated: "December 2026",
     contactCategory: "booking",
     related: ["payments/refunds-explained", "booking/reschedule"],
     sections: [
@@ -260,7 +262,7 @@ export const generatedHelpArticles: SupportArticle[] = [
           "Every booking snapshots its cancellation terms at purchase, so open the appointment and choose Cancel to see a live preview of your exact refund before confirming. As a guide, the platform default ladder is: 24 hours or more before — 100%; 2 to under 24 hours — 50%; under 2 hours — 0%. Organisation and program-specific policies may set different tiers, and the policy attached to your booking governs.",
         ],
         list: [
-          "Mentorship: cancel anytime; the current period is not refunded, access continues till it ends.",
+          "Mentorship: cancel anytime. Sessions not yet scheduled are refunded in full, scheduled sessions follow the ladder above for their own start time, and sessions already held are not refunded. If you moved a session yourself, the shortest notice you gave when moving it is the notice that counts. If your organisation paid, its own terms apply, and they can refund less than the full price even for sessions not yet scheduled.",
           "Expert-initiated cancellations always refund in full.",
         ],
       },
@@ -355,15 +357,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "payments",
     title: "How and when do refunds arrive?",
     excerpt:
-      "7–14 day timeline, status meanings, appeals, and how the refund amount is set.",
-    updated: "September 2026",
+      "How long it takes, status meanings, appeals, and how the refund amount is set.",
+    updated: "December 2026",
     contactCategory: "billing",
     related: ["booking/cancel-and-no-show", "payments/gst-invoices"],
     sections: [
       {
         heading: "Timeline and destination",
         paragraphs: [
-          "Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). After approval, allow a review window plus bank processing — typically 7–14 days end to end. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.",
+          "Refunds go only to the original payment method (UPI refunds return to the same UPI ID, card refunds to the same card). Once we send a refund, it reaches your card or UPI in 5–7 working days. The refund is the percentage of the amount you paid (GST included) that your booking's cancellation terms allow, shown in the cancel dialog before you confirm; Familiarise does not deduct the platform fee or the payment gateway's charges from it. For example, if you paid ₹1,180 (₹1,000 plus 18% GST) and the terms give 50%, you receive ₹590.",
         ],
       },
       {
@@ -439,14 +441,21 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do I join my video session?",
     excerpt:
       "Joining from your dashboard or email, the lobby check, and permissions.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/join-errors", "video/dropped-call"],
     sections: [
       {
         heading: "Join from your booking",
         paragraphs: [
-          "Open the booking in Appointments shortly before start time and choose Join. The lobby lets you preview your camera and microphone, pick speaker and camera devices, and confirm permissions before entering.",
+          "Open the booking in Appointments shortly before start time and choose Join. Before you join you see your camera preview, buttons for your microphone and camera, a meter that shows we can hear you, and lists to pick your camera, microphone and speakers. Then press Join now.",
+        ],
+      },
+      {
+        heading: "In the room",
+        paragraphs: [
+          "The buttons sit in one bar at the bottom, each with its name: your microphone, camera and screen sharing on the left, then chat, questions, people, more and leave. On a phone, the less used ones are under More. To tell us something is wrong during a call, choose More, then Report a problem.",
+          "In a webinar or class you join to listen and watch. Press Raise hand to ask to speak.",
         ],
       },
       {
@@ -460,23 +469,28 @@ export const generatedHelpArticles: SupportArticle[] = [
   {
     slug: "join-errors",
     category: "video",
-    title:
-      "“Doesn't exist”, “not authorized”, or “failed to join” — what to do?",
+    title: "I can’t get into my session. What do I do?",
     excerpt: "What each join error means and the fix for each.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "booking/cancel-and-no-show"],
     sections: [
       {
         heading: "Match the message",
         paragraphs: [
-          "Each error points at a different cause, so match yours before retrying.",
+          "Each message points at a different cause, so match yours before retrying.",
         ],
         list: [
-          "Need to log in: sign in with the account that made the booking, then rejoin.",
-          "Doesn't exist or ended: the session window closed or was cancelled — check Appointments for the current status.",
-          "Not authorized: you are signed in as a different user, or the booking belongs to another account or organisation seat.",
-          "Failed to join: usually network or permissions — refresh, allow camera/mic, and try a supported browser.",
+          '"You need to be logged in to join this meeting": sign in with the account that made the booking, then open the link again.',
+          '"The room opens at …": you are early. The page shows when the session is and moves on by itself. You can also press Check again.',
+          '"This session has ended": the room is closed. Check Appointments for the booking\'s status. The host can sometimes reopen the room.',
+          '"We couldn\'t find this session": the link does not match a session. Open the session from Appointments instead.',
+          '"We can\'t let you in": the line under it gives the reason. Often you are signed in with a different account from the one that holds the booking, so choose Use another account.',
+          '"We need your yes for live video": we need your consent before you can join. Press Agree and continue.',
+          '"We couldn\'t get you in": press Try again, check your connection, allow the camera and microphone, and try a supported browser. If it keeps happening, choose Get help.',
+          '"This session is full": if you are already in it on another phone or computer, close it there and try again.',
+          '"Video isn\'t answering right now": the video service is having trouble. The page retries by itself.',
+          '"Joining is paused for maintenance": we are doing some work. Try again in a little while.',
         ],
       },
     ],
@@ -485,16 +499,15 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "dropped-call",
     category: "video",
     title: "My call dropped — how do I rejoin?",
-    excerpt:
-      "Offline vs reconnecting states, the Rejoin button, and camera behavior.",
-    updated: "September 2026",
+    excerpt: "Offline and reconnecting messages, Join again, and your camera.",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["video/how-to-join", "recordings/finding-recordings"],
     sections: [
       {
         heading: "Rejoin, don't panic",
         paragraphs: [
-          "Brief drops reconnect automatically. If you see a Rejoin option, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A persistent “you are offline” message means your own connection is down: check Wi-Fi or mobile data first.",
+          "Brief drops reconnect automatically. If you see Join again, choose it — your previous microphone and camera state is restored, and the camera is never forced on. A message saying your device is offline means your own connection is down: check Wi-Fi or mobile data first. If your connection is weak, choose Use less data to keep the sound steady.",
         ],
       },
       {
@@ -538,14 +551,14 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "video",
     title: "Where is the chat during and after my session?",
     excerpt: "In-call chat, post-session access, and retention windows.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "technical",
     related: ["recordings/class-materials", "video/dropped-call"],
     sections: [
       {
         heading: "During and after",
         paragraphs: [
-          "Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
+          "In the room, choose Chat in the bar at the bottom. It opens beside the picture. Each session has its own chat channel for links, notes, and follow-ups shared during the call. The channel stays available after the session so you can retrieve what was posted.",
         ],
       },
       {
@@ -602,15 +615,16 @@ export const generatedHelpArticles: SupportArticle[] = [
     slug: "recording-expiry",
     category: "recordings",
     title: "How long do recordings stay available?",
-    excerpt: "The 90-day retention window and transferring what matters.",
-    updated: "September 2026",
+    excerpt:
+      "How long each kind of recording is kept, and saving what matters.",
+    updated: "December 2026",
     contactCategory: "general",
     related: ["recordings/finding-recordings", "video/session-chat"],
     sections: [
       {
-        heading: "90-day retention",
+        heading: "How long we keep them",
         paragraphs: [
-          "Session recordings are retained for about 90 days (organisation plans may set their own window). Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.",
+          "One-to-one and trial recordings are kept for 90 days after the session, and mentorship recordings for 90 days after the mentorship ends. Class recordings are kept for 365 days after the last session, and webinar recordings for 365 days after the webinar. An organisation can set a shorter period. Expiring recordings may be transferred or flagged before removal — download or save anything you need well before expiry.",
         ],
         list: [
           "Watch or download important recordings within the first weeks.",
@@ -756,7 +770,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Hold periods and the minimum payout",
         paragraphs: [
-          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 48 hours for consultations and webinars, 24 hours for classes, and 7 days for mentorships; moving a session moves its release date with it.",
+          "Each earning is held for a short period after the later of the payment and the end of the session, so a cancellation or refund can still be settled. The hold is 48 hours for consultations and webinars, and 7 days for mentorships and classes. A mentorship pays for each week and a class for each session, so you do not wait for the whole plan or class. Moving a session moves its release date with it.",
           "A payout is sent once your available balance reaches ₹250. Smaller balances stay available and join the next payout. An earning marked Refunded was returned to the learner after a cancellation and is not paid out. On bookings you sell yourself, Familiarise keeps a 20% platform fee; sessions an organisation pays for follow that organisation's agreement.",
         ],
       },
@@ -774,20 +788,20 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do reviews and private feedback work? Can I reply?",
     excerpt:
       "Public reviews vs private 1–5 ratings, replies, and low-score handling.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "expert",
     related: ["experts/become-expert", "booking/cancel-and-no-show"],
     sections: [
       {
         heading: "Two feedback channels",
         paragraphs: [
-          "Learners can leave a public written review and a private 1–5 rating per appointment. Private ratings feed your aggregate score; public reviews build your profile. You can reply to public reviews — a calm, specific response helps future learners.",
+          "Learners can leave a public written review and a private 1–5 rating per appointment. Your public score comes from written reviews of paid sessions. A private rating never changes it. You can reply to public reviews — a calm, specific response helps future learners.",
         ],
       },
       {
         heading: "Unfair scores",
         paragraphs: [
-          "Low ratings carry a cause (for example scheduling or technical issues). Ratings caused by proven platform faults can be excluded from your aggregate after review — contact support with the appointment reference instead of asking the learner to change it.",
+          "A low review can carry a cause (for example scheduling or technical issues). A review caused by a proven platform fault can be left out of your score after we check it — contact support with the appointment reference instead of asking the learner to change it.",
         ],
       },
     ],
@@ -1006,14 +1020,33 @@ export const generatedHelpArticles: SupportArticle[] = [
     category: "organizations",
     title: "How do we set up OIDC SSO?",
     excerpt: "Domain claims and OIDC provider setup.",
-    updated: "September 2026",
+    updated: "December 2026",
     contactCategory: "enterprise",
     related: ["organizations/members-roles", "getting-started/sso-sign-in"],
     sections: [
       {
         heading: "Setup path",
         paragraphs: [
-          "Verify your email domain first — verified domains cannot be claimed by another organisation. Then configure your OIDC provider with the values from the admin console, enable JIT provisioning for automatic account creation, and test with a pilot group before enforcing SSO.",
+          "An owner of the organisation does this under Settings, Domains and sign-in, in this order.",
+        ],
+        list: [
+          "Add your email domain and publish the DNS record we show. A domain that you have proved cannot be claimed by another organisation.",
+          "Create a web application for OpenID Connect (OIDC) in your sign-in service, such as Okta, Microsoft Entra or Google Workspace.",
+          "Add it to Familiarise with its issuer, client ID, client secret and discovery address. Then choose Copy setup address and enter that address as the redirect URI in your sign-in service.",
+          "We check it and email the owners when it is ready.",
+          "Sign in with it once as an owner. After that you can make work accounts the only way in.",
+        ],
+      },
+      {
+        heading: "Who joins",
+        paragraphs: [
+          "People who sign in this way for the first time join as learners, unless an invitation gives them another role.",
+        ],
+      },
+      {
+        heading: "Microsoft Entra",
+        paragraphs: [
+          "Add the optional claims email and xms_edov to the ID token, and verify your domain in Entra. Without them we cannot tell that an email address is yours, and the sign-in is refused.",
         ],
       },
     ],
@@ -1024,7 +1057,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "Org support queues, activity, and data retention",
     excerpt:
       "Sponsorship billing questions, admin visibility, recording and chat retention.",
-    updated: "October 2026",
+    updated: "December 2026",
     contactCategory: "enterprise",
     related: [
       "organizations/wallet-invoice-billing",
@@ -1040,7 +1073,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Retention knobs",
         paragraphs: [
-          "Your plan sets recording retention (around 90 days by default) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.",
+          "Your plan sets recording retention (by default 90 days for one-to-one and mentorship recordings, and 365 days for classes and webinars) and chat retention (up to a year). Shorter windows reduce storage and compliance surface but give learners less time to revisit — choose deliberately and tell members where to save critical takeaways.",
         ],
       },
     ],
@@ -1081,7 +1114,7 @@ export const generatedHelpArticles: SupportArticle[] = [
     title: "How do I unsubscribe or manage cookies?",
     excerpt:
       "Email unsubscribe, the newsletter and marketing consent, and why there is no cookie banner.",
-    updated: "November 2026",
+    updated: "December 2026",
     contactCategory: "general",
     related: [
       "help/notification-preferences",
@@ -1091,7 +1124,7 @@ export const generatedHelpArticles: SupportArticle[] = [
       {
         heading: "Unsubscribe",
         paragraphs: [
-          "Every optional email carries an unsubscribe link. Confirming turns off optional emails for your account, such as booking updates, reminders and refunds; required emails like security notices and payment receipts still arrive, and in-app notifications are not affected. Changed your mind? The confirmation page has a Resubscribe button, and you can manage each category from notification preferences.",
+          'Every optional email carries an unsubscribe link. It turns off one kind of notification, the kind that email belongs to, and the page names it before you confirm. The in-app alerts of that kind stop too. Required emails, such as security notices and payment receipts, still arrive. Changed your mind? Choose "Turn them back on" on the confirmation page. You can manage each category from notification preferences.',
         ],
       },
       {

@@ -684,6 +684,23 @@ describe("a decline restores the booking it declined to move", () => {
     );
   });
 
+  it("tells the learner, never the operator, when the expert keeps the time support released", async () => {
+    seed();
+    const learner = state.request.initiatedById;
+    Object.assign(state.request, {
+      initiatedById: "staff-1",
+      initiatorRole: "OPERATOR",
+    });
+
+    await decline();
+
+    const [userIds, , options] = (notifyAppointmentRescheduled as Mock).mock
+      .calls[0];
+    expect(userIds).not.toContain("staff-1");
+    expect(userIds).toContain(learner);
+    expect(options.required.recipients).toEqual([learner]);
+  });
+
   it("leaves an unpaid APPROVED_PENDING_PAYMENT parent unpaid", async () => {
     // Promoting it to APPROVED would be a payment bypass; the pay-link expiry
     // cohort owns that shape, and it holds no money.

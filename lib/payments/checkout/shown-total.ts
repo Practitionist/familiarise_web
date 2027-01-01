@@ -5,6 +5,17 @@ import { DiscountPriceChangedError } from "@/lib/payments/pricing/discount-price
 /** The page keeps fractional paise and the server whole paise, so they may differ by one. */
 const PREVIEW_ROUNDING_PAISE = 1;
 
+/** True when `amountPaise` is more than the total the buyer last saw; never for a page that sent none. */
+export function exceedsShownTotal(
+  amountPaise: number,
+  shownTotalPaise: number | undefined,
+): boolean {
+  return (
+    shownTotalPaise !== undefined &&
+    amountPaise - shownTotalPaise > PREVIEW_ROUNDING_PAISE
+  );
+}
+
 export function assertShownTotalStillHolds(check: {
   /** What this checkout charges now, in paise. */
   amountPaise: number;
@@ -24,19 +35,17 @@ export function assertShownTotalStillHolds(check: {
       true,
       shownTotalPaise !== undefined &&
         Math.abs(amountPaise - shownTotalPaise) <= PREVIEW_ROUNDING_PAISE,
+      shownTotalPaise,
     );
   }
   // Only a rise is refused: a lower charge than the page showed never costs the buyer more.
-  if (
-    !check.orgSponsored &&
-    shownTotalPaise !== undefined &&
-    amountPaise - shownTotalPaise > PREVIEW_ROUNDING_PAISE
-  ) {
+  if (!check.orgSponsored && exceedsShownTotal(amountPaise, shownTotalPaise)) {
     throw new DiscountPriceChangedError(
       amountPaise,
       check.currency,
       false,
       false,
+      shownTotalPaise,
     );
   }
 }

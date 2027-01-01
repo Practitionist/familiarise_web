@@ -52,7 +52,6 @@ vi.mock("../../lib/payments/payouts", () => {
     GatewayPayoutAlreadyBoundError,
     ParkedPayoutGatewayCheckError,
     rejectPayout: vi.fn(),
-    getPayoutById: vi.fn(),
   };
 });
 const create = vi.hoisted(() =>

@@ -1,134 +1,128 @@
 "use client";
 
-import { Stat, StatRow } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+/**
+ * Billing › Not invoiced yet: every charge and payment on what the organisation
+ * owes, from the ledger, one page at a time. A booking shows here before it is on
+ * an invoice.
+ */
+import { useRouter } from "next/navigation";
+import { useTransition } from "react";
+
+import { EmptyState } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
+import { Facts, Refreshing } from "@/components/dashboard/form/parts";
+import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
 import type {
   OrgReceivablePosting,
   OrgReceivablesPayload,
 } from "@/lib/data/org-receivables";
-import { ORG_INVOICE_STATUS_LABEL } from "@/lib/labels/org-labels";
-import { formatCurrencyAmount } from "@/utils/formatting";
-
+import type { OrgInvoiceStatus } from "./billing-api";
 import { ZonedDay } from "./ZonedDay";
 
-// Stateless; module scope keeps the panel's cognitive complexity down.
-const columns: ResponsiveColumn<OrgReceivablePosting>[] = [
-  {
-    key: "posted",
-    header: "Date",
-    primary: true,
-    className: "text-xs text-muted-foreground",
-    cell: (p) => <ZonedDay at={p.postedAt} />,
-  },
-  {
-    key: "movement",
-    header: "Type",
-    cell: (p) =>
-      p.movement === "ACCRUED" ? (
-        <StatusBadge label="Charged" tone="caution" />
-      ) : (
-        <StatusBadge label="Paid" tone="success" />
-      ),
-  },
-  {
-    key: "amount",
-    header: "Amount",
-    className: "tabular-nums",
-    cell: (p) => formatCurrencyAmount(p.amountPaise, "INR"),
-  },
-  {
-    key: "source",
-    header: "Source",
-    className: "text-xs",
-    // No org role has a per-session page, so the row names the kind of source, never its id.
-    cell: (p) => {
-      if (p.appointmentId) return "Session booking";
-      if (p.paymentId) return "Payment";
-      if (p.invoiceId) return "Invoice";
-      return "—";
-    },
-  },
-  {
-    key: "status",
-    header: "Invoice",
-    className: "text-xs",
-    // The posting has no status (append-only ledger); what the org can act
-    // on is the invoice that bills it, read from the same field as the summary.
-    cell: (p) => {
-      if (p.invoiceStatus === "DRAFT" && !p.invoiceNumber) {
-        return "On an invoice not yet issued";
-      }
-      if (p.invoiceStatus) {
-        const label = ORG_INVOICE_STATUS_LABEL[p.invoiceStatus];
-        return p.invoiceNumber ? `${p.invoiceNumber} · ${label}` : label;
-      }
-      return p.awaitingInvoice ? "Not yet invoiced" : "—";
-    },
-  },
-];
+function whatMoved(p: OrgReceivablePosting): string {
+  if (p.movement === "CLEARED") {
+    return p.invoiceId || !p.paymentId ? "Payment received" : "Taken off";
+  }
+  return p.appointmentId ? "Session booked" : "Charge";
+}
 
-/**
- * Billing › Accrued usage (was "Receivables", #1527): what this organization
- * has used and not yet paid for, posting by posting. From the org's side it is
- * a payable; the ledger calls it ORG_RECEIVABLE (lib/data/org-receivables.ts).
- */
+const INVOICE_WORD: Record<OrgInvoiceStatus, string> = {
+  DRAFT: "not sent yet",
+  ISSUED: "to pay",
+  OVERDUE: "late",
+  PAID: "paid",
+  REFUNDED: "refunded",
+  VOID: "cancelled",
+  CANCELLED: "cancelled",
+};
+
+/** The invoice a charge is on and where it stands; a draft's number comes only to a role that sees drafts. */
+function where(p: OrgReceivablePosting): string | null {
+  if (!p.invoiceStatus) return p.awaitingInvoice ? "not invoiced yet" : null;
+  return p.invoiceNumber
+    ? `invoice ${p.invoiceNumber}, ${INVOICE_WORD[p.invoiceStatus]}`
+    : "on an invoice not sent yet";
+}
+
 export function AccruedUsagePanel({
   receivables,
 }: Readonly<{ receivables: OrgReceivablesPayload | null }>) {
+  const router = useRouter();
+  const [loading, start] = useTransition();
   if (!receivables) {
     return (
       <ErrorState
-        title="Couldn't load usage charges"
-        description="Reload the page to try again."
+        title="We couldn’t load the charges"
+        description="Nothing has changed. Reload the page to try again."
       />
     );
   }
   return (
     <>
-      <p className="max-w-3xl text-sm text-muted-foreground">
-        Each sponsored booking adds to this balance and each invoice payment
-        brings it down, so a charge shows here before it appears on an invoice.
-        The unpaid balance counts every charge not yet paid, on an invoice or
-        not; Outstanding above counts only issued invoices not yet paid,
-        including those not yet due. Nothing here can be edited; a correction
-        shows up as a new entry later.
-      </p>
-      <StatRow columns={3} stackOnPhone>
-        <Stat
-          label="Unpaid balance"
-          value={formatCurrencyAmount(receivables.outstandingPaise, "INR")}
-          tone={receivables.outstandingPaise > 0 ? "warning" : "neutral"}
-        />
-        <Stat
-          label="Charged so far"
-          value={formatCurrencyAmount(receivables.accruedPaise, "INR")}
-        />
-        <Stat
-          label="Paid so far"
-          value={formatCurrencyAmount(receivables.clearedPaise, "INR")}
-        />
-      </StatRow>
-      <Section title="Activity">
-        <ResponsiveTable<OrgReceivablePosting>
-          columns={columns}
-          rows={receivables.postings}
-          getRowId={(p) => p.entryId}
-          empty="Nothing has been charged yet. Only bookings billed on invoice, and any amount your wallet could not cover, show up here."
-        />
-        {receivables.totalPostings > receivables.postings.length && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Showing the {receivables.postings.length} most recent of{" "}
-            {receivables.totalPostings} entries. The totals above cover all of
-            them.
-          </p>
+      <Facts
+        items={[
+          {
+            label: "Not paid yet",
+            value: rupees(receivables.outstandingPaise),
+            hint: "On an invoice or not",
+          },
+          { label: "Charged so far", value: rupees(receivables.accruedPaise) },
+          { label: "Paid so far", value: rupees(receivables.clearedPaise) },
+        ]}
+      />
+      <Panel title="Charges" count={receivables.totalPostings}>
+        {receivables.postings.length === 0 ? (
+          <EmptyState
+            className="px-5"
+            title="Nothing charged yet"
+            description="Each booking shows here first, and moves onto an invoice at the start of the next month."
+          />
+        ) : (
+          <>
+            <p className="border-b border-border px-4 py-3 text-sm text-muted-foreground sm:px-5">
+              Each booking shows here first, and moves onto an invoice at the
+              start of the next month.
+            </p>
+            <Refreshing when={loading}>
+              <PanelRows>
+                {receivables.postings.map((p) => (
+                  <PanelRow
+                    key={p.entryId}
+                    title={whatMoved(p)}
+                    detail={
+                      <>
+                        <ZonedDay at={p.postedAt} />
+                        {where(p) && ` · ${where(p)}`}
+                      </>
+                    }
+                    status={
+                      <span className="text-sm font-semibold tabular-nums">
+                        {p.movement === "CLEARED" && "−"}
+                        {rupees(p.amountPaise)}
+                      </span>
+                    }
+                  />
+                ))}
+              </PanelRows>
+            </Refreshing>
+          </>
         )}
-      </Section>
+        {receivables.totalPostings > receivables.pageSize && (
+          <TablePagination
+            className="border-t border-border px-4 py-3 sm:px-5"
+            page={receivables.page}
+            pageSize={receivables.pageSize}
+            total={receivables.totalPostings}
+            onPageChange={(page) =>
+              start(() =>
+                router.push(`?tab=usage&page=${page}`, { scroll: false }),
+              )
+            }
+          />
+        )}
+      </Panel>
     </>
   );
 }

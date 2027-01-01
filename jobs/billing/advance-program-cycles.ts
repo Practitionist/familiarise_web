@@ -31,6 +31,7 @@ import { formatAuditDate } from "@/lib/labels/org-labels";
 import { releaseSeatsForClosedAssignments } from "@/lib/api/organizations/seat-count";
 import {
   decideCycleTransition,
+  chainAnchorDay,
   nextPeriodEnd,
   resolveProgramCycle,
 } from "@/lib/enterprise/cycle-engine";
@@ -261,7 +262,6 @@ async function advanceProgramCycles(opts: {
       id: true,
       programId: true,
       orgMembershipId: true,
-      periodEnd: true,
       orgMembership: { select: { userId: true } },
       program: {
         select: {
@@ -298,11 +298,6 @@ async function advanceProgramCycles(opts: {
       continue;
     }
 
-    const successorStart = a.periodEnd;
-    // S1854 — the scan-time decision was made dead by the wave-3 in-tx
-    // recompute; successor bounds are all the loop needs up front.
-    const successorEnd = nextPeriodEnd(successorStart, cycle);
-
     const orgId = a.program.contract.organizationId;
 
     attempted += 1;
@@ -312,6 +307,29 @@ async function advanceProgramCycles(opts: {
       const result = await withSerializableRetry(() =>
         prisma.$transaction(
           async (tx) => {
+            // The seat's dates can be edited after the scan, so the successor's
+            // bounds come from the row as it stands now.
+            const seat = await tx.programAssignment.findUnique({
+              where: { id: a.id },
+              select: {
+                periodStart: true,
+                periodEnd: true,
+                rolledFromAssignment: { select: { periodStart: true } },
+              },
+            });
+            if (!seat || seat.periodEnd > asOf) {
+              return { outcome: "skipped" as const };
+            }
+            const successorStart = seat.periodEnd;
+            const successorEnd = nextPeriodEnd(
+              successorStart,
+              cycle,
+              chainAnchorDay(
+                seat.periodStart,
+                seat.rolledFromAssignment?.periodStart,
+              ),
+            );
+
             // Wave-3 TOCTOU closure (#1230) — the ROLL/CLOSE decision above was
             // computed from the candidate SCAN, which auto-renew/supersede can
             // re-point or retire before this tx claims. Serializable cannot

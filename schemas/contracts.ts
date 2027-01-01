@@ -9,6 +9,12 @@ export const ContractStatusSchema = z.enum([
   "TERMINATED",
 ]);
 
+/**
+ * What the person was told they'll be invoiced, tax included, for the licence
+ * days already used. Omitted means nothing; the server refuses any other amount.
+ */
+export const LicenceBillPaiseSchema = z.number().int().min(0).optional();
+
 const LicenseCycleSchema = z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]);
 
 /** `POST /api/organizations/[orgId]/contracts`. */
@@ -32,11 +38,8 @@ export const CreateContractBodySchema = z
     autoRenew: z.coerce.boolean().default(true),
     terms: z.unknown().optional(),
     status: ContractStatusSchema.default("DRAFT"),
-    // LICENSE-funded contracts can include a flat-fee BillingSubscription
-    // at create time. Both fields are optional and only meaningful when
-    // the BillingAccount has fundingSource=LICENSE. When provided, the
-    // server creates Contract + BillingSubscription atomically in one tx
-    // so the LICENSE commercial value (annual fee + cycle) is recorded.
+    // Named so the route can refuse them in words: only the platform sets up
+    // a licence (`AdminLicenceSchema`).
     licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
     licenseFeePaise: z.coerce.number().int().min(1).optional(),
     licenseRatePerSeatPaise: z.coerce.number().int().min(1).optional(),
@@ -59,11 +62,35 @@ export const SupersedeContractBodySchema = z
     paymentTermsDays: z.coerce.number().int().min(1).max(120).optional(),
     autoRenew: z.coerce.boolean().optional(),
     rateCardId: z.string().min(1).nullable().optional(),
-    // License overrides: when present, the carried-over
-    // BillingSubscription is re-priced with these instead of the old terms.
+    // Omitted keeps the old order; null drops it.
+    purchaseOrderId: z.string().min(1).nullable().optional(),
+    // The licence as the successor carries it. An organisation may only repeat
+    // the one it has; the platform's door re-prices with these.
     licenseModel: z.enum(["FLAT_FEE", "PER_SEAT"]).optional(),
     licenseCycle: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]).optional(),
     licenseFeePaise: z.coerce.number().int().positive().optional(),
     licenseRatePerSeatPaise: z.number().int().min(1).optional(),
+    licenceBillPaise: LicenceBillPaiseSchema,
   })
   .superRefine(validateContractLicenseInput);
+
+/**
+ * A licence as the back office sets it up, or the new fee of one in force
+ * (`PATCH /api/admin/organizations/[orgId]/billing-account`). A change starts
+ * today unless `effectiveFrom` says an earlier day; the end date, payment days
+ * and renewal apply only when it is set up.
+ */
+export const AdminLicenceSchema = z
+  .object({
+    model: z.enum(["FLAT_FEE", "PER_SEAT"]),
+    cycle: z.enum(["MONTHLY", "QUARTERLY", "ANNUAL"]),
+    /** Each period's fee before tax: flat, or for each person. */
+    feePaise: z.number().int().positive(),
+    effectiveFrom: z.coerce.date().optional(),
+    effectiveTo: z.coerce.date().nullable().optional(),
+    paymentTermsDays: z.number().int().min(1).max(120).optional(),
+    autoRenew: z.boolean().optional(),
+    purchaseOrderId: z.string().min(1).optional(),
+  })
+  .strict();
+export type AdminLicence = z.infer<typeof AdminLicenceSchema>;

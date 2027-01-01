@@ -24,6 +24,7 @@ import type {
   OrgInvoiceListItem,
 } from "@/lib/backoffice/invoice-list-schemas";
 import { readPageParams, type PageParams } from "@/lib/backoffice/list-paging";
+import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
@@ -33,7 +34,11 @@ import {
   orgInvoiceStatus,
 } from "@/lib/labels/backoffice-labels";
 import { reportSentryError } from "@/lib/observability/report";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import {
+  readCreditUses,
+  type CreditOfInvoice,
+  outstandingPaiseByInvoice,
+} from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { httpsHref } from "@/schemas/url";
 
@@ -150,6 +155,7 @@ function orgInvoicePdfUrl(inv: OrgInvoiceRow): string | null {
 function toOrgInvoiceItem(
   inv: OrgInvoiceRow,
   outstandingPaise: number,
+  credit: Pick<CreditOfInvoice, "taken" | "sent">,
 ): OrgInvoiceListItem {
   return {
     id: inv.id,
@@ -167,17 +173,25 @@ function toOrgInvoiceItem(
     igstPaise: Number(inv.igstPaise),
     totalPaise: Number(inv.totalPaise),
     outstandingPaise,
+    creditTaken: credit.taken,
+    creditSent: credit.sent,
     currency: SETTLEMENT_CURRENCY,
     pdfUrl: orgInvoicePdfUrl(inv),
   };
 }
 
-/** The rows as list items with what each still owes, from one outstanding read for all of them. */
+/** The rows as list items with what each still owes and the credit it used, from one read of each for all of them. */
 async function toOrgInvoiceItems(
   rows: OrgInvoiceRow[],
 ): Promise<OrgInvoiceListItem[]> {
   const outstanding = await outstandingPaiseByInvoice(prisma, rows);
-  return rows.map((inv) => toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0));
+  const creditOf = await readCreditUses(
+    prisma,
+    rows.map((inv) => inv.id),
+  );
+  return rows.map((inv) =>
+    toOrgInvoiceItem(inv, outstanding.get(inv.id) ?? 0, creditOf(inv.id)),
+  );
 }
 
 type StatedAmounts = Pick<
@@ -222,6 +236,11 @@ const ORG_INVOICE_CSV_COLUMNS: CsvColumn<OrgInvoiceListItem>[] = [
   { header: "Organisation", cell: (inv) => inv.organization.name },
   { header: "GSTIN", cell: (inv) => inv.gstin },
   ...amountColumns<OrgInvoiceListItem>(),
+  {
+    header: "Credit from earlier invoices",
+    cell: (inv) =>
+      csvRupees(inv.creditTaken.reduce((sum, use) => sum + use.amountPaise, 0)),
+  },
   // What the invoice still owes, beside the total it was raised for.
   { header: "Outstanding", cell: (inv) => csvRupees(inv.outstandingPaise) },
   currencyColumn<OrgInvoiceListItem>(),
@@ -282,6 +301,8 @@ async function consumerInvoices(
 
   // The list's own filter and order with no paging; one row past the cap shows the export is incomplete.
   if (query.data.format === "csv") {
+    const refused = refuseListExport(session);
+    if (refused) return refused;
     const rows = await readConsumerInvoices(where, {
       take: CSV_EXPORT_ROW_CAP + 1,
     });
@@ -313,6 +334,8 @@ async function orgInvoices(sp: URLSearchParams, session: Session) {
   const where = orgInvoiceWhere(query.data);
 
   if (query.data.format === "csv") {
+    const refused = refuseListExport(session);
+    if (refused) return refused;
     const rows = await readOrgInvoices(where, { take: CSV_EXPORT_ROW_CAP + 1 });
     // Every read is done before the audit row, so a recorded export always sends its file.
     const items = await toOrgInvoiceItems(rows);

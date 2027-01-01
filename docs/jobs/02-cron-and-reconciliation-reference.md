@@ -332,11 +332,12 @@ npm run cron:coverage && npm run cron:reference:check
 
 GitHub Actions schedules no registry job. The three scheduled workflows are checks. `db-live-drift.yml` fails when `DATABASE_URL` is missing, because `check-db-sidecars.ts` would otherwise exit 0 and report success.
 
-| Workflow             | UTC schedule | What it checks                                            |
-| -------------------- | ------------ | --------------------------------------------------------- |
-| `cron-heartbeat.yml` | 04:40 daily  | That the other two still start. It watches no runtime job |
-| `db-live-drift.yml`  | 07:03 daily  | Schema drift on the dev database                          |
-| `security-audit.yml` | Monday 07:00 | The supply chain                                          |
+| Workflow             | UTC schedule                         | What it checks                                               |
+| -------------------- | ------------------------------------ | ------------------------------------------------------------ |
+| `cron-heartbeat.yml` | 04:40 daily                          | That the other two still start. It watches no runtime job    |
+| `db-live-drift.yml`  | 07:03 daily                          | Schema drift on the dev database                             |
+| `security-audit.yml` | Monday 07:00                         | The supply chain                                             |
+| `codeql.yml`         | Monday 07:30, and each push to `dev` | Static analysis of the code; results are in the Security tab |
 
 ## Where in code
 

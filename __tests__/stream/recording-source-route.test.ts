@@ -29,6 +29,7 @@ const mockTx = vi.hoisted(() => ({
   $executeRaw: vi.fn(async () => 1),
   class: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
   webinar: { findFirst: vi.fn(), updateMany: vi.fn(), count: vi.fn() },
+  opsActionLog: { create: vi.fn(async () => ({ id: "log-1" })) },
 }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -54,6 +55,7 @@ import {
   GET as getWebinarSource,
   PATCH as patchWebinar,
 } from "../../app/api/bookings/webinars/[webinarId]/recording-source/route";
+import { managedAsNamedExpertWhere } from "@/lib/enterprise/membership-guards";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import {
   recordingSourceBody,
@@ -186,9 +188,9 @@ describe("PATCH recording-source", () => {
       where: {
         id: "inst-B",
         deletedAt: null,
-        classPlan: { expertProfileId: "someone" },
+        classPlan: managedAsNamedExpertWhere("someone"),
       },
-      select: { classPlanId: true },
+      select: { classPlanId: true, sharedRecordingsFromId: true },
     });
     expect(mockTx.class.updateMany).not.toHaveBeenCalled();
   });
@@ -207,7 +209,7 @@ describe("PATCH recording-source", () => {
     expect(res).toEqual({ status: 200, body: { sourceId: null } });
     const { where, data } = mockTx.class.updateMany.mock.calls[0]![0];
     expect(data).toEqual({ sharedRecordingsFromId: null });
-    expect(where.classPlan).toEqual({ expertProfileId: "host" });
+    expect(where.classPlan).toEqual(managedAsNamedExpertWhere("host"));
   });
 
   it("refuses a body the schema does not take", async () => {

@@ -153,6 +153,13 @@ export async function sentTodayPaise(
 
 export type DailyPayoutCap = "PLATFORM_DAILY_CAP" | "EXPERT_DAILY_CAP";
 
+/** A daily cap a payout would cross, with its amount and what the day has already sent toward it. */
+export interface CrossedDailyCap {
+  cap: DailyPayoutCap;
+  limitPaise: number;
+  sentTodayPaise: number;
+}
+
 /** The daily caps this first send would cross, platform first; empty when it may go. */
 export async function dailyCapsCrossed(
   db: Pick<Tx, "expertPayout">,
@@ -162,23 +169,26 @@ export async function dailyCapsCrossed(
     controls: PayoutControlValues;
     now: Date;
   },
-): Promise<DailyPayoutCap[]> {
+): Promise<CrossedDailyCap[]> {
   const { controls, amountPaise, now } = input;
-  const crossed: DailyPayoutCap[] = [];
-  if (
-    controls.platformDailyCapPaise !== null &&
-    (await sentTodayPaise(db, now)) + amountPaise >
-      controls.platformDailyCapPaise
-  ) {
-    crossed.push("PLATFORM_DAILY_CAP");
-  }
-  if (
-    controls.expertDailyCapPaise !== null &&
-    (await sentTodayPaise(db, now, input.expertProfileId)) + amountPaise >
-      controls.expertDailyCapPaise
-  ) {
-    crossed.push("EXPERT_DAILY_CAP");
-  }
+  const crossed: CrossedDailyCap[] = [];
+  const check = async (
+    cap: DailyPayoutCap,
+    limitPaise: number | null,
+    expertProfileId?: string,
+  ) => {
+    if (limitPaise === null) return;
+    const sent = await sentTodayPaise(db, now, expertProfileId);
+    if (sent + amountPaise > limitPaise) {
+      crossed.push({ cap, limitPaise, sentTodayPaise: sent });
+    }
+  };
+  await check("PLATFORM_DAILY_CAP", controls.platformDailyCapPaise);
+  await check(
+    "EXPERT_DAILY_CAP",
+    controls.expertDailyCapPaise,
+    input.expertProfileId,
+  );
   return crossed;
 }
 
@@ -288,8 +298,8 @@ export async function updatePayoutControls(
  * transaction, and Stop holds it exclusively. No lock is held across a gateway call.
  *
  * Every payout transaction that takes two or more of these takes them in this order: this lock, the settings
- * row, the expert row, the expert's account rows, the payout row; on the organisation rail this lock, the
- * settings row, the organisation's account row, the payout row.
+ * row, the expert row, the expert's account rows, the payments a mint pays for, the payout row; on the
+ * organisation rail this lock, the settings row, the organisation's account row, those payments, the payout row.
  */
 const SEND_START_LOCK = "payouts:send-start";
 
@@ -319,6 +329,20 @@ export async function lockExpertRowForShare(
   expertProfileId: string,
 ): Promise<void> {
   await tx.$executeRaw`SELECT 1 FROM "ExpertProfile" WHERE "id" = ${expertProfileId} FOR SHARE`;
+}
+
+/**
+ * A mint's lock on the payments whose pay it picked, in id order, before it claims that pay. Every door that stops a
+ * payment's payout locks its row for update or writes its unique owed-refund key, so the two wait for each other: the
+ * mint then aborts and picks again, or the door reads the payout and cancels it.
+ */
+export async function lockPaymentsForMint(
+  tx: Pick<Tx, "$queryRaw">,
+  paymentIds: readonly string[],
+): Promise<void> {
+  const ids = [...new Set(paymentIds)];
+  if (ids.length === 0) return;
+  await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR KEY SHARE`;
 }
 
 /** Stores the starting values when no row exists, before Stop's transaction, so Stop always updates a row a mint locks. */

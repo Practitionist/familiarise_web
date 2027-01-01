@@ -11,7 +11,7 @@ import { z } from "zod";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
-import { outstandingPaiseByInvoice } from "@/lib/payments/billing/org-invoice-settlement";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 
 const InvoiceStatusSchema = z.enum([
@@ -21,7 +21,25 @@ const InvoiceStatusSchema = z.enum([
   "OVERDUE",
   "VOID",
   "CANCELLED",
+  "REFUNDED",
 ]);
+
+/** What the list calls each group of states. */
+const STATE_STATUSES = {
+  unpaid: ["ISSUED", "OVERDUE"],
+  paid: ["PAID"],
+  draft: ["DRAFT"],
+  ended: ["CANCELLED", "VOID", "REFUNDED"],
+} satisfies Record<string, z.infer<typeof InvoiceStatusSchema>[]>;
+
+const FilterSchema = z.object({
+  state: z
+    .enum(["unpaid", "paid", "draft", "ended"])
+    .optional()
+    .catch(undefined),
+  /** The financial year an invoice belongs to, by the year it starts. */
+  year: z.coerce.number().int().min(2000).max(2200).optional().catch(undefined),
+});
 
 export async function GET(
   req: NextRequest,
@@ -44,20 +62,37 @@ export async function GET(
     Math.max(1, Number(url.searchParams.get("perPage") ?? 20)),
   );
 
+  const { state, year } = FilterSchema.parse({
+    state: url.searchParams.get("state") ?? undefined,
+    year: url.searchParams.get("year") ?? undefined,
+  });
+  const visible = {
+    organizationId: orgId,
+    ...visibleInvoiceWhere(access.member.role),
+  };
+
   // AND keeps a ?status=DRAFT request from overriding the draft filter.
   const where = {
     organizationId: orgId,
     AND: [
       visibleInvoiceWhere(access.member.role),
       status?.success ? { status: status.data } : {},
+      state ? { status: { in: STATE_STATUSES[state] } } : {},
+      year ? { fiscalYear: year } : {},
     ],
   };
 
-  const [total, invoices] = await prisma.$transaction([
+  const [total, years, invoices] = await prisma.$transaction([
     prisma.organizationInvoice.count({ where }),
     prisma.organizationInvoice.findMany({
+      where: visible,
+      distinct: ["fiscalYear"],
+      orderBy: { fiscalYear: "desc" },
+      select: { fiscalYear: true },
+    }),
+    prisma.organizationInvoice.findMany({
       where,
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       skip: (page - 1) * perPage,
       take: perPage,
       include: {
@@ -72,6 +107,11 @@ export async function GET(
       ...withSettlementCurrency(inv),
       outstandingPaise: outstanding.get(inv.id) ?? 0,
     })),
-    meta: { total, page, perPage },
+    meta: {
+      total,
+      page,
+      perPage,
+      years: years.map((y) => y.fiscalYear).filter((y) => y > 0),
+    },
   });
 }

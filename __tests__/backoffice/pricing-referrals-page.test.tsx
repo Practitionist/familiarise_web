@@ -1,5 +1,5 @@
 /**
- * Pricing & referrals is one page of tabs. One function decides who is shown
+ * Prices and referrals is one page of tabs. One function decides who is shown
  * each tab; the page guard and the sidebar item both ask it, and `?tab=` opens
  * a tab the viewer holds.
  */
@@ -129,14 +129,14 @@ describe("the page guard and the sidebar item", () => {
   });
 
   it.each(["admin", "staff"] as const)(
-    "lists one Pricing & referrals item in the %s tree, because that role is shown a tab",
+    "lists one Prices and referrals item in the %s tree, because that role is shown a tab",
     (tree) => {
       const role = tree === "admin" ? "ADMIN" : "STAFF";
       const items = buildBackofficeNav(
         resolveBackofficeCapability(role, tree)!,
       ).flatMap((group) => group.items);
       expect(
-        items.filter((item) => item.name === "Pricing & referrals"),
+        items.filter((item) => item.name === "Prices and referrals"),
       ).toEqual([expect.objectContaining({ path: "referral-credits" })]);
       expect(opensPricingReferrals(as(role))).toBe(true);
       expect(items.map((item) => item.name)).not.toContain("Platform fees");
@@ -146,31 +146,32 @@ describe("the page guard and the sidebar item", () => {
 });
 
 describe("the rendered tabs", () => {
-  it("shows an admin the seven tabs and opens Fee schedule first", () => {
+  it("shows an admin the three groups and opens our fee first", () => {
     render(<PricingReferralsPage />);
     expect(
-      screen.getByRole("heading", { name: "Pricing & referrals" }),
+      screen.getByRole("heading", { name: "Prices and referrals" }),
     ).toBeInTheDocument();
+    // The three groups, then the tabs of the open one.
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Trial pricing",
-      "Discount codes",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
-      "Held referrals",
+      "Prices",
+      "Codes",
+      "Referrals",
+      "Our fee",
+      "Trial price",
     ]);
     expect(screen.getByText("fee schedule body")).toBeInTheDocument();
   });
 
-  it("shows staff no Trial pricing, Discount codes or Held referrals tab", () => {
+  it("shows staff no trial price, discount codes or held referrals", () => {
     mockRole = "STAFF";
+    mockSearch = "tab=credits";
     render(<PricingReferralsPage />);
     expect(tabNames()).toEqual([
-      "Fee schedule",
-      "Programme economics",
-      "Fee waivers",
-      "Credits",
+      "Prices",
+      "Referrals",
+      "Programme",
+      "Free sessions",
+      "Credit",
     ]);
   });
 
@@ -178,7 +179,7 @@ describe("the rendered tabs", () => {
     mockSearch = "tab=held";
     render(<PricingReferralsPage />);
     expect(screen.getByText("held referrals body")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Held referrals" })).toHaveAttribute(
+    expect(screen.getByRole("tab", { name: "Held" })).toHaveAttribute(
       "aria-selected",
       "true",
     );

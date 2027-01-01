@@ -144,6 +144,7 @@ export const MemberRowSchema = z.object({
   // edit would write SELF over ORGANIZATION.
   payoutRecipient: z.enum(["SELF", "ORGANIZATION"]).optional(),
   createdAt: z.string(),
+  departmentLabel: z.string().nullish(),
   // The expert-persona row's secondary line.
   expertProfile: z
     .object({
@@ -250,6 +251,8 @@ export interface MembersListResult {
   counts: Partial<Record<MemberRow["role"], number>>;
   /** Per persona under the status filter, for the persona chips. */
   personaCounts: Partial<Record<NonNullable<MemberRow["persona"]>, number>>;
+  /** The departments in use here, for the filter. */
+  departments: string[];
 }
 
 export const MembersListResponseSchema = z.object({
@@ -267,6 +270,7 @@ export const MembersListResponseSchema = z.object({
   personaCounts: z
     .partialRecord(PersonaSchema, z.number().int().nonnegative())
     .optional(),
+  departments: z.array(z.string()).optional(),
 });
 
 // PATCH body shared with the edit-member dialog. At least one field must be
@@ -278,6 +282,7 @@ export const UpdateMemberPayloadSchema = z
     role: MemberRoleSchema.optional(),
     persona: PersonaSchema.nullable().optional(),
     status: MemberStatusSchema.optional(),
+    departmentLabel: z.string().max(100).nullable().optional(),
     // Payout routing for an expert member (SELF → personal account,
     // ORGANIZATION → org absorbs + distributes). Server only honours it on
     // members with the EXPERT persona.
@@ -288,6 +293,7 @@ export const UpdateMemberPayloadSchema = z
       v.role !== undefined ||
       v.persona !== undefined ||
       v.status !== undefined ||
+      v.departmentLabel !== undefined ||
       v.payoutRecipient !== undefined,
     {
       message:
@@ -626,7 +632,10 @@ export type UpdateProgramPayload = z.infer<typeof UpdateProgramSchema>;
 export const CheckoutPreviewQuerySchema = z.object({
   planType: CoveredPlanTypeSchema,
   planId: z.string().min(1),
-  sessions: z.coerce.number().int().min(1).max(1000).default(1),
+  /** The class batch being bought: its sessions left and their price are read from it. */
+  eventId: z.string().min(1).optional(),
+  /** The code the page has applied, so the quote takes the same discount as checkout. */
+  discountCode: z.string().min(1).optional(),
 });
 
 /** The preview fields the payer picker reads; `fundingRefusal` is checkout's own refusal for this payer. */
@@ -637,6 +646,8 @@ export const CheckoutPreviewResponseSchema = z.object({
   willExceedCap: z.boolean(),
   willBlock: z.boolean(),
   chargeTo: z.enum(["MEMBER", "ORG"]).nullable(),
+  /** How many of a mentorship's sessions a programme that blocks takes now; null when no limit applies. */
+  sessionsFit: z.object({ now: z.number(), total: z.number() }).nullable(),
   fundingRefusal: z
     .object({ code: z.string(), message: z.string() })
     .nullable(),
@@ -653,6 +664,24 @@ export const InvitationAcceptBodySchema = z.object({
 });
 export type InvitationAcceptBody = z.infer<typeof InvitationAcceptBodySchema>;
 
+/** Why an accept was refused; the invite page shows one screen per code. */
+export const InvitationRefusalCodeSchema = z.enum([
+  "INVITATION_NOT_FOUND",
+  "INVITATION_NOT_FOR_YOU",
+  "INVITATION_EMAIL_UNVERIFIED",
+  "INVITATION_EXPIRED",
+  "INVITATION_CANCELLED",
+  "INVITATION_ALREADY_ACCEPTED",
+  "ALREADY_MEMBER",
+  "ONBOARDING_REQUIRED",
+  "CONSENT_REQUIRED",
+  "ORG_NOT_FOUND",
+  "ORG_NOT_ACCEPTING",
+  "MEMBERSHIP_ERASED",
+  "NOT_AN_EXPERT",
+]);
+export type InvitationRefusalCode = z.infer<typeof InvitationRefusalCodeSchema>;
+
 /** The body the invite page sends to accept. */
 export function invitationAcceptBody(
   token: string,
@@ -660,7 +689,3 @@ export function invitationAcceptBody(
 ): InvitationAcceptBody {
   return grantConsent ? { token, grantConsent: true } : { token };
 }
-
-/** The organisation pages a member leaves from; a refused exit returns to the one it came from. */
-export const LeavePageSchema = z.enum(["my-program", "compensation"]);
-export type LeavePage = z.infer<typeof LeavePageSchema>;

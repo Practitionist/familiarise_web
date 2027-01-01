@@ -129,7 +129,14 @@ vi.mock("../../lib/prisma", () => {
         return row;
       }),
     },
-    payment: { findFirst: vi.fn(async () => mockStore.payment) },
+    payment: {
+      findFirst: vi.fn(async () => mockStore.payment),
+      // On no booking, so only refunds and remedies are committed on it.
+      findUnique: vi.fn(async () => ({
+        ...mockStore.payment,
+        appointmentId: null,
+      })),
+    },
     refund: {
       findFirst: vi.fn(async () => mockStore.keyedRefund),
       findMany: vi.fn(async ({ where }: { where: Where }) =>
@@ -268,7 +275,7 @@ describe("bounded staff refunds", () => {
         amountPaise: 300_000,
         reason: "Support remedy FAM-2026-000001",
         dedupeKey: "case-recommendation:rec-1",
-        keepSeat: true,
+        keepSeatIfPartial: true,
       }),
     );
     expect(result).toMatchObject({ movedPaise: 300_000 });
@@ -408,15 +415,15 @@ describe("maker and checker", () => {
 });
 
 describe("refund execution correctness", () => {
-  it("keeps the seat by default and releases it only when the remedy says so", async () => {
+  it("keeps the seat while money is left, and takes it for any amount only when the remedy says so", async () => {
     await performCaseAction("case-1", admin, review(true));
     expect(refundBookingPayment).toHaveBeenLastCalledWith(
-      expect.objectContaining({ keepSeat: true }),
+      expect.objectContaining({ keepSeatIfPartial: true }),
     );
     mockStore.recommendations = [recommendation({ releasesSeat: true })];
     await performCaseAction("case-1", admin, review(true));
     expect(refundBookingPayment).toHaveBeenLastCalledWith(
-      expect.objectContaining({ keepSeat: false }),
+      expect.objectContaining({ keepSeatIfPartial: false }),
     );
   });
 
@@ -782,7 +789,7 @@ describe("refund execution correctness", () => {
       expect.not.objectContaining({ amountPaise: expect.anything() }),
     );
     expect(refundBookingPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ keepSeat: false }),
+      expect.objectContaining({ keepSeatIfPartial: false }),
     );
   });
 
@@ -810,7 +817,7 @@ describe("refund execution correctness", () => {
     );
 
     expect(refundBookingPayment).toHaveBeenCalledWith(
-      expect.objectContaining({ keepSeat: false }),
+      expect.objectContaining({ keepSeatIfPartial: false }),
     );
   });
 

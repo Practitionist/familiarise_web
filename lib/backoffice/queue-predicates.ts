@@ -140,6 +140,9 @@ export const OPEN_ERASURE_WHERE: Prisma.ErasureRequestWhereInput = {
 /** DPDP: the Board must hear of a breach within 72 hours of detection. */
 export const BREACH_REPORTING_DEADLINE_HOURS = 72;
 
+/** Our own target for settling an erasure request, counted from when it was opened; not a legal deadline. */
+export const ERASURE_TARGET_DAYS = 30;
+
 /** A breach with a notification step still open: the Board's or the affected people's. */
 export const OPEN_BREACH_WHERE: Prisma.DataBreachWhereInput = {
   OR: [{ reportedAt: null }, { principalsNotifiedAt: null }],

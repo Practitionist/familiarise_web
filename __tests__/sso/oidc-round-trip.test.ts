@@ -97,6 +97,9 @@ const fakePrisma = vi.hoisted(() => ({
   },
   $transaction: async (fn: (tx: unknown) => unknown) => fn(fakePrisma),
 }));
+vi.mock("@/lib/enterprise/joined-notice", () => ({
+  stageJoinedNoticesTx: vi.fn(async () => ({ bells: [], email: null })),
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   get default() {
@@ -127,6 +130,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
   assertPublicUrl: async () => {},
 }));
 
+import { identityPolicy } from "@/lib/auth/identity-policy";
 import { ssoPluginOptions } from "@/lib/sso/plugin-options";
 import {
   assertSsoAccountClaims,
@@ -148,7 +152,9 @@ const ORG_ID = "org_acme";
 const PROVIDER_ID = "oidc-acme";
 const IDP_USER = { sub: "idp-user-1", email: "asha@acme.test", name: "Asha" };
 let idpUser = IDP_USER;
-let emailVerified = true;
+let emailVerified: boolean | undefined = true;
+/** What /userinfo says; undefined leaves the claim out, as `emailVerified` does for the ID token. */
+let userinfoVerified: boolean | undefined = true;
 let omitIdToken = false;
 
 type Db = Record<string, Record<string, unknown>[]>;
@@ -176,6 +182,7 @@ function buildAuth() {
     trustedOrigins: [issuer],
     database: memoryAdapter(db),
     plugins: [sso(ssoPluginOptions)],
+    user: { validateUserInfo: identityPolicy },
     databaseHooks: {
       user: {
         create: {
@@ -257,8 +264,10 @@ beforeAll(async () => {
     alg: "RS256",
     kid: "test-key",
   });
-  await idp.start(0, "localhost");
-  issuer = idp.issuer.url!;
+  await idp.start(0, "127.0.0.1");
+  // One exact address: "localhost" can be two, and a busy process then gives up on the one that listens.
+  issuer = `http://127.0.0.1:${idp.address().port}`;
+  idp.issuer.url = issuer;
 
   idp.service.on(
     "beforeTokenSigning",
@@ -273,7 +282,7 @@ beforeAll(async () => {
   idp.service.on(
     "beforeUserinfo",
     (res: { body: Record<string, unknown>; statusCode: number }) => {
-      res.body = { ...idpUser, email_verified: true };
+      res.body = { ...idpUser, email_verified: userinfoVerified };
     },
   );
   idp.service.on(
@@ -291,6 +300,7 @@ afterAll(async () => {
 beforeEach(async () => {
   idpUser = IDP_USER;
   emailVerified = true;
+  userinfoVerified = true;
   omitIdToken = false;
   accountLive = true;
   memberships.length = 0;
@@ -457,6 +467,36 @@ it("refuses an identity the IdP does not mark email_verified, redirecting to sig
   expect(db.session).toHaveLength(0);
   expect(memberships).toHaveLength(0);
 });
+
+it("accepts, first and later, an IdP that says the email is verified only on /userinfo", async () => {
+  emailVerified = undefined;
+
+  await completeRoundTrip();
+  const { done } = await completeRoundTrip();
+
+  expect(done.headers.get("location")).toBe("/dashboard");
+  expect(db.session).toHaveLength(2);
+});
+
+it.each([
+  ["neither place says so", undefined, undefined],
+  ["only /userinfo says it is not", undefined, false],
+  ["/userinfo contradicts the ID token", true, false],
+])(
+  "refuses an email as not verified when %s",
+  async (_name, inIdToken, inUserinfo) => {
+    emailVerified = inIdToken;
+    userinfoVerified = inUserinfo;
+
+    const { done } = await completeRoundTrip();
+
+    expect(done.headers.get("location")).toMatch(
+      /^\/auth\/signin\?error=SSO_EMAIL_NOT_VERIFIED/,
+    );
+    expect(db.user).toHaveLength(0);
+    expect(db.session).toHaveLength(0);
+  },
+);
 
 it("a refused re-login keeps the user's earlier session and ends only the new one", async () => {
   await completeRoundTrip();

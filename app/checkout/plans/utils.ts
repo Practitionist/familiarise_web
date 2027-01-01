@@ -171,7 +171,7 @@ export type CheckoutAttemptKey = ((input: CheckoutInput) => string) & {
 
 /**
  * The key for this attempt: double-clicks and retries reuse it, and a changed
- * priced input (window, coupon, credits, org, a class's shown sessions) mints
+ * priced input (window, coupon, credits, org, a class's shown sessions) or shown total mints
  * a fresh one, so the server never replays an order minted for anything else.
  */
 export function useCheckoutAttemptKey(): CheckoutAttemptKey {
@@ -189,6 +189,7 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
         input.useReferralCredits === true,
         input.organizationId ?? null,
         input.renewsMentorshipId ?? null,
+        input.shownTotalPaise ?? null,
         // A class page that shows other sessions is another attempt.
         input.classSessionsShown
           ? sessionNumberSet(input.classSessionsShown)
@@ -210,8 +211,8 @@ export function useCheckoutAttemptKey(): CheckoutAttemptKey {
 // Common API request logic for checkout
 export async function makeCheckoutRequest(
   checkoutData: CheckoutInput,
-  isMockPayment: boolean = false,
-  clientIdempotencyKey?: string,
+  isMockPayment: boolean,
+  clientIdempotencyKey: string,
 ): Promise<Response> {
   return fetchWithIdentity("/api/checkout", {
     method: "POST",
@@ -221,7 +222,7 @@ export async function makeCheckoutRequest(
     body: JSON.stringify({
       ...checkoutData,
       isMockPayment,
-      ...(clientIdempotencyKey && { clientIdempotencyKey }),
+      clientIdempotencyKey,
     }),
   });
 }
@@ -413,9 +414,14 @@ export async function handleUnifiedCheckout(
     isDevMode?: boolean,
     isMockPayment?: boolean,
   ) => void,
-  isMockPayment: boolean = false,
+  isMockPayment: boolean,
+  clientIdempotencyKey: string,
 ): Promise<void> {
-  const response = await makeCheckoutRequest(checkoutData, isMockPayment);
+  const response = await makeCheckoutRequest(
+    checkoutData,
+    isMockPayment,
+    clientIdempotencyKey,
+  );
 
   // Edge 504s/HTML error pages throw out of response.json(): never let a
   // SyntaxError reach the buyer as a "payment failed" decline — a timeout is

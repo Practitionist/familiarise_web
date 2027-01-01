@@ -26,6 +26,7 @@ import {
 } from "@/components/profile/ProfileMediaSection";
 import { MultiSelect } from "../../../components/MultiSelect";
 import type { Domain, FormData } from "../settings";
+import { SITE_LINK_MESSAGE, siteLink } from "@/schemas/url";
 
 export interface Option {
   value: string;
@@ -260,23 +261,43 @@ export function ProfileSection({
           </SettingsField>
           {(
             [
-              ["websiteUrl", "Website", "https://your-portfolio.com"],
-              ["linkedinUrl", "LinkedIn", "https://linkedin.com/in/username"],
-              ["githubUrl", "GitHub", "https://github.com/username"],
-              ["twitterUrl", "Twitter/X", "https://twitter.com/username"],
+              ["websiteUrl", "Website", "https://your-portfolio.com", null],
+              [
+                "linkedinUrl",
+                "LinkedIn",
+                "https://linkedin.com/in/username",
+                "linkedin",
+              ],
+              ["githubUrl", "GitHub", "https://github.com/username", "github"],
+              ["twitterUrl", "Twitter/X", "https://twitter.com/username", "x"],
             ] as const
-          ).map(([name, label, placeholder]) => (
-            <SettingsField key={name} id={name} label={label}>
-              <Input
+          ).map(([name, label, placeholder, site]) => {
+            const value = formData[name];
+            const refused = site && value && !siteLink(site, value);
+            return (
+              <SettingsField
+                key={name}
                 id={name}
-                name={name}
-                value={formData[name]}
-                onChange={onInputChange}
-                placeholder={placeholder}
-                type="url"
-              />
-            </SettingsField>
-          ))}
+                label={label}
+                hint={
+                  refused
+                    ? `${SITE_LINK_MESSAGE[site]}. This one is not shown on your profile.`
+                    : undefined
+                }
+              >
+                <Input
+                  id={name}
+                  name={name}
+                  value={value}
+                  onChange={onInputChange}
+                  placeholder={placeholder}
+                  type="url"
+                  aria-invalid={refused ? true : undefined}
+                  aria-describedby={refused ? `${name}-hint` : undefined}
+                />
+              </SettingsField>
+            );
+          })}
         </div>
       </Panel>
     </>

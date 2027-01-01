@@ -482,7 +482,12 @@ it("lists the class's extras in time order with the allowance", async () => {
 describe("moving an extra session", () => {
   const move = (
     startsAt: Date,
-    { extraId = "extra-1", actorUserId = HOST.userId, parent = PARENT } = {},
+    {
+      extraId = "extra-1",
+      actorUserId = HOST.userId,
+      parent = PARENT,
+      operationId = null as string | null,
+    } = {},
   ) =>
     moveExtraSession({
       parent,
@@ -490,7 +495,23 @@ describe("moving an extra session", () => {
       startsAt,
       actorUserId,
       viewer: VIEWER,
+      operationId,
     });
+
+  it("a retry of a move that committed leaves a later move alone and tells nobody", async () => {
+    const w = world();
+    await add();
+    const first = await move(later(WEEK), { operationId: "op-1" });
+    await move(TEN, { operationId: "op-2" });
+    vi.clearAllMocks();
+    const rows = w.tx.bookingStatusHistory.rows.length;
+    await expect(
+      move(later(WEEK), { operationId: "op-1" }),
+    ).resolves.toMatchObject({ extra: first.extra });
+    expect(w.occurrences.rows.at(-1)).toMatchObject({ startsAt: TEN });
+    expect(w.tx.bookingStatusHistory.rows).toHaveLength(rows);
+    expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
+  });
 
   it("keeps the same extra, its number, length and place, and tells its learners the old and the new time", async () => {
     const w = world([paidSeat("asha"), paidSeat("ben")]);
@@ -662,7 +683,10 @@ describe("a mentorship's extra sessions", () => {
       mentorship: { ...table, findUniqueOrThrow: table.findUnique },
     };
     Object.assign(w.tx, parts);
-    Object.assign(prisma, parts);
+    // This learner is not an expert.
+    Object.assign(prisma, parts, {
+      expertProfile: { findMany: async () => [] },
+    });
     return { ...w, plan };
   }
   const addTo = (startsAt = TEN, minutes = 60) =>

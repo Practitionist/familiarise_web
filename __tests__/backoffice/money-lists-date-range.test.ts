@@ -383,7 +383,7 @@ describe("disputes", () => {
       "Record ID",
     ]);
     expect(line).toContain("2026-12-09 09:30,2026-12-12 09:30,Priya Anderson,");
-    expect(line).toContain(",1500.50,INR,Needs response,");
+    expect(line).toContain(",1500.50,INR,Needs our evidence,");
     expect(line).toContain("disp_Q1w2e3r4t5y6u7,pay_Q1w2e3r4t5y6u7,");
     expect(line).not.toContain("evidence-body");
     expect(line).not.toContain("internal-note");
@@ -414,7 +414,7 @@ describe("Home's Today links open the rows each figure counted", () => {
 
   it("Refunded: the Refunds list's where is the figure's predicate, on the All tab", async () => {
     const params = linkParams(links.refunds);
-    expect(params.get("tab")).toBe("all");
+    expect(params.get("tab")).toBeNull();
     expect(
       refundStatusDayWhere({ status: "SUCCEEDED", from: TODAY, to: TODAY }),
     ).toEqual(today.refunded);

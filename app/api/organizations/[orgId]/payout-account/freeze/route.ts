@@ -1,14 +1,35 @@
 /**
- * POST /api/organizations/[orgId]/payout-account/freeze — sent by the confirm
- * page the payout-account change email links to. Mint refuses a frozen account
- * and only an admin lifts the freeze.
+ * The page the payout-account change email links to. Both need
+ * `payouts.account.manage`, held by the owners the email is sent to.
+ *
+ * GET  /api/organizations/[orgId]/payout-account/freeze — what changed, who
+ *      changed it, and the money it would reach.
+ * POST the same address — stops payouts. Mint refuses a frozen account and only
+ *      an admin lifts the freeze.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { isSameOriginJsonRequest } from "@/lib/api/same-origin";
+import { readPayoutAccountChange } from "@/lib/data/org-payouts";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+
+export async function GET(
+  _req: NextRequest,
+  { params }: { params: Promise<{ orgId: string }> },
+) {
+  const { orgId } = await params;
+  const access = await requireOrgAccess(orgId, {
+    readOnly: true,
+    permission: "payouts.account.manage",
+  });
+  if (access.error) return access.error;
+  return NextResponse.json({
+    organizationName: access.org.name,
+    ...(await readPayoutAccountChange(orgId)),
+  });
+}
 
 export async function POST(
   req: NextRequest,

@@ -1,22 +1,27 @@
+import { TaskColumn } from "@/components/marketing/Reading";
+import { PALETTES } from "@/components/marketing/palettes";
+import { Shell } from "@/components/marketing/Shell";
 import { Skeleton } from "@/components/ui/skeleton";
 
-/** Org invite accept card — matches InviteAcceptPage chrome. */
+export function InviteSkeletonColumn() {
+  return (
+    <TaskColumn>
+      <output aria-busy="true" className="block">
+        <span className="sr-only">Loading the invitation</span>
+        <Skeleton className="h-16 w-16 rounded-2xl" />
+        <Skeleton className="mt-7 h-12 w-full" />
+        <Skeleton className="mt-3 h-12 w-2/3" />
+        <Skeleton className="mt-6 h-6 w-4/5" />
+        <Skeleton className="mt-9 h-[3.25rem] w-44 rounded-[14px]" />
+      </output>
+    </TaskColumn>
+  );
+}
+
 export function InviteAcceptSkeleton() {
   return (
-    <main className="mx-auto flex min-h-[60vh] w-full max-w-md items-center justify-center p-6">
-      <div className="w-full space-y-4 rounded-xl border border-border bg-card p-6">
-        <div className="flex items-center gap-3">
-          <Skeleton className="h-12 w-12 rounded-xl" />
-          <div className="space-y-2">
-            <Skeleton className="h-5 w-40" />
-            <Skeleton className="h-4 w-28" />
-          </div>
-        </div>
-        <Skeleton className="h-4 w-full" />
-        <Skeleton className="h-4 w-3/4" />
-        <Skeleton className="h-11 w-full rounded-lg" />
-        <Skeleton className="h-11 w-full rounded-lg" />
-      </div>
-    </main>
+    <Shell palette={PALETTES.pine}>
+      <InviteSkeletonColumn />
+    </Shell>
   );
 }

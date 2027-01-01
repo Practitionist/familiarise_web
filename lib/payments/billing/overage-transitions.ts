@@ -21,6 +21,8 @@ import type { Tx } from "@/lib/prisma";
  *                                             refunded / the CHARGE_ORG invoice
  *                                             is netted by a credit note —
  *                                             #715/#716, stamps reversedAt)
+ *   CHARGED ──▶ ACCRUED                      (a lost bank dispute took the CHARGE_ORG
+ *                                             invoice's payment back: `reopenInvoiceTx`)
  */
 import type { OverageChargeStatus, Prisma } from "@prisma/client";
 
@@ -39,6 +41,9 @@ const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
   // credit-back path (refund cascade) narrows to CHARGED + stamps reversedAt.
   REVERSED: ["PENDING", "ACCRUED", "FAILED", "CHARGED"],
 };
+
+/** Why an event is REVERSED when no session it charged was held before the plan closed; its assignment's count fell with it. */
+export const SESSIONS_REMOVED = "Its sessions were never held";
 
 /**
  * Guarded chargeStatus transition. `where` selects the event(s) (by id,

@@ -203,6 +203,7 @@ interface ParkedCaptureListed {
   currency: string;
   amountMinor: number;
   refundedMinor: number;
+  takenBackMinor: number;
   status: "OPEN" | "REFUND_PENDING" | "REFUNDED";
   claimAmountMinor: number | null;
   claimedAt: Date | null;
@@ -216,7 +217,7 @@ function parkedCaptureAction(
   now: Date,
 ): { state: string; action: ParkedCaptureRefundAction } {
   const step = consoleRefundStep(c, c.refunds.length, now);
-  const held = c.amountMinor - c.refundedMinor;
+  const held = c.amountMinor - c.refundedMinor - c.takenBackMinor;
   const action = (
     actionStep: ParkedCaptureRefundAction["step"],
     minor: number,
@@ -238,7 +239,7 @@ function parkedCaptureAction(
   const reservedMinor = c.claimAmountMinor ?? held;
   if (step === "resend_attempt") {
     return {
-      state: `Refund of ${capturedAmountText(reservedMinor, c.currency)} got no answer from the gateway; sending it again cannot refund twice`,
+      state: `Refund of ${capturedAmountText(reservedMinor, c.currency)} got no answer from Razorpay; sending it again cannot refund twice`,
       action: action("resend_attempt", reservedMinor),
     };
   }
@@ -246,7 +247,7 @@ function parkedCaptureAction(
   const pendingMinor =
     c.refunds.reduce((sum, r) => sum + r.amountMinor, 0) || reservedMinor;
   return {
-    state: `Refund of ${capturedAmountText(pendingMinor, c.currency)} pending at the gateway`,
+    state: `Refund of ${capturedAmountText(pendingMinor, c.currency)} on its way at Razorpay`,
     action: action("waiting", pendingMinor),
   };
 }
@@ -254,13 +255,19 @@ function parkedCaptureAction(
 /** What was captured on which order, and what already went back. */
 function parkedCaptureLine(c: ParkedCaptureListed): string {
   const captured = `${capturedAmountText(c.amountMinor, c.currency)} captured on order ${c.gatewayOrderId || "(none)"}`;
-  return c.refundedMinor > 0
-    ? `${captured}; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
-    : captured;
+  const refunded =
+    c.refundedMinor > 0
+      ? `; ${capturedAmountText(c.refundedMinor, c.currency)} already refunded`
+      : "";
+  const takenBack =
+    c.takenBackMinor > 0
+      ? `; ${capturedAmountText(c.takenBackMinor, c.currency)} taken back by the bank`
+      : "";
+  return `${captured}${refunded}${takenBack}`;
 }
 
 const tracePayment = (id: string): AttentionLink => ({
-  label: "Entity trace",
+  label: "Follow the money",
   path: `trace?kind=payment&id=${encodeURIComponent(id)}`,
 });
 
@@ -395,8 +402,8 @@ const retryDue = (cutoff: Date) => [
 const SOURCES: readonly AttentionSource[] = [
   {
     key: "refundsOwed",
-    label: "Refunds the bookings owe",
-    todo: "Send each refund from Refunds.",
+    label: "Refunds we owe",
+    todo: "Send each one from Refunds.",
     runbook: "3-a-refund-is-not-landing",
     ...tableQueue({
       where: (now, limitMs): Prisma.PaymentWhereInput => ({
@@ -433,8 +440,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "parkedCaptures",
-    label: "Captures parked for manual recovery",
-    todo: "Open the payment, then recover its booking or refund it.",
+    label: "Paid, but the booking didn’t finish",
+    todo: "Open the payment. With no booking, refund it. With one, fix the booking or refund it.",
     runbook: "1-a-buyer-paid-but-has-no-booking",
     ...tableQueue({
       where: () => PARKED_CAPTURE_WHERE,
@@ -470,8 +477,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "uncreditedTopUps",
-    label: "Top-ups captured but never credited",
-    todo: "Refund at Razorpay each one that does not match its order; the rest retry for 30 days.",
+    label: "Wallet money that didn’t arrive",
+    todo: "Refund at Razorpay any that doesn’t match its order. We keep trying the rest for 30 days.",
     runbook: "2-a-wallet-top-up-was-paid-but-not-credited",
     ...tableQueue({
       where: (now) => uncreditedTopUpWhere(now),
@@ -521,8 +528,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "unappliedCaptures",
-    label: "Captures no booking or invoice can take",
-    todo: "Refund each one to the card or UPI it came from.",
+    label: "Payments with no booking",
+    todo: "Send each one back to the card or UPI it came from.",
     ...tableQueue({
       where: (): Prisma.ParkedCaptureWhereInput => ({
         status: { in: ["OPEN", "REFUND_PENDING"] },
@@ -542,6 +549,7 @@ const SOURCES: readonly AttentionSource[] = [
             currency: true,
             amountMinor: true,
             refundedMinor: true,
+            takenBackMinor: true,
             status: true,
             claimAmountMinor: true,
             claimedAt: true,
@@ -579,8 +587,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "stuckAutoRefunds",
-    label: "Automatic refunds that gave up",
-    todo: "Refund each payment by hand from Refunds.",
+    label: "Refunds that didn’t go by themselves",
+    todo: "Refund each payment yourself from Refunds.",
     runbook: "3-a-refund-is-not-landing",
     ...tableQueue({
       where: () => STUCK_AUTO_REFUND_WHERE,
@@ -616,8 +624,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "refundedLiveBookings",
-    label: "Fully refunded, booking still live",
-    todo: "End the booking if it should not go ahead; no further refund is due.",
+    label: "Refunded, but the booking is still on",
+    todo: "End the booking if it shouldn’t go ahead. No more money is due.",
     counts: () => [
       prisma.$queryRaw(
         Prisma.sql`SELECT count(*)::int AS total FROM (${REFUNDED_LIVE_BOOKINGS}) q`,
@@ -648,8 +656,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "payoutsStuck",
-    label: "Payouts approved, in flight or failed",
-    todo: "Open Payouts and read why each one has not been paid.",
+    label: "Payouts that haven’t arrived",
+    todo: "Open each one and read why.",
     runbook: "4-a-payout-was-not-paid",
     counts: (now, limitMs) => {
       const where = stuckPayoutWhere(now, limitMs);
@@ -693,11 +701,10 @@ const SOURCES: readonly AttentionSource[] = [
             ageMs: now.getTime() - p.updatedAt.getTime(),
             attempts: p.retryCount,
             lastError: lastError(p.failureReason),
-            // Every status, narrowed to this payout: the list opens on the ones awaiting approval.
             links: [
               {
-                label: "Payouts",
-                path: `money/payouts?status=all&q=${encodeURIComponent(p.id)}`,
+                label: "Payout",
+                path: `payouts/${encodeURIComponent(p.id)}`,
               },
             ],
           },
@@ -727,7 +734,7 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "dunningNotices",
-    label: "Overdue invoice notices not sent",
+    label: "Late-invoice notices that didn’t go",
     todo: "Run the Dunning job from All jobs.",
     runbook: "7-an-invoice-is-overdue-escalating-wrongly-or-not-generated",
     ...tableQueue({
@@ -797,8 +804,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "disputesDue",
-    label: "Disputes inside their response window",
-    todo: "Respond to each dispute before its deadline.",
+    label: "Disputes that need our evidence",
+    todo: "Answer each one before its deadline.",
     deadline: true,
     ...tableQueue({
       where: (now): Prisma.DisputeWhereInput => ({
@@ -823,15 +830,15 @@ const SOURCES: readonly AttentionSource[] = [
         lastError: null,
         links: [
           { label: "Dispute", path: `disputes/${encodeURIComponent(d.id)}` },
-          tracePayment(d.paymentId),
+          ...(d.paymentId ? [tracePayment(d.paymentId)] : []),
         ],
       }),
     }),
   },
   {
     key: "webhookEvents",
-    label: "Gateway webhooks not processed",
-    todo: "Requeue the events that gave up; the rest are still being retried.",
+    label: "Messages from Razorpay we couldn’t use",
+    todo: "Try again the ones that gave up. We keep trying the rest by ourselves.",
     ...tableQueue({
       where: (now, limitMs): Prisma.WebhookEventWhereInput => ({
         isProcessed: false,
@@ -868,8 +875,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "emailRetries",
-    label: "Emails that failed or are overdue",
-    todo: "Retry the emails that gave up; the rest are still being retried.",
+    label: "Emails that didn’t go",
+    todo: "Send again the ones that gave up. We keep trying the rest by ourselves.",
     ...tableQueue({
       where: (now, limitMs): Prisma.EmailOutboxWhereInput => ({
         OR: [...retryDue(before(now, limitMs)), DEAD_LETTER_EMAIL_WHERE],
@@ -924,8 +931,8 @@ const SOURCES: readonly AttentionSource[] = [
   },
   {
     key: "notificationRetries",
-    label: "In-app notifications that failed or are overdue",
-    todo: "Run Send in-app notifications from All jobs to retry the overdue ones.",
+    label: "In-app notices that didn’t go",
+    todo: "Run “Send in-app notifications” from All jobs to try the late ones again.",
     ...tableQueue({
       where: (now, limitMs): Prisma.NotificationOutboxWhereInput => ({
         OR: [...retryDue(before(now, limitMs)), DEAD_LETTER_BELL_WHERE],

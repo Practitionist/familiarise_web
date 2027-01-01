@@ -19,7 +19,10 @@ import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 
 import prisma, { type Tx } from "@/lib/prisma";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
-import { recordSystemError } from "@/lib/enterprise/system-events";
+import {
+  recordSystemError,
+  recordSystemEvent,
+} from "@/lib/enterprise/system-events";
 import { recomputeEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 import { stageBell } from "@/lib/novu/stage-bell";
@@ -96,11 +99,16 @@ import {
   type ViewerZone,
 } from "@/lib/time/viewer-zone";
 import { eventTimeRefusal } from "./event-time-rules";
-import { isReliabilityClear } from "./reliability-flag";
+import {
+  isOperatorFlag,
+  isReliabilityClear,
+  isWithdrawnFlag,
+} from "./reliability-flag";
 import { pendingVoidRefusal, seatCarriesMoney } from "./pending-void-gate";
 import {
   reliabilityThresholdMet,
   seatLedger,
+  seriesLedger,
   seriesLedgerAfterMiss,
   storedSessionsSold,
   type SeriesLedger,
@@ -143,7 +151,7 @@ const isMiss = (o: {
  * — the transaction id covers the recipients — so the dedupe key stays
  * zone-free.
  */
-async function stageBellsByZone(
+export async function stageBellsByZone(
   tx: Tx,
   workflowId: NovuWorkflowId,
   userIds: string[],
@@ -167,7 +175,7 @@ async function stageBellsByZone(
 }
 
 /** House format in the recipient's zone (`Sat, 6 Sep 2026 · 7:53 AM IST`). */
-const zoned = (d: Date, zone: string): string =>
+export const zoned = (d: Date, zone: string): string =>
   formatNotificationDateTime(d, zone) ??
   formatNotificationDateTime(d, DEFAULT_NOTIFICATION_TIMEZONE) ??
   d.toISOString();
@@ -234,16 +242,60 @@ export type HostedClass = Extract<
 >;
 
 /**
- * #1771 — whether the reliability flag is due: never flagged, or the latest
- * event is an ops clear and a host-attributed miss came after it. An active
- * flag is never repeated. The caller has already checked the miss threshold.
+ * Whether the reliability flag is due, from the class's flag events, newest first. An active flag is never repeated, an
+ * operator's clear stands until a host miss after it, and the flag's own withdrawal stands in the way of none. The
+ * caller has already checked the miss threshold.
  */
 export function reliabilityFlagDue(
-  latest: { createdAt: Date; context: unknown } | null,
+  events: readonly { createdAt: Date; context: unknown }[],
   lastMissAt: Date,
 ): boolean {
-  if (!latest) return true;
-  return isReliabilityClear(latest.context) && lastMissAt > latest.createdAt;
+  const [latest] = events;
+  if (latest && !isReliabilityClear(latest.context)) return false;
+  const cleared = events.find(
+    (e) => isReliabilityClear(e.context) && !isWithdrawnFlag(e.context),
+  );
+  return !cleared || lastMissAt > cleared.createdAt;
+}
+
+/**
+ * A confirmed void of the class stopped being the host's, in the caller's transaction: the flag raised for it is
+ * withdrawn when the host misses left no longer meet the threshold. The exit right is read from the sessions themselves.
+ */
+export async function withdrawReliabilityFlag(
+  tx: Tx,
+  appointmentId: string,
+  now: Date,
+): Promise<void> {
+  const appointment = await tx.appointment.findUnique({
+    where: { id: appointmentId },
+    select: { organizationId: true, class: { select: { id: true } } },
+  });
+  if (!appointment?.class) return;
+  const correlationId = `class-reliability:${appointment.class.id}`;
+  const latest = await tx.systemEvent.findFirst({
+    where: { correlationId },
+    orderBy: { createdAt: "desc" },
+    select: { context: true },
+  });
+  if (
+    !latest ||
+    isReliabilityClear(latest.context) ||
+    isOperatorFlag(latest.context) ||
+    reliabilityThresholdMet(await seriesLedger(tx, appointmentId, now))
+  ) {
+    return;
+  }
+  await recordSystemEvent({
+    db: tx,
+    strict: true,
+    organizationId: appointment.organizationId,
+    category: "BOOKING",
+    severity: "INFO",
+    message: `Class ${appointment.class.id} reliability flag withdrawn: a session it counted is no longer the host's miss`,
+    context: { cleared: true, withdrawn: true },
+    correlationId,
+  });
 }
 
 /**
@@ -260,12 +312,12 @@ async function onExitRightTripped(
 ): Promise<ClassSessionNotices> {
   const correlationId = `class-reliability:${hosted.cls.id}`;
   if (opts.hostAttributed && reliabilityThresholdMet(ledger)) {
-    const latest = await tx.systemEvent.findFirst({
+    const events = await tx.systemEvent.findMany({
       where: { correlationId },
-      orderBy: { createdAt: "desc" },
+      orderBy: [{ createdAt: "desc" }, { id: "desc" }],
       select: { createdAt: true, context: true },
     });
-    if (reliabilityFlagDue(latest, opts.missedAt)) {
+    if (reliabilityFlagDue(events, opts.missedAt)) {
       await recordSystemError({
         organizationId: hosted.appointment.organizationId,
         category: "BOOKING",
@@ -327,6 +379,8 @@ export async function cancelClassSession(
   hosted: HostedClass,
   occurrenceId: string,
   actorUserId: string | null,
+  /** Asked under the class's lock before anything is written; its refusal changes nothing. */
+  assertInTx?: (tx: Tx) => Promise<void>,
 ) {
   const appointmentId = hosted.appointment.id;
   const hostName = hostNameOf(hosted.cls);
@@ -349,6 +403,7 @@ export async function cancelClassSession(
           UNSOLD_CLASS_HAS_NO_SESSION_CANCEL,
         );
       }
+      await assertInTx?.(tx);
       const moved = await transitionOccurrenceCompletion(tx, {
         where: {
           id: occurrenceId,
@@ -514,6 +569,7 @@ function seatCancelEmailArgs(args: {
     userIds: seats,
     attendeeUserIds: seats,
     requiredFor: [...args.requiredFor].sort(byId),
+    onCalendar: true,
     startsAt: args.startsAt,
     cancelledBy: args.hostName,
     dashboardUrl: goHref("client", "appointments"),
@@ -892,21 +948,32 @@ export async function verifyCohostsFreeForMove(
   }
 }
 
-/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS: for a move with no override. */
+/** The host has published every one of `windows`, else HOST_OUTSIDE_HOURS, naming the host to anyone else. */
 export async function verifyWithinHostHours(
   tx: Tx,
-  expertProfileId: string,
-  windows: readonly { startsAt: Date; endsAt: Date }[],
-  viewer?: ViewerZone,
+  args: {
+    expertProfileId: string;
+    windows: readonly { startsAt: Date; endsAt: Date }[];
+    actorUserId: string;
+    viewer?: ViewerZone;
+  },
 ): Promise<void> {
+  const { expertProfileId, windows, actorUserId, viewer } = args;
   const closed = await findWindowOutsideHours(tx, expertProfileId, windows);
-  if (closed) {
-    throw new BookingRuleError(
-      "HOST_OUTSIDE_HOURS",
-      publishedHoursSentence("Your", closed.startsAt, viewer ?? UTC_VIEWER),
-      409,
-    );
-  }
+  if (!closed) return;
+  const host = await tx.expertProfile.findUnique({
+    where: { id: expertProfileId },
+    select: { userId: true, user: { select: { name: true } } },
+  });
+  const whose =
+    host?.userId === actorUserId
+      ? "Your"
+      : `${host?.user.name ?? "The expert"}'s`;
+  throw new BookingRuleError(
+    "HOST_OUTSIDE_HOURS",
+    publishedHoursSentence(whose, closed.startsAt, viewer ?? UTC_VIEWER),
+    409,
+  );
 }
 
 /**
@@ -1044,6 +1111,8 @@ export async function scheduleClassMakeUp(
     bypassWindow?: { opsActorUserId: string; reason: string };
     /** The zone a refusal names its deadline or time in. */
     viewer?: ViewerZone;
+    /** Who places it from the host's side; absent from the back office. */
+    actorUserId?: string;
   } = {},
 ) {
   const bypass = opts.bypassWindow;
@@ -1156,6 +1225,18 @@ export async function scheduleClassMakeUp(
               viewer: opts.viewer,
             });
             if (expertProfileId) {
+              // Only the plan's expert may place it outside published hours.
+              if (
+                opts.actorUserId &&
+                opts.actorUserId !== plan.expertProfile?.user.id
+              ) {
+                await verifyWithinHostHours(tx, {
+                  expertProfileId,
+                  windows: [{ startsAt, endsAt }],
+                  actorUserId: opts.actorUserId,
+                  viewer: opts.viewer,
+                });
+              }
               await verifyHostFreeForMove(tx, {
                 expertProfileId,
                 expertUserId: plan.expertProfile?.user.id ?? "",
@@ -1235,6 +1316,7 @@ export async function scheduleClassMakeUp(
               groups.map((group) => ({
                 appointmentId,
                 userIds: group.userIds,
+                attendeeUserIds: group.userIds,
                 outcome: "MOVED",
                 appointmentType: "CLASS",
                 oldStartsAt: source.startsAt,

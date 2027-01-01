@@ -41,6 +41,7 @@ import {
   stageTrialCompletedNotices,
   type TrialCompletedParties,
 } from "@/lib/booking/trial-completed-notice";
+import { settleCloseWithoutRefund } from "@/lib/payments/billing/removed-sessions";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { notifyAppointmentCompleted } from "../../lib/novu/service";
 import { notificationScope } from "../../lib/novu/workflows";
@@ -956,6 +957,7 @@ async function completeMentorships(
             to: AppointmentStatus.COMPLETED,
             reason: AUTO_COMPLETE_REASON,
           });
+          if (appointmentId) await settleCloseWithoutRefund(tx, appointmentId);
           await email.stage(tx);
         }),
       );

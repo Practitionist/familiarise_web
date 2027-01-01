@@ -21,22 +21,40 @@ interface OrgPayerSelectorProps {
    */
   planType?: CoveredPlanType;
   planId?: string;
+  /** The event being bought, whose sessions left set a class's price. */
+  eventId?: string;
+  /** The code applied on the page; the quote takes the same discount as checkout. */
+  discountCode?: string;
 }
+
+/** What the preview prices: the plan and what the page knows of this order. */
+type QuotedOrder = Pick<
+  OrgPayerSelectorProps,
+  "planType" | "planId" | "eventId" | "discountCode"
+>;
 
 const inr = (paise: number) => `₹${(paise / 100).toLocaleString("en-IN")}`;
 
-/** One preview per organisation and plan, shared by the payer rows and the overage warning. */
+/** One preview per organisation and order, shared by the payer rows and the overage warning. */
 function checkoutPreviewQuery(
   organizationId: string,
-  planType: CoveredPlanType | undefined,
-  planId: string | undefined,
+  { planType, planId, eventId, discountCode }: QuotedOrder,
 ) {
   return {
-    queryKey: ["overage-preview", organizationId, planType, planId],
+    queryKey: [
+      "overage-preview",
+      organizationId,
+      planType,
+      planId,
+      eventId,
+      discountCode,
+    ],
     queryFn: async () => {
       const query = new URLSearchParams({
         planType: planType ?? "",
         planId: planId ?? "",
+        ...(eventId ? { eventId } : {}),
+        ...(discountCode ? { discountCode } : {}),
       });
       const res = await fetch(
         `/api/organizations/${organizationId}/checkout/overage-preview?${query}`,
@@ -50,23 +68,36 @@ function checkoutPreviewQuery(
   };
 }
 
+/** "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." */
+function sessionsFitSentence({ now, total }: { now: number; total: number }) {
+  const rest = total - now === 1 ? "The other one waits" : "The rest wait";
+  return `${now} of ${total} sessions ${now === 1 ? "fits" : "fit"} your organisation's limit now. ${rest} until the limit is renewed or raised.`;
+}
+
 /** #777 §C — pre-checkout overage warning for the selected sponsoring org. */
 function OverageWarning({
   organizationId,
   organizationName,
-  planType,
-  planId,
+  order,
 }: {
   organizationId: string;
   organizationName: string;
-  planType: CoveredPlanType;
-  planId: string;
+  order: QuotedOrder;
 }) {
-  const { data } = useQuery(
-    checkoutPreviewQuery(organizationId, planType, planId),
-  );
+  const { data } = useQuery(checkoutPreviewQuery(organizationId, order));
 
   if (!data?.applicable) return null;
+
+  if (data.sessionsFit && data.willExceedCap && !data.willBlock) {
+    return (
+      <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm">
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" />
+        <span className="text-amber-900">
+          {sessionsFitSentence(data.sessionsFit)}
+        </span>
+      </div>
+    );
+  }
 
   if (data.willBlock) {
     return (
@@ -174,8 +205,9 @@ function ConsentPreflightNotice({
  *   - INVOICE  → "Added to the org's monthly invoice"
  *   - LICENSE  → "Free — covered by the org's enterprise license"
  *
- * An org that checkout would refuse for this plan (no covering programme, or
- * org billing unavailable) is shown disabled with checkout's own sentence.
+ * An org that checkout would refuse for this plan (no covering programme, no
+ * session of a mentorship within its limit, or org billing unavailable) is
+ * shown disabled with checkout's own sentence.
  *
  * The membership shape comes straight from lib/auth.ts customSession;
  * there are no `as` casts here — the Session type already carries the
@@ -186,7 +218,10 @@ export function OrgPayerSelector({
   onSelect,
   planType,
   planId,
+  eventId,
+  discountCode,
 }: OrgPayerSelectorProps) {
+  const order = { planType, planId, eventId, discountCode };
   const { data: session } = useSession();
   const memberships = session?.user?.organizationMemberships ?? [];
   const reasonIdPrefix = useId();
@@ -200,7 +235,7 @@ export function OrgPayerSelector({
   // Checkout's own refusal for each organisation; one it would refuse is never selectable.
   const previews = useQueries({
     queries: sponsoringMemberships.map((m) =>
-      checkoutPreviewQuery(m.organizationId, planType, planId),
+      checkoutPreviewQuery(m.organizationId, order),
     ),
   });
   // A failed refresh keeps its last data; only a preview that answered now refuses.
@@ -347,8 +382,7 @@ export function OrgPayerSelector({
         <OverageWarning
           organizationId={selectedOrganizationId}
           organizationName={selectedMembership.organizationName}
-          planType={planType}
-          planId={planId}
+          order={order}
         />
       )}
 

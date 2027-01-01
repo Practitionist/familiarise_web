@@ -56,7 +56,7 @@ For example, Priya Anderson pays ₹5,000.00 (500,000 paise), before GST, for a 
 | `BATCHED` | Promised to one payout, not yet sent                                          | The payout's outcome                         |
 | `PAID`    | The bank confirmed the transfer                                               | A bank return reopens it as `READY`          |
 
-**The hold** runs from the later of the capture and the end of the last live session (`computeHoldUntil`, `lib/payments/payouts/earnings-hold.ts`): 48 hours after a consultation or a webinar, 24 hours after a class, 7 days for a mentorship and 7 days after a digital product sale. A new expert waits 3 days longer, while their first paid earning is under 30 days old or their lifetime share after refunds is under ₹10,000.00 (`withNewExpertHold`). The date is stamped when the earning is created, or, for a mentorship, when each week is delivered, so a changed constant never moves an existing earning. A mentorship is paid week by week: each delivered week's share is released 7 days after that week's last session, while later weeks are still on the calendar.
+**The hold** runs from the later of the capture and the end of the last live session (`computeHoldUntil`, `lib/payments/payouts/earnings-hold.ts`): 48 hours after a consultation or a webinar, 7 days after each class session, 7 days for a mentorship week and 7 days after a digital product sale. A new expert waits 3 days longer, while their first paid earning is under 30 days old or their lifetime share after refunds is under ₹10,000.00 (`withNewExpertHold`). The date is stamped when the earning is created, or, for a mentorship, when each week is delivered, so a changed constant never moves an existing earning. A mentorship is paid week by week: each delivered week's share is released 7 days after that week's last session, while later weeks are still on the calendar.
 
 **Release.** `release-earnings` leaves an earning `PENDING` while money is owed back on its payment (a refund in flight, an owed-refund marker, an active chargeback or an unpaid member overage) or while a session of the booking is undelivered or unresolved. A mentorship week does not wait for later weeks' sessions.
 
@@ -121,10 +121,10 @@ An organisation that hosts sessions earns a share into `OrganizationEarnings`, w
 
 1. Its `READY` earnings are gathered into one `PENDING` payout, by the same weekly job or by a person with `payouts.manage` in the organisation.
 2. Someone with `payouts.approve` approves it, and it must be a second person when the organisation has one.
-3. A platform administrator also co-approves a payout above ₹50,000.00, or one created within 7 days of the organisation changing its payout account.
+3. A platform administrator also co-approves a payout that takes the organisation above ₹50,000.00, counting approved payouts not paid yet and those paid in the last 30 days, or one created within 7 days of the organisation changing its payout account.
 4. The same hourly run sends approved, un-held organisation payouts.
 
-The organisation can cancel a payout only while it is `PENDING`. The platform can cancel a `PENDING` or `APPROVED` payout on either rail when a refund, chargeback or support hold appears on a payment in it, and its earnings return to `READY` (`cancelOpenPayoutsForPayment`). A failed organisation payout is never sent again; a new batch pays the earnings.
+The organisation can cancel a payout only while it is `PENDING`. The platform cancels a payout on either rail when a refund, a chargeback or a support hold lands on a payment in it before its request to the bank has started, and the other earnings go with the next payout ([the rule](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)). A failed organisation payout is never sent again; a new batch pays the earnings.
 
 ## 5. The operator controls
 

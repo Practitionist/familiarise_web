@@ -16,6 +16,7 @@ import * as React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RefundProcessedEmail } from "@/emails/payments/RefundProcessedEmail";
 import { RefundFailedEmail } from "@/emails/payments/RefundFailedEmail";
+import { OrgBillingReceiptEmail } from "@/emails/orgs/OrgBillingReceiptEmail";
 import { OrgInvoiceOverdueEmail } from "@/emails/orgs/OrgInvoiceOverdueEmail";
 import { OrgWalletLowEmail } from "@/emails/orgs/OrgWalletLowEmail";
 import { OrgPayoutFailedEmail } from "@/emails/orgs/OrgPayoutFailedEmail";
@@ -94,6 +95,95 @@ it("refund failed: amount and a mailto CTA to the support inbox", async () => {
   expect(html).toContain('href="mailto:support@familiarisenow.com"');
 });
 
+/** The words of an invoice email, without its markup. */
+const billingWords = async (
+  props: Partial<React.ComponentProps<typeof OrgBillingReceiptEmail>>,
+) =>
+  (
+    await renderEmail(
+      <OrgBillingReceiptEmail
+        kind="INVOICE_ISSUED"
+        recipientName="Asha"
+        orgName="Acme"
+        invoiceNumber="ACME-2026-0007"
+        amountText="₹50,000.00"
+        dueDateText="1 Sep 2026"
+        dashboardUrl="https://app.test/i"
+        creditFrom="ACME-2026-0001"
+        {...props}
+      />,
+    )
+  ).text.replace(/<[^>]+>/g, "");
+
+it("org invoice emails: what earlier credit paid, and what is left to pay", async () => {
+  expect(await billingWords({})).not.toContain("Credit");
+  expect(
+    await billingWords({ creditText: "₹11,800.00", owedText: "₹38,200.00" }),
+  ).toContain(
+    "is due on 1 Sep 2026. Credit from earlier invoices (ACME-2026-0001) took ₹11,800.00 off it, so ₹38,200.00 is left to pay.",
+  );
+  const covered = await billingWords({
+    amountText: "₹5,000.00",
+    creditText: "₹5,000.00",
+    creditPaidAll: true,
+  });
+  expect(covered).toContain(
+    "in the amount of ₹5,000.00 has been issued. Credit from earlier invoices (ACME-2026-0001) paid all of it, so there is nothing to pay.",
+  );
+  expect(covered).toContain("View invoice");
+  expect(covered).not.toContain("is due on");
+  expect(
+    await billingWords({
+      kind: "INVOICE_PAID",
+      amountText: "₹38,200.00",
+      creditText: "₹11,800.00",
+    }),
+  ).toContain(
+    "We received your payment of ₹38,200.00 for invoice ACME-2026-0007 on Acme. Credit from earlier invoices (ACME-2026-0001) paid the other ₹11,800.00.",
+  );
+  expect(
+    await billingWords({
+      kind: "INVOICE_PAID",
+      amountText: "₹5,000.00",
+      creditText: "₹5,000.00",
+      creditPaidAll: true,
+    }),
+  ).toContain(
+    "Credit from earlier invoices (ACME-2026-0001) paid all ₹5,000.00 of invoice ACME-2026-0007 on Acme, so there is nothing to pay.",
+  );
+  expect(
+    await billingWords({ kind: "INVOICE_PAID", creditCameBack: true }),
+  ).toContain(
+    "Nothing is left to pay for invoice ACME-2026-0007 on Acme. Credit it had given to another invoice came back to it when that invoice was cancelled.",
+  );
+});
+
+it("org money refunded twice, and credit sent back: why, how much, and no word of a pause", async () => {
+  const twice = {
+    kind: "INVOICE_REFUNDED_TWICE",
+    amountText: "₹11,800.00",
+    refundedAfter: "lowered invoice ACME-2026-0009",
+  } as const;
+  const due = await billingWords({ ...twice, owedText: "₹11,800.00" });
+  expect(due).toContain("Invoice ACME-2026-0007 is due again");
+  expect(due).toContain(
+    "By mistake, we refunded ₹11,800.00 that Acme had paid for invoice ACME-2026-0007, after that money had already lowered invoice ACME-2026-0009. So the invoice is due again, and ₹11,800.00 is left to pay.",
+  );
+  expect(due).not.toMatch(/paused/i);
+  expect(await billingWords({ ...twice, owedText: null })).toContain(
+    "Your organisation’s other credit covers it, so you owe nothing.",
+  );
+  expect(
+    await billingWords({
+      kind: "CREDIT_SENT_BACK",
+      amountText: "₹6,800.00",
+      bankReference: "UTR123456",
+    }),
+  ).toContain(
+    "We sent Acme ₹6,800.00 by bank transfer, reference UTR123456. It is credit from its invoices that no next invoice will use.",
+  );
+});
+
 it("org invoice overdue: invoice, amount, reminder number and the pay CTA", async () => {
   const { html, text } = await renderEmail(
     <OrgInvoiceOverdueEmail
@@ -107,7 +197,9 @@ it("org invoice overdue: invoice, amount, reminder number and the pay CTA", asyn
     />,
   );
   expect(text).toContain("INV-42 is 14 days overdue");
-  expect(text).toContain("₹50,000.00");
+  expect(text.replace(/<[^>]+>/g, "")).toContain(
+    "was due on 1 Sep 2026, and ₹50,000.00 of it is still unpaid.",
+  );
   expect(text).toContain("reminder 2");
   expect(html).toContain(
     'href="https://app.test/dashboard/organization/org_1/billing"',

@@ -45,6 +45,8 @@ export interface PaymentIntent {
 
 export interface RefundParams {
   paymentIntentId: string; // Original payment ID
+  /** The `pay_…` capture that confirmed the payment; without it, the order must hold exactly one capture. */
+  capturedPaymentId?: string | null;
   amount?: number; // Optional partial refund amount (in base currency)
   reason?: string; // Reason for refund
   metadata?: Record<string, string>;
@@ -182,6 +184,7 @@ export const GATEWAY_NOT_FOUND = "GATEWAY_NOT_FOUND";
 const DEFINITIVE_REFUND_REFUSAL_CODES = new Set([
   "NO_PAYMENT_FOUND",
   "NOT_CAPTURED",
+  "CAPTURE_AMBIGUOUS",
   "INVALID_AMOUNT",
   "RAZORPAY_NOT_INITIALIZED",
   "REFUND_IDEMPOTENCY_KEY_INVALID",

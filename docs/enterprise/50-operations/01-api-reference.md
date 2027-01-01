@@ -4,7 +4,7 @@ type: reference
 band: 50-operations
 audience: engineers adding or calling an organisation route
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-27
 ---
 
 # Organisation API reference
@@ -52,9 +52,13 @@ Outside `[orgId]`:
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
 | `GET, POST /api/organizations`               | Signed in. Creating needs the platform role `ORG_OPERATOR` (or `ADMIN`, or an account not yet onboarded)                      |
 | `GET /api/organizations/public`              | No session. Public organisations only                                                                                         |
-| `POST /api/organizations/invitations/accept` | Signed in, body `{ invitationId }`. 409 `ONBOARDING_REQUIRED` until the account is set up                                     |
+| `POST /api/organizations/invitations/accept` | Signed in, body `{ token, grantConsent? }`. Each refusal carries a `code` ([below](#invitation-accept-refusals))              |
 | `/api/org-workspace/[orgWorkspaceId]/…`      | Signed in, and the id must be the caller's own profile, else 404                                                              |
 | `/api/admin/organizations/…`                 | Back office: `organizations.manage` for lifecycle and SSO, `invoices.manage` for money ([below](#platform-admin-money-doors)) |
+
+<a id="invitation-accept-refusals"></a>
+
+**Invitation accept refusals.** `InvitationRefusalCodeSchema` (`schemas/organizations.ts`) lists the codes the invite page shows a screen for: `INVITATION_NOT_FOUND`, `INVITATION_NOT_FOR_YOU`, `INVITATION_EMAIL_UNVERIFIED`, `INVITATION_EXPIRED`, `INVITATION_CANCELLED`, `INVITATION_ALREADY_ACCEPTED`, `ALREADY_MEMBER`, `ONBOARDING_REQUIRED`, `CONSENT_REQUIRED`, `ORG_NOT_FOUND`, `ORG_NOT_ACCEPTING`, `MEMBERSHIP_ERASED` and `NOT_AN_EXPERT`. The organisation's id and name are returned only to the verified invitee.
 
 ## 2. Conventions
 
@@ -62,7 +66,7 @@ Outside `[orgId]`:
 - **Nested ids are checked against the organisation** in the path, so another organisation's id answers 404.
 - **Field rules.** `PATCH /api/organizations/[orgId]` admits any active member, then checks each field: `settings.ownerFields` may change all; `settings.manage` the name, description, industry, website, size, type of place, colours and two contact emails; `billing.manage` the billing email and payment terms. Otherwise 403 `FIELD_RBAC_FORBIDDEN` naming the fields. Logo and banner are written only by the image upload.
 - **Retired doors answer 405:** `POST /members` (people join by invitation, `USE_INVITATIONS`), every verb on `/members/bulk`, and `PUT` and `DELETE` on a webinar or class plan (`/api/plans/…`).
-- **Fresh sign-in.** Writes to the payout account, payouts and expert payout routing need one from the last 15 minutes (403 `REAUTH_REQUIRED`). The exception is `POST payout-account/freeze`, which needs only `payouts.account.manage`, on purpose: stopping payouts must be quick.
+- **Fresh sign-in.** Writes to the payout account, payouts and expert payout routing, and a member edit that changes where an expert is paid (asked for, or because the persona changed), need one from the last 15 minutes (403 `REAUTH_REQUIRED`). The exception is `POST payout-account/freeze`, which needs only `payouts.account.manage`, on purpose: stopping payouts must be quick.
 - **Same user.** Invitation and member writes answer 409 `IDENTITY_CHANGED` if another account signed in in another tab.
 - **Rate limits** answer 429 with `Retry-After`. Per organisation: invitations 20 an hour, webhook writes 5 a minute, exports one a day for each kind.
 
@@ -78,24 +82,34 @@ Outside `[orgId]`:
 
 A 404 can mean "not yours". A 409 means the state moved or a rule blocks: read again. A 503 means try again later.
 
-| Code                                                                                          | Status     | Meaning                                                                                            |
-| --------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
-| `ORG_NOT_VERIFIED`, `ORG_NOT_ACTIVE`, `ORG_SUSPENDED`                                         | 409        | The organisation's state stops the write                                                           |
-| `VERSION_CONFLICT`, `CANCELLATION_POLICY_VERSION_CONFLICT`                                    | 409        | Someone saved first                                                                                |
-| `LAST_OWNER`, `ROLE_REQUIRES_OWNER`, `SELF_CHANGE`, `REMOVED_REQUIRES_REINVITE`               | 403 or 409 | Membership rules ([roles](../00-foundations/04-roles-and-permissions.md))                          |
-| `MEMBER_HAS_OBLIGATIONS`                                                                      | 409        | Sessions, seats or money still open. An owner may pass `?force=true`                               |
-| `EXPERT_HOSTS_SESSIONS`                                                                       | 409        | The expert still hosts bookings. Force does not pass it                                            |
-| `CANSPONSOR_WINDDOWN_REQUIRED`, `CANHOST_WINDDOWN_REQUIRED`, `HOST_ORGS_GATED`                | 409 or 400 | A capability cannot change yet                                                                     |
-| `CONTRACT_TERMS_LOCKED`, `CONTRACT_HAS_OUTSTANDING_INVOICES`, `PROGRAM_CONFIG_LOCKED`         | 409        | Terms in use cannot be edited: supersede instead                                                   |
-| `SEAT_PERIOD_REQUIRES_MAINTAINER`                                                             | 403        | Only an owner or maintainer changes a seat's period                                                |
-| `CREDIT_LIMIT_PLATFORM_ONLY`, `INVOICE_FUNDING_PLATFORM_ONLY`, `INVOICE_CHANGE_PLATFORM_ONLY` | 403        | Only the back office may do this                                                                   |
-| `INVOICE_STATE_CHANGED`, `ORDER_UNCONFIRMED`                                                  | 409 or 502 | Reload the invoice before paying again                                                             |
-| `INVITE_EMAIL_DAILY_LIMIT`, `EMAIL_SENDING_STOPPED`                                           | 429, 503   | Nothing was written                                                                                |
-| `PAYOUT_RECIPIENT_REQUIRES_FINANCE`                                                           | 403        | Changing where an expert is paid needs `members.payoutRecipient.change`                            |
-| `PAYOUT_SECOND_APPROVER_REQUIRED`, `PAYOUT_SELF_APPROVAL_CONFIRM_REQUIRED`                    | 403, 409   | The [two-person rule](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) on payout approval |
-| `LEGACY_CLAIM_NO_TOKEN`                                                                       | 422        | Create the domain claim again, then verify it                                                      |
-| `WEBHOOK_MEMBER_EVENTS_OWNER_ONLY`                                                            | 403        | [Member data](../40-compliance-and-data/04-outbound-webhooks.md#2-who-may-manage-endpoints)        |
-| `EXPORT_NOT_READY`, `EXPORT_EXPIRED`                                                          | 409, 410   | [Exports](../40-compliance-and-data/03-data-export.md)                                             |
+| Code                                                                                          | Status     | Meaning                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ORG_NOT_VERIFIED`, `ORG_NOT_ACTIVE`, `ORG_SUSPENDED`                                         | 409        | The organisation's state stops the write                                                                                                                                                                       |
+| `VERSION_CONFLICT`, `CANCELLATION_POLICY_VERSION_CONFLICT`                                    | 409        | Someone saved first                                                                                                                                                                                            |
+| `LAST_OWNER`, `ROLE_REQUIRES_OWNER`, `SELF_CHANGE`, `REMOVED_REQUIRES_REINVITE`               | 403 or 409 | Membership rules ([roles](../00-foundations/04-roles-and-permissions.md))                                                                                                                                      |
+| `MEMBER_HAS_OBLIGATIONS`                                                                      | 409        | Sessions, seats or money still open. An owner may pass `?force=true`                                                                                                                                           |
+| `EXPERT_HOSTS_SESSIONS`                                                                       | 409        | The expert still hosts bookings. Force does not pass it                                                                                                                                                        |
+| `CANSPONSOR_WINDDOWN_REQUIRED`, `CANHOST_WINDDOWN_REQUIRED`, `HOST_ORGS_GATED`                | 409 or 400 | A capability cannot change yet                                                                                                                                                                                 |
+| `CONTRACT_TERMS_LOCKED`, `CONTRACT_HAS_OUTSTANDING_INVOICES`, `PROGRAM_CONFIG_LOCKED`         | 409        | Terms in use cannot be edited: supersede instead                                                                                                                                                               |
+| `LICENCE_SET_BY_US`                                                                           | 403        | [Only the platform](../30-programs-and-lifecycle/07-contract-lifecycle.md#only-familiarise-sets-up-a-licence) sets up a licence and its fee                                                                    |
+| `LICENCE_ALREADY_SET_UP`, `LICENCE_UNCHANGED`, `LICENCE_DAYS_NOT_INVOICED`                    | 409        | Back office: the old licence is not over, it already has this fee, or [days of the old one are open](../30-programs-and-lifecycle/07-contract-lifecycle.md#a-new-licence-after-one-has-ended)                  |
+| `LICENCE_CHANGED`                                                                             | 409        | Back office: the licence in force is not the one `expectedContractId` names                                                                                                                                    |
+| `LICENCE_BILL_CHANGED`                                                                        | 409        | The amount for the licence days used is not `licenceBillPaise`. `licenceBill` holds the right one                                                                                                              |
+| `LICENCE_DAYS_ALREADY_INVOICED`                                                               | 409        | A platform invoice names licence days that are [already invoiced](../30-programs-and-lifecycle/07-contract-lifecycle.md#an-invoice-raised-by-hand)                                                             |
+| `LICENCE_DAYS_NOT_BILLED`, `LICENCE_INVOICE_DRAFT`                                            | 409        | Back office: the organisation can't close while [licence days aren't billed](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes)                                       |
+| `PLACE_STARTED`, `PLACE_USED`                                                                 | 409        | A started place on a per-person licence, or one with bookings, is [cancelled, not deleted](../30-programs-and-lifecycle/09-ended-places-and-closing.md#a-place-that-ends-partway)                              |
+| `PLACE_START_PAST`, `PLACE_OVER`                                                              | 409        | On a per-person licence, new dates that would [add days nobody had](../30-programs-and-lifecycle/09-ended-places-and-closing.md#a-place-that-ends-partway)                                                     |
+| `ORG_NOT_INVOICEABLE`                                                                         | 409        | Back office: the organisation can't be invoiced, or is suspended and the invoice isn't for [what its licence owes](../30-programs-and-lifecycle/09-ended-places-and-closing.md#before-the-organisation-closes) |
+| `SEAT_PERIOD_REQUIRES_MAINTAINER`                                                             | 403        | Only an owner or maintainer changes a seat's period                                                                                                                                                            |
+| `CREDIT_LIMIT_PLATFORM_ONLY`, `INVOICE_FUNDING_PLATFORM_ONLY`, `INVOICE_CHANGE_PLATFORM_ONLY` | 403        | Only the back office may do this                                                                                                                                                                               |
+| `INVOICE_STATE_CHANGED`, `ORDER_UNCONFIRMED`                                                  | 409 or 502 | Reload the invoice before paying again                                                                                                                                                                         |
+| `INVITE_EMAIL_DAILY_LIMIT`, `EMAIL_SENDING_STOPPED`                                           | 429, 503   | Nothing was written                                                                                                                                                                                            |
+| `PAYOUT_RECIPIENT_REQUIRES_FINANCE`                                                           | 403        | Changing where an expert is paid needs `members.payoutRecipient.change`                                                                                                                                        |
+| `PAYOUT_SECOND_APPROVER_REQUIRED`, `PAYOUT_SELF_APPROVAL_CONFIRM_REQUIRED`                    | 403, 409   | The [two-person rule](../../finance/40-payouts/05-org-payouts-and-clawbacks.md) on payout approval                                                                                                             |
+| `PAYOUT_HELD`, `PAYOUT_CHANGED`                                                               | 409        | Familiarise holds the payout, so it can't be cancelled; or it moved since it was read                                                                                                                          |
+| `LEGACY_CLAIM_NO_TOKEN`                                                                       | 422        | Create the domain claim again, then verify it                                                                                                                                                                  |
+| `WEBHOOK_MEMBER_EVENTS_OWNER_ONLY`                                                            | 403        | [Member data](../40-compliance-and-data/04-outbound-webhooks.md#2-who-may-manage-endpoints)                                                                                                                    |
+| `EXPORT_NOT_READY`, `EXPORT_EXPIRED`                                                          | 409, 410   | [Exports](../40-compliance-and-data/03-data-export.md)                                                                                                                                                         |
 
 ## 5. What differs per area
 

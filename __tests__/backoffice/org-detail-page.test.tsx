@@ -20,6 +20,7 @@ import {
 } from "vitest";
 import * as React from "react";
 import {
+  cleanup,
   fireEvent,
   render,
   screen,
@@ -107,6 +108,7 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
     },
     kybVerification: { kybVerifiedAt: LATE },
     ssoSettings: null,
+    purchaseOrders: [],
     owner: {
       id: "u-1",
       name: "Rhea Mehta",
@@ -118,10 +120,15 @@ function organisation(over: Partial<OrgDetail> = {}): OrgDetail {
       fundingSource: "INVOICE",
       currency: "INR",
       walletBalancePaise: 12_000_000,
+      creditLimitPaise: null,
+      subscription: null,
     },
     counts: { members: 42, contracts: 3, overdueInvoices: 1 },
     walletFrozen: false,
+    walletDebtPaise: 0,
+    unusedCreditPaise: 0,
     ssoProviders: [],
+    openLicence: [],
     ...over,
   };
 }
@@ -157,6 +164,9 @@ const SECTIONS: Record<string, unknown> = {
         invoiceNumber: "ACME/26-27/0007",
         status: "OVERDUE",
         totalPaise: 1_800_000,
+        outstandingPaise: 1_800_000,
+        creditTaken: [],
+        creditSent: [],
         currency: "INR",
         issuedAt: LATE.toISOString(),
         dueDate: LATE.toISOString(),
@@ -268,7 +278,7 @@ describe("the header", () => {
       "/dashboard/admin/users/u-1",
     );
     expect(
-      header().getByRole("link", { name: "Organizations" }),
+      header().getByRole("link", { name: "Organisations" }),
     ).toHaveAttribute("href", "/dashboard/admin/organizations");
   });
 
@@ -284,14 +294,16 @@ describe("the header", () => {
       header().queryByRole("button", { name: "Copy GSTIN" }),
     ).not.toBeInTheDocument();
     expect(
-      header().queryByRole("button", { name: "Open case" }),
+      header().queryByRole("button", { name: "Write to the owner" }),
     ).not.toBeInTheDocument();
   });
 
-  it("Open case starts a case for the owner", () => {
+  it("Write to the owner starts a case for them", () => {
     renderPage();
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    fireEvent.click(header().getByRole("button", { name: "Open case" }));
+    fireEvent.click(
+      header().getByRole("button", { name: "Write to the owner" }),
+    );
     expect(
       screen.getByRole("dialog", { name: "Compose a case" }),
     ).toHaveTextContent("u-1 rhea@acme.test");
@@ -301,7 +313,9 @@ describe("the header", () => {
     renderPage();
     openMenu();
     const items = await screen.findAllByRole("menuitem");
-    expect(items.map((item) => item.textContent)).toEqual(["Audit log"]);
+    expect(items.map((item) => item.textContent)).toEqual([
+      "Everything we did here",
+    ]);
     expect(items[0]).toHaveAttribute(
       "href",
       "/dashboard/admin/money/audit?targetId=org-1",
@@ -350,39 +364,42 @@ describe("the header", () => {
 });
 
 describe("the tabs", () => {
+  const sections = () =>
+    within(screen.getByRole("navigation", { name: "Sections" }));
+
   it("are Overview, Members, Bookings, Invoices, Payments, Payouts and Contracts, with the counts the page read", () => {
     renderPage();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+    expect(
+      sections()
+        .getAllByRole("link")
+        .map((tab) => tab.textContent),
+    ).toEqual([
       "Overview",
-      "Members (42)",
+      "Members42",
       "Bookings",
       "Invoices",
       "Payments",
       "Payouts",
-      "Contracts (3)",
+      "Contracts3",
     ]);
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(sections().getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
     // The Overview arrives with the page.
     expect(requests).toEqual([]);
   });
 
-  it("puts the chosen tab in the URL, and an unknown one opens the Overview", () => {
-    const replaceState = vi.spyOn(window.history, "replaceState");
+  it("gives each tab its own address, and an unknown one opens the Overview", () => {
     renderPage(organisation(), "tab=notes");
-    expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute(
-      "aria-selected",
-      "true",
+    expect(sections().getByRole("link", { name: "Overview" })).toHaveAttribute(
+      "aria-current",
+      "page",
     );
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Payouts" }));
-    expect(replaceState).toHaveBeenLastCalledWith(
-      null,
-      "",
+    expect(sections().getByRole("link", { name: "Payouts" })).toHaveAttribute(
+      "href",
       "/dashboard/admin/organizations/org-1?tab=payouts",
     );
-    replaceState.mockRestore();
   });
 
   it.each([
@@ -498,13 +515,22 @@ describe("dates", () => {
 });
 
 describe("the Overview", () => {
-  it("shows the wallet balance and links overdue invoices to the Invoices tab", () => {
+  it("links overdue invoices to the Invoices tab", () => {
     renderPage();
-    expect(screen.getByText("₹1,20,000.00")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "1 invoice" })).toHaveAttribute(
       "href",
       "/dashboard/admin/organizations/org-1?tab=invoices",
     );
+  });
+
+  it("says how much credit the next invoice will use, only when there is some", () => {
+    renderPage();
+    expect(screen.queryByText("Unused credit")).toBeNull();
+    cleanup();
+    renderPage(organisation({ unusedCreditPaise: 680_000 }));
+    expect(
+      screen.getByText("₹6,800.00, used on their next invoice"),
+    ).toBeInTheDocument();
   });
 
   it("says in words what the organisation may do, with no Can label", () => {
@@ -521,7 +547,7 @@ describe("the Overview", () => {
     renderPage();
     expect(screen.getByRole("button", { name: "Suspend" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: "Deactivate" }),
+      screen.getByRole("button", { name: "Close it" }),
     ).toBeInTheDocument();
   });
 });

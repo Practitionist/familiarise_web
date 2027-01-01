@@ -49,7 +49,11 @@ describe("receivableSwitches", () => {
     ["LEARNER", false, PERSONAL],
     ["EXPERT", false, PERSONAL],
     ["LEARNER", true, [...PERSONAL, ...ORG]],
-    ["ORG_OPERATOR", false, ["supportUpdates", "feedbackAlerts", ...ORG]],
+    [
+      "ORG_OPERATOR",
+      false,
+      ["appointmentReminders", "supportUpdates", "feedbackAlerts", ...ORG],
+    ],
     ["STAFF", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     ["ADMIN", false, Object.values(EMAIL_CATEGORY_COLUMN)],
     [undefined, false, PERSONAL],

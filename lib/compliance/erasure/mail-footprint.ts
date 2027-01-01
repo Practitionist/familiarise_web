@@ -33,6 +33,7 @@ export const ERASED_BATCH_REVIEW = "review:erased_recipient";
 type MailTx = Pick<
   Tx,
   | "newsletterMailingListMember"
+  | "invitation"
   | "emailOutbox"
   | "emailBatchOutbox"
   | "consentArtifact"
@@ -61,29 +62,47 @@ export function erasedRecipientMarker(email: string): string {
   return `${ERASED_RECIPIENT_PREFIX}${digest.slice(0, 16)}`;
 }
 
-export async function scrubMailFootprintTx(
+async function endNewsletter(
   tx: MailTx,
-  input: { userId: string; email: string },
-): Promise<MailFootprintScrub> {
-  const email = normaliseEmail(input.email);
-  const sameAddress = equalsIgnoringCase(email);
-  const theirs = {
-    OR: [{ deliveryUserId: input.userId }, { recipient: sameAddress }],
-  };
-
-  const newsletterRows = {
-    OR: [{ userId: input.userId }, { email: sameAddress }],
-  };
+  { userId, email }: { userId: string; email: string },
+) {
+  const rows = { OR: [{ userId }, { email: equalsIgnoringCase(email) }] };
   const now = new Date();
-  const subjects = await lockNewsletterRows(tx, newsletterRows, now);
-  const newsletter = await tx.newsletterMailingListMember.deleteMany({
-    where: newsletterRows,
+  const subjects = await lockNewsletterRows(tx, rows, now);
+  const { count } = await tx.newsletterMailingListMember.deleteMany({
+    where: rows,
   });
   const consentWithdrawn = await withdrawNewsletterSubjects(tx, {
     email,
     subjectIds: subjects.map((row) => row.consentSubjectId),
     now,
   });
+  return { deleted: count, consentWithdrawn };
+}
+
+export async function scrubMailFootprintTx(
+  tx: MailTx,
+  input: {
+    userId: string;
+    email: string;
+    /** Leaves a subscription the person confirmed apart from the account. */
+    keepNewsletter?: boolean;
+  },
+): Promise<MailFootprintScrub> {
+  const email = normaliseEmail(input.email);
+  const sameAddress = equalsIgnoringCase(email);
+  const theirs = {
+    OR: [
+      { deliveryUserId: input.userId },
+      { recipient: sameAddress },
+      // Direct mail about the account, some of it sent to an address it has left or never took.
+      { deliveryUserId: null, entityRef: `user:${input.userId}` },
+    ],
+  };
+
+  const newsletter = input.keepNewsletter
+    ? { deleted: 0, consentWithdrawn: 0 }
+    : await endNewsletter(tx, { userId: input.userId, email });
   // Every row the statements below write, taken in the order a sending stop takes them.
   await lockPersonsMail(tx, { userId: input.userId, email });
   // Read before the recipients below are replaced: the provider ids lead to their delivery events.
@@ -113,6 +132,15 @@ export async function scrubMailFootprintTx(
       textBody: null,
       headers: Prisma.DbNull,
     },
+  });
+  // An open invitation has nobody left to accept it; the others stay as the organisation's record.
+  await tx.invitation.updateMany({
+    where: { status: "PENDING", email: sameAddress },
+    data: { status: "CANCELED", email: marker },
+  });
+  await tx.invitation.updateMany({
+    where: { OR: [{ userId: input.userId }, { email: sameAddress }] },
+    data: { email: marker },
   });
   // Newsletter and contact-form mail is anchored on the address itself, and its
   // body is about the person, so it is redacted too; a queued one has nothing left to send.
@@ -147,8 +175,8 @@ export async function scrubMailFootprintTx(
   });
   const batches = await scrubBatches(tx, email);
   return {
-    newsletterDeleted: newsletter.count,
-    newsletterConsentWithdrawn: consentWithdrawn,
+    newsletterDeleted: newsletter.deleted,
+    newsletterConsentWithdrawn: newsletter.consentWithdrawn,
     emailsDeadLettered: emails.count + contact.count,
     recipientsReplaced: recipients.count,
     entityRefsReplaced: entityRefs.count,

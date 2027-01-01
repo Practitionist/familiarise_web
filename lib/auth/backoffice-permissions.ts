@@ -16,8 +16,12 @@ import type { PlatformRole } from "@prisma/client";
  *     appointments, and user verification. This is the job.
  *   - STAFF READ every money surface, because a support agent who can't see
  *     a payment can't resolve a billing ticket. Their only money writes are
- *     bounded: a support-case refund or platform cancel refund within
- *     `lib/support/money-policy.ts`'s limits, and a support-case payout hold.
+ *     a support-case payout hold and refunds within the limits of
+ *     `lib/support/money-policy.ts`, which bound every door that refunds: a
+ *     support-case refund, a platform cancel, a seat removal, and a session
+ *     outcome or class-session cancel whose refund a job may send later.
+ *   - STAFF READ lists on screen and ADMIN alone takes one away as a file: a
+ *     download holds thousands of people's details and leaves our control.
  *   - STAFF READ recording metadata and ADMIN alone can play a recording.
  *     The asymmetry is deliberate: the session content is the
  *     customer's, not the operator's, and nothing a support agent does with a
@@ -52,6 +56,8 @@ export type BackofficeSurface =
   | "users.read"
   | "users.verify"
   | "users.moderate"
+  // Removing a stale company sign-in from an account when an organisation's owner asks.
+  | "users.unlinkSso"
   // Articles experts submit for the blog: read, decide, mark published.
   | "blog.review"
   // Operator roster: split from users.read because 2FA state and live sessions
@@ -89,6 +95,8 @@ export type BackofficeSurface =
   | "incidents.declare"
   // The console's audit log; staff read only their own rows.
   | "opsLog.read"
+  // Any list or register as a CSV or bulk file, on top of the list's own surface.
+  | "lists.export"
   // Platform: org lifecycle, comms, and system control.
   | "organizations.manage"
   | "announcements.manage"
@@ -143,6 +151,8 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "users.read": OPERATORS,
   "users.verify": OPERATORS,
   "users.moderate": ADMIN_ONLY,
+  // Support checks that it is the same person; the door also needs an owner's own case.
+  "users.unlinkSso": OPERATORS,
   // The doors keep approving a sensitive article, and clearing that flag, for admin.
   "blog.review": OPERATORS,
   // The roster is readable by operators, mutated by admin only
@@ -183,13 +193,16 @@ export const BACKOFFICE_PERMISSIONS: Record<
   "referrals.manage": ADMIN_ONLY,
   "approvalPayments.manage": ADMIN_ONLY,
   "tds.read": ADMIN_ONLY,
-  // Staff cancel a session for a host, grant a make-up and flag
-  // reliability; anything that refunds (skip, series cancel, sweeps) is admin's.
+  // Staff decide a session's outcome and cancel one for a host within their refund
+  // limits, grant a make-up and flag reliability; a door that refunds outside those
+  // limits (skip, series cancel, sweeps) is admin's.
   "classSeries.support": OPERATORS,
   "classSeries.money": ADMIN_ONLY,
   "incidents.read": OPERATORS,
   "incidents.declare": ADMIN_ONLY,
   "opsLog.read": OPERATORS,
+  // One document for one case, such as an invoice PDF, is not a list and needs only its own surface.
+  "lists.export": ADMIN_ONLY,
 
   // Platform — org lifecycle and system control are admin's remit.
   // Announcements are platform-wide outbound comms, so admin-only too.

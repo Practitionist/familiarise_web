@@ -78,7 +78,7 @@ function openCancel(
       />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Cancel booking" }));
+  fireEvent.click(screen.getByRole("button", { name: "Cancel it" }));
 }
 
 const confirm = () => {
@@ -150,4 +150,33 @@ it("an unpaid trial's click says so, and a payment that landed meanwhile is quot
     confirmedRefundPaise: 0,
     expectedPaid: false,
   });
+});
+
+it("a new figure brings its own count of sessions that wait for their result", async () => {
+  openCancel("CONSULTATION", answer(200, QUOTE));
+  await screen.findByText(/₹1,500/);
+  mockPost.mockResolvedValue(
+    answer(409, {
+      code: "REFUND_QUOTE_CHANGED",
+      error: "The refund has changed.",
+      refundPaise: 75_000,
+      refundPct: 100,
+      creditRestoresInFull: false,
+      sessionsAwaitingResult: 1,
+    }),
+  );
+  confirm();
+  expect(
+    await screen.findByText(/1 session has ended and waits for its result/),
+  ).toHaveTextContent("₹750");
+});
+
+it("tells the operator that an ended session waits for its result and is not in the figure", async () => {
+  openCancel(
+    "CONSULTATION",
+    answer(200, { ...QUOTE, sessionsAwaitingResult: 2 }),
+  );
+  expect(
+    await screen.findByText(/2 sessions have ended and wait for their results/),
+  ).toHaveTextContent("₹1,500");
 });

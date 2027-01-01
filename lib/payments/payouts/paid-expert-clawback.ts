@@ -23,6 +23,8 @@ export async function postExpertPayoutClawback(
     expertProfileId: string;
     amountPaise: number;
     reason: string;
+    /** The approved sentence its notice carries instead of the generic body. */
+    message?: string;
   },
 ): Promise<void> {
   const { expertPayoutId, expertProfileId, amountPaise } = input;
@@ -74,6 +76,7 @@ export async function postExpertPayoutClawback(
     payee: { rail: "EXPERT", expertProfileId },
     payoutId: expertPayoutId,
     amountPaise,
+    message: input.message,
   });
 }
 
@@ -121,6 +124,7 @@ export async function applyPaidExpertClawbacks(
   input: {
     refundId: string;
     reason: string;
+    message?: (debtPaise: number, rail: "EXPERT") => string;
     onApplied?: (
       expertPayoutId: string,
       claw: PendingExpertClawback,
@@ -143,6 +147,7 @@ export async function applyPaidExpertClawbacks(
       expertProfileId: claw.expertProfileId,
       amountPaise: claw.netAmountPaise,
       reason: input.reason,
+      message: input.message?.(claw.netAmountPaise, "EXPERT"),
     });
     if (input.onApplied) {
       await input.onApplied(expertPayoutId, claw);

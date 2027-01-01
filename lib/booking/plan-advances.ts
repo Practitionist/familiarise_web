@@ -7,6 +7,7 @@ import type { Prisma } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
 import { namesKnownObligation } from "@/lib/payments/operations/refund-purpose";
+import { lockPayoutsOf } from "@/lib/payments/payouts/unsent-payout";
 import { handRecordedPaise } from "@/lib/payments/operations/top-up-record";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import {
@@ -45,7 +46,9 @@ export const goodwillPaise = (
     .reduce((sum, r) => sum + Number(r.amountPaise), 0);
 
 /** What one refund gave back beyond the obligation its key or its record names, unless it was goodwill or took a session off the plan. */
-export function moneyOnlyPaise(refund: PlanRefund): number {
+export function moneyOnlyPaise(
+  refund: Omit<PlanRefund, "createdAt" | "status">,
+): number {
   if (refund.purpose === "GOODWILL") return 0;
   const support = refund.supportRecommendation;
   if (
@@ -90,13 +93,20 @@ export function planAdvancesPaise(
 
 /**
  * Locks the booking's payments, first in the closing or outage-pricing transaction: a hand refund already writing is waited for and read
- * as an advance, and one that writes later waits, restarts and meets the owed marker. Order: payments by id, then the booking and its sessions.
+ * as an advance, and one that writes later waits, restarts and meets the owed marker.
+ * Order: payments by id, the unsettled payouts holding their shares, then the booking and its sessions.
  */
 export async function lockBookingPayments(
-  tx: Pick<Tx, "$queryRaw">,
+  tx: Parameters<typeof lockPayoutsOf>[0],
   appointmentId: string,
 ): Promise<void> {
-  await tx.$queryRaw`SELECT id FROM "Payment" WHERE "appointmentId" = ${appointmentId} ORDER BY id FOR UPDATE`;
+  const payments = await tx.$queryRaw<
+    { id: string }[]
+  >`SELECT id FROM "Payment" WHERE "appointmentId" = ${appointmentId} ORDER BY id FOR UPDATE`;
+  await lockPayoutsOf(
+    tx,
+    payments.map((p) => p.id),
+  );
 }
 
 /** {@link planAdvancesPaise} of the payment's refunds as they stand on the caller's client. */

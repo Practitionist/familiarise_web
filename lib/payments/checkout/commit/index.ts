@@ -5,6 +5,9 @@ import { Prisma } from "@prisma/client";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { lockHostTimeInTx } from "@/lib/booking/allocation/host-time-locks";
 import { SlotTakenError } from "@/lib/booking/booking-rule-error";
+import { assertFundingSourceHeld } from "@/lib/enterprise/funding-switch";
+import { assertNoDisputePause } from "@/lib/payments/wallet-dispute";
+import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import { assertPlanExpertStandsInTx } from "@/lib/booking/expert-standing";
 import { resolveCheckoutCancellationPolicyId } from "@/lib/payments/operations/cancellation-policy-store";
 import { seatPayerOrganizationId } from "@/lib/data/org-sponsored-seats";
@@ -56,6 +59,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
     learnerTimes,
     perAttemptTtl,
     organizationId,
+    billingAccountId,
     fundingSource,
     creditEffectiveLimit,
     isOrgInvoicedPayment,
@@ -88,6 +92,7 @@ export async function commitCheckout(input: CheckoutCommitInput) {
             held.learnerUserId ? learnerOverlapError() : new SlotTakenError(),
           learnerTimes,
         );
+        await assertAccountTakesBookingsInTx(tx, userId);
         // Every attempt re-reads the expert's standing with the write: a reject
         // after the locked re-read refuses here, and the minted order is retired.
         await assertPlanExpertStandsInTx(
@@ -95,6 +100,14 @@ export async function commitCheckout(input: CheckoutCommitInput) {
           validatedData.appointmentType,
           validatedData.planId,
         );
+        // A change of how the organisation pays waits for this booking, or refuses it here.
+        if (isOrgSponsoredPayment && fundingSource) {
+          await assertFundingSourceHeld(tx, {
+            billingAccountId,
+            fundingSource,
+          });
+          if (organizationId) await assertNoDisputePause(tx, organizationId);
+        }
         // #785 B6 — re-check the INVOICE credit limit INSIDE the Serializable
         // tx. The pre-lock check ran on the global client before this tx, so
         // two concurrent disjoint-slot bookings (which take different per-slot
@@ -156,33 +169,41 @@ export async function commitCheckout(input: CheckoutCommitInput) {
 
         // A direct-slot 1:1 (consultation or mentorship) re-checks the
         // buyer's calendar inside the commit that writes the hold.
-        const assertBuyerSlotFree = async () => {
+        const assertBuyerSlotFree = async (seatClash?: {
+          accepted: boolean;
+        }) => {
           if (!validatedData.startsAt || !validatedData.endsAt) return;
-          await assertLearnerHasNoOverlappingSession(tx, {
-            userId,
-            windows: [
-              {
-                startsAt: validatedData.startsAt,
-                endsAt: validatedData.endsAt,
-              },
-            ],
-            selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
-              buyerUserId: userId,
-              appointmentType: validatedData.appointmentType,
-              planId: validatedData.planId,
-              paymentGateway: validatedData.paymentGateway,
-              organizationId,
-              slotStart: new Date(validatedData.startsAt),
-              slotEnd: new Date(validatedData.endsAt),
-              now: new Date(),
-            }),
-          });
+          await assertLearnerHasNoOverlappingSession(
+            tx,
+            {
+              userId,
+              windows: [
+                {
+                  startsAt: validatedData.startsAt,
+                  endsAt: validatedData.endsAt,
+                },
+              ],
+              selfHoldAppointmentIds: await findSelfHoldAppointmentIds(tx, {
+                buyerUserId: userId,
+                appointmentType: validatedData.appointmentType,
+                planId: validatedData.planId,
+                paymentGateway: validatedData.paymentGateway,
+                organizationId,
+                slotStart: new Date(validatedData.startsAt),
+                slotEnd: new Date(validatedData.endsAt),
+                now: new Date(),
+              }),
+            },
+            seatClash,
+          );
         };
 
         // Create appointment based on type (with isTentative flag)
         switch (validatedData.appointmentType) {
           case "CONSULTATION": {
-            await assertBuyerSlotFree();
+            await assertBuyerSlotFree({
+              accepted: validatedData.acceptSeatClash === true,
+            });
             const consultationResult = await handleConsultationCheckout(
               tx,
               validatedData,

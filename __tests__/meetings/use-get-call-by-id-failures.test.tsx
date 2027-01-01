@@ -69,6 +69,24 @@ afterEach(() => {
 });
 
 describe("useGetCallById failure handling", () => {
+  it("blames our own reduced-service mode, not the video provider, and does not retry", async () => {
+    fetchMock.mockImplementation(() =>
+      answer(503, {
+        error: "Writes are temporarily unavailable during maintenance",
+        phase: "DEGRADED",
+      }),
+    );
+
+    const { result } = renderHook(() => useGetCallById("c1"));
+    await settle();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000);
+    });
+
+    expect(result.current.failure?.kind).toBe("maintenance");
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it("retries a provider outage by itself with backoff, then recovers", async () => {
     fetchMock
       .mockImplementationOnce(() => answer(503, { error: "down" }))
@@ -131,6 +149,27 @@ describe("useGetCallById failure handling", () => {
     act(() => result.current.retryJoin());
     await settle();
     expect(result.current.failure).toBeNull();
+  });
+
+  it("hands the room the time a co-host may start from, as the join answered it", async () => {
+    const startsLiveFrom = "2027-01-14T03:30:00.000Z";
+    fetchMock.mockImplementation(() =>
+      answer(200, {
+        callType: "default",
+        callId: "c1",
+        role: "host",
+        coPresenter: true,
+        startsLiveFrom,
+      }),
+    );
+
+    const { result } = renderHook(() => useGetCallById("c1"));
+    await settle();
+
+    expect(result.current.access).toMatchObject({
+      role: "host",
+      startsLiveFrom,
+    });
   });
 
   it("treats a typed refusal as access, not as a failure", async () => {

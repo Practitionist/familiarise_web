@@ -3,31 +3,19 @@
  */
 
 /**
- * E2E-audit P1 — billed seats must be released when a MEMBER's lifecycle
- * ends, not only when an assignment is individually cancelled.
- *
- * `BillingSubscription.activeSeatCount` is what the subscription-invoice cron
- * multiplies by `ratePerSeatPaise` on a PER_SEAT contract. The per-assignment
- * cancel routes already decremented it, but the MEMBER-level cascades —
- * DELETE removal, PATCH → REMOVED, DPDP erasure — stamped
- * the member's ProgramAssignments CANCELLED without touching the count. A
- * deprovisioned member therefore stayed billable forever.
- *
- * `releaseSeatsForTerminatedAssignments` is the shared helper those four
- * cascades now call. It runs AFTER the assignments are stamped, so it selects
- * on `status: CANCELLED` and an unexpired period.
+ * The billed seat count (`BillingSubscription.activeSeatCount`), which a
+ * per-person licence multiplies by its rate: a closed place leaves it once, and
+ * it never goes below zero. A member's own exit is proved on Postgres in
+ * `__tests__/db/enterprise/licence-endings.db.test.ts`.
  */
 
 import { describe, expect, it, vi } from "vitest";
 import type { Tx } from "@/lib/prisma";
 import {
-  releaseSeatsForTerminatedAssignments,
   releaseSeatsForClosedAssignments,
   adjustActiveSeatCount,
   SeatCountUnderflowError,
 } from "@/lib/api/organizations/seat-count";
-
-const CLOSED_AT = new Date("2026-09-20T10:00:00.000Z");
 
 type ProgramRow = {
   type: string;
@@ -37,13 +25,11 @@ type ProgramRow = {
 };
 
 /**
- * Minimal transaction double. `programAssignment.findMany` returns whatever
- * the test stages; `program.findUnique` resolves the program → subscription
+ * Minimal transaction double. `program.findUnique` resolves the program → subscription
  * chain; `billingSubscription.updateMany` models the underflow-guarded
  * conditional decrement (0 rows matched === guard tripped).
  */
 function makeTx(opts: {
-  assignments: Array<{ programId: string }>;
   programs: Record<string, ProgramRow>;
   seatCounts?: Record<string, number>;
 }) {
@@ -69,12 +55,10 @@ function makeTx(opts: {
   const findUnique = vi.fn(
     async ({ where }: ByIdArgs) => opts.programs[where.id] ?? null,
   );
-  const findMany = vi.fn().mockResolvedValue(opts.assignments);
 
-  // The helper only ever touches these three delegates, so a structural
+  // The helper only ever touches these two delegates, so a structural
   // double is enough; `Tx` itself is the full Prisma transaction client.
   const tx = {
-    programAssignment: { findMany },
     program: { findUnique },
     billingSubscription: {
       updateMany,
@@ -90,7 +74,6 @@ function makeTx(opts: {
   return {
     counts,
     tx: tx as unknown as Tx,
-    findMany,
     findUnique,
     updateMany,
     update,
@@ -102,112 +85,7 @@ const licensedProgram = (subId: string, seats: number): ProgramRow => ({
   contract: { subscription: { id: subId, activeSeatCount: seats } },
 });
 
-describe("releaseSeatsForTerminatedAssignments", () => {
-  it("releases one seat per distinct licensed program", async () => {
-    const { tx, counts } = makeTx({
-      assignments: [{ programId: "prog-a" }, { programId: "prog-b" }],
-      programs: {
-        "prog-a": licensedProgram("sub-1", 5),
-        "prog-b": licensedProgram("sub-2", 3),
-      },
-      seatCounts: { "sub-1": 5, "sub-2": 3 },
-    });
-
-    const released = await releaseSeatsForTerminatedAssignments(
-      tx,
-      ["mem-1"],
-      CLOSED_AT,
-    );
-
-    expect(released).toBe(2);
-    expect(counts["sub-1"]).toBe(4);
-    expect(counts["sub-2"]).toBe(2);
-  });
-
-  it("dedupes: two assignments on the same program release one seat", async () => {
-    // A member can hold several assignments against one seat-pool program
-    // across periods; the seat is one seat.
-    const { tx, counts } = makeTx({
-      assignments: [{ programId: "prog-a" }, { programId: "prog-a" }],
-      programs: { "prog-a": licensedProgram("sub-1", 5) },
-      seatCounts: { "sub-1": 5 },
-    });
-
-    const released = await releaseSeatsForTerminatedAssignments(
-      tx,
-      ["mem-1"],
-      CLOSED_AT,
-    );
-
-    expect(released).toBe(1);
-    expect(counts["sub-1"]).toBe(4);
-  });
-
-  it("selects only the CANCELLED assignments the caller just closed", async () => {
-    const { tx, findMany } = makeTx({ assignments: [], programs: {} });
-
-    await releaseSeatsForTerminatedAssignments(
-      tx,
-      ["mem-1", "mem-2"],
-      CLOSED_AT,
-    );
-
-    const [args] = findMany.mock.calls[0];
-    expect(args.where.status).toBe("CANCELLED");
-    expect(args.where.orgMembershipId).toEqual({ in: ["mem-1", "mem-2"] });
-    // #1744 row 4 — the caller's own `periodEnd` stamp, exactly: `gte: new
-    // Date()` taken a few ms later matched nothing and released no seat.
-    expect(args.where.periodEnd).toBe(CLOSED_AT);
-  });
-
-  it("is a no-op for an empty membership list (no query at all)", async () => {
-    const { tx, findMany } = makeTx({ assignments: [], programs: {} });
-
-    expect(await releaseSeatsForTerminatedAssignments(tx, [], CLOSED_AT)).toBe(
-      0,
-    );
-    expect(findMany).not.toHaveBeenCalled();
-  });
-
-  it("no-ops on non-LICENSED_SEAT programs and unlicensed contracts", async () => {
-    const { tx, updateMany, update } = makeTx({
-      assignments: [{ programId: "prog-credit" }, { programId: "prog-nosub" }],
-      programs: {
-        "prog-credit": {
-          type: "CREDIT_POOL",
-          contract: { subscription: { id: "sub-x", activeSeatCount: 9 } },
-        },
-        "prog-nosub": {
-          type: "LICENSED_SEAT",
-          contract: { subscription: null },
-        },
-      },
-    });
-
-    // The helper still counts them as visited programs, but no seat moves.
-    await releaseSeatsForTerminatedAssignments(tx, ["mem-1"], CLOSED_AT);
-
-    expect(updateMany).not.toHaveBeenCalled();
-    expect(update).not.toHaveBeenCalled();
-  });
-
-  it("swallows a lost underflow race instead of failing the whole cascade", async () => {
-    // Two concurrent releases against a count of 1: one wins, one trips the
-    // guard. The count is already correct, so the loser must not abort the
-    // member-removal transaction it is riding inside.
-    const { tx } = makeTx({
-      assignments: [{ programId: "prog-a" }],
-      programs: { "prog-a": licensedProgram("sub-1", 0) },
-      seatCounts: { "sub-1": 0 },
-    });
-
-    await expect(
-      releaseSeatsForTerminatedAssignments(tx, ["mem-1"], CLOSED_AT),
-    ).resolves.toBe(1);
-  });
-});
-
-// #1744 rows 3/4 + W5 — the three `updateMany` close sites (program cancel
+// The three `updateMany` close sites (program cancel
 // cascade, cycle CLOSE, contract expiry) all hand their closed count to one
 // helper; two closed assignments free two seats at each of them.
 describe("releaseSeatsForClosedAssignments", () => {
@@ -217,7 +95,6 @@ describe("releaseSeatsForClosedAssignments", () => {
     ["contract expiry", 2],
   ])("%s: closing 2 assignments frees 2 seats", async (_site, perCall) => {
     const { tx, counts } = makeTx({
-      assignments: [],
       programs: { "prog-a": licensedProgram("sub-1", 5) },
       seatCounts: { "sub-1": 5 },
     });
@@ -233,7 +110,6 @@ describe("releaseSeatsForClosedAssignments", () => {
 
   it("clamps at zero when the count had already drifted low", async () => {
     const { tx, counts } = makeTx({
-      assignments: [],
       programs: { "prog-a": licensedProgram("sub-1", 1) },
       seatCounts: { "sub-1": 1 },
     });
@@ -256,7 +132,6 @@ describe("adjustActiveSeatCount", () => {
     // Direct callers (the per-assignment cancel routes) still see the error —
     // only the member-cascade helper swallows it.
     const { tx } = makeTx({
-      assignments: [],
       programs: { "prog-a": licensedProgram("sub-1", 0) },
       seatCounts: { "sub-1": 0 },
     });
@@ -268,7 +143,6 @@ describe("adjustActiveSeatCount", () => {
 
   it("increments without a guard (two racing +1s both land)", async () => {
     const { tx, counts } = makeTx({
-      assignments: [],
       programs: { "prog-a": licensedProgram("sub-1", 2) },
       seatCounts: { "sub-1": 2 },
     });
@@ -283,7 +157,7 @@ describe("adjustActiveSeatCount", () => {
   });
 
   it("treats a zero delta as a no-op", async () => {
-    const { tx, findUnique } = makeTx({ assignments: [], programs: {} });
+    const { tx, findUnique } = makeTx({ programs: {} });
     expect(
       await adjustActiveSeatCount(tx, { programId: "prog-a", delta: 0 }),
     ).toEqual({ applied: false, balanceAfter: null });

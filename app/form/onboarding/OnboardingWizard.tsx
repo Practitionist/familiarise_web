@@ -21,7 +21,7 @@ import { trackOnboardingEvent } from "@/utils/onboarding-telemetry";
 import {
   OnboardingFormData,
   OnboardingFormDataSchema,
-  transformOnboardingFormToServerData,
+  onboardingSubmitBody,
   transformOrgOnboardingForm,
 } from "@/utils/onboarding";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -60,6 +60,8 @@ import {
 import { OnboardingShell } from "@/components/onboarding/OnboardingShell";
 import { OnboardingStepper } from "@/components/onboarding/onboarding-stepper";
 import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
+import { DeleteUnfinishedAccount } from "@/components/onboarding/DeleteUnfinishedAccount";
+import { UNFINISHED_ACCOUNT_TTL_DAYS } from "@/lib/auth/unfinished-account";
 import { useToast } from "@/hooks/use-toast";
 import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
@@ -68,7 +70,7 @@ import {
   stepKeyForField,
   summarizeIssues,
   type OnboardingStepKey,
-} from "./field-map";
+} from "@/lib/onboarding/field-map";
 import { cn } from "@/utils/tailwind";
 import {
   getPendingReferral,
@@ -337,7 +339,6 @@ const ONBOARDING_STEPS: Record<OnboardingPathKey, OnboardingStep[]> = {
 const ORG_STEP_COPY: Record<StepKey, [label: string, description: string]> = {
   "org-info": ["Organisation", "Its name, and who gets the invoices."],
   billing: ["Billing", "How it pays for its members."],
-  "revenue-rates": ["Revenue rates", "How each booking payment is split."],
   "invite-team": ["Team", "Invite people now, or later."],
   review: ["Check and finish", "Look it over, then create your organisation."],
 };
@@ -1003,16 +1004,7 @@ export function OnboardingWizard({
         return;
       }
 
-      // The discriminated-union output satisfies the flat intersection type
-      // at runtime (one branch is fully populated); TS cannot prove it.
-      const validated = validationResult.data as OnboardingFormData;
-      const requestBody = {
-        ...transformOnboardingFormToServerData(validated),
-        workExperiences: validated.workExperiences,
-        educationHistory: validated.educationHistory,
-        certificationsList: validated.certificationsList,
-        achievements: validated.achievements,
-      };
+      const requestBody = onboardingSubmitBody(validationResult.data);
 
       const result = addIdentity
         ? await addExpertIdentityAction(id, requestBody)
@@ -1228,12 +1220,22 @@ export function OnboardingWizard({
 
   const saving = draftLoaded && !draftConflict && !draftOverBudget;
   const help = (
-    <p className={MUTED}>
-      Need help?{" "}
-      <Link href="/support" className={INLINE_LINK}>
-        Contact support
-      </Link>
-    </p>
+    <div className={cn("space-y-3", MUTED)}>
+      <p>
+        Need help?{" "}
+        <Link href="/support" className={INLINE_LINK}>
+          Contact support
+        </Link>
+      </p>
+      {/* Add mode runs on an account that already finished. */}
+      {!addIdentity && !missingProfile && (
+        <p>
+          An account that isn’t set up and has no other activity is deleted{" "}
+          {UNFINISHED_ACCOUNT_TTL_DAYS} days after it was created. Don’t want
+          it? <DeleteUnfinishedAccount />
+        </p>
+      )}
+    </div>
   );
   const startOverButton = (
     <button

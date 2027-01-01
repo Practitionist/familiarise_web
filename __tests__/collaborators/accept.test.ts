@@ -88,6 +88,7 @@ const eligible = vi.hoisted(() => () => ({
   deletedAt: null as Date | null,
   verificationStatus: "VERIFIED",
   taxInfo: null as { isIndianResident: boolean } | null,
+  orgMemberships: [] as { organizationId: string }[],
   user: {
     id: "u-guest",
     banned: false as boolean | null,
@@ -489,6 +490,11 @@ describe("accepting an invitation", () => {
         world.invitee.user.banned = true;
         world.invitee.user.banExpires = new Date(Date.now() + DAY_MS);
       },
+      "INVITEE_INELIGIBLE",
+    ],
+    [
+      "is held exclusively by an organisation that does not own the plan",
+      () => (world.invitee.orgMemberships = [{ organizationId: "org-1" }]),
       "INVITEE_INELIGIBLE",
     ],
     [

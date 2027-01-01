@@ -185,7 +185,7 @@ it("stageOrgInvoiceOverdueEmail stages through tx; a render failure stages a tra
     invoiceId: "inv_1",
     invoiceNumber: "INV-1",
     orgName: "Acme",
-    totalPaise: 100_000,
+    owedPaise: 100_000,
     currency: "INR",
     dueDate: new Date("2026-09-01T00:00:00Z"),
     daysLate: 3,

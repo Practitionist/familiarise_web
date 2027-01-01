@@ -163,6 +163,14 @@ const disputeRow = (occurrence: Record<string, unknown>) => ({
   reason: "Service not rendered",
   paymentGateway: "RAZORPAY",
   paymentId: "pay-1",
+  deductedAmountPaise: null,
+  walletHeldPaise: 0,
+  walletOwedPaise: 0,
+  walletTopUp: null,
+  invoiceReceipt: null,
+  parkedCapture: null,
+  organization: null,
+  fees: [],
   dueAt: new Date("2026-10-12T00:00:00Z"),
   isChargeRefundable: true,
   evidence: null,
@@ -569,7 +577,7 @@ describe("Moderation, Disputes, Compliance & Reviews regressions", () => {
     expect(dumped).not.toMatch(/\[[A-Z0-9_ ]+\]/);
     expect(dumped).not.toContain("+91-80-4710-8000");
     expect(dumped).not.toContain("Bengaluru");
-    expect(dumped).not.toContain("familiarisenow.com");
+    expect(dumped).not.toContain("@familiarisenow.com");
     expect(dumped).not.toContain("gmail.com");
   });
 

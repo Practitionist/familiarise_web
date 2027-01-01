@@ -2,9 +2,80 @@
 // UTC (`Z`), which every calendar converts to the reader's zone; `zone` rides as `X-WR-TIMEZONE`.
 
 export interface IcsSession {
+  /** The entry's identity: a file that repeats it updates the entry instead of adding one. */
   id: string;
   startsAt: Date;
   endsAt: Date | null;
+  /** Rises with each change, so a calendar takes the newer file. */
+  sequence?: number;
+  /** The entry is withdrawn. */
+  cancelled?: boolean;
+}
+
+/** One occurrence row of a booking, dead ones included. */
+export interface CalendarRow {
+  id: string;
+  ordinal: number;
+  startsAt: Date;
+  endsAt: Date | null;
+  updatedAt: Date;
+  isTentative: boolean;
+  completionStatus: string | null;
+  deletedAt: Date | null;
+}
+
+const isCurrent = (row: CalendarRow) =>
+  !row.deletedAt &&
+  row.completionStatus !== "CANCELLED" &&
+  row.completionStatus !== "RESCHEDULED";
+
+/**
+ * A booking's calendar entries, one per session ahead. A move can write a new row under the same ordinal, so an entry
+ * is named by the first row of its ordinal. A cancelled session, and every session once the seat ended, is withdrawn.
+ */
+export function calendarEntries(
+  rows: readonly CalendarRow[],
+  { seatEndedAt, now }: { seatEndedAt: Date | null; now: Date },
+): IcsSession[] {
+  const byOrdinal = new Map<number, CalendarRow[]>();
+  for (const row of rows) {
+    byOrdinal.set(row.ordinal, [...(byOrdinal.get(row.ordinal) ?? []), row]);
+  }
+  return [...byOrdinal.values()]
+    .flatMap((same) => {
+      const newestFirst = [...same].sort(
+        (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime(),
+      );
+      const current = same.find(isCurrent);
+      const waiting = same.some(
+        (row) => !row.deletedAt && row.completionStatus === "RESCHEDULED",
+      );
+      const shown = current ?? (waiting ? undefined : newestFirst[0]);
+      if (!shown || shown.startsAt <= now) return [];
+      if (
+        current &&
+        (current.isTentative || current.completionStatus !== "SCHEDULED")
+      )
+        return [];
+      // Row ids are time-ordered, so the smallest is the first row.
+      const [first] = same
+        .map((row) => row.id)
+        .sort((a, b) => (a < b ? -1 : 1));
+      const changedAt = Math.max(
+        newestFirst[0].updatedAt.getTime(),
+        seatEndedAt?.getTime() ?? 0,
+      );
+      return [
+        {
+          id: first,
+          startsAt: shown.startsAt,
+          endsAt: shown.endsAt,
+          sequence: Math.floor(changedAt / 1000),
+          cancelled: !current || seatEndedAt !== null,
+        },
+      ];
+    })
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime());
 }
 
 export interface IcsInput {
@@ -82,12 +153,14 @@ export function buildIcs({
   zone,
   now = new Date(),
 }: IcsInput): string {
+  const withdrawsAll =
+    sessions.length > 0 && sessions.every((session) => session.cancelled);
   const lines = [
     "BEGIN:VCALENDAR",
     "VERSION:2.0",
     "PRODID:-//Familiarise//Appointments//EN",
     "CALSCALE:GREGORIAN",
-    "METHOD:PUBLISH",
+    `METHOD:${withdrawsAll ? "CANCEL" : "PUBLISH"}`,
     `X-WR-TIMEZONE:${zone}`,
   ];
   for (const session of sessions) {
@@ -96,6 +169,8 @@ export function buildIcs({
       "BEGIN:VEVENT",
       `UID:${session.id}@familiarise`,
       `DTSTAMP:${stamp(now)}`,
+      `SEQUENCE:${session.sequence ?? 0}`,
+      `STATUS:${session.cancelled ? "CANCELLED" : "CONFIRMED"}`,
       `DTSTART:${stamp(session.startsAt)}`,
       `DTEND:${stamp(end)}`,
       `SUMMARY:${escapeText(title)}`,

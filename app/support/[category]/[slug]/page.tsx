@@ -1,28 +1,25 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+
+import { OnThisPage } from "@/components/blog/OnThisPage";
+import { HEADING_OFFSET_CLASS } from "@/components/blog/article-classes";
+import { BackLink, H3, RuledRows } from "@/components/marketing/Reading";
+import { PALETTES } from "@/components/marketing/palettes";
+import { SUBHEADING, WRAP } from "@/components/marketing/Section";
+import { Shell } from "@/components/marketing/Shell";
+import { cn } from "@/utils/tailwind";
 
 import { ArticleActions } from "../../_components/ArticleActions";
-import {
-  SupportSidebar,
-  SupportSidebarMobile,
-} from "../../_components/SupportSidebar";
+import { GuideTree } from "../../_components/GuideTree";
+import { StillStuck } from "../../_components/StillStuck";
 import {
   articleUrl,
-  articlesForCategory,
-  CONTENT_ISO_DATE,
   getArticle,
   getCategory,
   relatedArticles,
+  sectionId,
+  updatedMonth,
 } from "../../_data/support-content";
-import { ACK_PROMISE_COPY, ANTI_SCAM_NOTICE } from "@/app/(pages)/constants";
-import {
-  ARTICLE_BODY_CLASS,
-  ARTICLE_H2_CLASS,
-  ARTICLE_UL_CLASS,
-  HEADING_OFFSET_CLASS,
-} from "@/components/blog/article-classes";
 
 export const revalidate = 3600;
 
@@ -40,15 +37,8 @@ export async function generateMetadata({
   return {
     title: `${article.title} | Familiarise Help Center`,
     description: article.excerpt,
+    alternates: { canonical: `/support/${category}/${slug}` },
   };
-}
-
-function slugify(heading: string): string {
-  return heading
-    .toLowerCase()
-    .replace(/[^a-z0-9\s-]/g, "")
-    .trim()
-    .replace(/\s+/g, "-");
 }
 
 export default async function SupportArticlePage({
@@ -68,170 +58,83 @@ export default async function SupportArticlePage({
     "@type": "Article",
     headline: article.title,
     description: article.excerpt,
-    dateModified: CONTENT_ISO_DATE,
+    dateModified: updatedMonth(article),
   };
-  // Carry the article's escalation category into Contact us so the form
-  // arrives pre-categorised (ContactForm validates it before applying).
-  const contactHref = `/contactus?category=${encodeURIComponent(article.contactCategory)}`;
-
   return (
-    <section className="w-full">
+    <Shell palette={PALETTES.petrol}>
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
-      <div className="container mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-12">
-        <nav
-          aria-label="Breadcrumb"
-          className="mb-6 text-sm text-muted-foreground"
-        >
-          <ol className="flex flex-wrap items-center gap-1.5">
-            <li>
-              <Link href="/support" className="hover:text-foreground">
-                Help Center
-              </Link>
-            </li>
-            <li aria-hidden>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </li>
-            <li>
-              <Link
-                href={`/support/${category}`}
-                className="hover:text-foreground"
+      <section
+        className={cn(
+          WRAP,
+          "grid gap-x-12 pb-16 pt-6 md:pt-10 lg:grid-cols-[18rem_minmax(0,1fr)] xl:grid-cols-[18rem_minmax(0,1fr)_14rem]",
+        )}
+      >
+        <GuideTree topic={category} current={article.slug} />
+        <article className="min-w-0">
+          <BackLink href={`/support/${category}`}>
+            {categoryData.heading}
+          </BackLink>
+          <h1 className={cn(SUBHEADING, "mt-3 max-w-[18em]")}>
+            {article.title}
+          </h1>
+          <p className="mt-3 text-zinc-600">Updated {article.updated}</p>
+          <div className="mt-7 max-w-[41em] space-y-9 break-words text-[1.0625rem] leading-[1.7]">
+            {article.sections.map((section) => (
+              <section
+                key={section.heading}
+                id={sectionId(section.heading)}
+                className={cn(HEADING_OFFSET_CLASS, "space-y-4")}
               >
-                {categoryData.title}
-              </Link>
-            </li>
-            <li aria-hidden>
-              <ChevronRight className="h-3.5 w-3.5" />
-            </li>
-            <li className="max-w-[40ch] truncate text-foreground">
-              {article.title}
-            </li>
-          </ol>
-        </nav>
-
-        <SupportSidebarMobile />
-        <div className="flex gap-10">
-          <div className="hidden xl:block">
-            <SupportSidebar />
-          </div>
-          <article className="min-w-0 flex-1">
-            <h1 className="text-fluid-3xl md:text-fluid-4xl font-bold tracking-tight">
-              {article.title}
-            </h1>
-            <p className="mt-2 text-sm text-muted-foreground">
-              Updated {article.updated}
-            </p>
-
-            <div className={`mt-8 ${ARTICLE_BODY_CLASS}`}>
-              {article.sections.map((section) => (
-                <section
-                  key={section.heading}
-                  id={slugify(section.heading)}
-                  className={`${HEADING_OFFSET_CLASS} space-y-4`}
-                >
-                  <h2 className={ARTICLE_H2_CLASS}>{section.heading}</h2>
-                  {section.paragraphs.map((p) => (
-                    <p key={p.slice(0, 48)}>{p}</p>
-                  ))}
-                  {section.list && (
-                    <ul className={ARTICLE_UL_CLASS}>
-                      {section.list.map((item) => (
-                        <li key={item.slice(0, 48)}>{item}</li>
-                      ))}
-                    </ul>
-                  )}
-                </section>
-              ))}
-            </div>
-
-            {related.length > 0 && (
-              <div className="mt-10">
-                <h2 className="text-fluid-xl font-semibold tracking-tight">
-                  Related articles
-                </h2>
-                <ul className="mt-3 grid gap-3 sm:grid-cols-2">
-                  {related.map((r) => (
-                    <li key={`${r.category}/${r.slug}`}>
-                      <Link
-                        href={articleUrl(r)}
-                        className="block rounded-2xl border border-border bg-card p-4 text-sm transition-all hover:-translate-y-0.5 hover:shadow-elevation-1"
-                      >
-                        <span className="font-medium">{r.title}</span>
-                        <span className="mt-1 block text-muted-foreground">
-                          {getCategory(r.category)?.title}
-                        </span>
-                      </Link>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="mt-10 rounded-2xl border border-border bg-muted/40 p-5">
-              <p className="font-semibold">Still need help?</p>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Contact us — we acknowledge all requests {ACK_PROMISE_COPY}. For
-                payment or refund questions, the{" "}
-                <Link href="/refund" className="underline underline-offset-2">
-                  Cancellation &amp; Refund Policy
-                </Link>{" "}
-                governs. {ANTI_SCAM_NOTICE}
-              </p>
-              <Link
-                href={contactHref}
-                className="mt-3 inline-block text-sm font-medium underline underline-offset-4"
-              >
-                Contact support
-              </Link>
-            </div>
-          </article>
-
-          <aside className="hidden w-64 shrink-0 space-y-4 lg:block xl:w-72">
-            <div className="sticky top-24 space-y-4">
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <p className="text-sm font-semibold">On this page</p>
-                <ul className="mt-3 space-y-1.5">
-                  {article.sections.map((section) => (
-                    <li key={section.heading}>
-                      <a
-                        href={`#${slugify(section.heading)}`}
-                        className="block text-sm text-muted-foreground hover:text-foreground"
-                      >
-                        {section.heading}
-                      </a>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <ArticleActions article={article} />
-              </div>
-              <div className="rounded-2xl border border-border bg-card p-5">
-                <p className="text-sm font-semibold">
-                  More in {categoryData.title}
-                </p>
-                <ul className="mt-3 space-y-1.5">
-                  {articlesForCategory(category)
-                    .filter((a) => a.slug !== article.slug)
-                    .slice(0, 5)
-                    .map((a) => (
-                      <li key={a.slug}>
-                        <Link
-                          href={articleUrl(a)}
-                          className="block text-sm text-muted-foreground hover:text-foreground"
-                        >
-                          {a.title}
-                        </Link>
-                      </li>
+                <h2 className={H3}>{section.heading}</h2>
+                {section.paragraphs.map((p) => (
+                  <p key={p.slice(0, 48)}>{p}</p>
+                ))}
+                {section.list && (
+                  <ul className="list-disc space-y-2 pl-6 marker:text-page-deep">
+                    {section.list.map((item) => (
+                      <li key={item.slice(0, 48)}>{item}</li>
                     ))}
-                </ul>
-              </div>
+                  </ul>
+                )}
+              </section>
+            ))}
+          </div>
+          <div className="mt-8">
+            <ArticleActions article={article} />
+          </div>
+          {related.length > 0 && (
+            <div className="mt-12 max-w-[41em]">
+              <h2 className="mb-2 font-bold">Read next</h2>
+              <RuledRows
+                rows={related.map((r) => ({
+                  href: articleUrl(r),
+                  title: r.title,
+                  text: r.excerpt,
+                }))}
+              />
             </div>
-          </aside>
-        </div>
-      </div>
-    </section>
+          )}
+        </article>
+        <aside className="hidden xl:block">
+          <div className="sticky top-28">
+            <p className="font-bold">On this page</p>
+            <OnThisPage
+              headings={article.sections.map((section) => ({
+                id: sectionId(section.heading),
+                text: section.heading,
+                level: 2,
+              }))}
+            />
+          </div>
+        </aside>
+      </section>
+      {/* The form arrives with the guide's own category already chosen. */}
+      <StillStuck
+        contactHref={`/contactus?category=${encodeURIComponent(article.contactCategory)}`}
+      />
+    </Shell>
   );
 }

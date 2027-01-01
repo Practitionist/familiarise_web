@@ -177,6 +177,8 @@ import type { CheckoutCommitInput } from "../../lib/payments/checkout/commit/typ
 import { checkoutDeadline } from "../../lib/payments/checkout/request-deadline";
 import { recordCheckoutUtilization } from "../../lib/payments/checkout/commit/org-utilization";
 import { writeCheckoutPayment } from "../../lib/payments/checkout/commit/payment-row";
+import { classifyError } from "../../lib/errors/classification/payment-error-classification";
+import { closingAccountRead } from "../fixtures/closing-account";
 
 const CONSULTATION_BUNDLE = { bells: [{ id: "bell-c" }] };
 const SEAT_BUNDLE = { bells: [{ id: "bell-s" }] };
@@ -243,8 +245,12 @@ function commit(
   return commitCheckout(input as CheckoutCommitInput);
 }
 
-/** The commit's only own write here is the chat mark of the booking it wrote. */
-const chatTx = () => ({ chatChannelDirtyMark: { createMany: vi.fn() } });
+/** The commit's own statements here: the share-locked read of the buyer's account and the booking's chat mark. */
+const chatTx = (
+  $queryRaw: (statement: unknown) => Promise<unknown> = async () => [
+    { closing: false },
+  ],
+) => ({ $queryRaw, chatChannelDirtyMark: { createMany: vi.fn() } });
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -271,6 +277,29 @@ it.each(RAILS)(
     });
     expect(stageSeatNoticeTx).not.toHaveBeenCalled();
     expect(result.bookedNotice).toBe(CONSULTATION_BUNDLE);
+  },
+);
+
+it.each(["CONSULTATION", "MENTORSHIP", "WEBINAR"] as const)(
+  "a %s commit for an account that is being erased is refused and writes nothing",
+  async (appointmentType) => {
+    $transaction.mockImplementation(
+      async (fn: (tx: object) => Promise<unknown>) =>
+        fn(chatTx(closingAccountRead())),
+    );
+
+    const refusal = await commit(appointmentType, CARD).catch(
+      (error: unknown) => error,
+    );
+
+    expect(classifyError(refusal)).toMatchObject({
+      httpStatus: 409,
+      isBusinessError: true,
+      errorMessage:
+        "This account is being deleted, so it can't take new bookings. To keep it, open Settings, then Account, or contact support. You have not been charged.",
+    });
+    expect(refusal).toMatchObject({ code: "ACCOUNT_CLOSING" });
+    expect(writeCheckoutPayment).not.toHaveBeenCalled();
   },
 );
 

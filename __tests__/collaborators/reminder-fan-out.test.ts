@@ -4,6 +4,7 @@
 
 /** Reminder fanout, staged-email replay, and required lease admission. */
 
+import { freeLease } from "../fixtures/lock-mocks";
 import {
   afterEach,
   beforeEach,
@@ -54,6 +55,9 @@ vi.mock("../../lib/prisma", () => ({
     // this model throws there and no recipient is ever reached — which is how
     // this file failed while the sweep was being reordered.
     emailOutbox: { findMany: vi.fn(async () => []) },
+    // No seat was sold, so no host is due a summary.
+    bookingStatusHistory: { findMany: vi.fn(async () => []) },
+    class: { findMany: vi.fn(async () => []) },
     $disconnect: vi.fn(),
   },
 }));
@@ -69,6 +73,7 @@ vi.mock("../../lib/redis", () => ({
 }));
 vi.mock("../../lib/novu/service", () => ({
   notifyAppointmentReminder: vi.fn(async () => undefined),
+  notifyEventSeatsSold: vi.fn(async () => undefined),
 }));
 /** The refs the email twin staged, so a second run reads back what the first wrote. */
 const mockStagedRefs: string[] = vi.hoisted(() => []);
@@ -161,7 +166,7 @@ beforeEach(() => {
   // staged-set is therefore re-pinned here rather than left in the factory.
   stagedEmails.findMany.mockResolvedValue([]);
   vi.mocked(withCronLock, { deep: true }).mockImplementation(
-    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+    (_name, _opts, fn) => fn(freeLease()),
   );
 });
 
@@ -274,7 +279,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
     (name, opts, fn) =>
       opts.failMode === "closed"
         ? Promise.reject(new CronLockUnavailableError(name))
-        : fn({ signal: new AbortController().signal }),
+        : fn(freeLease()),
   );
 
   const results = await Promise.allSettled([
@@ -290,7 +295,7 @@ it("refuses overlapping runs without a database lease and retries after recovery
   expect(sendAppointmentReminderEmail).not.toHaveBeenCalled();
 
   vi.mocked(withCronLock, { deep: true }).mockImplementation(
-    (_name, _opts, fn) => fn({ signal: new AbortController().signal }),
+    (_name, _opts, fn) => fn(freeLease()),
   );
   await expect(sendAppointmentReminders()).resolves.toMatchObject({
     success: true,

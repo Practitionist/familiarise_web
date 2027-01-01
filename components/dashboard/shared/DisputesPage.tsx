@@ -1,37 +1,51 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { z } from "zod";
 
 import { useBackofficeCapability } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
-import { DateRangeInputs } from "@/components/dashboard/backoffice/DateRangeInputs";
-import { disputeColumns } from "@/components/dashboard/backoffice/disputes/dispute-columns";
 import { ExportCsvButton } from "@/components/dashboard/backoffice/ExportCsvButton";
+import {
+  DayFilter,
+  Figures,
+  ListTools,
+  plural,
+} from "@/components/dashboard/backoffice/money/money-parts";
 import {
   MONEY_PAGE_SIZE,
   useMoneyList,
   type MoneyListParams,
 } from "@/components/dashboard/backoffice/money/useMoneyList";
 import {
+  ListPanel,
+  ListRow,
+} from "@/components/dashboard/backoffice/record-parts";
+import {
   ShortcutsSheet,
   type Shortcut,
 } from "@/components/dashboard/backoffice/ShortcutsSheet";
-import { AllCaughtUp, NoResults } from "@/components/dashboard/EmptyState";
-import { FilterBar, TOOLBAR_FILTERS } from "@/components/dashboard/FilterBar";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
 import { PageHeader } from "@/components/dashboard/PageScaffold";
-import { TablePagination } from "@/components/dashboard/TablePagination";
-import { ResponsiveTable } from "@/components/ui/responsive-table";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import {
   DISPUTE_STATE_BADGE,
   DISPUTE_STATES,
   DISPUTE_VIEWS,
+  disputeDeadline,
+  disputeStateBadge,
   OPEN_DISPUTES_VIEW,
 } from "@/lib/backoffice/dispute-states";
+import { disputeReceiptText } from "@/lib/backoffice/dispute-receipt";
 import type { ListDateRange } from "@/lib/backoffice/list-date-range";
 import {
   disputeListPageSchema,
   type DisputeListItem,
 } from "@/lib/backoffice/money-list-schemas";
+import { formatPerson } from "@/lib/backoffice/person";
+import { disputeReasonText } from "@/lib/labels/money-labels";
+import { OperatorTime } from "@/lib/time/operator-time";
+import { formatCurrencyAmountDroppingZeroFraction } from "@/utils/formatting";
 
 const DISPUTES_ENDPOINT = "/api/admin/disputes";
 const ALL = "all";
@@ -50,7 +64,7 @@ const STATE_OPTIONS = [
     value: state,
     label: DISPUTE_STATE_BADGE[state].label,
   })),
-  { value: ALL, label: "All" },
+  { value: ALL, label: "All disputes" },
 ];
 
 const SHORTCUTS: readonly Shortcut[] = [
@@ -74,15 +88,56 @@ function disputeRequest(
   return params;
 }
 
-const dueLine = (count: number) =>
-  count === 1
-    ? "1 dispute needs a response this week"
-    : `${count} disputes need a response this week`;
+/** Why they went to their bank, who answers it here, and what we have sent. */
+function DisputeFacts({
+  dispute,
+  viewerId,
+}: Readonly<{ dispute: DisputeListItem; viewerId: string }>) {
+  const { assignedTo } = dispute;
+  let owner = "nobody has it";
+  if (assignedTo) owner = `with ${assignedTo.name ?? "a colleague"}`;
+  if (assignedTo?.id === viewerId) owner = "with you";
+  return (
+    <>
+      <span className="block">
+        {dispute.receipt && `${disputeReceiptText(dispute.receipt)} · `}
+        {disputeReasonText(dispute.reason)} · {owner} · opened{" "}
+        <OperatorTime value={dispute.createdAt} kind="date" />
+        {dispute.evidenceSubmittedAt && (
+          <>
+            {" · evidence sent "}
+            <OperatorTime value={dispute.evidenceSubmittedAt} kind="date" />
+          </>
+        )}
+      </span>
+      <span className="block font-mono text-xs">{dispute.disputeId}</span>
+    </>
+  );
+}
 
-/** Disputes, soonest response deadline first; each row opens the dispute's own page. */
+/** The state, or while it waits on us how long is left and until when. */
+function DisputeState({
+  dispute,
+  now,
+}: Readonly<{ dispute: DisputeListItem; now: number }>) {
+  const deadline = disputeDeadline(dispute, now);
+  if (!deadline) return <StatusBadge {...disputeStateBadge(dispute.status)} />;
+  return (
+    <span className="flex flex-col gap-1 lg:items-end">
+      <StatusBadge
+        label={`Evidence: ${deadline.text}`}
+        tone={deadline.urgent ? "critical" : "warning"}
+      />
+      <span className="text-xs text-muted-foreground">
+        by <OperatorTime value={dispute.dueAt} />
+      </span>
+    </span>
+  );
+}
+
+/** Disputes, soonest deadline first; each row opens the dispute's own page. */
 export function DisputesPage() {
-  const { basePath, can } = useBackofficeCapability();
-  const canOpenUsers = can("users.read");
+  const { basePath, can, viewerId } = useBackofficeCapability();
   // Read once per mount, so every row's days left is counted from one instant.
   const [now] = useState(() => Date.now());
   const disputeHref = (dispute: DisputeListItem) =>
@@ -100,10 +155,6 @@ export function DisputesPage() {
   });
   const { list, day } = disputes;
   const state = stateParam.parse(list.filters.state ?? null);
-  const columns = useMemo(
-    () => disputeColumns({ basePath, canOpenUsers, now }),
-    [basePath, canOpenUsers, now],
-  );
   const filtered =
     state !== OPEN_DISPUTES_VIEW ||
     Boolean(list.q) ||
@@ -112,25 +163,29 @@ export function DisputesPage() {
   const dueThisWeek = disputes.page?.dueThisWeek ?? 0;
 
   return (
-    <div className="space-y-6">
-      <PageHeader title="Disputes" />
-      {dueThisWeek > 0 && (
-        <p className="text-sm font-medium text-foreground">
-          {dueLine(dueThisWeek)}
-        </p>
-      )}
-      <div className="space-y-4">
-        <ResponsiveTable<DisputeListItem>
-          toolbar={
-            <div className="flex flex-wrap items-start justify-between gap-2">
+    <>
+      <PageHeader
+        title="Disputes"
+        description="People who asked their bank for the money back, nearest deadline first."
+        meta={
+          dueThisWeek > 0 && (
+            <span className="text-sm font-medium text-foreground">
+              {plural(dueThisWeek, "needs", "need")} our evidence within a week
+            </span>
+          )
+        }
+      />
+      <ListPanel
+        filters={
+          <ListTools
+            filters={
               <FilterBar
-                className={TOOLBAR_FILTERS}
                 search={{
                   label: "Search disputes",
                   // A viewer who is not sent payer emails cannot search by them.
                   placeholder: can("disputes.manage")
-                    ? "Dispute id, payment id or exact email"
-                    : "Dispute id or payment id",
+                    ? "Dispute or payment number, or exact email"
+                    : "Dispute or payment number",
                   value: list.q,
                   onChange: list.setQ,
                 }}
@@ -150,43 +205,73 @@ export function DisputesPage() {
                 canClear={filtered}
                 onClear={disputes.clear}
               >
-                <DateRangeInputs
-                  value={day}
-                  onChange={(side, value) => list.setFilter(side, value)}
+                <DayFilter
+                  day={day}
+                  onChange={(filters) => list.setParams({ filters })}
                 />
               </FilterBar>
+            }
+            download={
               <ExportCsvButton
                 endpoint={DISPUTES_ENDPOINT}
                 filters={disputes.filterParams}
               />
-            </div>
-          }
-          columns={columns}
-          rows={disputes.rows}
-          getRowId={(dispute) => dispute.id}
-          getRowHref={disputeHref}
-          currentRowId={disputes.currentRowId}
-          isLoading={disputes.isLoading}
-          error={disputes.isError}
-          onRetry={() => void disputes.refetch()}
-          empty={
-            filtered ? <NoResults onClear={disputes.clear} /> : <AllCaughtUp />
-          }
-        />
-        {disputes.total > 0 && (
-          <TablePagination
-            page={list.page}
-            pageSize={MONEY_PAGE_SIZE}
-            total={disputes.total}
-            onPageChange={list.setPage}
+            }
           />
-        )}
-      </div>
+        }
+        loading={disputes.isLoading}
+        failed={disputes.isError}
+        onRetry={() => void disputes.refetch()}
+        errorTitle="Disputes could not be loaded"
+        isEmpty={disputes.rows.length === 0}
+        empty={
+          filtered ? (
+            <NoResults onClear={disputes.clear} />
+          ) : (
+            <EmptyState
+              title="No open disputes"
+              description="When a bank opens one, it shows here with its deadline."
+            />
+          )
+        }
+        pagination={{
+          page: list.page,
+          pageSize: MONEY_PAGE_SIZE,
+          total: disputes.total,
+          onPageChange: list.setPage,
+        }}
+      >
+        {disputes.rows.map((dispute) => (
+          <ListRow
+            roomy
+            key={dispute.id}
+            href={disputeHref(dispute)}
+            current={dispute.id === disputes.currentRowId}
+            title={
+              dispute.receipt
+                ? (dispute.receipt.organization?.name ?? "A payment we hold")
+                : formatPerson(dispute.payment?.buyer).primary
+            }
+            detail={<DisputeFacts dispute={dispute} viewerId={viewerId} />}
+            meta={
+              <Figures
+                wide
+                amount={formatCurrencyAmountDroppingZeroFraction(
+                  dispute.amountPaise,
+                  dispute.currency,
+                )}
+              >
+                <DisputeState dispute={dispute} now={now} />
+              </Figures>
+            }
+          />
+        ))}
+      </ListPanel>
       <ShortcutsSheet
         open={disputes.helpOpen}
         onOpenChange={disputes.setHelpOpen}
         shortcuts={SHORTCUTS}
       />
-    </div>
+    </>
   );
 }

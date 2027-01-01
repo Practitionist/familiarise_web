@@ -52,7 +52,7 @@ export async function POST(
   { params }: { params: Promise<{ bookingId: string }> },
 ) {
   try {
-    const authResult = await requireApiAuth();
+    const authResult = await requireApiAuth({ onboarded: true });
     if (authResult.error) return authResult.error;
     const { session } = authResult;
     // The same throttle as abandon: this path reaches the gateway.

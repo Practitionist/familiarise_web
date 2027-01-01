@@ -100,6 +100,11 @@ vi.mock("../../lib/enterprise/system-events", () => {
   };
 });
 
+const parkUnappliedCapture = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/payments/webhooks/unapplied-capture", () => ({
+  parkUnappliedCapture: (...a: unknown[]) => parkUnappliedCapture(...a),
+}));
+
 const findUnique = vi.hoisted(() => vi.fn());
 const updateMany = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
@@ -109,6 +114,7 @@ vi.mock("../../lib/prisma", () => ({
       findUnique: (...a: unknown[]) => findUnique(...a),
       updateMany: (...a: unknown[]) => updateMany(...a),
     },
+    $transaction: (work: (tx: unknown) => unknown) => work({}),
   },
 }));
 
@@ -461,6 +467,28 @@ describe("GET /api/checkout/verify?sync=true is budgeted and time-boxed", () => 
     expect((await res.json()).retryAfter).toBeUndefined();
   });
 
+  it("confirms with the INR capture when one in another currency is listed first, and parks the other", async () => {
+    ordersFetch.mockResolvedValue({ status: "paid", notes: {} });
+    const capture = { status: "captured", amount: 50000, notes: [] };
+    ordersFetchPayments.mockResolvedValue({
+      items: [
+        { ...capture, id: "pay_usd", currency: "USD" },
+        { ...capture, id: PAY_ID, currency: "INR" },
+      ],
+    });
+
+    await verifyGet(verifyRequest());
+
+    expect(routeCapturedPayment).toHaveBeenCalledTimes(1);
+    expect(routeCapturedPayment).toHaveBeenCalledWith(
+      expect.objectContaining({ gatewayPaymentId: PAY_ID, currency: "INR" }),
+    );
+    expect(parkUnappliedCapture).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(parkUnappliedCapture.mock.calls[0])).toContain(
+      "pay_usd",
+    );
+  });
+
   it("hands the pipeline the order's notes when the captured payment carries none", async () => {
     ordersFetch.mockResolvedValue({
       status: "paid",
@@ -534,26 +562,20 @@ describe("capture clock", async () => {
 
   it("the confirm CAS stamps capturedAt; the replay short-circuit does not", () => {
     const confirm = handlers
-      .split("const confirmed = recoverable")[1]
+      .split("const confirmed = await tx.payment.updateMany(")[1]
       .split("if (confirmed.count === 0)")[0];
     expect(confirm).toContain("paymentStatus: PaymentStatus.PENDING");
     // The CAS writes the one instant the capture also hands to its split.
     expect(confirm).toMatch(/\bcapturedAt,/);
-    // The replay short-circuit is `if (alreadyProcessed) { … }` — named once so
-    // the parity check above and this guard are mutually exclusive (W1b). Slice
-    // THAT block, not everything from `const recoverable =`: that span now also
-    // contains the #1695 EXPIRED/FAILED claim, which is a different path and
-    // legitimately stamps `capturedAt` when it takes a terminal row back as
-    // SUCCEEDED for auto-refund.
+    // Only the replay block is read: the EXPIRED/FAILED claim also stamps `capturedAt`, on another path.
     const replay = handlers
       .split("if (alreadyProcessed) {")[1]
       .split("return null; // Signal: already processed")[0];
     expect(replay).toBeDefined();
     expect(replay).not.toContain("capturedAt");
     // …and the two guards really are distinct, or the slice proves nothing.
-    expect(handlers).toContain("const alreadyProcessed =");
-    expect(handlers).toContain(
-      "payment.paymentStatus === PaymentStatus.SUCCEEDED && !recoverable",
+    expect(handlers).toMatch(
+      /const alreadyProcessed =\s+payment\.paymentStatus === PaymentStatus\.SUCCEEDED;/,
     );
   });
 });

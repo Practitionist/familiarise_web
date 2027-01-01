@@ -92,6 +92,9 @@ vi.mock("../../lib/booking/seat-leave", () => ({
 vi.mock("../../lib/booking/class-session-move", () => ({
   moveClassSessions: (...a: unknown[]) => hosted(...a),
 }));
+vi.mock("../../lib/booking/class-session-add", () => ({
+  addClassSessions: (...a: unknown[]) => hosted(...a),
+}));
 vi.mock("../../lib/booking/class-end-early", () => ({
   endClassEarly: (...a: unknown[]) => hosted(...a),
 }));
@@ -124,6 +127,7 @@ vi.mock("../../lib/booking/class-sessions", () => ({
 import { NextRequest } from "next/server";
 import { POST as retimeWebinar } from "@/app/api/appointments/[appointmentId]/retime/route";
 import { POST as moveSessions } from "@/app/api/appointments/[appointmentId]/move-sessions/route";
+import { POST as addSessions } from "@/app/api/appointments/[appointmentId]/add-sessions/route";
 import { POST as addExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/route";
 import { POST as cancelExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/cancel/route";
 import { POST as moveExtra } from "@/app/api/appointments/[appointmentId]/extra-sessions/[extraId]/move/route";
@@ -173,6 +177,11 @@ const DOORS = [
         }),
         context,
       ),
+    refusal: { status: 403, code: undefined },
+  },
+  {
+    door: "class dates added",
+    call: () => addSessions(post({ starts: [START] }), context),
     refusal: { status: 403, code: undefined },
   },
   {

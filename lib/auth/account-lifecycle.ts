@@ -6,7 +6,6 @@ import prisma from "@/lib/prisma";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { AUTH_PROVIDERS } from "@/lib/auth-providers";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
-import { buildSignupConsentArtifacts } from "@/lib/compliance/dpdp";
 import { notifyAccountSecurityNotice } from "@/lib/novu/service";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { goHref } from "@/lib/dashboard/go";
@@ -42,25 +41,10 @@ function reportAuthFailure(error: unknown, op: string): void {
 }
 
 /**
- * The first moment a person has proven their address: stamp the sign-up
- * DPDP consent (unless they never saw the sign-up form) and send the welcome
- * mail.
+ * The first moment a person has proven their address: the welcome mail and
+ * bell. It records no consent: the person is asked for it during onboarding.
  */
-export async function welcomeVerifiedUser(
-  user: LifecycleUser,
-  opts: { stampConsent: boolean },
-): Promise<void> {
-  if (opts.stampConsent) {
-    // Fails open: ConsentSection lets the user grant it, and every consent
-    // gate fails closed until they do.
-    try {
-      for (const draft of buildSignupConsentArtifacts(user.id)) {
-        await prisma.consentArtifact.create({ data: draft });
-      }
-    } catch (error) {
-      reportAuthFailure(error, "signup-consent");
-    }
-  }
+export function welcomeVerifiedUser(user: LifecycleUser): void {
   void scheduleAfter(async () => {
     try {
       const [, bellResults] = await Promise.all([
@@ -98,8 +82,7 @@ export async function welcomeVerifiedUser(
 /**
  * `databaseHooks.user.create.after`. Credential sign-ups arrive unverified and
  * are welcomed by {@link welcomeVerifiedUser} once the code is entered; social
- * and SSO users arrive verified. SSO and admin-created operators give consent
- * themselves on first sign-in, and operators get a setup mail, not a welcome.
+ * and SSO users arrive verified. Operators get a setup mail, not a welcome.
  */
 export async function provisionNewUser(
   user: LifecycleUser & { emailVerified: boolean },
@@ -126,10 +109,10 @@ export async function provisionNewUser(
           where: { id: user.id },
           select: { id: true },
         });
-        if (kept) await welcomeVerifiedUser(user, { stampConsent: false });
+        if (kept) welcomeVerifiedUser(user);
       }, "auth:sso-welcome");
     } else {
-      await welcomeVerifiedUser(user, { stampConsent: true });
+      welcomeVerifiedUser(user);
     }
   } catch (error) {
     reportAuthFailure(error, "user-create-after");
@@ -197,6 +180,11 @@ export const singleUseTokensOf = (user: { id: string; email: string }) => ({
   ],
 });
 
+/** Every verification row that belongs to the account; those with more than its id start with it. */
+export const verificationsOf = (userId: string) => ({
+  OR: [{ value: userId }, { value: { startsWith: `${userId}:` } }],
+});
+
 /**
  * After a reset or change: every outstanding single-use token bound to the
  * user (other reset links, pending 2FA challenges, emailed codes) dies, and
@@ -215,9 +203,8 @@ export async function onPasswordChanged(
       where: { id: user.id, emailVerified: false },
       data: { emailVerified: true },
     });
-    // No consent notice is shown on reset; the onboarding gate collects it.
     if (verified.count === 1 && opts.welcomeIfVerified) {
-      await welcomeVerifiedUser(user, { stampConsent: false });
+      welcomeVerifiedUser(user);
     }
   }
   if (opts.notify) {

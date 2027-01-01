@@ -1,148 +1,108 @@
 "use client";
 
 import Link from "next/link";
-import type { Persona } from "@prisma/client";
+import { useQuery } from "@tanstack/react-query";
 
-import {
-  DashboardHeader,
-  DashboardContent,
-} from "@/components/dashboard/PageScaffold";
-import { Section } from "@/components/dashboard/Section";
-import { StatRow, StatSkeleton } from "@/components/dashboard/Stat";
+import { EmptyState } from "@/components/dashboard/EmptyState";
+import { Panel } from "@/components/dashboard/Panel";
 import { Button } from "@/components/ui/button";
+import {
+  fetchOrgDetails,
+  orgDetailsQueryKey,
+} from "@/lib/api/organizations/org-details";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { useOrgRole } from "../useOrgRole";
-import { FinanceLeadViewCard } from "./FinanceLeadViewCard";
-import { OperatorHome } from "./OperatorHome";
-import { SupportHome } from "./SupportHome";
+import type { OrgMemberOverview } from "@/lib/data/org-overview";
+import type { OrgViewer } from "@/lib/enterprise/org-activation";
 
-function MemberHome({
-  orgId,
-  persona,
-  canSponsor,
-  canHost,
-}: Readonly<{
-  orgId: string;
-  persona: Persona | null;
-  canSponsor: boolean;
-  canHost: boolean;
-}>) {
-  const base = `/dashboard/organization/${orgId}`;
-  let primary = {
-    title: "Your sessions under this organization",
-    body: "Sessions you attend or deliver under this organization are listed in Appointments.",
-    ctaLabel: "Open Appointments",
-    ctaHref: `${base}/appointments`,
-  };
-  if (persona === "LEARNER" && canSponsor) {
-    primary = {
-      title: "Your sponsored sessions live here",
-      body: "This organization covers your sessions through one or more programs. My Program shows your current allowance and recent activity.",
-      ctaLabel: "Open My Program",
-      ctaHref: `${base}/my-program`,
-    };
-  } else if (persona === "EXPERT" && canHost) {
-    primary = {
-      title: "Your arrangement with this organization",
-      body: "Compensation shows the split this organization pays on your sessions and what you have earned under it.",
-      ctaLabel: "Open Compensation",
-      ctaHref: `${base}/compensation`,
-    };
-  }
-  return (
-    <Section title={primary.title} description={primary.body} variant="card">
-      <div className="flex flex-wrap items-center gap-3">
-        <Button asChild>
-          <Link href={primary.ctaHref}>{primary.ctaLabel}</Link>
-        </Button>
-        <Link
-          href="/dashboard"
-          className="text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
-        >
-          Or go to my personal dashboard
-        </Link>
-      </div>
-    </Section>
-  );
-}
+import { FinanceOverview } from "./FinanceOverview";
+import { MemberOverview, type MemberKind } from "./MemberOverview";
+import { OperatorOverview } from "./OperatorOverview";
+import { OverviewLoading, OverviewPage } from "./OverviewParts";
+import { SupportOverview } from "./SupportOverview";
 
 /**
- * Org Overview, shaped by role (#1527 §7.3): operators get the action centre
- * and checklist, BILLING_ADMIN a finance overview from billing/payout reads
- * (analytics 403s for them), SUPPORT the support-queue summary, and members
- * the door to My Program, Compensation or Appointments.
+ * The organisation Overview, shaped by role: operators get what needs them and
+ * the programs, finance the money, support the queue, and members their own
+ * sessions. A suspended member keeps only the sessions already booked.
  */
-export function HomePageClient({ orgId }: { orgId: string }) {
-  const { role, persona, suspended, canSponsor, canHost, isLoading } =
-    useOrgRole(orgId);
+export function HomePageClient({
+  orgId,
+  viewerId,
+  member,
+}: Readonly<{
+  orgId: string;
+  viewerId: string;
+  /** Read on the server for a member's own Overview; null for other roles. */
+  member: OrgMemberOverview | null;
+}>) {
+  const { data: org } = useQuery({
+    queryKey: orgDetailsQueryKey(orgId),
+    queryFn: () => fetchOrgDetails(orgId),
+    staleTime: 60_000,
+  });
 
-  // Role resolves LEARNER while the org payload is in flight (fail-closed in
-  // useOrgRole); a neutral skeleton avoids painting the wrong home first.
-  if (isLoading) {
+  // No role is known yet, so no variant is painted.
+  if (!org) {
     return (
-      <>
-        <DashboardHeader title="Overview" />
-        <DashboardContent>
-          <StatRow columns={4}>
-            <StatSkeleton />
-            <StatSkeleton />
-            <StatSkeleton />
-            <StatSkeleton />
-          </StatRow>
-        </DashboardContent>
-      </>
+      <OverviewPage description="">
+        <OverviewLoading />
+      </OverviewPage>
     );
   }
 
-  const title = "Overview";
-  let description = "Your membership on this organization.";
-  let body: React.ReactNode;
-  if (suspended) {
-    // #1527 decision 6 — nothing but the sessions already booked.
-    description = "Your membership on this organization is suspended.";
-    body = (
-      <Section
-        variant="card"
-        title="Your booked sessions stay available"
-        description="You can still see and join sessions that were already booked. New bookings and everything else here are paused until an administrator restores your membership."
-      >
-        <Button asChild size="sm" variant="outline">
-          <Link href={`/dashboard/organization/${orgId}/appointments`}>
-            Open my appointments
-          </Link>
-        </Button>
-      </Section>
-    );
-  } else if (hasOrgPermission({ role }, "activity.read")) {
-    description = "What needs doing on this organization.";
-    body = <OperatorHome orgId={orgId} />;
-  } else if (role === "BILLING_ADMIN") {
-    description = "Invoices, balances and payouts on this organization.";
-    body = (
-      <FinanceLeadViewCard
-        orgId={orgId}
-        canSponsor={canSponsor}
-        canHost={canHost}
-      />
-    );
-  } else if (role === "SUPPORT") {
-    description = "Member support on this organization.";
-    body = <SupportHome orgId={orgId} />;
-  } else {
-    body = (
-      <MemberHome
-        orgId={orgId}
-        persona={persona}
-        canSponsor={canSponsor}
-        canHost={canHost}
-      />
+  const { membership, organization } = org;
+  if (membership.status === "SUSPENDED") {
+    return (
+      <OverviewPage description="Your membership is paused.">
+        <Panel>
+          <EmptyState
+            className="px-5"
+            title="Your booked sessions still happen"
+            description="You can see and join them in Appointments, and open their files in Library. New bookings wait until an owner restores your membership."
+            action={
+              <Button asChild variant="outline" className="min-h-10">
+                <Link href={`/dashboard/organization/${orgId}/appointments`}>
+                  Open my appointments
+                </Link>
+              </Button>
+            }
+          />
+        </Panel>
+      </OverviewPage>
     );
   }
 
+  const viewer: OrgViewer = {
+    role: membership.role,
+    persona: membership.persona,
+    canSponsor: organization.canSponsor,
+    canHost: organization.canHost,
+    expertProfileId: membership.expertProfileId ?? null,
+  };
+  const shared = { orgId, orgName: organization.name, viewer };
+
+  if (hasOrgPermission(viewer, "activity.read")) {
+    return <OperatorOverview {...shared} />;
+  }
+  if (membership.role === "BILLING_ADMIN") {
+    return <FinanceOverview {...shared} status={organization.status} />;
+  }
+  if (membership.role === "SUPPORT") return <SupportOverview {...shared} />;
+
+  if (!member) {
+    return (
+      <OverviewPage description="">
+        <OverviewLoading />
+      </OverviewPage>
+    );
+  }
+  let kind: MemberKind = "member";
+  if (membership.persona === "LEARNER" && organization.canSponsor) {
+    kind = "learner";
+  } else if (membership.persona === "EXPERT" && organization.canHost) {
+    kind = "expert";
+  }
   return (
-    <>
-      <DashboardHeader title={title} description={description} />
-      <DashboardContent>{body}</DashboardContent>
-    </>
+    <MemberOverview {...shared} viewerId={viewerId} kind={kind} data={member} />
   );
 }

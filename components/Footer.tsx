@@ -9,9 +9,13 @@ import { BrandWordmark } from "@/components/brand/BrandWordmark";
 import { BRAND_NAME } from "@/lib/brand";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { COMPANY_INFO } from "@/lib/company";
+import {
+  COMPANY_INFO,
+  DARK_PATTERN_AUDIT,
+  isDarkPatternAuditSigned,
+} from "@/lib/company";
 import { NEWSLETTER_NOTICE } from "@/lib/newsletter/notice";
-import { isChromeHidden } from "@/lib/navigation/public-chrome";
+import { isFooterHidden } from "@/lib/navigation/public-chrome";
 
 interface FooterLink {
   label: string;
@@ -94,6 +98,18 @@ const LEGAL_LINKS: FooterLink[] = [
   { label: "Grievance Redressal", href: "/grievance" },
 ];
 
+/** The e-commerce rules ask for the certificate to be displayed prominently, so it joins every footer once signed. */
+const legalLinks = (): FooterLink[] =>
+  isDarkPatternAuditSigned(DARK_PATTERN_AUDIT)
+    ? [
+        ...LEGAL_LINKS,
+        {
+          label: "Dark-Pattern Compliance Certificate",
+          href: "/compliance-certificate",
+        },
+      ]
+    : LEGAL_LINKS;
+
 const Footer: React.FC = () => {
   const pathname = useChromePathname();
   const [email, setEmail] = useState("");
@@ -106,7 +122,7 @@ const Footer: React.FC = () => {
 
   // Route list lives in lib/navigation/public-chrome.ts — it was duplicated
   // across Navbar/Footer/HeaderSpacer and had already drifted.
-  if (isChromeHidden(pathname)) return null;
+  if (isFooterHidden(pathname)) return null;
 
   const subscribeButtonLabel = {
     idle: "Subscribe",
@@ -263,7 +279,7 @@ const Footer: React.FC = () => {
         <div className="w-full px-4 md:px-8 xl:px-12 py-6 flex flex-col items-center gap-4 text-center">
           <nav aria-label="Legal">
             <ul className="flex flex-wrap justify-center gap-x-6 gap-y-2">
-              {LEGAL_LINKS.map((link) => (
+              {legalLinks().map((link) => (
                 <li key={link.href}>
                   <Link
                     href={link.href}

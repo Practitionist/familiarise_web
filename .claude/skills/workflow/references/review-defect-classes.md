@@ -2,7 +2,7 @@
 
 This is the catalogue the `independent-reviewer` agent hunts through, and a checklist for any reviewer of money, state or access code. Each class gives the pattern in one sentence, where it bites in the current code, and a concrete way to look for it in a diff. In the commands, `<base>` is the pull request's base branch and `<head>` the commit under review, never the worktree's `HEAD`.
 
-**Keep it current.** A builder who fixes a review finding that fits none of the classes below adds a new class here in the same pull request, in the same three parts. The reviewer's report ends with a "Defect class to record" section for exactly this.
+**Keep it current.** A builder who fixes a finding that fits no class below adds one in the same pull request, in the same three parts; the reviewer's report names it under "Defect class to record".
 
 ## a. A grant written before its safety re-check can read what it needs
 
@@ -26,7 +26,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Where it bites now.** `appointmentStatusChip` in `lib/appointments/occurrences.ts` and the money state in `lib/dashboard/money-state.ts` read view models built by `mapExpertAppointments` (`lib/appointments/map-expert.ts`), `mapLearnerEvents` (`lib/appointments/map-learner.ts`) and `mapAppointmentDetail` (`lib/appointments/map-detail.ts`). Each mapper is fed by its own reader, such as `lib/data/expert-appointments.ts`.
 
-**How to look for it.** When the diff makes a shared function read a new field, list every caller (`git grep -n '<functionName>(' -- lib app components`), follow each one back to its reader, and check that the reader's `select` names the field. A field added to one reader's `select` but not to the others is the defect.
+**How to look for it.** When the diff makes a shared function read a new field, list every caller (`git grep -n '<functionName>(' -- lib app components`), follow each one back to its reader, and check that the reader's `select` names the field.
 
 ## d. A control that sends a shape or a unit the route rejects
 
@@ -40,7 +40,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Pattern.** A test feeds the fixed function an object the test author wrote by hand, so it proves the function but not the screen, which only ever receives what its reader's `select` returns.
 
-**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapExpertAppointments`, `mapLearnerEvents` and `mapAppointmentDetail`. A test that builds their input by hand passes even when the real reader in `lib/data/` never selects the field the fix depends on.
+**Where it bites now.** The mappers in class c are tested in `__tests__/` suites that call `mapExpertAppointments`, `mapLearnerEvents` and `mapAppointmentDetail`.
 
 **How to look for it.** For each test the diff adds, ask where its input comes from. `git diff origin/<base>...<head> -- __tests__ | grep -nE 'mockResolvedValue|as unknown as'` shows hand-made returns. A state fix needs at least one test whose input is shaped by the real reader's `select`, or a preview case listed as not verified.
 
@@ -146,7 +146,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Where it bites now.** `disputeReturnedPaise` and `RETURNED_DISPUTE_WHERE` in `lib/payments/refundable-balance.ts` count a decided dispute with no `deductedAmountPaise` at its whole disputed amount, which keeps a refund from being too large. The owed-refund drive (`driveRefundOwed` in `lib/payments/operations/refund-owed.ts`) reads the condition itself (`awaitsDisputeFigure`) before refunding, inside the refund's transaction and before a zero balance clears the marker, and every door that stamps a marker stamps it on `owedBalancePaise`, which leaves a figure-less dispute out, so the marker waits whole; the fill that records the figure nets the marker once (`netOwedOfDisputeReturn`, through `applyDisputeVerdictToBooking`).
 
-**How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. For each of those, ask what happens when the real value arrives later: is the step re-run or corrected, or was the stand-in final? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.
+**How to look for it.** For each fallback in the diff that stands in for a missing value (`?? amountPaise`, a null read as "all" or "none"), list every consumer and mark the ones that clear, net, end or settle something once. Is that step corrected when the real value arrives? `git diff origin/<base>...<head> | grep -nE '^\+.*\?\? |=== null \?'` finds the fallbacks to follow.
 
 ## s. A check made just outside the transaction that authorises the money step
 
@@ -164,7 +164,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Worked example.** A ₹500.00 (50,000 paise) webinar starts at 10:00 IST. The buyer starts the payment at 09:59 IST and the card is captured at 10:01 IST. Razorpay's payment `created_at` reads 09:59, so a rule written against it sees a sale made before the start. Only the signed `payment.captured` event's own time reads 10:01 and shows the sale was captured after the start.
 
-**Where it bites now.** `captureClock` (`lib/payments/webhooks/capture-time.ts`) takes typed evidence: `signed_event`, the webhook's own event time, which is the capture time, or `payment_started`, which every door that only fetched the payment passes (`app/api/checkout/verify`, `app/api/checkout/verify-signature`, the admin recover door, `scripts/payments/reconcile-payment-status.ts`, each from `gatewayPaymentTime(entity.created_at)` in `schemas/webhooks/razorpay.ts`). A start time puts a capture inside a seat's hold only while the hold is still live; past a lapsed hold and a closed webinar sale or class enrolment (`classEnrolmentClosesAt`) it proves a capture late only when the payment started after both, and otherwise the door answers pending until a signed event is stored or 15 minutes pass. A new rule that needs the capture moment reads it through `captureClock`, never from `created_at`.
+**Where it bites now.** `captureClock` (`lib/payments/webhooks/capture-time.ts`) takes typed evidence: `signed_event`, the webhook's own event time, which is the capture time, or `payment_started`, which every door that only fetched the payment passes (`app/api/checkout/verify`, `app/api/checkout/verify-signature`, `scripts/payments/reconcile-payment-status.ts`, each from `gatewayPaymentTime(entity.created_at)` in `schemas/webhooks/razorpay.ts`). A start time puts a capture inside a seat's hold only while the hold is still live; past a lapsed hold and a closed webinar sale or class enrolment (`classEnrolmentClosesAt`) it proves a capture late only when the payment started after both, and otherwise the door answers pending until a signed event is stored or 15 minutes pass. A new rule that needs the capture moment reads it through `captureClock`, never from `created_at`.
 
 **How to look for it.** `git grep -nE 'created_at|gatewayCapturedAt|gatewayPaymentTime' -- lib app` lists where a gateway time enters. For each use in the diff, ask whether the rule is about when the payment was started or when it was captured, and whether the value comes from a signed event or from a fetched record. A test needs a fixture whose start and capture straddle the boundary, as 09:59 and 10:01 do above.
 
@@ -174,7 +174,7 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **Where it bites now.** The whole-event doors size every seat through `releasedSeatSharesTx` (`lib/payments/operations/event-refunds.ts`) in a fixed number of statements, and settle each seat's held top-ups through `settleTopUpsIntoSeatSharesTx` (`lib/backoffice/top-up-hold.ts`). Its hold releases are decided from one top-up read, one open-claims read, one earnings read and one `releaseEarningsHolds` per side for every settled top-up (`releaseSettledTopUpHoldsTx`), never by calling the operator's one-top-up `releaseTopUpHold` per item, which re-reads the top-ups, the claims and the earnings each time. Pinned by the statement counter in `__tests__/db/booking/event-release-doors-batch.db.test.ts`, on a roster where every seat carries a held top-up.
 
-**How to look for it.** For each batch function in the diff, list the helpers it calls inside a loop over items (`git diff origin/<base>...<head> | grep -nE '^\+\s+for \(.*\bof\b'`, then the calls in each loop body), read each helper's first statements, and check whether they re-read what the batch already holds. Pin it with a statement counter (`pg` `Client.prototype.query`) on a roster where every item takes the write branch, not only the clean case, and give the counter a lower bound so a counter that sees nothing fails.
+**How to look for it.** For each batch function in the diff, list the helpers it calls inside a loop over items (`git diff origin/<base>...<head> | grep -nE '^\+\s+for \(.*\bof\b'`, then the calls in each loop body), read each helper's first statements, and check whether they re-read what the batch already holds. Pin it with a statement counter that has a lower bound, on a roster where every item takes the write branch.
 
 ## v. A skip on a row many people share, decided by one of them
 
@@ -200,10 +200,18 @@ This is the catalogue the `independent-reviewer` agent hunts through, and a chec
 
 **How to look for it.** List the vendor writes (`git grep -nE 'updateCallMembers|updateUserPermissions|getOrCreateSystemCall|blockUser|kickUser' -- lib app actions`). For each one name the fact that decided it, and find the read of that same fact after the write, on the error path too. Prove it with a vendor stand-in that runs the other request while the write is in flight (`fakeRooms.during` in `__tests__/db/stream/harness-call-roles.ts`).
 
-## w. A local flag cleared before the vendor confirms what it stands for
+## y. A local flag cleared before the vendor confirms what it stands for
 
 **Pattern.** A route clears its own flag to claim a stop, or treats a failed start as "never started", and only then hears from the vendor. Every restriction that rests on the flag is lifted while the vendor may still be doing the thing. Rule: the flag changes when the vendor confirms; an unconfirmed start or stop is an order owed in the queue the sweep already drains; a lost answer to a start counts as "may have started".
 
 **Where it bites now.** `Meeting.isRecording` decides who may be heard (`mustStaySilent`). Only `recordRecordingStopped` in `lib/stream/recording-stop.ts` clears it for a stop, together with the room's `RECORDING_STOP` and `RECORDING_START_CHECK` orders, and `confirmRecordingStart` settles a start after a second look at the answers.
 
 **How to look for it.** For each local flag that mirrors a vendor's state, list its writers (`git grep -n 'isRecording: false' -- lib app actions`) and ask of each: has the vendor answered yet, and what does a timeout mean here? A test makes the vendor act and then lose its answer (`startAnswerLost`, `stopsDown` in `__tests__/db/stream/harness-call-roles.ts`).
+
+## z. A second door to the same record with a lighter check than the first
+
+**Pattern.** One route guards a change fully, and another route, or a side effect of an unrelated field, makes it with part of that check, often an owner id compared on its own.
+
+**Where it bites now.** `payoutRecipient` changes through `expert-payout-routing` and the member PATCH; both ask for a fresh sign-in. An organisation plan's expert is admitted through `managedAsNamedExpertWhere` or `mayHostSession`, never by `expertProfileId` alone.
+
+**How to look for it.** For each guarded write in the diff, list the column's other writers (`git grep -n '<column>' -- app/api lib`) and compare their guards. For an owner comparison, ask whether an organisation can own the plan, and what two undefined ids do.

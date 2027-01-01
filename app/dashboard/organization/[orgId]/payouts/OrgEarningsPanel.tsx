@@ -1,193 +1,163 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+/** The organisation's share of each booking: all of them, or the ones in one payout. */
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
-import { useScrollToHashOnReady } from "@/hooks/useScrollToHashOnReady";
-
-import { Stat, StatRow, StatSkeleton } from "@/components/dashboard/Stat";
-import { Section } from "@/components/dashboard/Section";
-import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { EmptyState, NoResults } from "@/components/dashboard/EmptyState";
 import { ErrorState } from "@/components/dashboard/ErrorState";
-import { EmptyState } from "@/components/dashboard/EmptyState";
+import { FilterBar } from "@/components/dashboard/FilterBar";
+import { Refreshing } from "@/components/dashboard/form/parts";
+import { Panel, PanelRows } from "@/components/dashboard/Panel";
+import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
+import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { TablePagination } from "@/components/dashboard/TablePagination";
+import { useListParams } from "@/hooks/useListParams";
+import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { RefusalError } from "@/lib/dashboard/org-commerce/request";
+import { shortDate } from "../billing/billing-words";
+import { FigureRow } from "../FigureRow";
 import {
-  ResponsiveTable,
-  type ResponsiveColumn,
-} from "@/components/ui/responsive-table";
-import { humanizeEnum, type Tone } from "@/lib/ui/tone";
-import { formatCurrencyAmount } from "@/utils/formatting";
-import {
-  AWAITING_ORG_HINT,
-  AWAITING_ORG_LABEL,
-} from "@/lib/dashboard/hold-copy";
+  fetchEarnings,
+  payoutsKey,
+  type Earning,
+  type EarningsPage,
+} from "./payout-api";
+import { EARNING_FILTERS, EARNING_MEANS, earningState } from "./payout-words";
 
-interface OrgEarningRow {
-  id: string;
-  status: string;
-  currency: string;
-  grossAmountPaise: number;
-  platformFeePaise: number;
-  orgSharePaise: number;
-  expertSharePaise: number;
-  refundedAmountPaise: number;
-  createdAt: string;
+const NONE: EarningsPage = { data: [], pagination: { total: 0, limit: 20 } };
+
+/** One booking's line: when it was booked, what its expert gets, and any refund. */
+function detailOf(e: Earning): string {
+  const parts = [`Booked ${shortDate(e.createdAt)}`];
+  if (e.expertName && e.expertSharePaise > 0 && e.status !== "REFUNDED") {
+    parts.push(`${e.expertName} gets ${rupees(e.expertSharePaise)}`);
+  } else if (e.expertName) parts.push(e.expertName);
+  if (e.refundedAmountPaise > 0) {
+    parts.push(`${rupees(e.refundedAmountPaise)} refunded`);
+  }
+  return parts.join(" · ");
 }
 
-interface OrgEarningAggregate {
-  status: string;
-  count: number;
-  orgSharePaise: number;
-}
-
-interface OrgEarningsResponse {
-  data: OrgEarningRow[];
-  aggregates: OrgEarningAggregate[];
-}
-
-/** The org's share of each split, from the org's side (EarningStatus). */
-const EARNING_STATUS: Record<string, { label: string; tone: Tone }> = {
-  PENDING: { label: "In hold period", tone: "caution" },
-  HELD: { label: "Held for a dispute", tone: "caution" },
-  READY: { label: "Ready for a batch", tone: "info" },
-  BATCHED: { label: "In a payout batch", tone: "info" },
-  PAID: { label: "Paid out", tone: "success" },
-  PENDING_TRUST: { label: AWAITING_ORG_LABEL, tone: "caution" },
-  REFUNDED: { label: "Refunded", tone: "neutral" },
-};
-
-const columns: ResponsiveColumn<OrgEarningRow>[] = [
-  {
-    key: "date",
-    header: "Date",
-    primary: true,
-    cell: (r) => new Date(r.createdAt).toLocaleDateString("en-IN"),
-  },
-  {
-    key: "gross",
-    header: "Booking",
-    className: "tabular-nums",
-    cell: (r) => formatCurrencyAmount(r.grossAmountPaise, r.currency),
-  },
-  {
-    key: "org",
-    header: "Organization share",
-    className: "tabular-nums font-medium",
-    cell: (r) => formatCurrencyAmount(r.orgSharePaise, r.currency),
-  },
-  {
-    key: "expert",
-    header: "Expert share",
-    className: "tabular-nums text-muted-foreground",
-    cell: (r) => formatCurrencyAmount(r.expertSharePaise, r.currency),
-  },
-  {
-    key: "status",
-    header: "Status",
-    cell: (r) => {
-      const s = EARNING_STATUS[r.status];
-      return (
-        <StatusBadge
-          label={s?.label ?? humanizeEnum(r.status)}
-          tone={s?.tone ?? "neutral"}
-        />
-      );
-    },
-  },
-];
-
-const sumShare = (aggs: OrgEarningAggregate[], statuses: string[]) =>
-  aggs
-    .filter((a) => statuses.includes(a.status))
-    .reduce((total, a) => total + a.orgSharePaise, 0);
-
-/**
- * Payouts › Earnings (#1527): the per-booking split behind every payout run,
- * read from GET …/earnings. Each row is immutable once written, so the split
- * shown is the one settlement used.
- */
-export function OrgEarningsPanel({
-  orgId,
-  anchorId,
-}: Readonly<{ orgId: string; anchorId?: string }>) {
-  const { data, isPending, isError, error, refetch } = useQuery({
-    queryKey: ["org-earnings", orgId],
-    queryFn: async (): Promise<OrgEarningsResponse> => {
-      const res = await fetch(`/api/organizations/${orgId}/earnings?limit=50`);
-      // 404 = hosting earnings are switched off for this org (ENABLE_HOST_ORGS).
-      if (res.status === 404) return { data: [], aggregates: [] };
-      if (!res.ok) throw new Error("Failed to load earnings");
-      return res.json();
+/** The page of earnings the address asks for, or of one payout's bookings. */
+export function useEarnings(orgId: string, payoutId?: string, enabled = true) {
+  const list = useListParams({ filterKeys: ["status"] });
+  const status = payoutId ? null : list.filters.status;
+  const filters = { page: list.page, status, payoutId };
+  const earnings = useQuery({
+    enabled,
+    queryKey: [...payoutsKey(orgId), "earnings", filters],
+    placeholderData: keepPreviousData,
+    queryFn: async () => {
+      try {
+        return await fetchEarnings(orgId, filters);
+      } catch (error) {
+        // Hosting is off for this organisation, so it has none. A payout has
+        // bookings all the same, and whoever approves it has to know they are missing.
+        const off = error instanceof RefusalError && error.status === 404;
+        if (off && !payoutId) return NONE;
+        throw error;
+      }
     },
   });
+  return { list, status, earnings };
+}
 
-  useScrollToHashOnReady(anchorId, !isPending);
+export function EarningRows({
+  orgId,
+  title,
+  payoutId,
+}: Readonly<{ orgId: string; title: string; payoutId?: string }>) {
+  const { list, status, earnings } = useEarnings(orgId, payoutId);
 
-  if (isPending) {
-    return (
-      <StatRow columns={3}>
-        <StatSkeleton />
-        <StatSkeleton />
-        <StatSkeleton />
-      </StatRow>
-    );
-  }
-  if (isError) {
-    return (
+  if (earnings.isError && !earnings.data) {
+    return payoutId ? (
       <ErrorState
-        title="Couldn't load earnings"
-        error={error}
-        onRetry={() => void refetch()}
+        title="We couldn’t load the bookings in this payout"
+        description="So you can’t check them here just now. The amounts above are right."
+        onRetry={() => void earnings.refetch()}
+      />
+    ) : (
+      <ErrorState
+        title="We couldn’t load your earnings"
+        description="They’re safe, and this isn’t a zero balance. Check your connection and try again."
+        onRetry={() => void earnings.refetch()}
       />
     );
   }
+  if (!earnings.data) return <PanelRowsSkeleton rows={5} />;
+  const { data: rows, pagination } = earnings.data;
+  const means = status && EARNING_MEANS[status];
 
-  const aggs = data.aggregates;
-  const awaitingOrg = sumShare(aggs, ["PENDING_TRUST"]);
   return (
-    <>
-      <StatRow columns={awaitingOrg > 0 ? 4 : 3}>
-        <Stat
-          label="On hold"
-          value={formatCurrencyAmount(
-            sumShare(aggs, ["PENDING", "HELD"]),
-            "INR",
+    <Panel title={title} count={pagination.total}>
+      {!payoutId && (pagination.total > 0 || status !== null) && (
+        <div className="space-y-2 border-b border-border px-4 py-3 sm:px-5">
+          <FilterBar
+            selects={[
+              {
+                key: "status",
+                label: "Status",
+                value: status ?? "any",
+                onChange: (v) =>
+                  list.setFilter("status", v === "any" ? null : v),
+                options: EARNING_FILTERS,
+              },
+            ]}
+          />
+          {means && (
+            <p className="text-[13px] text-muted-foreground">{means}</p>
           )}
-          hint="Inside the refund window or a dispute"
-        />
-        <Stat
-          label="Ready or batched"
-          value={formatCurrencyAmount(
-            sumShare(aggs, ["READY", "BATCHED"]),
-            "INR",
-          )}
-          tone="info"
-        />
-        {awaitingOrg > 0 && (
-          <Stat
-            label={AWAITING_ORG_LABEL}
-            value={formatCurrencyAmount(awaitingOrg, "INR")}
-            hint={AWAITING_ORG_HINT}
+        </div>
+      )}
+      <Refreshing when={earnings.isPlaceholderData}>
+        {rows.length === 0 && status !== null && (
+          <NoResults onClear={list.clear} />
+        )}
+        {rows.length === 0 && status === null && (
+          <EmptyState
+            className="px-5"
+            title="No earnings yet"
+            description="Each paid booking with one of your experts adds your share here."
           />
         )}
-        <Stat
-          label="Paid out (before TDS)"
-          value={formatCurrencyAmount(sumShare(aggs, ["PAID"]), "INR")}
-          hint="The organisation's share; the amount received after TDS is on Runs"
-          tone="success"
+        {rows.length > 0 && (
+          <PanelRows>
+            {rows.map((e) => (
+              <FigureRow
+                key={e.id}
+                title={e.title ?? "A booking"}
+                detail={detailOf(e)}
+                figure={rupees(e.orgSharePaise - e.refundedAmountPaise)}
+                badge={
+                  !payoutId && (
+                    <StatusBadge {...earningState(e.status)} size="sm" />
+                  )
+                }
+              />
+            ))}
+          </PanelRows>
+        )}
+      </Refreshing>
+      {pagination.total > pagination.limit && (
+        <TablePagination
+          className="border-t border-border px-4 py-3 sm:px-5"
+          page={list.page}
+          pageSize={pagination.limit}
+          total={pagination.total}
+          onPageChange={list.setPage}
         />
-      </StatRow>
-      <Section title="Recent earnings">
-        <ResponsiveTable<OrgEarningRow>
-          columns={columns}
-          rows={data.data}
-          getRowId={(r) => r.id}
-          empty={
-            <EmptyState
-              title="No earnings yet"
-              description="Each paid booking of this organization's offerings adds its share here."
-            />
-          }
-        />
-      </Section>
+      )}
+    </Panel>
+  );
+}
+
+export function OrgEarningsPanel({ orgId }: Readonly<{ orgId: string }>) {
+  return (
+    <>
+      <EarningRows orgId={orgId} title="Earnings" />
+      <p className="text-sm text-muted-foreground">
+        Each amount is your share of one booking, before tax (TDS).
+      </p>
     </>
   );
 }

@@ -50,6 +50,10 @@ vi.mock("../../lib/booking/class-sessions", () => ({
   prepareClassVoidEmail: vi.fn(async () => null),
 }));
 // The class stands; a cancelled one has its own suite on Postgres.
+// No seat was released from these classes.
+vi.mock("../../lib/booking/released-seat-outage", () => ({
+  oweReleasedSeats: vi.fn(async () => undefined),
+}));
 vi.mock("../../lib/booking/cancelled-class-miss", () => ({
   settleCancelledClassMissTx: vi.fn(async () => undefined),
 }));
@@ -58,12 +62,17 @@ const mockHostMiss = vi.hoisted(() =>
 );
 vi.mock("../../lib/booking/event-host-miss", () => ({
   applyEventHostMissTx: (...args: unknown[]) => mockHostMiss(...args),
+  finishEventHostMiss: async () => undefined,
 }));
 const mockStandingFinding = vi.hoisted(() =>
   vi.fn(async (_finding: unknown) => true),
 );
 vi.mock("../../lib/observability/standing-finding", () => ({
   reportStandingFinding: (finding: unknown) => mockStandingFinding(finding),
+}));
+// Where a corrected ruling's money goes is on real Postgres (`corrected-fault.db.test.ts`).
+vi.mock("../../lib/booking/corrected-ruling", () => ({
+  followSessionRuling: async () => undefined,
 }));
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),

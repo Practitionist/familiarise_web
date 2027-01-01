@@ -40,11 +40,7 @@ import type {
 } from "@prisma/client";
 import { OrgRole, Persona } from "@prisma/client";
 import { ORG_ROLE_RANK } from "@/lib/auth/role-ranks";
-import {
-  hasOrgPermission,
-  rolesWithOrgPermission,
-  type OrgSurface,
-} from "@/lib/auth/org-permissions";
+import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import type { Tone } from "@/lib/ui/tone";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
@@ -63,17 +59,10 @@ export function deriveCapabilityKind(
 }
 
 export const CAPABILITY_LABEL: Record<CapabilityKind, string> = {
-  SPONSOR: "Sponsor",
-  HOST: "Host",
-  HYBRID: "Hybrid",
-  INERT: "Inactive",
-};
-
-export const CAPABILITY_BADGE_CLASS: Record<CapabilityKind, string> = {
-  SPONSOR: "bg-blue-100 text-blue-900 border-blue-200",
-  HOST: "bg-emerald-100 text-emerald-900 border-emerald-200",
-  HYBRID: "bg-purple-100 text-purple-900 border-purple-200",
-  INERT: "bg-zinc-100 text-zinc-600 border-zinc-200",
+  SPONSOR: "Pays for members",
+  HOST: "Hosts experts",
+  HYBRID: "Pays and hosts",
+  INERT: "Not set up",
 };
 
 // ───────────────────────────── FundingSource ─────────────────────────────
@@ -273,15 +262,6 @@ export function memberRoleLabel(
   return `${MEMBER_ROLE_LABEL[role]} · ${PERSONA_LABEL[persona]}`;
 }
 
-/** The roles holding `surface`, as words ("Owner or Billing admin"), for who-can-act copy. */
-export function rolesHoldingLabel(surface: OrgSurface): string {
-  const labels = rolesWithOrgPermission(surface).map(
-    (role) => MEMBER_ROLE_LABEL[role],
-  );
-  if (labels.length < 2) return labels[0] ?? "";
-  return `${labels.slice(0, -1).join(", ")} or ${labels.at(-1)}`;
-}
-
 // Derived from the Prisma enums, so a value added to the schema is accepted here.
 export const MemberRoleSchema = z.nativeEnum(OrgRole);
 export const PersonaSchema = z.nativeEnum(Persona);
@@ -314,7 +294,7 @@ export const MEMBER_ROLE_DESCRIPTION: Record<OrgRole, string> = {
   BILLING_ADMIN:
     "Manages invoices, POs, payouts, rate cards, and outbound webhooks. No member or SSO changes.",
   MANAGER:
-    "Day-to-day operations: appointments, the catalog and consent, with a read-only view of members and money.",
+    "Day-to-day operations: appointments, offerings and data permissions, with a read-only view of members and money.",
   SUPPORT:
     "Sees appointments, members and support conversations to help members. No money figures.",
   MEMBER: "No management rights. Takes part as an expert or a learner.",
@@ -361,15 +341,11 @@ export function expertVerificationLabel(isVerified: boolean): string {
 //   - Prisma's full `FundingSource` enum includes PROJECT, which is v2
 //     (milestone workflow missing). Keeping it out of self-service keeps
 //     invalid states unrepresentable.
-//   - INVOICE is platform-only credit, set by an admin after verification.
+//   - INVOICE credit and a LICENSE with its fee are set by the platform only.
 
 import { z } from "zod";
 
-export const SelfServiceFundingSourceSchema = z.enum([
-  "PERSONAL",
-  "WALLET",
-  "LICENSE",
-]);
+export const SelfServiceFundingSourceSchema = z.enum(["PERSONAL", "WALLET"]);
 export type SelfServiceFundingSource = z.infer<
   typeof SelfServiceFundingSourceSchema
 >;

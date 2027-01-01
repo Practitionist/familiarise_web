@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import { PageTiming } from "@/components/PageTiming";
 import { Suspense } from "react";
 
@@ -53,6 +54,8 @@ import { countsWorthShowing } from "@/lib/explore/shelves";
 // build loudly instead of baking an empty landing page into static HTML for a
 // whole window. `withBuildTimeRetry` gives the build two extra attempts first.
 //
+export const metadata: Metadata = { alternates: { canonical: "/" } };
+
 // 5 minutes, the window of the expert and upcoming-program lists it reads. Publishing
 // a featured expert or review purges this path on demand (revalidateTag/
 // revalidatePath at the write sites), so the interval is a backstop, not the SLA.

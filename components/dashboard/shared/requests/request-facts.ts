@@ -1,5 +1,6 @@
 /** What a request card says about its time, size and price, as labelled facts. */
 
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 import { FREE_TRIAL_LABEL } from "@/lib/appointments/trial-labels";
 import { proposedSessionsOf } from "@/lib/booking/reschedule-proposals";
 import type {
@@ -43,7 +44,7 @@ export function formatDateTime(
 /**
  * The ONE money line, always with an amount: the derivation's plan arithmetic
  * when it has one, its own line once money moved, else the plan price in
- * front of its not-due sentence; a free trial says so (QA #1783 case 2).
+ * front of its not-due sentence; a free trial says so.
  */
 export function moneyLine(
   row: Pick<InboxRowInput, "kind" | "amountPaise" | "currency">,
@@ -95,6 +96,9 @@ export function proposalLine(
     return times
       ? `You asked to move this to ${times} · waiting for ${row.requester.name}`
       : "You released this session without times · withdraw it, then propose new times";
+  }
+  if (proposal.initiatorRole === "OPERATOR") {
+    return `${SUPPORT_NAME} asked to move this for ${row.requester.name} · any time works — you pick`;
   }
   return times
     ? `${row.requester.name} asked to move · proposed ${times}`

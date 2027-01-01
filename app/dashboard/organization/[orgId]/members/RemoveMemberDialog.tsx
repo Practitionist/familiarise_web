@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useId, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { z } from "zod";
@@ -17,8 +18,9 @@ import {
   REMOVAL_OBLIGATION_RESOLUTION,
   describeRemovalObligations,
   refusedSessions,
+  type RemovalObligationKey,
 } from "@/lib/enterprise/removal-obligations";
-import { HostedSessionsList } from "./HostedSessionsList";
+import { Blocked } from "@/components/dashboard/form/parts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -31,6 +33,9 @@ import {
   ResponsiveModalTitle,
 } from "@/components/ui/responsive-modal";
 import { fetchWithIdentity } from "@/lib/auth/identity-header";
+import { formatForViewer } from "@/lib/time/viewer-zone";
+import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { humanizeEnum } from "@/lib/ui/tone";
 
 const ObligationsResponseSchema = z.object({
   items: z.array(
@@ -58,7 +63,7 @@ async function fetchObligations(
   return parseJsonResponse(
     res,
     ObligationsResponseSchema,
-    "Couldn't check this member's open items",
+    "We couldn’t check what is still open for this person.",
   );
 }
 
@@ -72,7 +77,9 @@ async function deleteMember(orgId: string, memberId: string, force: boolean) {
   const envelope = apiErrorSchema.safeParse(body);
   const message = envelope.success ? envelope.data.error : undefined;
   throw new ApiResponseError(
-    humanizeOrgError(message ?? "Failed to remove member"),
+    humanizeOrgError(
+      message ?? "They weren’t removed. Refresh the page and try again.",
+    ),
     {
       status: res.status,
       code: envelope.success ? envelope.data.code : undefined,
@@ -91,44 +98,51 @@ function refusalCounts(err: ApiResponseError): Record<string, number> {
 }
 
 /**
- * Remove member, with what the removal guard refuses on shown before the
- * confirm. Sessions the expert hosts stop everyone; an OWNER may force past the
- * rest after typing the member's email. A refusal that lands anyway shows here.
+ * Remove a person, with what the removal guard refuses on shown first. Sessions
+ * an expert still has to give stop everyone; an owner may remove past the rest
+ * after typing the person's email. A refusal that lands anyway shows here.
  */
 export function RemoveMemberDialog({
   orgId,
   member,
   canForce,
+  links = {},
   onClose,
+  onRemoved,
 }: Readonly<{
   orgId: string;
-  member: MemberRow | null;
-  /** OWNER only; the server refuses `?force=true` from anyone else. */
+  member: Pick<MemberRow, "id" | "user">;
+  /** Owners only; the server refuses `?force=true` from anyone else. */
   canForce: boolean;
+  /** Where each open item is dealt with, for the pages this viewer can read. */
+  links?: Partial<Record<RemovalObligationKey, string>>;
   onClose: () => void;
+  onRemoved?: () => void;
 }>) {
   const queryClient = useQueryClient();
+  const viewer = useViewerZone();
   const typedId = useId();
   const [typed, setTyped] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const memberId = member?.id ?? "";
+  const memberId = member.id;
+  const name = member.user.name ?? member.user.email;
 
   const obligations = useQuery({
     queryKey: obligationsKey(orgId, memberId),
     queryFn: () => fetchObligations(orgId, memberId),
-    enabled: member !== null,
     staleTime: 0,
   });
   const items = obligations.data?.items ?? [];
   const sessions = obligations.data?.sessions ?? [];
   const blocked = items.length > 0;
-  const mayForce = canForce && sessions.length === 0;
-  const confirmWord = member?.user.email ?? "";
+  const mayForce = canForce;
+  const confirmWord = member.user.email;
 
   const remove = useMutation({
     mutationFn: () => deleteMember(orgId, memberId, blocked && mayForce),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["org-members", orgId] });
+      onRemoved?.();
       onClose();
     },
     onError: (err: Error) => {
@@ -150,97 +164,126 @@ export function RemoveMemberDialog({
     },
   });
 
+  if (sessions.length > 0) {
+    return (
+      <Blocked
+        title={`${name} can’t be removed yet`}
+        description={`They still have ${sessions.length === 1 ? "1 booking" : `${sessions.length} bookings`} to give on your offerings. Cancel each one, which refunds the learners, or let them finish.`}
+        onClose={onClose}
+        blockers={sessions.map((s) => ({
+          title: s.title,
+          detail: `${humanizeEnum(s.kind)} · ${
+            s.startsAt
+              ? formatForViewer(s.startsAt, viewer, "EEE d MMM yyyy, h:mm a")
+              : "No time booked yet"
+          }`,
+          href: `/dashboard/organization/${orgId}/appointments/${s.appointmentId}`,
+          link: "Open",
+          linkLabel: `Open ${s.title}`,
+        }))}
+      />
+    );
+  }
+
   const confirmDisabled =
     remove.isPending ||
     obligations.isPending ||
-    sessions.length > 0 ||
     (blocked && (!mayForce || typed !== confirmWord));
 
   return (
     <ResponsiveModal
-      open={member !== null}
+      open
       onOpenChange={(open) => {
         if (!open && !remove.isPending) onClose();
       }}
     >
       <ResponsiveModalContent>
         <ResponsiveModalHeader>
-          <ResponsiveModalTitle>Remove member?</ResponsiveModalTitle>
+          <ResponsiveModalTitle>Remove {name}?</ResponsiveModalTitle>
           <ResponsiveModalDescription>
-            {member?.user.name ?? member?.user.email} will lose access to this
-            organization immediately. You can re-invite them later.
+            They lose access to this organisation today. You can invite them
+            again later.
+            {blocked && " Some things are still open:"}
           </ResponsiveModalDescription>
         </ResponsiveModalHeader>
 
-        {obligations.isPending && (
-          <p className="text-sm text-muted-foreground">
-            Checking for upcoming sessions, seats and payments…
-          </p>
-        )}
-        {obligations.isError && (
-          <p className="text-sm text-muted-foreground">
-            We couldn&apos;t check for open sessions, seats or payments. The
-            removal will still be refused if any are open.
-          </p>
-        )}
-        <HostedSessionsList orgId={orgId} sessions={sessions} />
-        {blocked && (
-          <div className="space-y-3 rounded-md border bg-muted/40 p-3 text-sm">
-            <p className="font-medium text-foreground">
-              This member still has open items here:
+        <div className="space-y-4">
+          {obligations.isPending && (
+            <p className="text-sm text-muted-foreground">
+              Checking for upcoming sessions, places and payments…
             </p>
-            <ul className="space-y-2">
-              {items.map((item) => (
-                <li key={item.key}>
-                  <span className="font-medium text-foreground">
-                    {item.label}.
-                  </span>{" "}
-                  <span className="text-muted-foreground">
-                    {REMOVAL_OBLIGATION_RESOLUTION[item.key]}
-                  </span>
-                </li>
-              ))}
+          )}
+          {obligations.isError && (
+            <p className="text-sm text-muted-foreground">
+              We couldn&apos;t check for open sessions, places or payments. The
+              removal is still refused if any are open.
+            </p>
+          )}
+          {blocked && (
+            <ul className="divide-y divide-border rounded-lg border border-border">
+              {items.map((item) => {
+                const href = links[item.key];
+                return (
+                  <li
+                    key={item.key}
+                    className="flex items-center gap-3 px-4 py-3"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <p className="text-sm font-medium">{item.label}</p>
+                      <p className="text-[13px] text-muted-foreground">
+                        {REMOVAL_OBLIGATION_RESOLUTION[item.key]}
+                      </p>
+                    </div>
+                    {href && (
+                      <Button asChild variant="outline" className="min-h-10">
+                        <Link href={href} aria-label={`Open ${item.label}`}>
+                          Open
+                        </Link>
+                      </Button>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
-            {mayForce && (
-              <p className="text-muted-foreground">
-                As an Owner you can remove them anyway. Their live seats end
-                now, everything else stays open, and the audit log records what
-                was left.
-              </p>
-            )}
-            {!canForce && (
-              <p className="text-muted-foreground">
-                Resolve these first, or ask an Owner to remove them anyway.
-              </p>
-            )}
-          </div>
-        )}
-        {blocked && mayForce && (
-          <div className="space-y-1.5">
-            <Label htmlFor={typedId}>
-              Type{" "}
-              <span className="font-mono font-semibold">{confirmWord}</span> to
-              remove them anyway
-            </Label>
-            <Input
-              id={typedId}
-              value={typed}
-              onChange={(e) => setTyped(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-              disabled={remove.isPending}
-            />
-          </div>
-        )}
-        {error && (
-          <p role="alert" className="text-sm text-red-600">
-            {error}
-          </p>
-        )}
+          )}
+          {blocked && (
+            <p className="text-sm text-muted-foreground">
+              {mayForce
+                ? "As an owner you can remove them anyway. Their places on programs end now, everything else stays open, and the activity log records what was left."
+                : "Settle these first, or ask an owner to remove them anyway."}
+            </p>
+          )}
+          {blocked && mayForce && (
+            <div className="space-y-1.5">
+              <Label htmlFor={typedId}>
+                Type{" "}
+                <span className="break-all font-mono font-semibold">
+                  {confirmWord}
+                </span>{" "}
+                to remove them anyway
+              </Label>
+              <Input
+                id={typedId}
+                value={typed}
+                onChange={(e) => setTyped(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+                disabled={remove.isPending}
+                className="min-h-10"
+              />
+            </div>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+        </div>
 
         <ResponsiveModalFooter>
           <Button
             variant="outline"
+            className="min-h-10"
             onClick={onClose}
             disabled={remove.isPending}
           >
@@ -248,6 +291,7 @@ export function RemoveMemberDialog({
           </Button>
           <Button
             variant="destructive"
+            className="min-h-10"
             onClick={() => {
               setError(null);
               remove.mutate();
@@ -256,7 +300,7 @@ export function RemoveMemberDialog({
           >
             {remove.isPending && "Removing…"}
             {!remove.isPending &&
-              (blocked && mayForce ? "Remove anyway" : "Remove member")}
+              (blocked && mayForce ? "Remove anyway" : "Remove")}
           </Button>
         </ResponsiveModalFooter>
       </ResponsiveModalContent>

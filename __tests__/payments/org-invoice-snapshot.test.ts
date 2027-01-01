@@ -87,9 +87,11 @@ const tx = vi.hoisted(() => ({
   organizationInvoice: {
     create: invoiceCreate,
     findFirst: invoiceFindFirst,
+    findMany: vi.fn(async () => []),
     updateMany: invoiceUpdateMany,
   },
   invoiceLineItem: { findMany: vi.fn(async () => []) },
+  creditNote: { findMany: vi.fn(async () => []) },
 }));
 const dueSub = {
   id: "sub-1",

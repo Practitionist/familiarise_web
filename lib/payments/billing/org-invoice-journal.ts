@@ -5,12 +5,7 @@
  * posts here — those bookings already credited GST_PAYABLE.
  */
 import type { Tx } from "@/lib/prisma";
-import {
-  postLedgerTxn,
-  type AccountRef,
-  type Posting,
-} from "@/lib/payments/ledger/post";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 
 export const invoiceIssuedKey = (invoiceId: string) =>
   `invoice-issued:${invoiceId}`;
@@ -130,51 +125,6 @@ export async function postInvoiceVoidedJournal(
     description: "Org invoice voided: receivable written off by credit note",
     postings,
   });
-}
-
-/** Post the exact mirror of the journal under `sourceKey`; false when none was posted. */
-export async function postJournalMirror(
-  tx: Tx,
-  params: {
-    sourceKey: string;
-    idempotencyKey: string;
-    description: string;
-    invoiceId?: string;
-    paymentId?: string;
-  },
-): Promise<boolean> {
-  const issued = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: params.sourceKey },
-    select: {
-      entries: {
-        select: {
-          direction: true,
-          amountPaise: true,
-          account: {
-            select: {
-              kind: true,
-              organizationId: true,
-              expertProfileId: true,
-            },
-          },
-        },
-      },
-    },
-  });
-  if (!issued) return false;
-  await postLedgerTxn(tx, {
-    idempotencyKey: params.idempotencyKey,
-    kind: "INVOICE_ISSUED",
-    invoiceId: params.invoiceId,
-    paymentId: params.paymentId,
-    description: params.description,
-    postings: issued.entries.map((e) => ({
-      account: e.account satisfies AccountRef,
-      direction: e.direction === "DEBIT" ? "CREDIT" : "DEBIT",
-      amountPaise: sumPaise(e.amountPaise),
-    })),
-  });
-  return true;
 }
 
 /**

@@ -116,6 +116,20 @@ async function fetchUsers(ids: string[], db: UserReader): Promise<UserRow[]> {
   });
 }
 
+export const mailZone = (userTimezone: string | null | undefined): string =>
+  resolveViewerZone({
+    userTimezone,
+    fallbackZone: DEFAULT_NOTIFICATION_TIMEZONE,
+  });
+
+/** The zone for mail sent to an address alone. A failed read falls back, so the mail still goes. */
+export async function zoneOfAddress(email: string): Promise<string> {
+  const user = await prisma.user
+    .findUnique({ where: { email }, select: { timezone: true } })
+    .catch(() => null);
+  return mailZone(user?.timezone);
+}
+
 /**
  * One query for every recipient; an erased or address-less user is dropped,
  * and a recipient in `requiredFor` is allowed whatever their switches say.
@@ -144,10 +158,7 @@ export async function loadEmailRecipients(
         category: effective,
         email: user.email,
         name: user.name,
-        zone: resolveViewerZone({
-          userTimezone: user.timezone,
-          fallbackZone: DEFAULT_NOTIFICATION_TIMEZONE,
-        }),
+        zone: mailZone(user.timezone),
         allowed: isEmailAllowedForUser(user, effective),
         unsubscribeUrl:
           effective !== null && signing

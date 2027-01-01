@@ -94,8 +94,27 @@ describe("a class attempt is identified by the sessions its page showed", () => 
   });
 });
 
+it("a confirmed overlap with the learner's own seat is a new attempt", () => {
+  const asked = checkoutRequestFingerprint(base);
+  expect(checkoutRequestFingerprint({ ...base, acceptSeatClash: false })).toBe(
+    asked,
+  );
+  expect(
+    checkoutRequestFingerprint({ ...base, acceptSeatClash: true }),
+  ).not.toBe(asked);
+});
+
+/** The body of a replay that answered; anything else fails the test. */
+async function bodyOf(
+  result: Awaited<ReturnType<typeof replayByIdempotencyKey>>,
+): Promise<unknown> {
+  if (!(result instanceof Response)) throw new Error("expected an answer");
+  return result.json();
+}
+
 describe("replayByIdempotencyKey × fingerprint", () => {
   const stored = {
+    id: "pay-1",
     paymentIntent: "order_1",
     paymentStatus: "PENDING",
     paymentGateway: "RAZORPAY",
@@ -116,17 +135,48 @@ describe("replayByIdempotencyKey × fingerprint", () => {
       "key-1",
       checkoutRequestFingerprint({ ...base, discountCode: "SAVE10" }),
     );
-    expect(result).toBe("fingerprint-mismatch");
+    expect(result).toEqual({
+      newAttempt: "inputs_changed",
+      lastTotalPaise: 100_000,
+      paymentId: "pay-1",
+      paymentIntent: "order_1",
+    });
   });
+
+  it.each([
+    ["the page shows the order's own total", 100_000, true],
+    ["the page keeps fractional paise", 99_999, true],
+    ["the page now shows a higher total", 120_000, true],
+    ["the page now shows a lower total", 90_000, false],
+  ])(
+    "an open order of ₹1,000.00 where %s",
+    async (_what, shownTotalPaise, replayed) => {
+      const fp = checkoutRequestFingerprint(base);
+      findFirst.mockResolvedValueOnce({ ...stored, requestFingerprint: fp });
+      const result = await replayByIdempotencyKey(
+        "user-1",
+        "key-1",
+        fp,
+        shownTotalPaise,
+      );
+      if (replayed) {
+        expect(result).toBeInstanceOf(Response);
+      } else {
+        expect(result).toEqual({
+          newAttempt: "order_above_shown_total",
+          lastTotalPaise: 100_000,
+          paymentId: "pay-1",
+          paymentIntent: "order_1",
+        });
+      }
+    },
+  );
 
   it("replays the open order for the same priced inputs", async () => {
     const fp = checkoutRequestFingerprint(base);
     findFirst.mockResolvedValueOnce({ ...stored, requestFingerprint: fp });
     const result = await replayByIdempotencyKey("user-1", "key-1", fp);
-    expect(result).not.toBe("fingerprint-mismatch");
-    expect(
-      result && result !== "fingerprint-mismatch" && (await result.json()),
-    ).toMatchObject({
+    expect(await bodyOf(result)).toMatchObject({
       reused: true,
       orderId: "order_1",
     });
@@ -142,7 +192,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
       "key-1",
       checkoutRequestFingerprint({ ...classSeat, classSessionsShown: [3, 4] }),
     );
-    expect(result).toBe("fingerprint-mismatch");
+    expect(result).toMatchObject({ newAttempt: "inputs_changed" });
   });
 
   // Only the payment is read: what the class has on sale now plays no part.
@@ -169,9 +219,7 @@ describe("replayByIdempotencyKey × fingerprint", () => {
         requestFingerprint: fp,
       });
       const result = await replayByIdempotencyKey("user-1", "key-1", fp);
-      expect(
-        result && result !== "fingerprint-mismatch" && (await result.json()),
-      ).toMatchObject(answer);
+      expect(await bodyOf(result)).toMatchObject(answer);
     },
   );
 
@@ -184,8 +232,8 @@ describe("replayByIdempotencyKey × fingerprint", () => {
       requestFingerprint: fp,
     });
     const result = await replayByIdempotencyKey("user-1", "key-1", fp);
-    expect(
-      result && result !== "fingerprint-mismatch" && (await result.json()),
-    ).toMatchObject({ errorType: "CHECKOUT_HOLD_EXPIRED" });
+    expect(await bodyOf(result)).toMatchObject({
+      errorType: "CHECKOUT_HOLD_EXPIRED",
+    });
   });
 });

@@ -13,6 +13,12 @@ import { NextRequest } from "next/server";
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 const tx = vi.hoisted(() => ({
+  $queryRaw: vi.fn(async () => []),
+  walletTopUp: { findMany: vi.fn(async () => []) },
+  refund: { count: vi.fn(async () => 0) },
+  systemEvent: { findFirst: vi.fn(async () => null) },
+  contract: { count: vi.fn(async () => 0) },
+  billingSubscription: { count: vi.fn(async () => 0) },
   billingAccount: {
     findFirst: vi.fn(),
     update: vi.fn(),
@@ -21,6 +27,9 @@ const tx = vi.hoisted(() => ({
   },
   ledgerEntry: { findMany: vi.fn() },
   creditNote: { findMany: vi.fn(async () => []) },
+  dispute: {
+    findMany: vi.fn(async (): Promise<{ amountPaise: number }[]> => []),
+  },
   overageEvent: {
     count: vi.fn(),
     updateMany: vi.fn(async function () {
@@ -28,6 +37,7 @@ const tx = vi.hoisted(() => ({
     }),
   },
   payment: {
+    count: vi.fn(async () => 0),
     updateMany: vi.fn(async function () {
       return { count: 0 };
     }),
@@ -308,11 +318,23 @@ describe.each([
 ])("%s switch off an emptied WALLET", (_door, call) => {
   it("refuses while a wallet shortfall receivable is open", async () => {
     tx.ledgerEntry.findMany.mockResolvedValue([
-      { direction: "DEBIT", amountPaise: 2_000 },
+      {
+        direction: "DEBIT",
+        amountPaise: 2_000,
+        transaction: { idempotencyKey: "overage-restore:event-1" },
+      },
     ]);
     const res = await call();
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("WALLET_SHORTFALL_OPEN");
+    expect(tx.billingAccount.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses while the bank is still deciding about a top-up", async () => {
+    tx.dispute.findMany.mockResolvedValueOnce([{ amountPaise: 5_000_000 }]);
+    const res = await call();
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("WALLET_TOP_UP_DISPUTED");
     expect(tx.billingAccount.updateMany).not.toHaveBeenCalled();
   });
 

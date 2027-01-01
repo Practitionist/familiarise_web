@@ -3,7 +3,7 @@ title: Expert payouts
 type: reference
 audience: engineers and operators who change or run the expert payout rail
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Expert payouts
@@ -116,9 +116,9 @@ sequenceDiagram
 5. **Risk gates** (below).
 6. **The row**: key `payout_<expertProfileId>_<batchId>`; `APPROVED` with approver `SYSTEM_AUTO_APPROVE` when no gate holds it, else `PENDING` with every gate in `holdGates`, which is never cleared; the bank method from the account type; and the MSME deadline `mustPayByAt` ([MSME](../60-tax/04-msme-statutory-exports-and-calendar.md)).
 7. **Debt**: what the expert owes is netted from the payout as a reservation that the send settles, leaving ₹250 and the most tax the payout can carry ([how much a payout gives](05-org-payouts-and-clawbacks.md#how-much-a-payout-gives-to-an-experts-debt)). No debt stops a payout.
-8. **Claim** the chosen earnings `READY` to `BATCHED` with the same filter; a different count rolls everything back.
+8. **Claim** the chosen earnings `READY` to `BATCHED` with the same filter, their payments locked since they were chosen ([the lock order](../../booking/30-pay-for-a-session-not-held.md#the-lock-order)); a different count rolls everything back.
 
-A gate that appears after batching un-batches. Stamping an owed-refund marker, opening a chargeback or a support-case hold, or holding for a person's answer calls `cancelOpenPayoutsForPayment` in the same transaction: every `PENDING` or `APPROVED` payout that batched one of the payment's earnings is cancelled, all of its earnings return to `READY`, and the next batch pays the rest. A payout already claimed once, or carrying a gateway id, is left and reported, and a `PROCESSING` one is left alone. An approved amount is never re-planned in place.
+A gate that appears after batching un-batches. A chargeback, a refund (owed, sent or left to a person) or a support-case hold cancels the payout in the same transaction while its send has not started, its earnings return to `READY`, and the next batch pays the rest ([the rule](../30-refunds-disputes/05-one-refund-per-obligation.md#money-owed-back-stops-a-payout-not-yet-sent)).
 
 For example, Hannah has two `READY` earnings of ₹2,000.00 (200,000 paise). On Monday night ₹1,500.00 becomes owed back on the first payment. The batch mints ₹2,000.00 for the second earning alone, and the first joins a later batch after the refund has gone out.
 
@@ -157,23 +157,23 @@ Example, with a ₹2,500 limit and a ₹5,000 cap: a first payout of ₹1,800 is
 
 The earlier rule approved by amount alone, and nothing asked whether the expert had ever been paid, had just changed bank details, or was being paid far more than usual. The controls let the owner launch in stages without a redeploy: a limit of ₹0 approves everything by hand, friendly experts are chosen by hand approval, and the limit is raised after clean weeks. Organisation payouts get only the stop switch, because each already needs the organisation's approval. One administrator decides, with no second approver at any amount.
 
-| Considered                                                  | Why not                                                                                 |
-| ----------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                 |
-| One environment variable per setting                        | Every change needs a redeploy                                                           |
-| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue |
-| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week       |
-| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget    |
-| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000         |
-| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                               |
-| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                          |
-| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                  |
+| Considered                                                  | Why not                                                                                                    |
+| ----------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| Settings in Upstash Redis                                   | It fails open when unreadable, which is wrong for money                                                    |
+| One environment variable per setting                        | Every change needs a redeploy                                                                              |
+| "Changed recently" of 48 hours, or of 14 or 30 days         | 48 hours never fires past the cooling-off; longer windows put honest experts in a queue                    |
+| Hold a payout over a daily cap for a person, or not mint it | More work for the same safety, or the payout is hidden from the expert for a week                          |
+| One daily cap, or one across both rails                     | Two totals on this rail; org payouts approved twice would use up the experts' budget                       |
+| Gates and caps on organisation payouts                      | They already need the organisation's approval, and the platform's above ₹50,000 unpaid, or paid in 30 days |
+| Tell the expert which gate held them                        | It teaches which thresholds to stay under                                                                  |
+| A separate approve-by-hand switch, or an allowlist          | A second knob that can disagree with the limit                                                             |
+| Reject a paused expert's pending payouts automatically      | It emails "payout failed" for an operator's precaution                                                     |
 
 **Example.** The starting values apply and Hannah's first payout of ₹4,000.00 is `PENDING` with `FIRST_PAYOUT` and `ABOVE_AUTO_LIMIT`. An administrator approves it and it is sent. Later the limit is ₹5,000.00, and other experts were sent ₹20,000.00 today and Hannah ₹4,000.00. Her ₹3,000.00 payout passes the gates, but ₹27,000.00 would cross the ₹25,000.00 platform cap, so it waits for the first run after IST midnight unless an administrator bypasses the caps for it.
 
 **Look again when** the queue of held payouts costs more than the risk it removes.
 
-A payout over a daily cap stays `APPROVED`, is passed so the ones behind it still run, and is reported once per run (`payout.held-by-daily-cap`, with count, total and caps). An administrator can let one `APPROVED` payout go over both daily caps with a reason and a fresh sign-in (`dailyCapBypassedAt`). The bypass does not lift the stop, a pause or the live flag, and the amount still counts toward the day. An approved payout larger than a cap waits every day, and is reported every hour, until it is bypassed. There is no bypass of the gates beyond a person's approval.
+A payout over a daily cap stays `APPROVED`, is passed so the ones behind it still run, and is reported once per run (`payout.held-by-daily-cap`, with count, total and caps). An administrator can let one `APPROVED` payout go over both daily caps with a reason and a fresh sign-in (`dailyCapBypassedAt`). The payout's page names each cap it would pass and offers this to an admin. The bypass does not lift the stop, a pause or the live flag, and the amount still counts toward the day. An approved payout larger than a cap waits every day, and is reported every hour, until it is bypassed. There is no bypass of the gates beyond a person's approval.
 
 ## Approval
 
@@ -243,9 +243,11 @@ For each payout (`processSinglePayout`), in order:
 7. **Send-start mark** (`markExpertSendStarting`): under the send-start lock, the stop switch, the expert's pause, the account rows and the destination are read again, then `sendStartedAt` is set, so any write that could make the account unpayable is ordered against the mark. A refusal, or a lost run lease, returns the payout to `APPROVED` with nothing staged.
 8. **Submit.** `lastBrakeCheck` reads the switch and pause after every other await. The request carries the net amount, a mode chosen by amount and account type, the reference id (the payout id) and an idempotency header derived from the stored key.
 
-On a payout that recovers a debt, the stage settles the mint's reservation in one order: tax in full, then ₹250 for the expert, then the debt, and it releases the rest back to the debt ([why](05-org-payouts-and-clawbacks.md#why-tax-comes-before-the-debt)).
+[An error before the request](10-an-error-before-a-payout-is-sent.md) that is no refusal releases the claim, and the next run sends it.
 
-A refund or chargeback that commits after staging is caught at completion, as a clawback. A member overage retry that commits after the no-op write is ordered after the send, so the payout goes out and the member is still charged.
+On a payout that recovers a debt, the stage settles the reservation in one order: tax in full, then ₹250 for the expert, then the debt, and it releases the rest back to the debt ([why](05-org-payouts-and-clawbacks.md#why-tax-comes-before-the-debt)).
+
+A chargeback, a refund or a support-case hold that commits after staging and before the send-start mark cancels the payout, and the mark is then refused. A chargeback or a refund that commits after the mark is caught at completion, as a clawback; the hold is refused. A member overage retry that commits after the no-op write is ordered after the send.
 
 ## Payout statuses
 
@@ -254,7 +256,7 @@ Look for `PROCESSING`: every uncertain outcome stays there.
 ```mermaid
 stateDiagram-v2
   accTitle: ExpertPayout statuses
-  accDescr: A payout starts PENDING or APPROVED, is claimed into PROCESSING, and ends COMPLETED, FAILED, CANCELLED or REVERSED. Money owed back cancels a PENDING or APPROVED payout.
+  accDescr: A payout starts PENDING or APPROVED, is claimed into PROCESSING, and ends COMPLETED, FAILED, CANCELLED or REVERSED. Money owed back cancels a payout whose send has not started.
   [*] --> PENDING: a gate holds it
   [*] --> APPROVED: no gate, or a retry
   PENDING --> APPROVED: approvePayout
@@ -266,7 +268,7 @@ stateDiagram-v2
   PROCESSING --> PROCESSING: sent again, or parked
   PROCESSING --> COMPLETED: bank confirms
   PROCESSING --> FAILED: refused, or not paid
-  PROCESSING --> CANCELLED: RazorpayX cancels
+  PROCESSING --> CANCELLED: RazorpayX cancels, or money owed before the send
   PROCESSING --> REVERSED: returned early
   FAILED --> COMPLETED: bank confirms late
   COMPLETED --> REVERSED: bank returns it
@@ -278,14 +280,14 @@ stateDiagram-v2
 
 - **Completed.** Earnings go `BATCHED` to `PAID`. If refunds landed while it was in flight and the earnings now owe less than it, the shortfall is added to `clawbackAmountPaise` and booked. The journal `payout:<id>` posts `Dr EXPERT_PAYABLE` (the amount less any recovery), `Cr CASH` (the net sent) and `Cr TDS_PAYABLE` (a tax credit posts the other way), and a `TDSRecord` is written, with a negative record and `TdsAdjustment` for a credit.
 - **Failed or cancelled.** Earnings return to `READY`, TDS records are deleted and debt recovery is re-opened. A cancelled payout's staged tax fields are cleared; a failed one keeps the amounts it was submitted with in case the bank confirms later, and the expert's pages show no withholding for it. The next payout's tax counts only `PROCESSING` and `COMPLETED` payouts, so it is computed afresh. What happens next is [by class](07-failed-and-lost-payouts.md#failure-classes-and-what-each-one-does).
-- **Failed, then confirmed.** `completeLocallyFailedPayoutInTx` completes it on those amounts: earnings still `READY` re-attach, the recovery is taken again, what the others no longer cover becomes a clawback, and an ERROR `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` event is recorded. A later payout that took the year's TDS catch-up keeps it. For example, a ₹1,000.00 payout sent as ₹790.00, after ₹10.00 of TDS and ₹200.00 of an earlier clawback, books ₹790.00 of cash and ₹10.00 of TDS.
+- **Failed, then confirmed.** `completeLocallyFailedPayoutInTx` completes it on those amounts: earnings still `READY` re-attach, the recovery is taken again, what the others no longer cover becomes a clawback, less [pay the platform bears](../../booking/30-pay-for-a-session-not-held.md#when-that-payout-fails), and an ERROR `PAYOUT_COMPLETED_AFTER_LOCAL_FAILED` event is recorded. A later payout that took the year's TDS catch-up keeps it. For example, a ₹1,000.00 payout sent as ₹790.00, after ₹10.00 of TDS and ₹200.00 of an earlier clawback, books ₹790.00 of cash and ₹10.00 of TDS.
 - **Reversed** (`markExpertPayoutReversed`). After completion, the inverse journal `payout-reversal:<id>` posts, `PAID` earnings reopen as `READY`, the TDS deduction is reversed, the recovery released and clawbacks raised on this payout voided; if one had already been recovered from later payouts, an ERROR event says that sum is owed back to the expert. A bad-account reason makes the account unverified; any other reason freezes the account it was sent to, and only it, until an administrator lifts it through `POST /api/admin/payout-accounts/unfreeze`. A freeze carries to whichever account the expert makes the default. The expert's email and bell say the account is paused and how to resume. A payout with no recorded account freezes nothing and records an ERROR `PAYOUT_REVERSED_NO_ACCOUNT_SNAPSHOT`. Before completion, earnings just detach with no journal and no freeze.
 
 ### Why the live flag freezes only the send
 
 **Decided** by the owner. **Enforced by** the `ENABLE_LIVE_PAYOUTS` checks in `processApprovedPayouts`, `createInstantPayout`, `processOrgPayout` and `decidePayoutSend`. `scripts/smoke/org-payout-sandbox-smoke.ts` proves on the RazorpayX sandbox that nothing is submitted while it is off.
 
-Sending money is the one step that cannot be undone, so it is the only step the flag holds. Earnings, batches, approvals and the reconcile jobs all run on real data while it is off, so go-live is one redeploy of an already exercised pipeline. A batch nobody approved stays `PENDING`, and an approved one stays `APPROVED` with no TDS record. The flag is deliberately redeploy-gated, so rollback stops only new sends and in-flight transfers still settle by webhook. Because the next run after the flip sends every approved payout on both rails, the [go-live checklist](../70-operations/07-go-live-checklist.md) keeps one small canary eligible for the first run.
+Sending money is the one step that cannot be undone, so it is the only step the flag holds. Earnings, batches, approvals and the reconcile jobs all run on real data while it is off, so go-live is one redeploy of an already exercised pipeline. A batch nobody approved stays `PENDING`, and an approved one stays `APPROVED` with no TDS record. Rollback stops only new sends; in-flight transfers still settle by webhook. The next run after the flip sends every approved payout, so the [go-live checklist](../70-operations/07-go-live-checklist.md) keeps one small canary eligible for it.
 
 | Considered                             | Why not                                                        |
 | -------------------------------------- | -------------------------------------------------------------- |
@@ -312,28 +314,27 @@ While maintenance is DEGRADED, `/api/admin/payouts`, the controls' writes except
 
 ## Rules and their enforcers
 
-| Rule                                                        | Enforcer                                                        | Test                                                     |
-| ----------------------------------------------------------- | --------------------------------------------------------------- | -------------------------------------------------------- |
-| Approval moves only from `PENDING`                          | Conditional `updateMany` in `approvePayout`                     | `__tests__/enterprise/payout-approval-cas.test.ts`       |
-| A held payout is approved only by a person                  | CHECK `expert_payout_held_never_auto_approved`                  | `__tests__/db/booking/payout-approval-gates.db.test.ts`  |
-| No send takes a day past a daily cap unless bypassed        | `dailyCapsCrossed` in the claim gate                            | `__tests__/db/booking/payout-approval-gates.db.test.ts`  |
-| Two runners never send one payout                           | `APPROVED` to `PROCESSING` claim                                | `__tests__/payments/money-races.test.ts`                 |
-| Money owed back keeps an earning out and cancels the unsent | `NO_MONEY_OWED_PAYMENT`, `cancelOpenPayoutsForPayment`          | `__tests__/payments/payout-batch-money-owed.test.ts`     |
-| An unpaid member overage blocks the claim and every send    | `MEMBER_OVERAGE_GATED_PAYMENT_WHERE`                            | `__tests__/db/booking/payout-member-overage.db.test.ts`  |
-| Nothing is sent while the live flag is off                  | `ENABLE_LIVE_PAYOUTS` checks                                    | `__tests__/payments/process-payouts-flag-off.test.ts`    |
-| One instant payout per expert per India day                 | The unique `idempotencyKey`                                     | `__tests__/payments/instant-payout.test.ts`              |
-| A stored control stays in bounds                            | CHECK `platform_payout_config_amounts`, `payoutControlsProblem` | `__tests__/payments/payout-controls.test.ts`             |
-| A webhook applies once                                      | Terminal statuses excluded in `handlePayoutWebhook`             | `__tests__/enterprise/payout-webhook-reconciler.test.ts` |
-| A chargeback or in-flight refund blocks the send            | `DISPUTE_GATED_PAYMENT_WHERE`, `REFUND_GATED_PAYMENT_WHERE`     | `__tests__/payments/dispute-payout-block.test.ts`        |
-| A refund left to a person holds a payout claimed before it  | `awaitsPersonsAnswer`, `lockEarningsForSend`                    | `__tests__/db/booking/payout-person-answer.db.test.ts`   |
-| Stop and pause hold every mint and send they cover          | `readPayoutControls` in each mint; the send-start lock          | `__tests__/db/booking/payout-approval-gates.db.test.ts`  |
+| Rule                                                        | Enforcer                                                        | Test                                                      |
+| ----------------------------------------------------------- | --------------------------------------------------------------- | --------------------------------------------------------- |
+| Approval moves only from `PENDING`                          | Conditional `updateMany` in `approvePayout`                     | `__tests__/enterprise/payout-approval-cas.test.ts`        |
+| A held payout is approved only by a person                  | CHECK `expert_payout_held_never_auto_approved`                  | `__tests__/db/booking/payout-approval-gates.db.test.ts`   |
+| No send takes a day past a daily cap unless bypassed        | `dailyCapsCrossed` in the claim gate                            | `__tests__/db/booking/payout-approval-gates.db.test.ts`   |
+| Two runners never send one payout                           | `APPROVED` to `PROCESSING` claim                                | `__tests__/payments/money-races.test.ts`                  |
+| Money owed back keeps an earning out and cancels the unsent | `NO_MONEY_OWED_PAYMENT`, `cancelOpenPayoutsForPayments`         | `__tests__/db/booking/owed-money-unsent-claim.db.test.ts` |
+| An unpaid member overage blocks the claim and every send    | `MEMBER_OVERAGE_GATED_PAYMENT_WHERE`                            | `__tests__/db/booking/payout-member-overage.db.test.ts`   |
+| Nothing is sent while the live flag is off                  | `ENABLE_LIVE_PAYOUTS` checks                                    | `__tests__/payments/process-payouts-flag-off.test.ts`     |
+| One instant payout per expert per India day                 | The unique `idempotencyKey`                                     | `__tests__/payments/instant-payout.test.ts`               |
+| A stored control stays in bounds                            | CHECK `platform_payout_config_amounts`, `payoutControlsProblem` | `__tests__/payments/payout-controls.test.ts`              |
+| A webhook applies once                                      | Terminal statuses excluded in `handlePayoutWebhook`             | `__tests__/enterprise/payout-webhook-reconciler.test.ts`  |
+| A chargeback or in-flight refund blocks the send            | `DISPUTE_GATED_PAYMENT_WHERE`, `REFUND_GATED_PAYMENT_WHERE`     | `__tests__/payments/dispute-payout-block.test.ts`         |
+| A refund left to a person holds an earlier claim            | `awaitsPersonsAnswer`, `lockEarningsForSend`                    | `__tests__/db/booking/payout-person-answer.db.test.ts`    |
+| Stop and pause hold every mint and send they cover          | `readPayoutControls` in each mint; the send-start lock          | `__tests__/db/booking/payout-approval-gates.db.test.ts`   |
 
 ## Where in code
 
-- `lib/payments/payouts/payout-service.ts`: `createPayoutBatchSlice`, `mintExpertPayout`, `approvePayout`, `rejectPayout`, `processApprovedPayouts`, `createInstantPayout`, `handlePayoutWebhook`, `markExpertPayoutReversed`.
+- `lib/payments/payouts/payout-service.ts`: minting, approving, sending and webhooks.
 - `lib/payments/payouts/payout-controls.ts`, `payout-risk-gates.ts`, `payout-requirements.ts`, `scheduled-runs.ts`, `shared-lifecycle.ts`, `balance-preflight.ts`, `cancel-open-payouts.ts`, `clawback-recovery.ts`, `expert-tds.ts`.
-- `app/api/admin/payout-controls/`, `app/api/admin/payouts/`, `app/api/expert/payouts/instant/`.
-- `scripts/payouts/handle-stuck-payouts.ts`, `reconcile-payout-status.ts`.
+- `scripts/payouts/`: the stuck-payout and status jobs.
 
 ## Related
 

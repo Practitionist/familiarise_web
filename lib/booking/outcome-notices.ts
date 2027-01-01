@@ -27,6 +27,8 @@ import {
   type SessionOutcomeProposedPayload,
   type SessionOutcomeReviewedPayload,
 } from "@/lib/novu/workflows";
+import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -48,9 +50,10 @@ import {
   type RefundDestination,
   type SeatRefund,
 } from "./outcome-notice-copy";
-import { liveLearnerSeat } from "./participants";
+import { learnerSeatForVerdict } from "./participants";
 import { planNoShowReopens } from "./plan-no-show-rules";
 import { occurrenceRefundKey } from "./class-sessions";
+import { sessionsTotalOf } from "./entitlement";
 import {
   SEAT_HELD_SESSION_SELECT,
   seatHeldSession,
@@ -74,6 +77,7 @@ const SEAT_PAYMENT = {
   userId: true,
   createdAt: true,
   amountPaise: true,
+  paymentIntent: true,
   ...REFUNDABLE_BALANCE_SELECT,
   refunds: { select: { amountPaise: true, status: true, dedupeKey: true } },
   legs: { select: { source: true, amountPaise: true } },
@@ -86,7 +90,12 @@ const PARTIES_SELECT = {
   organizationId: true,
   consultation: { select: { consultationPlan: { select: TITLED_PLAN } } },
   mentorship: {
-    select: { status: true, mentorshipPlan: { select: TITLED_PLAN } },
+    select: {
+      status: true,
+      sessionsTotal: true,
+      sessionsRefunded: true,
+      mentorshipPlan: { select: { ...TITLED_PLAN, totalSessions: true } },
+    },
   },
   trial: { select: { mentorshipPlan: { select: TITLED_PLAN } } },
   webinar: {
@@ -114,7 +123,7 @@ const PARTIES_SELECT = {
     },
   },
   participants: {
-    where: liveLearnerSeat(),
+    where: learnerSeatForVerdict(),
     select: {
       userId: true,
       organizationId: true,
@@ -156,6 +165,19 @@ function bookingOf(row: OutcomePartiesRow) {
 }
 
 type SeatPayment = OutcomePartiesRow["payments"][number];
+
+/** Whether a void of one session queues its credit for a person, as `oweLateNoShowRefundTx` decides it. */
+async function creditIsReviewed(row: OutcomePartiesRow): Promise<boolean> {
+  const plan = row.mentorship;
+  if (plan?.status !== "CANCELLED" || sessionsTotalOf(plan) <= 1) return false;
+  for (const { id, amountPaise, paymentIntent } of row.payments) {
+    if (Number(amountPaise) !== 0 || !isFreeCreditIntent(paymentIntent)) {
+      continue;
+    }
+    if ((await creditStillUsedPaise(prisma, id)) > 0) return true;
+  }
+  return false;
+}
 
 /** Legs an organisation funded; the refund cascade returns each to the organisation, never to the learner's card. */
 const ORGANISATION_LEGS = new Set<string>([
@@ -394,7 +416,39 @@ export interface OutcomeNoticeSession {
 }
 
 /**
- * The proposed-verdict notice to every host and live learner seat: what was
+ * How many of the plan's sessions in a row the learner missed, the one being judged included, and how many are not held
+ * yet. A session in between that no one has judged ends the row: it may have been held.
+ */
+async function learnerAbsenceStreak(
+  session: OutcomeNoticeSession,
+  plan: NonNullable<OutcomePartiesRow["mentorship"]>,
+): Promise<{ missedInARow: number; sessionsLeft: number }> {
+  const others = await prisma.appointmentOccurrence.findMany({
+    where: {
+      appointmentId: session.appointmentId,
+      id: { not: session.occurrenceId },
+      isTentative: false,
+      deletedAt: null,
+      OR: [
+        { completionStatus: { in: ["COMPLETED", "UNVERIFIED"] } },
+        { completionStatus: "SCHEDULED", startsAt: { lt: session.startsAt } },
+      ],
+    },
+    orderBy: { startsAt: "desc" },
+    select: { startsAt: true, outcome: true, completionStatus: true },
+  });
+  const judged = others.filter((o) => o.completionStatus !== "SCHEDULED");
+  const before = others.filter((o) => o.startsAt < session.startsAt);
+  const held = before.findIndex((o) => o.outcome !== "LEARNER_ABSENT");
+  return {
+    missedInARow: 1 + (held === -1 ? before.length : held),
+    sessionsLeft:
+      sessionsTotalOf(plan) - plan.sessionsRefunded - judged.length - 1,
+  };
+}
+
+/**
+ * The proposed-verdict notice to every host and learner seat it concerns: what was
  * recorded, the window's close in their zone, what silence does and the report link.
  */
 export async function prepareProposedOutcomeNotices(
@@ -424,6 +478,11 @@ export async function prepareProposedOutcomeNotices(
         status: { in: ["READY", "AVAILABLE"] },
       },
     })) > 0;
+  const streak =
+    mentorship?.status === "APPROVED" && session.outcome === "LEARNER_ABSENT"
+      ? await learnerAbsenceStreak(session, mentorship)
+      : {};
+  const creditReviewed = await creditIsReviewed(read.row);
   const newDateUsed =
     booking === "webinar" &&
     session.outcome === "HOST_ABSENT" &&
@@ -440,6 +499,9 @@ export async function prepareProposedOutcomeNotices(
       priorRefund: party.priorRefund,
       hasRecording,
       planReopens,
+      planCancelled: mentorship?.status === "CANCELLED",
+      creditReviewed,
+      ...streak,
       classCancelled: read.row.class?.status === "CANCELLED",
       newDateUsed,
     }),

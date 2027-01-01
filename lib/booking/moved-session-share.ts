@@ -1,6 +1,7 @@
 /**
  * A learner who bought before the host moved one session may take that
- * session's share back until it starts, and keeps the seat. Only that share:
+ * session's share back until it starts, and keeps the seat. A session the host
+ * added at a time they were already busy may be given back for 48 hours. Only that share:
  * the class stays on its normal leave terms. The refund carries the session's
  * own key, so a later cancel, make-up, settlement or class cancel never
  * returns the session number again.
@@ -17,6 +18,8 @@ import {
 import { withAppointmentLock } from "@/utils/appointmentlock";
 import { BookingRuleError } from "./booking-rule-error";
 import { MOVABLE_SESSION_WHERE } from "./class-move";
+import { attendeeClashes } from "./retime-leave";
+import { GIVE_BACK_MS, readSessionAdds } from "./session-add-record";
 import { refundPaidForPaise, sessionPrices } from "./class-series";
 import {
   creditSessionQueued,
@@ -77,7 +80,7 @@ async function frozenPayments(
     },
     select: { paymentId: true },
   });
-  return new Set(disputes.map((d) => d.paymentId));
+  return new Set(disputes.flatMap((d) => d.paymentId ?? []));
 }
 
 /** What one session's share can still return: what it still owes, within what the payment holds; nothing under a dispute. */
@@ -118,34 +121,25 @@ export async function readMovedSessions(
 
 type SeatOrder = Awaited<ReturnType<typeof readSeatOrder>>;
 
-/** The sessions moved after this seat was bought, each with the share it may still take or already took. */
-export async function readSeatMovedSessions(
+/** The share of each of these sessions this seat may take now or already took; one absent has none. `offered` is the door's own rule. */
+async function seatShares<
+  T extends { id: string; ordinal: number; startsAt: Date },
+>(
   db: PrismaLike,
   appointmentId: string,
   { seat, payment }: SeatOrder,
-): Promise<MovedSession[]> {
-  if (!seat) return [];
-  const joinedAt = seatJoinedAt(seat, payment);
-  const moved = (await readMovedSessions(db, appointmentId)).filter(
-    (session) => session.movedAt > joinedAt,
-  );
-  const plain = ({
-    id,
-    ordinal,
-    movedFrom,
-  }: (typeof moved)[number]): MovedSession => ({
-    occurrenceId: id,
-    ordinal,
-    movedFrom,
-    share: null,
-  });
+  wanted: readonly T[],
+  offered: (session: T) => boolean,
+): Promise<Map<string, NonNullable<MovedSession["share"]>>> {
+  const shares = new Map<string, NonNullable<MovedSession["share"]>>();
   if (
-    moved.length === 0 ||
+    !seat ||
+    wanted.length === 0 ||
     !payment ||
     !seatCarriesMoney(payment) ||
     seat.sessionsSold.length === 0
   ) {
-    return moved.map(plain);
+    return shares;
   }
   const { sessionsSold } = seat;
   // Every sold number's, not the moved ones' alone: what the others got back decides a share's last paise.
@@ -157,7 +151,7 @@ export async function readSeatMovedSessions(
     where: { id: payment.id },
     select: SHARE_MONEY_SELECT,
   });
-  if (!money) return moved.map(plain);
+  if (!money) return shares;
   const credit = isFreeCreditIntent(payment.paymentIntent);
   const frozen = await frozenPayments(db, [payment.id]);
   const paid = { ...money, id: payment.id, amountPaise: payment.amountPaise };
@@ -182,8 +176,7 @@ export async function readSeatMovedSessions(
     };
   };
   const now = new Date();
-  const sessions: MovedSession[] = [];
-  for (const session of moved) {
+  for (const session of wanted) {
     const ids = carriers
       .filter((c) => c.ordinal === session.ordinal)
       .map((c) => c.id);
@@ -198,25 +191,114 @@ export async function readSeatMovedSessions(
         );
     const open =
       !settled &&
+      offered(session) &&
       session.startsAt > now &&
       sessionsSold.includes(session.ordinal) &&
       (credit || openPaise > 0);
     // A part a person returned is told once the rest can no longer be taken.
     const taken = settled || (!open && paidSessionPart(paid, new Set(ids)));
-    sessions.push({
-      ...plain(session),
-      share:
-        taken || open
-          ? {
-              credit,
-              ...(taken
-                ? returned(session.ordinal, ids)
-                : { amountPaise: openPaise, taken: null }),
-            }
-          : null,
+    if (!taken && !open) continue;
+    shares.set(session.id, {
+      credit,
+      ...(taken
+        ? returned(session.ordinal, ids)
+        : { amountPaise: openPaise, taken: null }),
     });
   }
-  return sessions;
+  return shares;
+}
+
+/** The sessions moved after this seat was bought, each with the share it may still take or already took. */
+export async function readSeatMovedSessions(
+  db: PrismaLike,
+  appointmentId: string,
+  order: SeatOrder,
+): Promise<MovedSession[]> {
+  const { seat, payment } = order;
+  if (!seat) return [];
+  const joinedAt = seatJoinedAt(seat, payment);
+  const moved = (await readMovedSessions(db, appointmentId)).filter(
+    (session) => session.movedAt > joinedAt,
+  );
+  const shares = await seatShares(db, appointmentId, order, moved, () => true);
+  return moved.map(({ id, ordinal, movedFrom }) => ({
+    occurrenceId: id,
+    ordinal,
+    movedFrom,
+    share: shares.get(id) ?? null,
+  }));
+}
+
+export interface AddedSession {
+  occurrenceId: string;
+  ordinal: number;
+  startsAt: Date;
+  /** Until when the viewer may give it back; null when it did not clash for them. */
+  giveBackUntil: Date | null;
+  share: MovedSession["share"];
+}
+
+/** The class's live sessions the host added after the sale. */
+export async function readAddedSessions(
+  db: Pick<PrismaLike, "appointmentOccurrence" | "bookingStatusHistory">,
+  appointmentId: string,
+) {
+  const rows = await db.appointmentOccurrence.findMany({
+    where: { appointmentId, ...MOVABLE_SESSION_WHERE },
+    select: { id: true, ordinal: true, startsAt: true, endsAt: true },
+  });
+  const adds = await readSessionAdds(
+    db,
+    rows.map((row) => row.id),
+  );
+  return rows.flatMap((row) => {
+    const add = adds.get(row.id);
+    return add ? [{ ...row, ...add }] : [];
+  });
+}
+
+/**
+ * The sessions added after this seat was bought. One that clashed with a booking the learner already had may be
+ * given back for 48 hours, while that other booking still stands.
+ */
+export async function readSeatAddedSessions(
+  db: PrismaLike,
+  appointmentId: string,
+  order: SeatOrder,
+): Promise<AddedSession[]> {
+  const { seat, payment } = order;
+  if (!seat) return [];
+  const joinedAt = seatJoinedAt(seat, payment);
+  const added = (await readAddedSessions(db, appointmentId)).filter(
+    (session) => session.at > joinedAt,
+  );
+  const until = (session: (typeof added)[number]) =>
+    session.clashingSeatIds.has(seat.id)
+      ? new Date(session.at.getTime() + GIVE_BACK_MS)
+      : null;
+  const now = new Date();
+  const stillBusy = new Set<string>();
+  for (const session of added) {
+    const deadline = until(session);
+    if (!deadline || deadline <= now) continue;
+    const busy = await attendeeClashes(
+      db,
+      appointmentId,
+      [seat.userId],
+      session,
+    );
+    if (busy.length > 0) stillBusy.add(session.id);
+  }
+  const shares = await seatShares(db, appointmentId, order, added, (session) =>
+    stillBusy.has(session.id),
+  );
+  return added.map((session) => ({
+    occurrenceId: session.id,
+    ordinal: session.ordinal,
+    startsAt: session.startsAt,
+    giveBackUntil: until(session),
+    share: shares.get(session.id) ?? null,
+  }));
 }
 
 /** The seat holders who may take a share of at least one of these sessions back, for the move's own notice. */
@@ -280,7 +362,7 @@ export async function seatsWithShareIn(
 const unavailable = (message: string) =>
   new BookingRuleError("MOVED_SHARE_UNAVAILABLE", message);
 
-/** Gives one moved session up for the share its dialog showed; a repeat answers the first refund. */
+/** Gives one moved or clashing added session up for the share its dialog showed; a repeat answers the first refund. */
 export async function giveUpMovedSession(args: {
   appointmentId: string;
   occurrenceId: string;
@@ -292,12 +374,21 @@ export async function giveUpMovedSession(args: {
   return withAppointmentLock(appointmentId, async () => {
     const order = await readSeatOrder(prisma, appointmentId, userId);
     const { seat, payment } = order;
-    const sessions = await readSeatMovedSessions(prisma, appointmentId, order);
-    const session = sessions.find((s) => s.occurrenceId === occurrenceId);
+    const mayTake = (s: { occurrenceId: string; share: unknown }) =>
+      s.occurrenceId === occurrenceId && s.share !== null;
+    const moved = (
+      await readSeatMovedSessions(prisma, appointmentId, order)
+    ).find(mayTake);
+    const session =
+      moved ??
+      (await readSeatAddedSessions(prisma, appointmentId, order)).find(mayTake);
     const share = session?.share;
+    const why = moved
+      ? "the host moved it"
+      : "the host added it when they were busy";
     if (!session || !share || !seat || !payment) {
       throw unavailable(
-        "This session's share can't be taken back. It may have started, or it was not part of your seat when it moved.",
+        "This session's share can't be taken back. It may have started, the time to give it back may be over, or it was not part of your seat when it moved.",
       );
     }
     const dedupeKey = occurrenceRefundKey(occurrenceId, payment.id);
@@ -342,7 +433,7 @@ export async function giveUpMovedSession(args: {
             joinedAt: seatJoinedAt(seat, payment),
             sessionsSold: seat.sessionsSold,
           },
-          cause: `session ${ordinal} given up after the host moved it`,
+          cause: `session ${ordinal} given up — ${why}`,
         }),
       );
       return credited;
@@ -351,7 +442,7 @@ export async function giveUpMovedSession(args: {
       payment,
       dedupeKey,
       amountPaise: share.amountPaise,
-      reason: `class session ${occurrenceId} given up — the host moved it`,
+      reason: `class session ${occurrenceId} given up — ${why}`,
       initiatedByUserId: userId,
       refusal: "MOVED_SHARE_UNAVAILABLE",
     });

@@ -20,7 +20,11 @@ import { orgBuyerCountry } from "@/lib/compliance/gst";
 import { numericStateCode } from "@/lib/compliance/state-codes";
 import { lutNumberForSupply } from "@/lib/compliance/lut";
 import { recordSystemError } from "@/lib/enterprise/system-events";
-import { dispatchInvoiceIssued } from "@/lib/payments/billing/invoice-issued-event";
+import {
+  completeInvoiceIssue,
+  type InvoiceCreditTaken,
+} from "@/lib/payments/billing/invoice-credit";
+import { attemptSettledInvoiceNotices } from "@/lib/payments/billing/org-invoice-settlement";
 import { notifyOrgInvoiceIssued } from "@/lib/novu/org-workflows";
 import { attemptTrigger, type StagedTrigger } from "@/lib/novu";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
@@ -184,12 +188,14 @@ export async function rollupOrgInvoiceAccruals(params: {
           select: {
             id: true,
             taxAmountPaise: true,
+            // Set on an overage accrual, the only child payment an invoice bills.
+            parentPayment: { select: { id: true, taxAmountPaise: true } },
             // Bill the base accrual AND any CHARGE_ORG overage (#715) on the
             // booking, NET of refund reversal legs (#786 — refunds append
             // negative *_REVERSAL siblings instead of mutating the original).
             legs: {
               where: { source: { in: INVOICE_ACCRUAL_SOURCES } },
-              select: { amountPaise: true },
+              select: { source: true, amountPaise: true },
             },
           },
         });
@@ -198,6 +204,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             result: EMPTY,
             notifyStaged: [] as StagedTrigger[],
             emailArgs: null as OrgBillingEmailArgs | null,
+            settled: null,
           };
         }
 
@@ -207,13 +214,19 @@ export async function rollupOrgInvoiceAccruals(params: {
           .map((p) => {
             const legsPaise = p.legs.reduce((s, l) => s + l.amountPaise, 0);
             const taxPaise = accruedTaxPaise(p.taxAmountPaise, p.legs);
+            // A base no member paid: the tax of its price is on its booking's own line.
+            const baseOf = p.legs.some((l) => l.source === "INVOICE_ACCRUAL")
+              ? p.parentPayment
+              : null;
             return {
               paymentId: p.id,
-              description: `Sponsored session (booking ${p.id.slice(0, 8)})`,
+              description: baseOf
+                ? `Session past the limit, not paid by the member (booking ${baseOf.id.slice(0, 8)})`
+                : `Sponsored session (booking ${p.id.slice(0, 8)})`,
               quantity: 1,
               legsPaise,
               taxPaise,
-              untaxed: p.taxAmountPaise === 0,
+              untaxed: (baseOf ?? p).taxAmountPaise === 0,
               unitPricePaise: legsPaise - taxPaise,
             };
           })
@@ -229,6 +242,7 @@ export async function rollupOrgInvoiceAccruals(params: {
             result: EMPTY,
             notifyStaged: [] as StagedTrigger[],
             emailArgs: null as OrgBillingEmailArgs | null,
+            settled: null,
           };
         }
 
@@ -419,9 +433,18 @@ export async function rollupOrgInvoiceAccruals(params: {
         // invoice is guaranteed by the billableToOrgInvoiceId stamp above.
         let notifyStaged: StagedTrigger[] = [];
         let emailArgs: OrgBillingEmailArgs | null = null;
+        let credit: InvoiceCreditTaken | null = null;
         if (issueImmediately) {
+          credit = await completeInvoiceIssue(tx, organizationId, {
+            invoiceId: invoice.id,
+            invoiceNumber,
+            totalPaise: gst.totalPaise,
+            dueDate,
+            purchaseOrderId,
+            contractId: null,
+          });
           const origin = getAppUrl();
-          const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing`;
+          const dashboardUrl = `${origin}/dashboard/organization/${organizationId}/billing/invoices/${invoice.id}`;
           const ownerRows = tx.orgMembership?.findMany
             ? await tx.orgMembership.findMany({
                 where: {
@@ -439,6 +462,8 @@ export async function rollupOrgInvoiceAccruals(params: {
                 invoiceNumber,
                 orgName: org.name,
                 totalPaise: gst.totalPaise,
+                creditPaise: credit.creditPaise,
+                toPayPaise: credit.toPayPaise,
                 currency: "INR",
                 dueDate: dueDate.toISOString(),
                 dashboardUrl,
@@ -452,20 +477,14 @@ export async function rollupOrgInvoiceAccruals(params: {
             orgName: org.name,
             kind: "INVOICE_ISSUED",
             amountPaise: gst.totalPaise,
+            creditTaken: credit.taken,
+            owedPaise: credit.toPayPaise,
             currency: "INR",
             invoiceId: invoice.id,
             invoiceNumber,
             dueDate,
             dashboardUrl,
           };
-          await dispatchInvoiceIssued(tx, organizationId, {
-            invoiceId: invoice.id,
-            invoiceNumber,
-            totalPaise: gst.totalPaise,
-            dueDate,
-            purchaseOrderId,
-            contractId: null,
-          });
         }
 
         return {
@@ -481,12 +500,13 @@ export async function rollupOrgInvoiceAccruals(params: {
           },
           notifyStaged,
           emailArgs,
+          settled: credit?.settled ?? null,
         };
       },
       { isolationLevel: "Serializable", maxWait: 10_000, timeout: 15_000 },
     ),
   );
-  const { result, notifyStaged, emailArgs } = outcome;
+  const { result, notifyStaged, emailArgs, settled } = outcome;
 
   const stagedBells = notifyStaged ?? [];
 
@@ -503,6 +523,9 @@ export async function rollupOrgInvoiceAccruals(params: {
           EMAIL_BUDGET_MS.JOB,
         );
       }
+    }
+    if (settled) {
+      await attemptSettledInvoiceNotices(settled, EMAIL_BUDGET_MS.JOB);
     }
   } catch (e) {
     reportSentryError(e, { subsystem: "payments" });

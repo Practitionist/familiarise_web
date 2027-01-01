@@ -2,12 +2,12 @@
  * @vitest-environment node
  */
 
-// Invariant: stamping an owed-refund marker cancels every PENDING or APPROVED
-// payout that batched one of the payment's earnings and returns that payout's
-// earnings to READY; the next batch pays the rest and leaves the owed one out.
-// A PROCESSING payout is left alone, and so is an open one that was claimed
-// before or carries a gateway id: it may have reached the gateway, so it keeps
-// its earnings and is reported.
+// Invariant: stamping an owed-refund marker cancels every payout that batched one
+// of the payment's earnings and whose send has not started, claimed or not, and
+// returns that payout's earnings to READY; the next batch pays the rest and leaves
+// the owed one out. A payout whose send started is left alone, and so is an open
+// one that was claimed before or carries a gateway id: it may have reached the
+// gateway, so it keeps its earnings and is reported.
 
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -68,6 +68,7 @@ import {
   type RefundOwedMarker,
 } from "../../lib/payments/operations/refund-owed";
 import { createPayoutBatch } from "../../lib/payments/payouts/payout-service";
+import { UNSENT_EXPERT_PAYOUT } from "../../lib/payments/payouts/unsent-payout";
 import type { Tx } from "../../lib/prisma";
 
 const marker = (paymentId: string): RefundOwedMarker => ({
@@ -121,12 +122,7 @@ it.each([
 
     expect(state.payments[0].refundOwedKey).toBe(marker("pay-1").key);
     expect(payoutsTable.updateMany).toHaveBeenCalledWith({
-      where: {
-        id: "po-1",
-        status: { in: ["PENDING", "APPROVED"] },
-        retryCount: 0,
-        providerPayoutId: null,
-      },
+      where: { id: "po-1", ...UNSENT_EXPERT_PAYOUT },
       data: expect.objectContaining({ status: "CANCELLED" }),
     });
     expect(recordSystemEventSafe).not.toHaveBeenCalled();
@@ -155,7 +151,10 @@ it.each([
 
 it("a payout already being sent is left alone", async () => {
   await batchTwoEarnings();
-  state.payouts[0].status = "PROCESSING";
+  Object.assign(state.payouts[0], {
+    status: "PROCESSING",
+    sendStartedAt: new Date(),
+  });
 
   await stampRefundOwed(tx, marker("pay-1"));
 

@@ -7,7 +7,11 @@ import { EarningsHoldReason, EarningStatus } from "@prisma/client";
 
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import type { Tx } from "@/lib/prisma";
-import { cancelOpenPayoutsForPayments } from "./cancel-open-payouts";
+import {
+  cancelOpenPayoutsForPayment,
+  cancelOpenPayoutsForPayments,
+} from "./cancel-open-payouts";
+import { lockPayoutsOf } from "./unsent-payout";
 import {
   EarningsHoldRaceError,
   HOLDABLE_EARNING_STATUSES,
@@ -34,6 +38,22 @@ export async function lockPaymentsTx(
   const ids = [...new Set(paymentIds)];
   if (ids.length === 0) return;
   await tx.$queryRaw`SELECT id FROM "Payment" WHERE id = ANY(${ids}) ORDER BY id FOR UPDATE`;
+}
+
+/**
+ * Before a refund is reserved or takes a payment's shares: every payout of it whose send has not started is
+ * cancelled, so no share is taken from under a payout. The pending refund keeps them out of the next batch.
+ */
+export async function stopPayoutsForRefundTx(
+  tx: Tx,
+  paymentId: string,
+): Promise<void> {
+  await lockPaymentsTx(tx, [paymentId]);
+  await cancelOpenPayoutsForPayment(
+    tx,
+    paymentId,
+    "Cancelled: a linked payment is being refunded",
+  );
 }
 
 /** The payments' earnings in these statuses, by side; one statement at a time, as a transaction runs. */
@@ -96,7 +116,7 @@ export async function holdPaymentEarnings(
 }
 
 /** A no-op write on the payments' batched earnings: a send that locks them and read no item yet aborts and reads again (`lockEarningsForSend`). */
-export async function touchBatchedEarnings(
+async function touchBatchedEarnings(
   tx: Tx,
   paymentIds: readonly string[],
 ): Promise<void> {
@@ -116,15 +136,20 @@ export async function touchBatchedEarnings(
 
 /**
  * Holds the earnings of payments whose refund a person sizes, in the commit
- * that writes the item. An earning in a payout not yet sent leaves it, as an
- * owed refund's stamp takes it out; the hold comes first, so no batch can claim
- * a ready earning once the payouts are read.
+ * that writes the item. An earning in a payout whose send has not started leaves
+ * it, claimed or not; the hold comes first, so no batch can claim a ready
+ * earning once the payouts are read.
  */
 export async function holdForPersonsAnswer(
   tx: Tx,
   holds: readonly PaymentHold[],
 ): Promise<void> {
   if (holds.length === 0) return;
+  // Payouts first, then their earnings: the one lock order.
+  await lockPayoutsOf(
+    tx,
+    holds.map((h) => h.paymentId),
+  );
   await holdPaymentEarnings(tx, holds);
   await touchBatchedEarnings(
     tx,
@@ -148,7 +173,8 @@ export async function releasePaymentHolds(
   releasedById: string | null,
 ): Promise<string[]> {
   if (sourceRefs.length === 0) return [];
-  const held = await earningsOf(tx, paymentIds, [EarningStatus.HELD]);
+  // A fully reversed earning can still carry the hold; releasing it leaves the earning's status alone.
+  const held = await earningsOf(tx, paymentIds, Object.values(EarningStatus));
   const match = { reasons: [EarningsHoldReason.OPERATOR], sourceRefs };
   const opts = { releasedById };
   const expert = await releaseEarningsHolds(

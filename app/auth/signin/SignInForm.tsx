@@ -42,7 +42,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useState, useEffect, useMemo, useCallback, Suspense } from "react";
 import { useSignedInRedirect } from "../useSignedInRedirect";
-import { stashPendingVerificationEmail } from "../pending-verification";
+import { stashPendingVerification } from "../pending-verification";
 import { AuthFormColumnSkeleton } from "../AuthFormSkeleton";
 import { PickedTimeNotice } from "../PickedTimeNotice";
 
@@ -91,6 +91,8 @@ function SignInContent() {
 
   // A fixed marker set by the revoked-session redirect; it carries no data.
   const wasRevokedElsewhere = searchParams.get("reason") === "session-revoked";
+  // The same, from the account settings once the person has changed their email.
+  const changedEmail = searchParams.get("reason") === "email-changed";
 
   // A refused OAuth/SSO callback lands here as `?error=<code>`; the catalog
   // answers unknown codes with the generic sign-in copy, never the raw code.
@@ -242,7 +244,7 @@ function SignInContent() {
         // The server emails a fresh code alongside EMAIL_NOT_VERIFIED.
         if (copy.needsVerification) {
           toast({ title: copy.title, description: copy.description });
-          stashPendingVerificationEmail(email);
+          stashPendingVerification(email, password);
           router.push(
             callbackUrl
               ? `/auth/verify-email?callbackUrl=${encodeURIComponent(callbackUrl)}`
@@ -370,6 +372,11 @@ function SignInContent() {
           Your selection is saved. Sign in and it carries on where you left off.
         </AuthNotice>
       )}
+      {changedEmail && (
+        <AuthNotice tone="good" title="Your email is changed">
+          Every device was signed out. Sign in with your new address.
+        </AuthNotice>
+      )}
       {wasRevokedElsewhere && (
         <AuthNotice tone="info" title="You were signed out">
           It happened on this device or another one. Sign in again to continue.
@@ -441,7 +448,7 @@ function SignInContent() {
               tone="info"
               title={`${ssoCheck.organizationName} uses its own sign-in`}
             >
-              Use the button below. Password, Google and GitHub sign-in are
+              Use the button below. Password, Google and LinkedIn sign-in are
               turned off for this email.
             </AuthNotice>
             <button

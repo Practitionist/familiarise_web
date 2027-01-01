@@ -23,7 +23,7 @@ import type {
   Prisma,
 } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { describeAuditRows } from "@/lib/enterprise/audit-describe";
 import { isId } from "@/schemas/common/id";
 import {
@@ -142,6 +142,8 @@ export interface WorkspaceBillingPerOrgRow {
   walletBalancePaise: number;
   outstandingCount: number;
   outstandingPaise: number;
+  /** Of those unpaid, how many are past their due date. */
+  overdueCount: number;
   activeMembers: number;
 }
 
@@ -195,15 +197,18 @@ export async function getWorkspaceBillingRollup(
     };
   }
 
-  const [invoiceAgg, memberAgg] = await Promise.all([
-    prisma.organizationInvoice.groupBy({
-      by: ["billingAccountId"],
+  const [invoices, memberAgg] = await Promise.all([
+    prisma.organizationInvoice.findMany({
       where: {
         billingAccount: { ownerOrgId: { in: orgIds } },
         status: { in: ["ISSUED", "OVERDUE"] },
       },
-      _sum: { totalPaise: true },
-      _count: { _all: true },
+      select: {
+        id: true,
+        billingAccountId: true,
+        status: true,
+        totalPaise: true,
+      },
     }),
     prisma.orgMembership.groupBy({
       by: ["organizationId"],
@@ -212,15 +217,23 @@ export async function getWorkspaceBillingRollup(
     }),
   ]);
 
-  const invoiceByBA = new Map(
-    invoiceAgg.map((row) => [
-      row.billingAccountId,
-      {
-        outstandingCount: row._count._all,
-        outstandingPaise: sumPaise(row._sum.totalPaise),
-      },
-    ]),
-  );
+  const invoiceByBA = new Map<
+    string,
+    { outstandingCount: number; outstandingPaise: number; overdueCount: number }
+  >();
+  // Less credit notes and part payments, as each organisation's Billing shows it.
+  const owed = await outstandingPaiseByInvoice(prisma, invoices);
+  for (const row of invoices) {
+    const sum = invoiceByBA.get(row.billingAccountId) ?? {
+      outstandingCount: 0,
+      outstandingPaise: 0,
+      overdueCount: 0,
+    };
+    sum.outstandingCount += 1;
+    sum.outstandingPaise += owed.get(row.id) ?? 0;
+    if (row.status === "OVERDUE") sum.overdueCount += 1;
+    invoiceByBA.set(row.billingAccountId, sum);
+  }
   const membersByOrg = new Map(
     memberAgg.map((row) => [row.organizationId, row._count._all]),
   );
@@ -238,6 +251,7 @@ export async function getWorkspaceBillingRollup(
       walletBalancePaise: ba?.walletBalancePaise ?? 0,
       outstandingCount: inv?.outstandingCount ?? 0,
       outstandingPaise: inv?.outstandingPaise ?? 0,
+      overdueCount: inv?.overdueCount ?? 0,
       activeMembers: membersByOrg.get(m.organization.id) ?? 0,
     };
   });

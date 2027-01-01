@@ -4,6 +4,7 @@
  * The ingest canary pings its own Better Stack heartbeat, so a rejecting
  * verdict pages without Resend; a skipped or held run stays silent.
  */
+import { freeLease } from "../fixtures/lock-mocks";
 import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import type { IngestCheck } from "@/lib/observability/ingest-canary";
@@ -79,7 +80,7 @@ beforeEach(() => {
   fetchMock.mockReset().mockResolvedValue(new Response(null, { status: 200 }));
   global.fetch = fetchMock;
   vi.mocked(withCronLock, { deep: true }).mockImplementation(
-    async (_job, _opts, fn) => fn({ signal: new AbortController().signal }),
+    async (_job, _opts, fn) => fn(freeLease()),
   );
   vi.mocked(sendSentryIngestAlert, { deep: true }).mockResolvedValue(true);
   vi.mocked(checkSentryQuota, { deep: true }).mockResolvedValue({

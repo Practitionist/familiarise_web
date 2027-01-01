@@ -1,364 +1,207 @@
 /**
- * The announcements page: tabs by state with Live first, a badge on each row,
- * one form for a new and an edited announcement that sends start and end, and
- * a confirmation before a banner is taken off the site or put on it.
+ * Announcements: the banners by state, the confirmation before one goes on or
+ * off everyone's screen, one form for a new one and an edit, and the count
+ * confirmed before a post to everyone's notifications.
  */
+import { describe, expect, it } from "vitest";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import {
-  afterEach,
-  beforeAll,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-} from "vitest";
-import * as React from "react";
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-
-const listeners = vi.hoisted(() => new Set<() => void>());
-const urlStore = vi.hoisted(() => ({
-  subscribe: (listener: () => void) => {
-    listeners.add(listener);
-    return () => listeners.delete(listener);
-  },
-  snapshot: () => window.location.search,
-}));
-vi.mock("next/navigation", () => ({
-  usePathname: () => "/dashboard/admin/announcements",
-  useSearchParams: () => {
-    const search = React.useSyncExternalStore(
-      urlStore.subscribe,
-      urlStore.snapshot,
-    );
-    return React.useMemo(() => new URLSearchParams(search), [search]);
-  },
-}));
-vi.mock("@/lib/navigation/history", () => ({
-  replaceUrl: (target: string) => {
-    window.history.replaceState(null, "", target);
-    listeners.forEach((listener) => listener());
-  },
-}));
-vi.mock("@/hooks/use-toast", () => ({
-  useToast: () => ({ toast: vi.fn() }),
-}));
+  confirm,
+  dialog,
+  press,
+  reads,
+  renderConsole,
+  reply,
+  row,
+  sent,
+  serve,
+  type,
+} from "../backoffice/console-page";
 
 import { AnnouncementsPage } from "@/components/dashboard/shared/AnnouncementsPage";
+import {
+  CreateAnnouncementSchema,
+  UpdateAnnouncementSchema,
+} from "@/schemas/announcements";
 
-const HOUR = 3_600_000;
-const soon = () => new Date(Date.now() + 48 * HOUR).toISOString();
+const LIST = "/api/announcements/manage";
+const AUDIENCE = "/api/announcements/audience";
+const soon = () => new Date(Date.now() + 48 * 3_600_000).toISOString();
 
-function announcement(over: Record<string, unknown> = {}) {
-  return {
-    id: "a-1",
-    title: "Diwali hours",
-    content: "Support is closed on Friday",
-    isActive: true,
-    startDate: null,
-    endDate: null,
-    backgroundColor: "#000000",
-    textColor: "#FFFFFF",
-    linkUrl: "https://example.test/hours",
-    linkText: "See hours",
-    createdAt: "2026-11-16T09:00:00.000Z",
-    ...over,
-  };
-}
-
-const mockFetch = vi.fn();
-const listRequests = () =>
-  mockFetch.mock.calls
-    .filter(([url, init]) => !init?.method && String(url).includes("/manage"))
-    .map(([url]) => String(url));
-const writes = () =>
-  mockFetch.mock.calls
-    .filter(([, init]) => init?.method)
-    .map(([url, init]) => ({
-      url: String(url),
-      method: init.method,
-      body: init.body ? JSON.parse(init.body) : null,
-    }));
-
-function renderPage(rows: unknown[], search = "") {
-  window.history.replaceState(
-    null,
-    "",
-    `/dashboard/admin/announcements${search}`,
-  );
-  mockFetch.mockImplementation(async function (
-    _url: string,
-    init?: RequestInit,
-  ) {
-    return {
-      ok: true,
-      status: 200,
-      json: async () =>
-        init?.method
-          ? { success: true, data: {} }
-          : {
-              success: true,
-              data: rows,
-              total: rows.length,
-              page: 1,
-              limit: 20,
-            },
-    };
-  });
-  global.fetch = mockFetch as unknown as typeof fetch;
-  render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
-      <AnnouncementsPage />
-    </QueryClientProvider>,
-  );
-}
-
-beforeAll(() => {
-  (globalThis as { ResizeObserver?: unknown }).ResizeObserver = class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  };
-  window.matchMedia = ((query: string) => ({
-    matches: true,
-    media: query,
-    addEventListener: () => {},
-    removeEventListener: () => {},
-    addListener: () => {},
-    removeListener: () => {},
-  })) as unknown as typeof window.matchMedia;
+const announcement = (over: object = {}) => ({
+  id: "a-1",
+  title: "Diwali hours",
+  content: "Support is closed on Friday",
+  isActive: true,
+  startDate: null,
+  endDate: null,
+  backgroundColor: "#000000",
+  textColor: "#FFFFFF",
+  linkUrl: null,
+  linkText: null,
+  createdAt: "2026-11-16T09:00:00.000Z",
+  ...over,
 });
-beforeEach(() => mockFetch.mockReset());
-afterEach(cleanup);
+const page = (rows: object[], over: object = {}) => ({
+  success: true,
+  data: rows,
+  total: rows.length,
+  page: 1,
+  limit: 20,
+  ...over,
+});
+const open = (rows: object[], query = "", routes: object = {}) => {
+  serve({
+    [LIST]: page(rows),
+    "POST /api/announcements": {},
+    "PATCH /api/announcements/a-1": {},
+    ...routes,
+  });
+  renderConsole(<AnnouncementsPage />, { path: `/announcements${query}` });
+};
+const statesAsked = () =>
+  reads(LIST).map((url) => url.searchParams.get("state"));
 
-describe("tabs and badges", () => {
-  it("lists Live first and opens on it, asking the list for that state", async () => {
-    renderPage([announcement()]);
-
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-      "Live",
-      "Scheduled",
-      "Draft",
-      "Ended",
-      "All",
-    ]);
-    expect(
-      screen.getByRole("tab", { name: "Live" }).getAttribute("aria-selected"),
-    ).toBe("true");
-    await waitFor(() =>
-      expect(listRequests()).toEqual([
-        "/api/announcements/manage?page=1&limit=20&state=live",
-      ]),
-    );
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
-      "Announcements",
-    );
+describe("the list", () => {
+  it("opens on what is showing now, and asks for the state in the address", async () => {
+    open([announcement()]);
+    await row("Diwali hours");
+    expect(statesAsked()).toEqual(["live"]);
+    open([], "?state=scheduled");
+    expect(await screen.findByText("Nothing is planned")).toBeInTheDocument();
+    expect(statesAsked()).toEqual(["scheduled"]);
   });
 
-  it("keeps the chosen tab in the URL and asks for that state", async () => {
-    renderPage([]);
-    fireEvent.mouseDown(screen.getByRole("tab", { name: "Scheduled" }));
-
-    await waitFor(() =>
-      expect(window.location.search).toBe("?state=scheduled"),
-    );
-    await waitFor(() =>
-      expect(listRequests()).toContain(
-        "/api/announcements/manage?page=1&limit=20&state=scheduled",
-      ),
-    );
-    expect(
-      await screen.findByText("No announcements are scheduled"),
-    ).toBeTruthy();
-  });
-
-  it("badges each row with its state, on the tab that lists every state", async () => {
-    renderPage(
+  it("says each one's state, and offers no switch on one that has ended", async () => {
+    open(
       [
-        announcement({ id: "a-live", title: "Live one" }),
+        announcement({ title: "Now" }),
+        announcement({ id: "a-2", title: "Later", startDate: soon() }),
+        announcement({ id: "a-3", title: "Off", isActive: false }),
         announcement({
-          id: "a-sched",
-          title: "Scheduled one",
-          startDate: soon(),
-        }),
-        announcement({ id: "a-draft", title: "Draft one", isActive: false }),
-        announcement({
-          id: "a-ended",
-          title: "Ended one",
+          id: "a-4",
+          title: "Over",
           endDate: "2026-01-01T00:00:00.000Z",
         }),
       ],
       "?state=all",
     );
+    const on = await row("Now");
+    expect(on.getByRole("button", { name: "Take it down" })).toBeVisible();
+    const off = await row("Off");
+    expect(off.getByRole("button", { name: "Put it up" })).toBeVisible();
+    const over = await row("Over");
+    expect(over.queryByRole("button", { name: /Put it|Take it/ })).toBeNull();
+    // Every state is no state at all.
+    expect(statesAsked()).toEqual([null]);
+  });
 
-    const badgeOf = async (title: string) => {
-      const card = (await screen.findByText(title)).closest("div.rounded-xl");
-      if (!(card instanceof HTMLElement)) throw new Error(`no card: ${title}`);
-      return within(card);
-    };
-    expect((await badgeOf("Live one")).getByText("Live")).toBeTruthy();
+  it("says a failed read failed", async () => {
+    open([], "", { [LIST]: reply(500, {}) });
     expect(
-      (await badgeOf("Scheduled one")).getByText("Scheduled"),
-    ).toBeTruthy();
-    expect((await badgeOf("Draft one")).getByText("Draft")).toBeTruthy();
-    const ended = await badgeOf("Ended one");
-    expect(ended.getByText("Ended")).toBeTruthy();
-    // An ended banner shows again only once its dates are edited.
-    expect(ended.queryByRole("button", { name: /activate/i })).toBeNull();
-    expect(listRequests()).toEqual([
-      "/api/announcements/manage?page=1&limit=20",
-    ]);
+      await screen.findByText("Announcements could not be loaded"),
+    ).toBeInTheDocument();
+  });
+
+  it("goes back to the last page that has rows once the only one on a page is deleted", async () => {
+    let live = Array.from({ length: 21 }, (_, i) => i + 1);
+    open([], "?page=2", {
+      [LIST]: (url: URL) => {
+        const at = Number(url.searchParams.get("page"));
+        return page(
+          live
+            .slice((at - 1) * 20, at * 20)
+            .map((n) => announcement({ id: `a-${n}`, title: `Banner ${n}` })),
+          { total: live.length, page: at },
+        );
+      },
+      "DELETE /api/announcements/a-21": () => {
+        live = live.filter((n) => n !== 21);
+        return {};
+      },
+    });
+    press("Delete", await row("Banner 21"));
+    await confirm("Delete it");
+    await waitFor(() => expect(window.location.search).toBe(""));
   });
 });
 
-describe("confirmations", () => {
-  it("asks before a live banner is deactivated, and writes only once confirmed", async () => {
-    renderPage([announcement()]);
-    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
+describe("before one goes on or off everyone's screen", () => {
+  it.each([
+    [announcement(), "", "Take it down", /for everyone now/, false],
+    [
+      announcement({ isActive: false }),
+      "?state=draft",
+      "Put it up",
+      /to everyone now/,
+      true,
+    ],
+  ])(
+    "asks, and writes only once confirmed",
+    async (one, query, button, asks, on) => {
+      open([one], query);
+      press(button, await row("Diwali hours"));
+      const shown = await dialog();
+      expect(shown.getByText(asks)).toBeInTheDocument();
+      expect(sent()).toEqual([]);
+      fireEvent.click(shown.getAllByRole("button")[1]);
+      await waitFor(() => expect(sent()).toHaveLength(1));
+      expect(sent()[0]).toEqual({
+        method: "PATCH",
+        url: "/api/announcements/a-1",
+        body: { isActive: on },
+      });
+    },
+  );
 
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText("Remove this banner for everyone now?"),
-    ).toBeTruthy();
-    expect(writes()).toEqual([]);
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Remove banner" }),
-    );
-    await waitFor(() =>
-      expect(writes()).toEqual([
-        {
-          url: "/api/announcements/a-1",
-          method: "PATCH",
-          body: { isActive: false },
-        },
-      ]),
-    );
-  });
-
-  it("leaves the banner alone when the deactivation is cancelled", async () => {
-    renderPage([announcement()]);
-    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
-    const dialog = await screen.findByRole("dialog");
-
-    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(writes()).toEqual([]);
-  });
-
-  it("asks before a banner is activated for everyone", async () => {
-    renderPage([announcement({ isActive: false })], "?state=draft");
-    fireEvent.click(await screen.findByRole("button", { name: "Activate" }));
-
-    const dialog = await screen.findByRole("dialog");
-    expect(
-      within(dialog).getByText("Show this banner to everyone now?"),
-    ).toBeTruthy();
-    expect(writes()).toEqual([]);
-
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Show banner" }),
-    );
-    await waitFor(() =>
-      expect(writes()).toEqual([
-        {
-          url: "/api/announcements/a-1",
-          method: "PATCH",
-          body: { isActive: true },
-        },
-      ]),
-    );
-  });
-
-  it("deactivates a banner that is not showing yet without asking", async () => {
-    renderPage([announcement({ startDate: soon() })], "?state=scheduled");
-    fireEvent.click(await screen.findByRole("button", { name: "Deactivate" }));
-
-    await waitFor(() =>
-      expect(writes()).toEqual([
-        {
-          url: "/api/announcements/a-1",
-          method: "PATCH",
-          body: { isActive: false },
-        },
-      ]),
-    );
+  it("asks nothing for one that isn't showing yet", async () => {
+    open([announcement({ startDate: soon() })], "?state=scheduled");
+    press("Take it down", await row("Diwali hours"));
+    await waitFor(() => expect(sent()).toHaveLength(1));
     expect(screen.queryByRole("dialog")).toBeNull();
   });
 });
 
 describe("the form", () => {
-  it("creates with the start and end typed as India time", async () => {
-    renderPage([]);
-    fireEvent.click(screen.getByRole("button", { name: /new announcement/i }));
-    const form = await screen.findByRole("dialog");
+  async function write() {
+    open([]);
+    press("Write one");
+    type("Title", "Diwali hours");
+    type("What it says", "Closed on Friday");
+    return dialog();
+  }
 
-    fireEvent.change(within(form).getByLabelText("Title"), {
-      target: { value: "Diwali hours" },
+  it("sends start and end as the instants the India times name", async () => {
+    const form = await write();
+    // Off, so nothing goes on the site and nothing is asked.
+    fireEvent.click(form.getByRole("switch", { name: "Show it on the site" }));
+    type(/^From/, "2030-01-10T10:00");
+    type(/^Until/, "2030-01-12T18:30");
+    press("Make it", form);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toMatchObject({
+      isActive: false,
+      startDate: "2030-01-10T04:30:00.000Z",
+      endDate: "2030-01-12T13:00:00.000Z",
+      postToInbox: false,
     });
-    fireEvent.change(within(form).getByLabelText("Banner text"), {
-      target: { value: "Support is closed on Friday" },
-    });
-    // Saved as a draft, so nothing goes on the site and nothing is asked.
-    fireEvent.click(within(form).getByRole("switch", { name: "Active" }));
-    fireEvent.change(within(form).getByLabelText(/^Starts/), {
-      target: { value: "2030-01-10T10:00" },
-    });
-    fireEvent.change(within(form).getByLabelText(/^Ends/), {
-      target: { value: "2030-01-12T18:30" },
-    });
-    fireEvent.click(within(form).getByRole("button", { name: "Create" }));
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toEqual({
-      url: "/api/announcements",
-      method: "POST",
-      body: {
-        title: "Diwali hours",
-        content: "Support is closed on Friday",
-        isActive: false,
-        backgroundColor: "#000000",
-        textColor: "#FFFFFF",
-        linkUrl: null,
-        linkText: null,
-        startDate: "2030-01-10T04:30:00.000Z",
-        endDate: "2030-01-12T13:00:00.000Z",
-        postToInbox: false,
-      },
-    });
+    expect(CreateAnnouncementSchema.safeParse(sent()[0].body).success).toBe(
+      true,
+    );
   });
 
-  it("refuses an end at or before the start before anything is sent", async () => {
-    renderPage([]);
-    fireEvent.click(screen.getByRole("button", { name: /new announcement/i }));
-    const form = await screen.findByRole("dialog");
-    fireEvent.change(within(form).getByLabelText(/^Starts/), {
-      target: { value: "2030-01-10T10:00" },
-    });
-    fireEvent.change(within(form).getByLabelText(/^Ends/), {
-      target: { value: "2030-01-10T10:00" },
-    });
-
-    expect(
-      within(form).getByText("The end time must be after the start time."),
-    ).toBeTruthy();
-    expect(within(form).getByRole("button", { name: "Create" })).toBeDisabled();
+  it("refuses an end that is not after the start before anything is sent", async () => {
+    const form = await write();
+    type(/^From/, "2030-01-10T10:00");
+    type(/^Until/, "2030-01-10T10:00");
+    expect(form.getByRole("alert")).toHaveTextContent(
+      "The end time must be after the start time.",
+    );
+    expect(form.getByRole("button", { name: "Make it" })).toBeDisabled();
   });
 
-  it("is the same form for an edit, filled with the row and its dates, and clears a date with null", async () => {
-    renderPage(
+  it("is the same form for an edit, with its dates, and clears one with null", async () => {
+    open(
       [
         announcement({
           isActive: false,
@@ -368,101 +211,83 @@ describe("the form", () => {
       ],
       "?state=draft",
     );
-    fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
-    const form = await screen.findByRole("dialog");
-
-    expect(within(form).getByLabelText("Title")).toHaveValue("Diwali hours");
-    expect(within(form).getByLabelText(/^Starts/)).toHaveValue(
-      "2030-01-10T10:00",
-    );
-    expect(within(form).getByLabelText(/^Ends/)).toHaveValue(
-      "2030-01-12T18:30",
-    );
-    // Only a new announcement can be posted to inboxes.
-    expect(within(form).queryByRole("checkbox", { name: /inbox/i })).toBeNull();
-
-    fireEvent.change(within(form).getByLabelText(/^Ends/), {
-      target: { value: "" },
+    press("Change", await row("Diwali hours"));
+    const form = await dialog();
+    expect(form.getByLabelText("Title")).toHaveValue("Diwali hours");
+    expect(form.getByLabelText(/^From/)).toHaveValue("2030-01-10T10:00");
+    // Only a new one can also go to everyone's notifications.
+    expect(form.queryByRole("checkbox")).toBeNull();
+    type(/^Until/, "");
+    press("Save it", form);
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toMatchObject({
+      startDate: "2030-01-10T04:30:00.000Z",
+      endDate: null,
     });
-    fireEvent.click(within(form).getByRole("button", { name: "Save" }));
+    expect(UpdateAnnouncementSchema.safeParse(sent()[0].body).success).toBe(
+      true,
+    );
+  });
+});
 
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toMatchObject({
-      url: "/api/announcements/a-1",
-      method: "PATCH",
-      body: {
-        isActive: false,
-        startDate: "2030-01-10T04:30:00.000Z",
-        endDate: null,
-      },
+describe("a post to everyone's notifications", () => {
+  const tickInbox = async (answers: unknown[]) => {
+    let asked = 0;
+    open([], "", {
+      [AUDIENCE]: () => answers[Math.min(asked++, answers.length - 1)],
     });
+    press("Write one");
+    type("Title", "Diwali hours");
+    type("What it says", "Closed on Friday");
+    const form = await dialog();
+    const inbox = form.getByRole("checkbox", {
+      name: "Also put it in everyone’s notifications",
+    });
+    fireEvent.click(inbox);
+    return { form, inbox };
+  };
+  const count = (eligible: number | null) => ({
+    success: true,
+    data: { eligible, cap: 2000 },
   });
 
-  it("asks before a new announcement that is active goes live, then creates it", async () => {
-    renderPage([]);
-    fireEvent.click(screen.getByRole("button", { name: /new announcement/i }));
-    const form = await screen.findByRole("dialog");
-    fireEvent.change(within(form).getByLabelText("Title"), {
-      target: { value: "Diwali hours" },
+  it("needs the count ticked, and forgets a tick when the time changes", async () => {
+    const { form } = await tickInbox([count(1234)]);
+    const agree = await form.findByRole("checkbox", {
+      name: /Send it to 1,234 people now/,
     });
-    fireEvent.change(within(form).getByLabelText("Banner text"), {
-      target: { value: "Support is closed on Friday" },
-    });
-    fireEvent.click(within(form).getByRole("button", { name: "Create" }));
-
-    const confirm = await screen.findByText(
-      "Show this banner to everyone now?",
-    );
-    expect(writes()).toEqual([]);
-    const dialog = confirm.closest("[role=dialog]");
-    if (!(dialog instanceof HTMLElement)) throw new Error("no confirm dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Show banner" }),
-    );
-
-    await waitFor(() => expect(writes()).toHaveLength(1));
-    expect(writes()[0]).toMatchObject({
-      url: "/api/announcements",
-      method: "POST",
-      body: { isActive: true, postToInbox: false },
-    });
+    const make = form.getByRole("button", { name: "Make it" });
+    expect(make).toBeDisabled();
+    fireEvent.click(agree);
+    await waitFor(() => expect(make).toBeEnabled());
+    type(/^Until/, "2099-01-10T10:00");
+    expect(make).toBeDisabled();
   });
 
-  it("previews the banner with the component visitors see, as the text is typed", async () => {
-    renderPage([]);
-    fireEvent.click(screen.getByRole("button", { name: /new announcement/i }));
-    const form = await screen.findByRole("dialog");
-    fireEvent.change(within(form).getByLabelText("Banner text"), {
-      target: { value: "Support is closed on Friday" },
-    });
-    fireEvent.change(within(form).getByLabelText("Link URL (optional)"), {
-      target: { value: "https://example.test/hours" },
-    });
-
-    const preview = within(form).getByRole("region", {
-      name: "Banner preview",
-    });
+  it("is refused over the most that can go at once, or when it can't be counted", async () => {
+    const { form } = await tickInbox([count(null)]);
     expect(
-      within(preview).getByText("Support is closed on Friday"),
-    ).toBeTruthy();
-    expect(within(preview).getByText("Learn more")).toBeTruthy();
-    // The preview's link and close button do nothing.
-    expect(within(preview).queryByRole("link")).toBeNull();
-    expect(
-      within(preview).getByRole("button", { name: "Close announcement" }),
-    ).toBeDisabled();
+      await form.findByText(/More than 2,000 people would get it/),
+    ).toBeInTheDocument();
+    expect(form.getByRole("button", { name: "Make it" })).toBeDisabled();
   });
 
-  it("says inbox, not the vendor, on the inbox option", async () => {
-    renderPage([]);
-    fireEvent.click(screen.getByRole("button", { name: /new announcement/i }));
-    const form = await screen.findByRole("dialog");
-
-    expect(
-      within(form).getByRole("checkbox", {
-        name: "Also post to users' notification inbox",
+  it("never offers an earlier count while it is counted again", async () => {
+    let finish: (value: unknown) => void = () => undefined;
+    const { form, inbox } = await tickInbox([
+      count(5),
+      new Promise((resolve) => {
+        finish = resolve;
       }),
-    ).toBeTruthy();
-    expect(form.textContent).not.toMatch(/novu/i);
+    ]);
+    await form.findByRole("checkbox", { name: /5 people now/ });
+    fireEvent.click(inbox);
+    fireEvent.click(inbox);
+    expect(form.getByText("Counting who can get it…")).toBeInTheDocument();
+    expect(form.queryByRole("checkbox", { name: /5 people now/ })).toBeNull();
+    finish(count(9));
+    expect(
+      await form.findByRole("checkbox", { name: /9 people now/ }),
+    ).toBeInTheDocument();
   });
 });

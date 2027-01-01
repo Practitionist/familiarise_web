@@ -2,7 +2,8 @@
  * Every door that can make or bring back an organisation membership, against
  * the real erasure of that person on real Postgres. A request already past its
  * session check when the erasure starts waits for it and is refused, leaving no
- * live membership; one that commits first is marked ERASED by the erasure.
+ * live membership; one that commits first is marked ERASED by the erasure, or,
+ * when it made them an organisation's only owner, stops the erasure.
  */
 import { describe, expect, it, vi } from "vitest";
 import "../../fixtures/erasure-vendors-succeed";
@@ -39,11 +40,15 @@ vi.mock("../../../lib/api/after-safe", () => ({
 }));
 
 import prisma from "../../../lib/prisma";
-import { scrubUser } from "../../../lib/compliance/erasure/scrub-user";
+import {
+  ErasureBlockedBySoleOwnerError,
+  scrubUser,
+} from "../../../lib/compliance/erasure/scrub-user";
 import { provisionSsoMembership } from "../../../lib/sso/jit-membership";
 import { POST as acceptInvitation } from "../../../app/api/organizations/invitations/accept/route";
 import { POST as createOrganization } from "../../../app/api/organizations/route";
 import { PATCH as patchMember } from "../../../app/api/organizations/[orgId]/members/[memberId]/route";
+import { assertNotLastOwner } from "../../../lib/enterprise/membership-guards";
 import { seedUser, waitForLockWaiters } from "../seed";
 
 type Person = { userId: string; email: string };
@@ -210,7 +215,10 @@ function createOrgDoor(onboarding?: Record<string, unknown>): Door {
 
 const NOT_ADDRESSED = {
   status: 403,
-  body: { error: "This invitation is not addressed to you" },
+  body: {
+    code: "INVITATION_NOT_FOR_YOU",
+    error: "This invitation is not addressed to you",
+  },
 };
 const NOT_AN_ORG_OWNER = {
   status: 403,
@@ -225,6 +233,8 @@ const DOORS: {
   seed: (person: Person) => Promise<Door>;
   refused: Answer;
   joined: number | string;
+  /** The door leaves the person the only owner of an organisation. */
+  ownsAlone?: true;
 }[] = [
   {
     name: "a first-time joiner accepting an invitation",
@@ -249,6 +259,7 @@ const DOORS: {
     seed: async () => createOrgDoor(),
     refused: NOT_AN_ORG_OWNER,
     joined: 201,
+    ownsAlone: true,
   },
   {
     name: "a first-time owner finishing setup with their organisation",
@@ -267,10 +278,11 @@ const DOORS: {
     },
     refused: NOT_AN_ORG_OWNER,
     joined: 201,
+    ownsAlone: true,
   },
 ];
 
-describe.each(DOORS)("$name", ({ seed, refused, joined }) => {
+describe.each(DOORS)("$name", ({ seed, refused, joined, ownsAlone }) => {
   it("is refused when it overlaps the erasure, and leaves no live membership", async () => {
     const person = await seedPerson();
     const door = await seed(person);
@@ -297,13 +309,21 @@ describe.each(DOORS)("$name", ({ seed, refused, joined }) => {
     });
   });
 
-  it("commits first and is then marked ERASED by the erasure", async () => {
+  it("commits first, and the erasure then ends the membership or refuses for a sole owner", async () => {
     const person = await seedPerson();
     const door = await seed(person);
 
     expect((await door.open()).status).toBe(joined);
-    await scrubUser(prisma, person.userId);
+    const erasure = scrubUser(prisma, person.userId);
 
+    if (ownsAlone) {
+      await expect(erasure).rejects.toBeInstanceOf(
+        ErasureBlockedBySoleOwnerError,
+      );
+      expect(await membershipStatuses(person.userId)).toEqual(["ACTIVE"]);
+      return;
+    }
+    await erasure;
     expect(await membershipStatuses(person.userId)).toEqual(["ERASED"]);
   });
 });
@@ -340,6 +360,111 @@ it("an operator reinstating a suspended member during the erasure is refused on 
     body: { code: "REMOVED_REQUIRES_REINVITE" },
   });
   expect(await membershipStatuses(person.userId)).toEqual(["ERASED"]);
+});
+
+describe("an organisation with two owners keeps one", () => {
+  /** An organisation owned by `person` and by one other. */
+  async function seedCoOwned() {
+    const person = await seedPerson();
+    const { orgId, ownerId: coOwnerId } = await seedOrgWithOwner();
+    await prisma.orgMembership.create({
+      data: { userId: person.userId, organizationId: orgId, role: "OWNER" },
+    });
+    const { id: coOwnerMembershipId } =
+      await prisma.orgMembership.findFirstOrThrow({
+        where: { organizationId: orgId, userId: coOwnerId },
+        select: { id: true },
+      });
+    return { person, orgId, coOwnerId, coOwnerMembershipId };
+  }
+
+  const activeOwners = (organizationId: string) =>
+    prisma.orgMembership.findMany({
+      where: { organizationId, role: "OWNER", status: "ACTIVE" },
+      select: { userId: true },
+    });
+
+  it.each([
+    ["demoted", { role: "MANAGER" }],
+    ["suspended", { status: "SUSPENDED" }],
+    ["removed", { status: "REMOVED" }],
+  ])(
+    "the other owner cannot be %s while the first is being erased",
+    async (_name, change) => {
+      const { person, orgId, coOwnerId, coOwnerMembershipId } =
+        await seedCoOwned();
+      const actor = await prisma.orgMembership.create({
+        data: {
+          userId: (await seedUser()).userId,
+          organizationId: orgId,
+          role: "MANAGER",
+        },
+        select: { id: true },
+      });
+      mockAccess.member.id = actor.id;
+
+      const answer = await openDuringErasure(person.userId, () =>
+        answerOf(() =>
+          patchMember(
+            post(
+              `/api/organizations/${orgId}/members/${coOwnerMembershipId}`,
+              change,
+              "PATCH",
+            ),
+            {
+              params: Promise.resolve({
+                orgId,
+                memberId: coOwnerMembershipId,
+              }),
+            },
+          ),
+        ),
+      );
+
+      expect(answer).toMatchObject({
+        status: 409,
+        body: { code: "LAST_OWNER" },
+      });
+      expect(await activeOwners(orgId)).toEqual([{ userId: coOwnerId }]);
+    },
+  );
+
+  it("an erasure that waits behind the other owner's demotion is refused", async () => {
+    const { person, orgId, coOwnerMembershipId } = await seedCoOwned();
+    const demotion = await holdOpen(async (tx) => {
+      await assertNotLastOwner(tx, orgId, coOwnerMembershipId);
+      await tx.orgMembership.update({
+        where: { id: coOwnerMembershipId },
+        data: { role: "MANAGER" },
+      });
+    });
+    const erasure = scrubUser(prisma, person.userId).then(
+      () => "erased",
+      (error: unknown) => error,
+    );
+    try {
+      await waitForLockWaiters(1);
+    } finally {
+      await demotion.release();
+    }
+
+    expect(await erasure).toBeInstanceOf(ErasureBlockedBySoleOwnerError);
+    expect(await activeOwners(orgId)).toEqual([{ userId: person.userId }]);
+  });
+
+  it("two owners erased at once: the second is refused, without a deadlock", async () => {
+    const { person, orgId, coOwnerId } = await seedCoOwned();
+
+    const second = await openDuringErasure(person.userId, () =>
+      scrubUser(prisma, coOwnerId).then(
+        () => "erased",
+        (error: unknown) => error,
+      ),
+    );
+
+    expect(second).toBeInstanceOf(ErasureBlockedBySoleOwnerError);
+    expect(await activeOwners(orgId)).toEqual([{ userId: coOwnerId }]);
+  });
 });
 
 it("a double-clicked first-time setup makes one organisation, without a deadlock", async () => {

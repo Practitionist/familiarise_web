@@ -12,7 +12,6 @@ Build a complete customer-facing billing portal with Razorpay. Unlike Stripe, Ra
 
 Covers: billing status, payment history, cancel/reactivate, invoice download, and payment method update.
 
-
 ## 1. Billing Status API Route
 
 Returns the current subscription state for display on the billing page.
@@ -33,7 +32,7 @@ export async function GET(request: Request) {
 
     // Fetch fresh details from Razorpay (cache this — plan details rarely change)
     const rzpSub = await razorpay.subscriptions.fetch(
-      subscription.razorpaySubscriptionId
+      subscription.razorpaySubscriptionId,
     );
 
     // Fetch plan details for display name and amount
@@ -91,7 +90,6 @@ export async function GET(request: Request) {
   }
 }
 ```
-
 
 ## 2. Payment History API Route
 
@@ -160,7 +158,6 @@ export async function GET(request: Request) {
 }
 ```
 
-
 ## 3. Cancel Subscription Flow
 
 Two-step cancel: collect reason + offer save → then cancel at cycle end (not immediately) so the user keeps access until their paid period expires.
@@ -182,10 +179,10 @@ export async function POST(request: Request) {
   // Store the cancellation reason (analytics gold)
   await db.insert(cancellationReasons).values({
     userId: user.id,
-    reason,       // "too_expensive" | "not_using" | "missing_feature" | "switching" | "other"
-    feedback,     // free-text feedback
+    reason, // "too_expensive" | "not_using" | "missing_feature" | "switching" | "other"
+    feedback, // free-text feedback
     createdAt: new Date(),
-    converted: false,  // Track if the save offer worked
+    converted: false, // Track if the save offer worked
   });
 
   // Return a save offer based on reason
@@ -200,7 +197,7 @@ function getSaveOffer(reason: string) {
       return {
         type: "discount",
         message: "How about 30% off for the next 3 months?",
-        action: "apply_discount",  // Your backend applies this manually or via Razorpay offer
+        action: "apply_discount", // Your backend applies this manually or via Razorpay offer
       };
     case "not_using":
       return {
@@ -211,11 +208,12 @@ function getSaveOffer(reason: string) {
     case "missing_feature":
       return {
         type: "feedback",
-        message: "We'd love to hear what you need. Our team will reach out within 24 hours.",
+        message:
+          "We'd love to hear what you need. Our team will reach out within 24 hours.",
         action: "notify_team",
       };
     default:
-      return null;  // No save offer — proceed to cancel
+      return null; // No save offer — proceed to cancel
   }
 }
 ```
@@ -230,24 +228,29 @@ export async function POST(request: Request) {
   const user = await getAuthenticatedUser(request);
   if (!user) return new Response("Unauthorized", { status: 401 });
 
-  const { immediate } = await request.json().catch(() => ({ immediate: false }));
+  const { immediate } = await request
+    .json()
+    .catch(() => ({ immediate: false }));
 
   try {
     const subscription = await getActiveSubscriptionByUserId(user.id);
     if (!subscription) {
-      return Response.json({ error: "No active subscription" }, { status: 400 });
+      return Response.json(
+        { error: "No active subscription" },
+        { status: 400 },
+      );
     }
 
     // cancel(id, true) = cancel at period end (recommended)
     // cancel(id, false) = cancel immediately (refund scenario)
     await razorpay.subscriptions.cancel(
       subscription.razorpaySubscriptionId,
-      !immediate  // true = at cycle end, false = now
+      !immediate, // true = at cycle end, false = now
     );
 
     // Fetch updated subscription to get exact end date
     const rzpSub = await razorpay.subscriptions.fetch(
-      subscription.razorpaySubscriptionId
+      subscription.razorpaySubscriptionId,
     );
 
     // Update DB — subscription remains "active" until period ends
@@ -257,7 +260,7 @@ export async function POST(request: Request) {
       .update(subscriptions)
       .set({
         cancelledAt: new Date(),
-        status: immediate ? "cancelled" : "cancelling",  // "cancelling" = active until period end (internal)
+        status: immediate ? "cancelled" : "cancelling", // "cancelling" = active until period end (internal)
         updatedAt: new Date(),
       })
       .where(eq(subscriptions.id, subscription.id));
@@ -299,14 +302,16 @@ export async function POST(request: Request) {
   try {
     const subscription = await getActiveSubscriptionByUserId(user.id);
     if (!subscription) {
-      return Response.json({ error: "No active subscription" }, { status: 400 });
+      return Response.json(
+        { error: "No active subscription" },
+        { status: 400 },
+      );
     }
 
     // pause_at: "now" pauses immediately; the only documented value is "now"
-    await razorpay.subscriptions.pause(
-      subscription.razorpaySubscriptionId,
-      { pause_at: "now" }
-    );
+    await razorpay.subscriptions.pause(subscription.razorpaySubscriptionId, {
+      pause_at: "now",
+    });
 
     await db
       .update(subscriptions)
@@ -331,13 +336,15 @@ export async function POST(request: Request) {
   try {
     const subscription = await getActiveSubscriptionByUserId(user.id);
     if (!subscription || subscription.status !== "paused") {
-      return Response.json({ error: "No paused subscription" }, { status: 400 });
+      return Response.json(
+        { error: "No paused subscription" },
+        { status: 400 },
+      );
     }
 
-    await razorpay.subscriptions.resume(
-      subscription.razorpaySubscriptionId,
-      { resume_at: "now" }
-    );
+    await razorpay.subscriptions.resume(subscription.razorpaySubscriptionId, {
+      resume_at: "now",
+    });
 
     await db
       .update(subscriptions)
@@ -355,7 +362,6 @@ export async function POST(request: Request) {
 }
 ```
 
-
 ## 4. Invoice / Receipt Download
 
 Razorpay auto-mints an invoice entity for each billing cycle of a subscription — fetch them with `razorpay.invoices.all({ subscription_id })`, each with its own `short_url` for a Razorpay-hosted invoice page. **However, these are NON-GST invoices** — the Invoice API cannot apply tax fields. A GST-compliant invoice is still your responsibility: either self-generate your own invoice record/PDF with a place-of-supply-aware GST breakout (see the `createGstInvoice()` pattern in the webhook skill and the razorpay-invoice agent) or issue it from the Dashboard. If you self-generate, store your invoice number and the GST breakout in your DB; the Razorpay `short_url` remains useful as a payment-receipt link only.
@@ -366,7 +372,7 @@ import { razorpay } from "@/lib/razorpay";
 
 export async function GET(
   request: Request,
-  { params }: { params: { invoiceId: string } }
+  { params }: { params: { invoiceId: string } },
 ) {
   const user = await getAuthenticatedUser(request);
   if (!user) return new Response("Unauthorized", { status: 401 });
@@ -388,7 +394,7 @@ export async function GET(
 
     // Verify this invoice belongs to the user's subscription
     const subscription = await getSubscriptionByRazorpayId(
-      invoice.subscription_id
+      invoice.subscription_id,
     );
     if (!subscription || subscription.userId !== user.id) {
       return new Response("Not found", { status: 404 });
@@ -419,7 +425,6 @@ export async function GET(
 }
 ```
 
-
 ## 5. Update Payment Method
 
 You don't have to cancel and recreate the subscription to change the payment method. Send the customer back to the existing subscription's `short_url` to re-authorize — the `short_url` persists and is returned by `razorpay.subscriptions.fetch(id)`.
@@ -435,12 +440,15 @@ export async function POST(request: Request) {
   try {
     const current = await getActiveSubscriptionByUserId(user.id);
     if (!current) {
-      return Response.json({ error: "No active subscription" }, { status: 400 });
+      return Response.json(
+        { error: "No active subscription" },
+        { status: 400 },
+      );
     }
 
     // short_url persists — fetch it back and send the customer to re-authorize
     const rzpSub = await razorpay.subscriptions.fetch(
-      current.razorpaySubscriptionId
+      current.razorpaySubscriptionId,
     );
 
     return Response.json({
@@ -455,7 +463,6 @@ export async function POST(request: Request) {
   }
 }
 ```
-
 
 ## 6. Reactivation After Cancellation
 
@@ -477,7 +484,7 @@ export async function POST(request: Request) {
     if (existing) {
       return Response.json(
         { error: "You already have an active subscription" },
-        { status: 409 }
+        { status: 409 },
       );
     }
 
@@ -505,7 +512,6 @@ export async function POST(request: Request) {
   }
 }
 ```
-
 
 ## 7. Client-Side Billing Page Component
 
@@ -779,7 +785,6 @@ export function BillingPortal() {
   );
 }
 ```
-
 
 ## Gotchas
 

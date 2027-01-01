@@ -46,7 +46,8 @@ vi.mock("../../lib/stream-client", () => ({
           assertValidGetOrCreateCall(payload);
           mockStreamCallsCreated.push(id);
           mockCallPayloads.push(payload as CallData);
-          return { members: [] };
+          const { custom } = (payload as { data: { custom: object } }).data;
+          return { members: [], call: { custom } };
         },
       }),
     },

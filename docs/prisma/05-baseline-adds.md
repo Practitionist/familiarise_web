@@ -161,7 +161,7 @@ model OrganizationInvoice {
 
 The filter in `irp-uploader.ts` (`gstin: { not: null }`) becomes `buyerGstin: { not: null }`; the invoice-number `@db.VarChar(16)` is AC-C1.
 
-**Code change.** The three minters, the two PDF routes, the IRP uploader and payload, the register export, the invoice export route, the types the compiler flags in the invoice list and detail UIs, and the seeds. (`app/dashboard/organization/[orgId]/settings/GeneralPanel.tsx` shows `OrganizationTaxInfo.gstin`, a different field, and is unchanged.) The webhook payload `invoice.issued` is unchanged by this add.
+**Code change.** The three minters, the two PDF routes, the IRP uploader and payload, the register export, the invoice export route, the types the compiler flags in the invoice list and detail UIs, and the seeds. (`app/dashboard/organization/[orgId]/settings/TaxPanel.tsx` shows `OrganizationTaxInfo.gstin`, a different field, and is unchanged.) The webhook payload `invoice.issued` is unchanged by this add.
 
 **Risk.** The PDF's `org: { name, gstin }` and `supplier` inputs change shape, so the PDF renderers' props change; the compiler finds them. A bug where a minter copies the **live** `taxInfo.gstin` into `buyerGstin` while the address comes from another read would reintroduce the mix; the three minters should share one helper (`snapshotInvoiceParties(tx, orgId)` in `lib/payments/billing/`) so the snapshot is one read, one copy.
 

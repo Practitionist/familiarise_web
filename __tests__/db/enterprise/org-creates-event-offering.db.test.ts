@@ -160,6 +160,14 @@ const sessionsSelect = {
   },
 } as const;
 
+const givenSession = (org: SeededOrg) => ({
+  ordinal: 1,
+  startsAt: new Date(Date.now() - 48 * HOUR_MS),
+  endsAt: new Date(Date.now() - 47 * HOUR_MS),
+  expertProfileId: org.host.expertProfileId,
+  isTentative: false,
+});
+
 describe("an organisation creates an offering its expert delivers", () => {
   it("keeps a webinar's time, topics and outcomes, seats the expert, and the catalog calls it live", async () => {
     const org = await readyOrg();
@@ -206,18 +214,31 @@ describe("an organisation creates an offering its expert delivers", () => {
         expertProfileId: org.host.expertProfileId,
       },
     });
-    const listed = await listCatalog(
-      new NextRequest("https://app.test/api/catalog"),
-      { params: Promise.resolve({ orgId: org.orgId }) },
-    );
-    expect(await listed.json()).toMatchObject({
+    const listed = () =>
+      listCatalog(new NextRequest("https://app.test/api/catalog"), {
+        params: Promise.resolve({ orgId: org.orgId }),
+      });
+    expect(await (await listed()).json()).toMatchObject({
       webinars: [
         {
           id: plan.id,
           webinars: [{ status: "SCHEDULED" }],
           _count: { topics: 1 },
+          facts: { state: "on-sale", nextAt: startsAt.toISOString() },
         },
       ],
+    });
+
+    // Once it starts, checkout sells no more places, and the list says so.
+    await prisma.appointmentOccurrence.updateMany({
+      where: { appointment: { webinar: { webinarPlanId: plan.id } } },
+      data: {
+        startsAt: new Date(Date.now() - HOUR_MS / 2),
+        endsAt: new Date(Date.now() + HOUR_MS / 2),
+      },
+    });
+    expect(await (await listed()).json()).toMatchObject({
+      webinars: [{ facts: { state: "closed", groups: 1 } }],
     });
   });
 
@@ -269,16 +290,40 @@ describe("an organisation creates an offering its expert delivers", () => {
       where: { classPlan: { organizationId: org.orgId } },
       select: { id: true },
     });
-    const listed = await listCatalog(
-      new NextRequest(
-        `http://localhost/api/organizations/${org.orgId}/catalog`,
-      ),
-      { params: Promise.resolve({ orgId: org.orgId }) },
-    );
-    expect(await listed.json()).toMatchObject({
+    const listed = () =>
+      listCatalog(
+        new NextRequest(
+          `http://localhost/api/organizations/${org.orgId}/catalog`,
+        ),
+        { params: Promise.resolve({ orgId: org.orgId }) },
+      );
+    expect(await (await listed()).json()).toMatchObject({
       classes: [
-        { classes: [{ id: classId, status: "SCHEDULED", sold: false }] },
+        {
+          classes: [{ id: classId, status: "SCHEDULED", sold: false }],
+          facts: { state: "untimed", nextAt: null },
+        },
       ],
+    });
+    // One session given and more to place: between batches, not finished.
+    await prisma.class.update({
+      where: { id: classId },
+      data: {
+        schedulingPeriodStartsAt: new Date(Date.now() - 72 * HOUR_MS),
+        schedulingPeriodEndsAt: futureAt(30, 10),
+        appointment: {
+          upsert: {
+            create: {
+              appointmentType: "CLASS",
+              occurrences: { create: givenSession(org) },
+            },
+            update: { occurrences: { create: givenSession(org) } },
+          },
+        },
+      },
+    });
+    expect(await (await listed()).json()).toMatchObject({
+      classes: [{ facts: { state: "untimed", groups: 1 } }],
     });
     // The organisation's own page plans it; another organisation's finds nothing.
     expect(await readOrgClassTimings(org.orgId, classId)).toMatchObject({

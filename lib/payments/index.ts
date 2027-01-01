@@ -45,7 +45,7 @@ export * from "./core/types";
  */
 export async function createPaymentIntent(
   params: PaymentIntentParams,
-  /** The gateway call's whole wait; the gateway module's own bound when omitted. */
+  /** The gateway call's whole wait; `GATEWAY_ORDER_MAX_MS` when omitted. */
   timeoutMs?: number,
 ): Promise<PaymentIntent> {
   const { paymentGateway, isMockPayment } = params;

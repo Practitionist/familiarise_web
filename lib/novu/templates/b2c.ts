@@ -20,12 +20,48 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.APPOINTMENT_BOOKED,
     name: "Appointment booked",
     description:
-      "Both parties, once a booking is confirmed; `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
+      "Both parties, once a booking is confirmed (the buyer alone for a webinar or class seat); `paidBy` tells the learner which organisation paid. With `subscribed`, only the expert, when a mentorship is bought before any session.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.subscribed %}New mentorship{% else %}Booking confirmed{% endif %}",
       body: "{% if payload.subscribed %}{{payload.learnerName}} booked your mentorship {{payload.planTitle}} — schedule their sessions.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} is booked{% if payload.dateTime %} for {{payload.dateTime}}{% endif %}.{% if payload.paidBy %} Booked by {{payload.paidBy}} — nothing for you to pay.{% endif %}{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.EVENT_SEATS_SOLD,
+    name: "Seats sold",
+    description:
+      "The host and each co-host of a webinar or class, once a day at 20:00 their time, on a day people joined: one line per event.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "{{payload.subject}}",
+      body: "{{payload.summary}}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.CLASS_DATES_LOW,
+    name: "Class dates low",
+    description:
+      "The host of a sold class with sessions that have no date: once below 14 days of dates, once below 7 and once with none ahead. One bell a day, one line per class.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "Your class needs more dates",
+      body: "{{payload.summary}}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
+    workflowId: W.CLASS_DATES_ADDED,
+    name: "Class dates added",
+    description:
+      "Seat holders, and the plan's team, when the host dates more sessions of a sold class: every new date, the ones a learner is already busy on, and until when those may be given back.",
+    category: "APPOINTMENTS",
+    inApp: {
+      subject: "Your class has new dates",
+      body: "New sessions of {{payload.planTitle}}: {{payload.dates}}.{% if payload.clashes != '' %} You already have a booking on {{payload.clashes}}.{% endif %}{% if payload.giveBackBy != '' %} You can give back a session you are busy for, with its refund, until {{payload.giveBackBy}}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -157,12 +193,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.EVENT_SEAT_OPENED,
     name: "Event seat opened",
     description:
-      "Learners waiting on a sold-out webinar or class, when a seat frees; with `datesSet`, on a class whose sessions all got times; with `rejoinText`, a removed learner whose block was lifted.",
+      "Learners waiting on a sold-out webinar or class, when a seat frees; with `datesSet`, on a class whose sessions all got times; with `rejoinText`, a removed learner whose block was lifted; with `passedOver`, a waiter the seat is not for, told why.",
     category: "APPOINTMENTS",
     inApp: {
       subject:
-        "{% if payload.rejoinText %}You can come back{% elsif payload.datesSet %}The dates are set{% else %}A seat just opened{% endif %}",
-      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% elsif payload.datesSet %}{{payload.planTitle}} now has its dates and is open for enrolment. Nothing is held for you; first come, first served.{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
+        "{% if payload.rejoinText %}You can come back{% elsif payload.datesSet %}The dates are set{% elsif payload.passedOver %}A seat opened, but not for you{% else %}A seat just opened{% endif %}",
+      body: "{% if payload.rejoinText %}{{payload.rejoinText}}{% elsif payload.datesSet %}{{payload.planTitle}} now has its dates and is open for enrolment. Nothing is held for you; first come, first served.{% elsif payload.passedOver %}A seat opened in {{payload.planTitle}}. {{payload.passedOver}} You keep your place on the list.{% else %}A seat opened in {{payload.planTitle}}. It may already be gone; first come, first served.{% endif %}",
       redirect: "checkoutUrl",
     },
   },
@@ -174,7 +210,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "APPOINTMENTS",
     inApp: {
       subject: "Schedule change",
-      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. You will be told once a new time is set.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.outcome == 'MOVED' %}{% if payload.movesText %}{{payload.movedCount}} sessions of your {{payload.appointmentType}} for {{payload.planTitle}} moved: {{payload.movesText}}.{% elsif payload.onlySessions %}One session of your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% else %}Your {{payload.appointmentType}} for {{payload.planTitle}} moved from {{payload.oldDateTime}} to {{payload.newDateTime}}.{% endif %}{% if payload.onlySessions %} The other sessions keep their times.{% endif %}{% if payload.clash %} You already have a session then.{% endif %}{% if payload.shareBack %} Can't make it? Keep your seat and take that session's share back until it starts{% unless payload.movesText %} on {{payload.newDateTime}}{% endunless %}.{% endif %}{% if payload.leaveBy %} Keep your seat — nothing to do. Can't make it? Leave with a full refund until {{payload.leaveBy}}.{% endif %}{% elsif payload.outcome == 'PROPOSED' %}A new time was proposed for your {{payload.appointmentType}} for {{payload.planTitle}}: {{payload.newDateTime}} instead of {{payload.oldDateTime}}. Please review it{% if payload.respondBy %} by {{payload.respondBy}}, or the original time stands{% endif %}.{% elsif payload.outcome == 'RELEASED' %}The {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.oldDateTime %} on {{payload.oldDateTime}}{% endif %} was released. The expert sets the new time next.{% elsif payload.outcome == 'DECLINED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was declined{% if payload.oldDateTime %}; it stays on {{payload.oldDateTime}}{% endif %}.{% elsif payload.outcome == 'EXPIRED' %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} expired, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% else %}The proposed new time for your {{payload.appointmentType}} for {{payload.planTitle}} was withdrawn, so your original time stands{% if payload.oldDateTime %}: {{payload.oldDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -229,12 +265,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     workflowId: W.NEW_BOOKING_REQUEST,
     name: "New booking request",
     description:
-      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place.",
+      "The expert, when a request needs their approval; with `expiresAt`, a request 6 hours from lapsing unanswered; with `nudgeHours`, a paid plan still waiting for session times (with `refundAt`, when the buyer is refunded); with `weekSummary`, the daily reminder for plan weeks with sessions still to place. The operators of the organisation that pays hear of a new request too, and of a week still without times on the expert's last reminder (`forOperators`).",
     category: "APPOINTMENTS",
     inApp: {
       subject:
         "{% if payload.weekSummary %}Sessions to schedule this week{% elsif payload.expiresAt %}A request is about to lapse{% elsif payload.nudgeHours %}Waiting for session times{% else %}New booking request{% endif %}",
-      body: "{% if payload.weekSummary %}{{payload.weekSummary}} Open it to auto-schedule in one tap.{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.learnerName}} is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
+      body: "{% if payload.weekSummary %}{{payload.weekSummary}}{% unless payload.forOperators %} Open it to auto-schedule in one tap.{% endunless %}{% elsif payload.expiresAt %}{{payload.learnerName}}'s request for {{payload.planTitle}} lapses at {{payload.expiresAt}} unless you approve or decline it.{% elsif payload.nudgeHours %}{{payload.learnerName}}'s {{payload.appointmentType}} for {{payload.planTitle}} is waiting for session times — {{payload.nudgeHours}}h since payment. Schedule cycle 1 {% if payload.refundAt %}by {{payload.refundAt}}{% else %}within 48h{% endif %} or {{payload.learnerName}} is refunded in full.{% else %}{{payload.learnerName}} requested a {{payload.appointmentType}} for {{payload.planTitle}}{% if payload.requestedDateTime %} on {{payload.requestedDateTime}}{% endif %}.{% endif %}",
       redirect: "dashboardUrl",
     },
   },
@@ -353,7 +389,7 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     category: "PAYMENTS",
     inApp: {
       subject:
-        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% elsif payload.eventKind == 'REPAID' %}Payment recorded{% else %}Adjustment cancelled{% endif %}",
+        "{% if payload.eventKind == 'RAISED' %}Payout adjustment{% elsif payload.eventKind == 'OFFSET_RESERVED' %}Adjustment deducted{% elsif payload.eventKind == 'OFFSET_RELEASED' %}Deduction released{% elsif payload.eventKind == 'REPAID' %}Payment recorded{% elsif payload.eventKind == 'SENT' %}Money sent to you{% else %}Adjustment cancelled{% endif %}",
       body: "{% if payload.message %}{{payload.message}}{% elsif payload.eventKind == 'RAISED' %}A booking paid out earlier was refunded or lost to a chargeback, so {{payload.amount}} is owed back. It will be deducted from your next payouts; nothing is taken from a bank account.{% elsif payload.eventKind == 'OFFSET_RESERVED' %}{{payload.amount}} owed from an earlier adjustment is being deducted from a payout being prepared. If that payout does not complete, the deduction is released.{% elsif payload.eventKind == 'OFFSET_RELEASED' %}A payout did not complete, so its {{payload.amount}} deduction was released. The amount is still owed and comes off a later payout.{% else %}The bank returned a payout, so {{payload.amount}} still owed against it was cancelled to avoid deducting it twice.{% endif %}",
       redirect: "dashboardUrl",
     },
@@ -435,17 +471,6 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     inApp: {
       subject: "Mentorship active",
       body: "Your mentorship {{payload.planTitle}} with {{payload.expertName}} is now active.",
-      redirect: "dashboardUrl",
-    },
-  },
-  {
-    workflowId: W.MENTORSHIP_CANCELLED,
-    name: "Mentorship cancelled",
-    description: "Both parties.",
-    category: "MENTORSHIPS",
-    inApp: {
-      subject: "Mentorship cancelled",
-      body: "The mentorship {{payload.planTitle}} has been cancelled.",
       redirect: "dashboardUrl",
     },
   },
@@ -737,8 +762,8 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     required: true,
     inApp: {
       subject:
-        "{% case payload.kind %}{% when 'WELCOME' %}Welcome to Familiarise{% when 'PASSWORD_CHANGED' %}Password changed{% when 'ACCOUNT_LINKED' %}Account linked{% when 'TWO_FACTOR_ENABLED' %}Two-factor authentication enabled{% when 'TWO_FACTOR_DISABLED' %}Two-factor authentication turned off{% when 'PASSKEY_ADDED' %}Passkey added{% when 'PASSKEY_REMOVED' %}Passkey removed{% when 'SECURITY_UPDATE' %}Account security update{% when 'ACCOUNT_REINSTATED' %}Account reinstated{% else %}Account security update{% endcase %}",
-      body: "{% case payload.kind %}{% when 'WELCOME' %}Welcome to Familiarise! Open your dashboard to explore experts and upcoming sessions.{% when 'PASSWORD_CHANGED' %}Your account password was changed. If this was not you, reset your password right away.{% when 'ACCOUNT_LINKED' %}Your account is now linked with {{payload.provider | default: 'a sign-in provider'}}.{% when 'TWO_FACTOR_ENABLED' %}Two-factor authentication is now enabled on your account.{% when 'TWO_FACTOR_DISABLED' %}Two-factor authentication was turned off on your account.{% when 'PASSKEY_ADDED' %}A passkey was added to your account.{% when 'PASSKEY_REMOVED' %}A passkey was removed from your account.{% when 'SECURITY_UPDATE' %}{{payload.message | default: 'Your account security settings were updated.'}}{% when 'ACCOUNT_REINSTATED' %}Your account access has been restored{% if payload.reason %}: {{payload.reason}}{% endif %}.{% else %}Your account security settings were updated.{% endcase %}",
+        "{% case payload.kind %}{% when 'WELCOME' %}Welcome to Familiarise{% when 'ORGANIZATION_JOINED' %}You joined an organisation{% when 'PASSWORD_CHANGED' %}Password changed{% when 'ACCOUNT_LINKED' %}Account linked{% when 'TWO_FACTOR_ENABLED' %}Two-factor authentication enabled{% when 'TWO_FACTOR_DISABLED' %}Two-factor authentication turned off{% when 'PASSKEY_ADDED' %}Passkey added{% when 'PASSKEY_REMOVED' %}Passkey removed{% when 'SECURITY_UPDATE' %}Account security update{% when 'ACCOUNT_REINSTATED' %}Account reinstated{% else %}Account security update{% endcase %}",
+      body: "{% case payload.kind %}{% when 'WELCOME' %}Welcome to Familiarise! Open your dashboard to explore experts and upcoming sessions.{% when 'ORGANIZATION_JOINED' %}{{payload.message}} You can leave at any time from its pages.{% when 'PASSWORD_CHANGED' %}Your account password was changed. If this was not you, reset your password right away.{% when 'ACCOUNT_LINKED' %}Your account is now linked with {{payload.provider | default: 'a sign-in provider'}}.{% when 'TWO_FACTOR_ENABLED' %}Two-factor authentication is now enabled on your account.{% when 'TWO_FACTOR_DISABLED' %}Two-factor authentication was turned off on your account.{% when 'PASSKEY_ADDED' %}A passkey was added to your account.{% when 'PASSKEY_REMOVED' %}A passkey was removed from your account.{% when 'SECURITY_UPDATE' %}{{payload.message | default: 'Your account security settings were updated.'}}{% when 'ACCOUNT_REINSTATED' %}Your account access has been restored{% if payload.reason %}: {{payload.reason}}{% endif %}.{% else %}Your account security settings were updated.{% endcase %}",
       redirect: "dashboardUrl",
     },
   },

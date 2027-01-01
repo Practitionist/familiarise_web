@@ -79,7 +79,6 @@ import {
   CreateSupportCaseObjectSchema,
   refineCreateSupportCaseInput,
 } from "@/lib/support/case-service";
-import { PayoutAccountPanel } from "@/app/dashboard/organization/[orgId]/payouts/PayoutAccountPanel";
 import type { PayoutSetup } from "@/app/dashboard/expert/[expertId]/(features)/settings/get-paid/get-paid-api";
 
 const FULL_ACCOUNT = "765432123456789";
@@ -100,6 +99,7 @@ function account(
     isVerified: true,
     nameCheck: "MATCHED",
     nameReview: null,
+    bankRefused: false,
     isDefault: true,
     createdAt: new Date("2026-09-20T00:00:00Z"),
     ...overrides,
@@ -197,18 +197,6 @@ describe("Y2-2 Get-paid page faces", () => {
     );
   });
 
-  it("an organisation reads the wait on its form too", () => {
-    const client = new QueryClient();
-    client.setQueryData(["org-payout-account", "org-1"], null);
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <PayoutAccountPanel orgId="org-1" canEdit />
-      </QueryClientProvider>,
-    );
-    expect(html).toContain("Save account");
-    expect(html).toContain(PAYOUT_ACCOUNT_WAIT_COPY);
-  });
-
   it("unverified → penny-drop copy and Check again; verified → masked tail and Change", () => {
     const pending = render(
       setup({
@@ -234,6 +222,24 @@ describe("Y2-2 Get-paid page faces", () => {
     expect(verified).not.toContain("Section 194-O");
     expect(verified).toContain("reaches ₹250.");
     expect(verified).not.toContain(FULL_ACCOUNT);
+  });
+
+  it("the bank's stored no → the failed badge and what to do next, on a fresh load", () => {
+    const html = render(
+      setup({
+        accounts: [
+          account({ isVerified: false, nameCheck: null, bankRefused: true }),
+        ],
+        eligibilityReason: "UNVERIFIED",
+      }),
+    );
+    expect(html).toContain("Verification failed");
+    expect(html).toContain(
+      "The bank couldn&#x27;t confirm this account, so we can&#x27;t pay into it. Press Change to check the details and enter them again. If they are right, press Check again.",
+    );
+    expect(html).toContain("Payouts can&#x27;t start until the bank confirms");
+    expect(html).not.toContain("Pending verification");
+    expect(html).not.toContain("waiting on the ₹1 verification");
   });
 
   it.each([

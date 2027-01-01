@@ -53,15 +53,23 @@ function world(balances: Record<string, number>) {
   const tx = {
     overageEvent: {
       updateMany: async () => ({ count: 1 }),
-      findFirst: async ({ where }: { where: { id: string } }) => ({
-        id: where.id,
-        basePaise: 40_000,
-        overageBehavior: "CHARGE_MEMBER",
-        payment: {
-          id: `side${n(where.id)}`,
-          parentPaymentId: `p${n(where.id)}`,
-        },
-      }),
+      findFirst: async ({
+        where,
+      }: {
+        where: { id: string; batchKey?: unknown };
+      }) =>
+        // No part of a charge was given back for a session never held.
+        where.batchKey
+          ? null
+          : {
+              id: where.id,
+              basePaise: 40_000,
+              overageBehavior: "CHARGE_MEMBER",
+              payment: {
+                id: `side${n(where.id)}`,
+                parentPaymentId: `p${n(where.id)}`,
+              },
+            },
       count: async () => 0,
     },
     payment: {
@@ -69,6 +77,11 @@ function world(balances: Record<string, number>) {
         id: where.id,
         billableToOrgInvoiceId: null,
         billingAccountId: `ba${n(where.id)}`,
+      }),
+      findUniqueOrThrow: async ({ where }: { where: { id: string } }) => ({
+        amountPaise: amount[where.id],
+        refunds: [],
+        disputes: [],
       }),
       updateMany: async (a: {
         where: { id: string };
@@ -112,7 +125,11 @@ function world(balances: Record<string, number>) {
         ownerOrgId: "org1",
       }),
     },
+    // No open dispute holds any of the wallet.
+    dispute: { findMany: async () => [] },
     ledgerTransaction: {
+      count: async () => 0,
+      findFirst: async () => null,
       findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
         where.idempotencyKey.startsWith("booking:") ||
         posted.has(where.idempotencyKey)

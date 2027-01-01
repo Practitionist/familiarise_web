@@ -48,7 +48,7 @@ type ReuseWhere = {
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
-    return { pages: [], email: null };
+    return { pages: [], emails: [] };
   }),
   finishSeatOpenedNotices: vi.fn(async () => undefined),
   markEventWaitlistBooked: vi.fn(async function () {
@@ -305,6 +305,7 @@ import {
 } from "../../lib/payments/index";
 import { cancelGatewayOrders } from "../../lib/booking/pending-payment-expiry";
 import { PaymentError } from "../../lib/payments/core/types";
+import { SEAT_CHECKOUT_HOLD_MS } from "../../lib/payments/constants";
 import {
   createEarningsFromPayment,
   resolvePaymentForEarnings,
@@ -665,9 +666,19 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
         }),
       },
       organizationInvoice: {
-        aggregate: vi.fn(async function () {
-          return { _sum: { totalPaise: 10_000 } };
-        }),
+        findMany: async () => [{ id: "inv-1", totalPaise: 25_000 }],
+      },
+      creditNote: { groupBy: async () => [] },
+      organizationInvoiceReceipt: { groupBy: async () => [] },
+      // Credit of an earlier invoice paid ₹150.00 of it.
+      invoiceCreditUse: {
+        findMany: async () => [
+          {
+            targetInvoiceId: "inv-1",
+            sourceInvoiceId: "inv-0",
+            amountPaise: 15_000,
+          },
+        ],
       },
     };
 
@@ -676,7 +687,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
       "org-1",
     );
 
-    // Only the un-reversed overage accrual and the unpaid invoice remain.
+    // The un-reversed overage accrual, and what the unpaid invoice still owes.
     expect(exposure).toBe(35_000);
   });
 
@@ -701,11 +712,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
           };
         }),
       },
-      organizationInvoice: {
-        aggregate: vi.fn(async function () {
-          return { _sum: { totalPaise: 0 } };
-        }),
-      },
+      organizationInvoice: { findMany: async () => [] },
     };
 
     const exposure = await readInvoiceExposurePaise(
@@ -846,6 +853,43 @@ describe("#1220-triage — reuse gates", () => {
     expect(reusable).toBeNull();
     expect(supersede).toEqual([{ id: "pay-open", reason: "seat-released" }]);
   });
+
+  test.each([
+    ["still inside its checkout's deadline is left alone", "WEBINAR", 21, []],
+    [
+      "past its checkout's deadline is superseded",
+      "WEBINAR",
+      23,
+      [{ id: "pay-open", reason: "order-never-created" }],
+    ],
+    // An approved request's pay link waits for its order the same way, and is never this checkout's to end.
+    ["of an approved consultation is left alone", "CONSULTATION", 23, []],
+  ] as const)(
+    "a row waiting for its order %s",
+    async (_what, appointmentType, ageSeconds, expected) => {
+      const row = openSibling({
+        paymentIntent: "premint_0f8b",
+        expiresAt: new Date(
+          Date.now() + SEAT_CHECKOUT_HOLD_MS - ageSeconds * 1_000,
+        ),
+      });
+      const { reusable, supersede } = await findReusablePendingOrderPayment(
+        gateDb([row]) as never,
+        {
+          userId: "user-1",
+          appointmentType,
+          planId: "plan-1",
+          eventId: "evt-1",
+          organizationId: null,
+          paymentGateway: "RAZORPAY" as never,
+          expectedAmountPaise: 100_000,
+          expectedDiscountCodeId: null,
+        },
+      );
+      expect(reusable).toBeNull();
+      expect(supersede).toEqual(expected);
+    },
+  );
 
   test("amount parity gate: a stale frozen total is superseded, not resumed", async () => {
     const row = openSibling({ amountPaise: 80_000 }); // coupon changed since mint

@@ -1,6 +1,9 @@
 import { ORG_OWNER_WHERE } from "@/lib/backoffice/org-list";
 import { OVERDUE_ORG_INVOICE_WHERE } from "@/lib/backoffice/queue-predicates";
 import { toPlain } from "@/lib/data/serialize";
+import { readOpenLicence } from "@/lib/enterprise/licence-closing";
+import { readUnusedCreditPaise } from "@/lib/payments/billing/invoice-balance";
+import { disputeDebtPaise } from "@/lib/payments/ledger/wallet-debt";
 import { withSettlementCurrency } from "@/lib/payments/settlement-currency";
 import { isWalletFrozen } from "@/lib/payments/wallet-freeze";
 import prisma from "@/lib/prisma";
@@ -43,9 +46,26 @@ export async function readOrgDetail(orgId: string) {
       billingAccount: {
         select: {
           id: true,
+          creditLimitPaise: true,
           fundingSource: true,
           walletBalancePaise: true,
+          subscription: {
+            select: {
+              contractId: true,
+              model: true,
+              cycle: true,
+              flatFeePaise: true,
+              ratePerSeatPaise: true,
+              contract: { select: { status: true, effectiveTo: true } },
+            },
+          },
         },
+      },
+      // What the licence form can put on a contract.
+      purchaseOrders: {
+        where: { status: "ACTIVE" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+        select: { id: true, poNumber: true },
       },
       ssoSettings: { select: { enforceSSO: true } },
       // The longest-standing active owner, as the list names it.
@@ -71,6 +91,9 @@ export async function readOrgDetail(orgId: string) {
   const walletFrozen = org.billingAccount
     ? await isWalletFrozen(prisma, org.billingAccount.id)
     : false;
+  const walletDebtPaise = org.billingAccount
+    ? await disputeDebtPaise(prisma, orgId)
+    : 0;
   // What staff need to approve a provider: whether the org still holds a
   // verified DNS claim for every domain it covers (the approval route re-checks).
   const providers = await prisma.ssoProvider.findMany({
@@ -110,7 +133,16 @@ export async function readOrgDetail(orgId: string) {
       overdueInvoices: _count.invoices,
     },
     walletFrozen,
+    // What a lost dispute on a top-up left it owing; new bookings wait for it.
+    walletDebtPaise,
+    // Credit earlier invoices left; their next invoice uses it by itself.
+    unusedCreditPaise: await readUnusedCreditPaise(prisma, orgId),
     ssoProviders,
+    // All a suspended organisation can be invoiced for.
+    openLicence:
+      org.status === "SUSPENDED"
+        ? await readOpenLicence(prisma, orgId, new Date())
+        : [],
   });
 }
 

@@ -1,8 +1,8 @@
 /**
  * The expert drops one upcoming plan session back to the plan ("I can't make
  * this session"). It is released as a learner's return is, `planEndsAt` moves
- * 7 days in the conditional write that spends one of the two drops, and a drop
- * inside 24 hours records a strike. No money moves.
+ * 7 days in the conditional write that counts the drop, and a drop inside 24
+ * hours, or past the plan's free ones, records a strike. No money moves.
  */
 import { AppointmentStatus, Prisma } from "@prisma/client";
 
@@ -12,6 +12,7 @@ import { withAppointmentLock } from "@/utils/appointmentlock";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { BookingRuleError } from "./booking-rule-error";
 import { recordExpertStrike } from "./expert-reliability";
+import type { ExpertStrikeCause } from "./expert-reliability-rules";
 import { droppedNoticeCopy } from "./plan-session-notice-copy";
 import {
   flushPlanSessionNotices,
@@ -19,10 +20,10 @@ import {
 } from "./plan-session-notices";
 import {
   DROP_BLOCK_COPY,
-  DROP_CAP,
   DROP_HISTORY_REASON,
-  DROP_STRIKE_UNCONFIRMED_COPY,
-  dropRecordsStrike,
+  DROP_STRIKE_COPY,
+  dropStrike,
+  type DropStrike,
 } from "./session-drop-rules";
 import {
   assertLivePlanSession,
@@ -44,14 +45,16 @@ export class SessionDropForbiddenError extends PlanSessionForbiddenError {
 const NOT_DROPPABLE =
   "This session can no longer be dropped — it was moved, cancelled or already dropped.";
 
-const capReached = () =>
-  new BookingRuleError("SESSION_DROP_CAP_REACHED", DROP_BLOCK_COPY.CAP_REACHED);
-
-const strikeUnconfirmed = () =>
+const strikeUnconfirmed = (strike: DropStrike) =>
   new BookingRuleError(
     "SESSION_DROP_STRIKE_UNCONFIRMED",
-    DROP_STRIKE_UNCONFIRMED_COPY,
+    DROP_STRIKE_COPY[strike],
   );
+
+const STRIKE_CAUSE = {
+  LATE: "EXPERT_SHORT_NOTICE_DROP",
+  PAST_FREE: "EXPERT_REPEAT_DROP",
+} as const satisfies Record<DropStrike, ExpertStrikeCause>;
 
 interface SessionDropResult {
   occurrenceId: string;
@@ -93,7 +96,6 @@ export async function dropSessionToPlan(args: {
               NOT_DROPPABLE,
             ),
           });
-          if (sub.sessionsDroppedByExpert >= DROP_CAP) throw capReached();
           const now = await dbNow(tx);
           if (occ.startsAt <= now) {
             throw new BookingRuleError(
@@ -110,8 +112,15 @@ export async function dropSessionToPlan(args: {
             ),
             "This plan has an open payment dispute, so its sessions can't be dropped until it resolves.",
           );
-          if (dropRecordsStrike(occ.startsAt, now) && !args.acceptsStrike) {
-            throw strikeUnconfirmed();
+          const strikeAt = (at: Date) =>
+            dropStrike({
+              startsAt: occ.startsAt,
+              now: at,
+              sessionsDropped: sub.sessionsDroppedByExpert,
+            });
+          const expected = strikeAt(now);
+          if (expected && !args.acceptsStrike) {
+            throw strikeUnconfirmed(expected);
           }
 
           const released = await releaseToPlan(tx, occ, {
@@ -131,10 +140,9 @@ export async function dropSessionToPlan(args: {
             throw new BookingRuleError("SESSION_NOT_DROPPABLE", NOT_DROPPABLE);
           }
           // The reading that cleared the start also decides the strike; one the expert did not accept rolls back.
-          const strike = dropRecordsStrike(occ.startsAt, released.at);
-          if (strike && !args.acceptsStrike) throw strikeUnconfirmed();
-          // The counter and the extension move together, so a plan is extended
-          // exactly once per drop and never past DROP_CAP drops.
+          const strike = strikeAt(released.at);
+          if (strike && !args.acceptsStrike) throw strikeUnconfirmed(strike);
+          // The counter and the extension move together, pinned to the count the strike was decided on.
           const endsAt = extendedPlanEnd(sub);
           const spent = await tx.mentorship.updateMany({
             where: {
@@ -147,11 +155,13 @@ export async function dropSessionToPlan(args: {
               planEndsAt: endsAt,
             },
           });
-          if (spent.count === 0) throw capReached();
+          if (spent.count === 0) {
+            throw new BookingRuleError("SESSION_NOT_DROPPABLE", NOT_DROPPABLE);
+          }
           if (strike) {
             await recordExpertStrike(tx, {
               expertProfileId: plan.expertProfileId,
-              cause: "EXPERT_SHORT_NOTICE_DROP",
+              cause: STRIKE_CAUSE[strike],
               appointmentId: args.appointmentId,
               occurrenceIds: [occ.id],
               organizationId: occ.appointment.organizationId,
@@ -191,7 +201,7 @@ export async function dropSessionToPlan(args: {
               occurrenceId: occ.id,
               sessionsDropped: sub.sessionsDroppedByExpert + 1,
               planEndsAt: endsAt.toISOString(),
-              strike,
+              strike: strike !== null,
             },
             notices,
           };

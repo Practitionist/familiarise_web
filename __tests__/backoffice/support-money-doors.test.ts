@@ -3,6 +3,8 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
+/** What the support door prices: the booking's refund, and a member's part beside it. */
+let mockPriced = { paise: 100_000, memberPaise: 0 };
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
@@ -84,7 +86,7 @@ vi.mock("../../lib/support/case-actions", async () => {
   return {
     CaseActionError,
     // The approval's priced value: what a STAFF reviewer reserves before money can move.
-    assertCaseRefundReviewable: async () => 100_000,
+    assertCaseRefundReviewable: async () => mockPriced,
     performCaseAction: (...args: unknown[]) => mockPerformCaseAction(...args),
     performCaseActionTx: (...args: unknown[]) =>
       mockPerformCaseActionTx(...args),
@@ -136,7 +138,10 @@ vi.mock("../../lib/prisma", () => {
     },
     supportFinancialRecommendation: {
       findMany: async () => [],
-      findFirst: async () => ({ amountPaise: BigInt(mockRecommendationPaise) }),
+      findFirst: async () => ({
+        amountPaise: BigInt(mockRecommendationPaise),
+        payment: { id: "pay-1", appointmentId: "appt-1" },
+      }),
     },
     refund: { findMany: async () => [] },
     expertEarnings: {
@@ -184,6 +189,13 @@ vi.mock("../../lib/booking/cancellation-scope", () => ({
   resolveBookingRefundContext: async () => ({
     paidPayment: { id: "pay-1" },
   }),
+}));
+
+// What is already committed on a payment is read on real rows in __tests__/db/backoffice/staff-refund-one-payment.
+vi.mock("../../lib/backoffice/session-refund-charges", () => ({
+  chargeOn: undefined,
+  readCommittedRefunds: undefined,
+  readBookingCommittedRefunds: async () => new Map(),
 }));
 
 const mockCancel = vi.hoisted(() => vi.fn());
@@ -588,6 +600,17 @@ describe("a staff refund's reservation on each exit of its door", () => {
       expect(mockLocks.size).toBe(0);
     },
   );
+
+  it("a support refund that also gives a member money back counts both amounts", async () => {
+    mockPriced = { paise: 100_000, memberPaise: 335_400 };
+    expect((await reviewRefund()).status).toBe(200);
+    mockPriced = { paise: 100_000, memberPaise: 0 };
+    expect(auditAfter()).toMatchObject({
+      status: "SUCCEEDED",
+      movedPaise: 100_000,
+      reservedPaise: 435_400,
+    });
+  });
 
   it("a support refund whose moved paise cannot be read keeps its reservation", async () => {
     mockPerformCaseAction.mockResolvedValueOnce({ unexpected: true });

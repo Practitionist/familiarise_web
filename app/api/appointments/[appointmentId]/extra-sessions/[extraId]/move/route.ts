@@ -26,9 +26,9 @@ export async function POST(
   const userId = gate.session.user.id;
   return await withIdempotency(
     request,
-    // The time it is already at answers the same and writes nothing.
+    // The move records the operation's id, so a second run answers as the first did and moves nothing.
     { scope: `booking.extra-session-move:${extraId}`, userId, rerunSafe: true },
-    (rawBody) =>
+    (rawBody, operationId) =>
       answerClassMove(
         {
           appointmentId,
@@ -51,6 +51,7 @@ export async function POST(
               startsAt: new Date(body.data.startsAt),
               actorUserId: userId,
               viewer: await getViewerZone(),
+              operationId,
             }),
           );
         },

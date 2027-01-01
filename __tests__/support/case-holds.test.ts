@@ -7,6 +7,7 @@ vi.mock("../../lib/payments/payouts/clawback-recovery", () => ({
 import { EarningsHoldReason, type EarningStatus } from "@prisma/client";
 
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
+import { matchesWhere, type Where } from "../fixtures/mem-db";
 import { OpsRefusal } from "../../lib/backoffice/ops-refusal-error";
 import type { Tx } from "../../lib/prisma";
 import {
@@ -34,16 +35,22 @@ function world() {
   const events: Record<string, unknown>[] = [];
   const openCases: { id: string }[] = [{ id: "case-1" }];
   const payoutTable = {
+    findMany: vi.fn(
+      async ({ where }: { where: Where & { id: { in: string[] } } }) =>
+        [...payouts.values()].filter((p) =>
+          matchesWhere({ retryCount: 0, ...p }, where),
+        ),
+    ),
     updateMany: vi.fn(
       async ({
         where,
         data,
       }: {
-        where: { id: string; status: { in: string[] } };
+        where: Where & { id: string };
         data: { status: string };
       }) => {
         const payout = payouts.get(where.id);
-        if (!payout || !where.status.in.includes(payout.status))
+        if (!payout || !matchesWhere({ retryCount: 0, ...payout }, where))
           return { count: 0 };
         payout.status = data.status;
         return { count: 1 };
@@ -81,6 +88,7 @@ function world() {
     earningsHold,
     expertPayout: payoutTable,
     organizationPayout: payoutTable,
+    $queryRaw: vi.fn(async () => []),
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {
       findMany: vi.fn(
@@ -103,8 +111,8 @@ function world() {
       }),
     },
   };
-  const payout = (id: string, status: string) => {
-    const row = { id, status };
+  const payout = (id: string, status: string, sendStartedAt?: Date) => {
+    const row = { id, status, sendStartedAt };
     payouts.set(id, row);
     return row;
   };
@@ -127,55 +135,60 @@ const applied = (caseId: string, paymentId: string) => ({
   createdAt: new Date("2026-10-20T10:00:00Z"),
 });
 
-it("holds the payment's unpaid earnings, pulling one out of a payout not yet sent", async () => {
-  const { store, tx, payout } = world();
-  const approved = payout("po-1", "APPROVED");
-  store.expert.push(
-    { id: "ce-ready", paymentId: "pay-1", status: "READY" },
-    {
-      id: "ce-batched",
+it.each(["APPROVED", "PROCESSING"])(
+  "holds the payment's unpaid earnings, pulling one out of an %s payout whose send has not started",
+  async (status) => {
+    const { store, tx, payout } = world();
+    const approved = payout("po-1", status);
+    store.expert.push(
+      { id: "ce-ready", paymentId: "pay-1", status: "READY" },
+      {
+        id: "ce-batched",
+        paymentId: "pay-1",
+        status: "BATCHED",
+        payoutId: "po-1",
+        payout: approved,
+      },
+      {
+        id: "ce-other",
+        paymentId: "pay-2",
+        status: "BATCHED",
+        payoutId: "po-1",
+        payout: approved,
+      },
+      { id: "ce-paid", paymentId: "pay-1", status: "PAID" },
+    );
+    store.org.push({ id: "oe-1", paymentId: "pay-1", status: "PENDING" });
+
+    const held = await holdPaymentForCase(tx, {
+      caseId: "case-1",
       paymentId: "pay-1",
-      status: "BATCHED",
-      payoutId: "po-1",
-      payout: approved,
-    },
-    {
-      id: "ce-other",
-      paymentId: "pay-2",
-      status: "BATCHED",
-      payoutId: "po-1",
-      payout: approved,
-    },
-    { id: "ce-paid", paymentId: "pay-1", status: "PAID" },
-  );
-  store.org.push({ id: "oe-1", paymentId: "pay-1", status: "PENDING" });
+      note: "Investigating a no-show",
+    });
 
-  const held = await holdPaymentForCase(tx, {
-    caseId: "case-1",
-    paymentId: "pay-1",
-    note: "Investigating a no-show",
-  });
+    expect(held.cancelledPayoutIds).toEqual(["po-1"]);
+    expect(approved.status).toBe("CANCELLED");
+    expect(held.expertEarningIds.sort()).toEqual(["ce-batched", "ce-ready"]);
+    expect(held.orgEarningIds).toEqual(["oe-1"]);
+    for (const id of ["ce-ready", "ce-batched", "oe-1"])
+      expect(store.activeReasons(id)).toEqual([
+        EarningsHoldReason.SUPPORT_CASE,
+      ]);
+    expect(store.expert.find((e) => e.id === "ce-ready")?.status).toBe("HELD");
+    expect(store.expert.find((e) => e.id === "ce-other")?.status).toBe("READY");
+    expect(store.expert.find((e) => e.id === "ce-paid")?.status).toBe("PAID");
+    expect(store.holds.every((h) => h.sourceRef === "case-1")).toBe(true);
+  },
+);
 
-  expect(held.cancelledPayoutIds).toEqual(["po-1"]);
-  expect(approved.status).toBe("CANCELLED");
-  expect(held.expertEarningIds.sort()).toEqual(["ce-batched", "ce-ready"]);
-  expect(held.orgEarningIds).toEqual(["oe-1"]);
-  for (const id of ["ce-ready", "ce-batched", "oe-1"])
-    expect(store.activeReasons(id)).toEqual([EarningsHoldReason.SUPPORT_CASE]);
-  expect(store.expert.find((e) => e.id === "ce-ready")?.status).toBe("HELD");
-  expect(store.expert.find((e) => e.id === "ce-other")?.status).toBe("READY");
-  expect(store.expert.find((e) => e.id === "ce-paid")?.status).toBe("PAID");
-  expect(store.holds.every((h) => h.sourceRef === "case-1")).toBe(true);
-});
-
-it("refuses while a linked payout is being sent", async () => {
+it("refuses once a linked payout's send has started", async () => {
   const { store, tx, payout } = world();
   store.expert.push({
     id: "ce-1",
     paymentId: "pay-1",
     status: "BATCHED",
     payoutId: "po-1",
-    payout: payout("po-1", "PROCESSING"),
+    payout: payout("po-1", "PROCESSING", new Date()),
   });
   await expect(
     holdPaymentForCase(tx, {

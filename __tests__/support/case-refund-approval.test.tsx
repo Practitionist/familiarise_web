@@ -76,6 +76,7 @@ let preview = {
   blockedReason: null as string | null,
   note: null as string | null,
   committedPaise: 0,
+  memberCharges: [] as { newPaise: number; priorPaise: number }[],
   roomLeftPaise: null as number | null,
   purpose: null as string | null,
   sessionsRemoved: null as number | null,
@@ -104,6 +105,7 @@ beforeEach(() => {
     blockedReason: null,
     note: null,
     committedPaise: 0,
+    memberCharges: [],
     roomLeftPaise: null,
     purpose: null,
     sessionsRemoved: null,
@@ -145,11 +147,26 @@ function renderPanel(resolution: CaseResolution, paymentId?: string) {
   });
   render(
     <QueryClientProvider client={client}>
-      <StaffCaseResolution caseId="case_1" paymentId={paymentId} />
+      <StaffCaseResolution
+        caseId="case_1"
+        payment={paymentId ? paymentOf(paymentId) : undefined}
+      />
     </QueryClientProvider>,
   );
+  // The refund's recommendations and form sit in the dialog its line opens.
+  fireEvent.click(screen.getByRole("button", { name: "Refund" }));
   return client;
 }
+
+const paymentOf = (id: string) => ({
+  id,
+  amountPaise: 300_000,
+  currency: "INR",
+  status: "SUCCEEDED",
+  createdAt: LONG_AGO,
+  rail: "GATEWAY" as const,
+  payerName: "Meera Iyer",
+});
 
 function sentBody() {
   const init = mockPost.mock.calls[0][1] as { body: string };
@@ -199,17 +216,38 @@ it("explains a 100% discount booking's ₹0 ending and lets it be confirmed", as
   client.clear();
 });
 
+it("names what goes back to the member's own card, and blocks staff when that payment passes the limit", async () => {
+  preview.amountPaise = 54_000;
+  preview.memberCharges = [{ newPaise: 335_400, priorPaise: 167_700 }];
+  const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
+  fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+  await screen.findByRole("alertdialog", {
+    name: "Review refund to Meera Iyer",
+  });
+  expect(
+    screen.getByText(/₹3,354\.00 the learner paid .* goes back to their card/),
+  ).toBeInTheDocument();
+  expect(screen.getByText(/past your ₹5,000(\.00)? limit/)).toBeInTheDocument();
+  fireEvent.change(screen.getByLabelText("Refund review reason"), {
+    target: { value: "Session not delivered" },
+  });
+  expect(
+    screen.getByRole("button", { name: "Confirm refund review" }),
+  ).toBeDisabled();
+  client.clear();
+});
+
 it("tells staff their per-payment limit and blocks a review past it", async () => {
   preview.committedPaise = 300_000;
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   expect(
-    screen.getByText(/You can send up to ₹5,000(\.00)? per payment/),
+    screen.getByText(/You can send up to ₹5,000(\.00)? on one payment/),
   ).toBeInTheDocument();
-  expect(
-    screen.getByText(/an admin sends anything larger/),
-  ).toBeInTheDocument();
+  expect(screen.getByText(/An admin sends more/)).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
-  await screen.findByRole("alertdialog", { name: "Review refund" });
+  await screen.findByRole("alertdialog", {
+    name: "Review refund to Meera Iyer",
+  });
   expect(screen.getByText(/past your ₹5,000(\.00)? limit/)).toBeInTheDocument();
   fireEvent.change(screen.getByLabelText("Refund review reason"), {
     target: { value: "Session not delivered" },
@@ -225,7 +263,7 @@ it("tells a staff reviewer how much they can still refund today, from the previe
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).toHaveTextContent(
     /You can refund up to ₹3,200(\.00)? more\. Your limit counts the last 24 hours\./,
@@ -238,7 +276,7 @@ it("blocks a staff review larger than what is left of the rolling limit, and nam
   const client = renderPanel({ ...base, refundLimitPaise: 500_000 }, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   const limit = formatCurrencyAmount(STAFF_REFUND_ROLLING_PAISE, "INR");
   expect(within(dialog).getByRole("alert")).toHaveTextContent(
@@ -290,7 +328,7 @@ it("shows an admin reviewer no room-left line, since no limit binds them", async
   const client = renderPanel(base, "pay_1");
   fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
   const dialog = await screen.findByRole("alertdialog", {
-    name: "Review refund",
+    name: "Review refund to Meera Iyer",
   });
   expect(dialog).not.toHaveTextContent(/You can refund up to/);
   client.clear();
@@ -340,7 +378,11 @@ it("shows what the refund is for where it is approved: the purpose, or the sessi
   expect(heading.parentElement?.textContent).toMatch(/1 Dec 2026/);
 });
 
-it("retries a FAILED refund through a fresh preview", async () => {
+it("retries a FAILED refund through a fresh preview, and confirms both of its amounts", async () => {
+  preview.memberCharges = [
+    { newPaise: 335_400, priorPaise: 0 },
+    { newPaise: 100, priorPaise: 0 },
+  ];
   const client = renderPanel({
     ...base,
     recommendations: [
@@ -369,6 +411,7 @@ it("retries a FAILED refund through a fresh preview", async () => {
     recommendationId: "rec_1",
     approve: true,
     expectedRefundablePaise: 300_000,
+    expectedMemberPaise: 335_500,
   });
   client.clear();
 });
@@ -437,20 +480,19 @@ it("hides Void from staff without the admin permission", () => {
   client.clear();
 });
 
-it("keeps the seat unless staff explicitly release it, and says the booking is not cancelled", async () => {
+it("keeps the seat unless staff explicitly release it, and says what a full refund ends", async () => {
   const client = renderPanel(base, "pay_1");
-  const seat = screen.getByLabelText("Also release the customer's seat");
+  const seat = screen.getByLabelText("Also take away their place");
   expect(seat).not.toBeChecked();
   expect(seat).toHaveAccessibleDescription(
-    /loses access to the sessions and recordings.*does not cancel the booking or its sessions; use Cancel booking in the booking's Ops panel/,
+    /they keep their place, unless this gives back everything left.*lose the sessions and recordings.*A part refund does not cancel the booking/,
   );
-  fireEvent.change(screen.getByLabelText("Recommended refund in rupees"), {
+  fireEvent.change(screen.getByLabelText("Amount (₹)"), {
     target: { value: "1500" },
   });
-  fireEvent.change(
-    screen.getByLabelText("Reason for the refund recommendation"),
-    { target: { value: "Partial delivery" } },
-  );
+  fireEvent.change(screen.getByLabelText("Reason"), {
+    target: { value: "Partial delivery" },
+  });
   fireEvent.click(seat);
   fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
   await waitFor(() => expect(mockPost).toHaveBeenCalledTimes(1));
@@ -462,6 +504,23 @@ it("keeps the seat unless staff explicitly release it, and says the booking is n
   });
   client.clear();
 });
+
+it.each([
+  ["everything left", 300_000, true],
+  ["part of it", 200_000, false],
+])(
+  "the review of %s says before confirming whether the booking ends",
+  async (_case, amountPaise, ends) => {
+    preview.amountPaise = amountPaise;
+    const client = renderPanel(base, "pay_1");
+    fireEvent.click(screen.getByRole("button", { name: "Review refund" }));
+    await screen.findByRole("button", { name: "Confirm refund review" });
+    const line = screen.queryByText(/everything left, so it ends/);
+    if (ends) expect(line).toHaveTextContent(/still to come is cancelled/);
+    else expect(line).toBeNull();
+    client.clear();
+  },
+);
 
 it("keeps a hold reason out of the refund recommendation and explains an empty hold", () => {
   const client = renderPanel(
@@ -480,14 +539,20 @@ it("keeps a hold reason out of the refund recommendation and explains an empty h
     },
     "pay_1",
   );
+  const close = () =>
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  close();
+  fireEvent.click(
+    screen.getByRole("button", { name: "See hold on the payout" }),
+  );
   expect(screen.getByText("No unpaid earnings to hold")).toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Hold payout" }));
   fireEvent.change(screen.getByLabelText("Reason: Hold payout"), {
     target: { value: "Second chargeback" },
   });
-  expect(
-    screen.getByLabelText("Reason for the refund recommendation"),
-  ).toHaveValue("");
+  close();
+  fireEvent.click(screen.getByRole("button", { name: "Refund" }));
+  expect(screen.getByLabelText("Reason")).toHaveValue("");
   client.clear();
 });
 
@@ -498,8 +563,11 @@ describe("a plan payment's refund priced in sessions", () => {
     recommendations: [],
     planRefund: {
       paymentId: "pay_1",
-      amountPaise: 1_560_000,
       refundablePaise: 1_560_000,
+      shares: Array.from({ length: 60 }, (_, i) => ({
+        paise: (i + 1) * 20_000,
+        memberPaise: 0,
+      })),
       sessionsTotal: 78,
       sessionsRefunded: 0,
       removable: 60,
@@ -509,7 +577,7 @@ describe("a plan payment's refund priced in sessions", () => {
 
   it("shows the per-session math and sends the session count with its share", async () => {
     renderPanel(planCase, "pay_1");
-    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+    fireEvent.change(await screen.findByLabelText("Sessions to refund"), {
       target: { value: "9" },
     });
     expect(
@@ -518,13 +586,10 @@ describe("a plan payment's refund priced in sessions", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByText(/69 stay on it/)).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Recommended refund in rupees"),
-    ).not.toBeInTheDocument();
-    fireEvent.change(
-      screen.getByLabelText("Reason for the refund recommendation"),
-      { target: { value: "The expert missed nine sessions" } },
-    );
+    expect(screen.queryByLabelText("Amount (₹)")).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "The expert missed nine sessions" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Recommend refund" }));
     await waitFor(() => expect(mockPost).toHaveBeenCalled());
     expect(sentBody()).toMatchObject({
@@ -537,7 +602,7 @@ describe("a plan payment's refund priced in sessions", () => {
 
   it("refuses more sessions than the plan has unheld", async () => {
     renderPanel(planCase, "pay_1");
-    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+    fireEvent.change(await screen.findByLabelText("Sessions to refund"), {
       target: { value: "61" },
     });
     expect(
@@ -556,8 +621,8 @@ describe("a plan payment's refund priced in sessions", () => {
         ...planCase,
         planRefund: {
           paymentId: "pay_1",
-          amountPaise: 1_560_000,
           refundablePaise: 1_560_000,
+          shares: [],
           sessionsTotal: 78,
           sessionsRefunded: 18,
           removable: 0,
@@ -566,40 +631,32 @@ describe("a plan payment's refund priced in sessions", () => {
       },
       "pay_1",
     );
-    expect(
-      await screen.findByLabelText("Plan sessions to refund"),
-    ).toBeDisabled();
+    expect(await screen.findByLabelText("Sessions to refund")).toBeDisabled();
     expect(
       screen.getByText(
         "Nothing is left to refund by session count on this plan.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Enter 1 to 0/)).not.toBeInTheDocument();
-    expect(
-      screen.getByLabelText("Recommended refund in rupees"),
-    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Amount (₹)")).toBeInTheDocument();
   });
 
   it("keeps the money-only form for a payment that is not a plan", async () => {
     renderPanel(base, "pay_1");
+    expect(await screen.findByLabelText("Amount (₹)")).toBeInTheDocument();
     expect(
-      await screen.findByLabelText("Recommended refund in rupees"),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByLabelText("Plan sessions to refund"),
+      screen.queryByLabelText("Sessions to refund"),
     ).not.toBeInTheDocument();
   });
 
   it("asks what an amount is for with nothing chosen, and sends the choice in a body the route accepts", async () => {
     renderPanel(planCase, "pay_1");
-    fireEvent.change(
-      await screen.findByLabelText("Recommended refund in rupees"),
-      { target: { value: "500" } },
-    );
-    fireEvent.change(
-      screen.getByLabelText("Reason for the refund recommendation"),
-      { target: { value: "Sorry for the delay" } },
-    );
+    fireEvent.change(await screen.findByLabelText("Amount (₹)"), {
+      target: { value: "500" },
+    });
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "Sorry for the delay" },
+    });
     const send = screen.getByRole("button", { name: "Recommend refund" });
     for (const option of screen.getAllByRole("radio"))
       expect(option).not.toBeChecked();
@@ -628,14 +685,13 @@ describe("a plan payment's refund priced in sessions", () => {
       },
       "pay_1",
     );
-    fireEvent.change(await screen.findByLabelText("Plan sessions to refund"), {
+    fireEvent.change(await screen.findByLabelText("Sessions to refund"), {
       target: { value: "1" },
     });
     expect(screen.queryByRole("radio")).not.toBeInTheDocument();
-    fireEvent.change(
-      screen.getByLabelText("Reason for the refund recommendation"),
-      { target: { value: "The call dropped" } },
-    );
+    fireEvent.change(screen.getByLabelText("Reason"), {
+      target: { value: "The call dropped" },
+    });
     fireEvent.click(
       screen
         .getByText("Which lost sessions is this for?")

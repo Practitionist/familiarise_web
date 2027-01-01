@@ -1,3 +1,4 @@
+import type { RescheduleInitiatorRole } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { reportSentryError } from "@/lib/observability/report";
 import { notifyAppointmentRescheduled } from "@/lib/novu";
@@ -92,6 +93,16 @@ export function rescheduleParties(appointment: {
   return null;
 }
 
+/** Everyone a move's ending is told to: both parties and whoever opened it, but never an operator. */
+export function rescheduleNoticeUserIds(
+  request: { initiatedById: string; initiatorRole: RescheduleInitiatorRole },
+  { expertUser, learnerUser }: RescheduleParties,
+): string[] {
+  const opener =
+    request.initiatorRole === "OPERATOR" ? [] : [request.initiatedById];
+  return [...new Set([...opener, expertUser.id, learnerUser.id])];
+}
+
 /**
  * Tell both parties that a reschedule ended with the booking back on its
  * original time: the initiator withdrew it (PR 2e), or nobody answered and it
@@ -113,6 +124,7 @@ export async function notifyRescheduleRestored(
       where: { id: rescheduleRequestId },
       select: {
         initiatedById: true,
+        initiatorRole: true,
         releasedOccurrenceIds: true,
         appointment: {
           select: {
@@ -129,11 +141,7 @@ export async function notifyRescheduleRestored(
     if (!detail || !parties || !appt) return;
 
     const { planTitle, expertUser, learnerUser } = parties;
-    const userIds = [
-      detail.initiatedById,
-      expertUser.id,
-      learnerUser.id,
-    ].filter((id, i, arr) => arr.indexOf(id) === i);
+    const userIds = rescheduleNoticeUserIds(detail, parties);
 
     const restored = await prisma.appointmentOccurrence.findFirst({
       where: {
@@ -174,6 +182,7 @@ export async function notifyRescheduleRestored(
       {
         appointmentId: appt.id,
         userIds,
+        attendeeUserIds: [learnerUser.id],
         outcome,
         appointmentType: appt.appointmentType,
         oldStartsAt: restored?.startsAt ?? null,

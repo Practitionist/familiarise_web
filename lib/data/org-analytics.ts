@@ -24,15 +24,20 @@ import {
   walletActivityByReason,
   walletLedgerLineSelect,
 } from "@/lib/api/organizations/wallet";
+import { memberPaidPaymentWhere } from "@/lib/data/org-sponsored-seats";
+import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { sumPaise } from "@/lib/payments/utils/money";
 import {
   istMonthKey,
   istMonthKeys,
   istMonthStart,
 } from "@/lib/compliance/ist-period";
-import { resolveActivationSignals } from "@/lib/enterprise/org-activation-signals";
+import {
+  resolveActivationSignals,
+  type OrgActivationSignals,
+} from "@/lib/enterprise/org-activation-signals";
 import { isHostOrgsEnabled } from "@/lib/enterprise/feature-flag";
-import { hasOrgPermission } from "@/lib/auth/org-permissions";
+import { hasOrgPermission, type OrgSurface } from "@/lib/auth/org-permissions";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1000;
@@ -82,7 +87,7 @@ export interface OrgAnalyticsPayload {
     walletBalancePaise: number | null;
     currency: string | null;
   };
-  activation: Awaited<ReturnType<typeof resolveActivationSignals>>;
+  activation: OrgActivationSignals;
   members: {
     total: number;
     active: number;
@@ -92,6 +97,8 @@ export interface OrgAnalyticsPayload {
     total: number;
     active: number;
     activeAssignments: number;
+    /** Members holding at least one of those places; null without `programs.read`. */
+    people: number | null;
   };
   monthlySeries: OrgMonthlySeriesPoint[];
   programBreakdown: OrgProgramBreakdownRow[];
@@ -162,9 +169,9 @@ export async function getOrgAnalytics(
     memberAggregate,
     memberByRole,
     programTotal,
-    activeAssignments,
+    assignmentsByMember,
     recentWallet,
-    outstandingInvoiceAgg,
+    unpaidInvoices,
     paidInvoiceAgg,
     pastDueInvoiceCount,
     earningsAggregate,
@@ -189,7 +196,9 @@ export async function getOrgAnalytics(
       where: { contract: { organizationId: orgId } },
       _count: { _all: true },
     }),
-    prisma.programAssignment.count({
+    prisma.programAssignment.groupBy({
+      by: ["orgMembershipId"],
+      _count: { _all: true },
       where: {
         program: { contract: { organizationId: orgId } },
         periodEnd: { gte: now },
@@ -224,15 +233,14 @@ export async function getOrgAnalytics(
           }>,
         ),
     org.billingAccount?.fundingSource === "INVOICE" && baId
-      ? prisma.organizationInvoice.aggregate({
+      ? prisma.organizationInvoice.findMany({
           where: {
             billingAccountId: baId.id,
             status: { in: ["ISSUED", "OVERDUE"] },
           },
-          _sum: { totalPaise: true },
-          _count: { _all: true },
+          select: { id: true, totalPaise: true },
         })
-      : Promise.resolve(null),
+      : Promise.resolve([]),
     org.billingAccount?.fundingSource === "INVOICE" && baId
       ? prisma.organizationInvoice.aggregate({
           where: {
@@ -278,8 +286,7 @@ export async function getOrgAnalytics(
     org.billingAccount?.fundingSource === "PERSONAL"
       ? prisma.payment.aggregate({
           where: {
-            organizationId: orgId,
-            paymentStatus: "SUCCEEDED",
+            ...memberPaidPaymentWhere(orgId),
             createdAt: { gte: thirtyDaysAgo },
           },
           _sum: { amountPaise: true },
@@ -356,6 +363,8 @@ export async function getOrgAnalytics(
       orderBy: { createdAt: "desc" },
     }),
   ]);
+  const owed = await outstandingPaiseByInvoice(prisma, unpaidInvoices);
+  const outstandingPaise = [...owed.values()].reduce((a, b) => a + b, 0);
 
   const memberTotal = memberAggregate.reduce(
     (acc, s) => acc + s._count._all,
@@ -470,7 +479,11 @@ export async function getOrgAnalytics(
     programs: {
       total: programTotalCount,
       active: programActive,
-      activeAssignments,
+      activeAssignments: assignmentsByMember.reduce(
+        (acc, m) => acc + m._count._all,
+        0,
+      ),
+      people: assignmentsByMember.length,
     },
     monthlySeries,
     programBreakdown,
@@ -489,11 +502,11 @@ export async function getOrgAnalytics(
     invoices:
       org.billingAccount?.fundingSource === "INVOICE"
         ? {
-            outstandingCount: outstandingInvoiceAgg?._count._all ?? 0,
-            // #780 — _sum bypasses the result extension: bigint until sumPaise'd.
-            outstandingPaise: sumPaise(outstandingInvoiceAgg?._sum.totalPaise),
+            outstandingCount: unpaidInvoices.length,
+            outstandingPaise,
             pastDueCount: pastDueInvoiceCount,
             paidLast30dCount: paidInvoiceAgg?._count._all ?? 0,
+            // _sum bypasses the result extension: bigint until sumPaise'd.
             paidLast30dPaise: sumPaise(paidInvoiceAgg?._sum.totalPaise),
           }
         : null,
@@ -525,6 +538,55 @@ export async function getOrgAnalytics(
 }
 
 /**
+ * The Overview's signals, each sent only to a role holding the surface it is
+ * read from, so the payload says no more than that surface would.
+ */
+function activationForRole(
+  signals: OrgActivationSignals,
+  role: OrgRole,
+): OrgActivationSignals {
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
+  const only = <T>(surface: OrgSurface, value: T): T | null =>
+    can(surface) ? value : null;
+  const capped =
+    signals.cappedProgram?.unit === "RUPEES" && !can("billing.read")
+      ? null
+      : signals.cappedProgram;
+  return {
+    ...signals,
+    contractExpiringSoonCount: only(
+      "contracts.read",
+      signals.contractExpiringSoonCount,
+    ),
+    expiringContract: only("contracts.read", signals.expiringContract),
+    buyerAddressComplete: only("settings.manage", signals.buyerAddressComplete),
+    pendingOverageCount: only("programs.read", signals.pendingOverageCount),
+    overageProgramId: only("programs.read", signals.overageProgramId ?? null),
+    pendingOveragePaise: can("billing.read")
+      ? only("programs.read", signals.pendingOveragePaise)
+      : null,
+    cappedProgram: only("programs.read", capped),
+    stuckPayoutCount: only("payouts.read", signals.stuckPayoutCount),
+    pendingInvitationCount: only(
+      "invitations.manage",
+      signals.pendingInvitationCount,
+    ),
+    unsentInvitationCount: only(
+      "invitations.manage",
+      signals.unsentInvitationCount,
+    ),
+    unscheduledPaidCount: only(
+      "appointments.unscheduled.read",
+      signals.unscheduledPaidCount,
+    ),
+    unscheduledOldestAt: only(
+      "appointments.unscheduled.read",
+      signals.unscheduledOldestAt,
+    ),
+  };
+}
+
+/**
  * #1527 — money in the analytics payload follows the matrix: without
  * `billing.read` (SUPPORT) every paise figure goes; without `payouts.read`
  * (MANAGER, decision 1) the host-earnings split goes. Applied before the
@@ -534,13 +596,18 @@ export function orgAnalyticsForRole(
   payload: OrgAnalyticsPayload,
   role: OrgRole,
 ): OrgAnalyticsPayload {
-  if (!hasOrgPermission({ role }, "billing.read")) {
+  const can = (surface: OrgSurface) => hasOrgPermission({ role }, surface);
+  const shared: OrgAnalyticsPayload = {
+    ...payload,
+    activation: activationForRole(payload.activation, role),
+    programs: can("programs.read")
+      ? payload.programs
+      : { ...payload.programs, people: null },
+  };
+  if (!can("billing.read")) {
     return {
-      ...payload,
+      ...shared,
       capabilities: { ...payload.capabilities, walletBalancePaise: null },
-      // #1527 review — pendingOveragePaise is a paise figure too; keep the
-      // non-money activation signals a SUPPORT viewer still needs.
-      activation: { ...payload.activation, pendingOveragePaise: 0 },
       monthlySeries: (payload.monthlySeries ?? []).map((pt) => ({
         ...pt,
         spendPaise: 0,
@@ -558,8 +625,8 @@ export function orgAnalyticsForRole(
       earnings: null,
     };
   }
-  if (!hasOrgPermission({ role }, "payouts.read")) {
-    return { ...payload, earnings: null };
+  if (!can("payouts.read")) {
+    return { ...shared, earnings: null };
   }
-  return payload;
+  return shared;
 }

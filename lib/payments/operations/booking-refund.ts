@@ -39,6 +39,7 @@ import { noticeReason, refundNote, refundNoticeOverride } from "./refund-cause";
 import { Prisma, PaymentStatus, RefundStatus } from "@prisma/client";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { endExtrasOfPaidBackPlan } from "@/lib/booking/extra-session-end";
+import { endPaidBackBooking } from "@/lib/booking/paid-back-booking-end";
 import { syncExtraSeats } from "@/lib/booking/extra-session-seats";
 import { persistRefundRevocationInTx } from "@/lib/stream/revocation-intents";
 
@@ -57,7 +58,11 @@ async function settleLegacySeat(
           actorUserId: input.initiatedByUserId,
           fallbackIntent: legacySeatIntent(input.keepSeat),
         }),
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      {
+        isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        maxWait: 10_000,
+        timeout: 15_000,
+      },
     ),
   );
 }
@@ -76,7 +81,18 @@ import {
 import { sessionsTotalOf } from "@/lib/booking/entitlement";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { stampTranchesOnCancel } from "@/lib/booking/mentorship-cycle";
-import { allocateCycleClawback } from "@/lib/payments/payouts/earnings-reversal";
+import {
+  EXPERT_SEND_SELECT,
+  ORG_SEND_SELECT,
+} from "@/lib/payments/payouts/unsent-payout";
+import type { SessionMiss } from "@/lib/payments/payouts/kept-pay";
+import { stopPayoutsForRefundTx } from "@/lib/payments/payouts/payment-hold";
+import { sessionMissOf } from "./platform-miss";
+import {
+  bookTakenAfterFailure,
+  recordSpared,
+  splitShares,
+} from "./share-reversal";
 import { recordTdsReversal } from "@/lib/payments/tax/tds-service";
 import { postLedgerTxn, type Posting } from "@/lib/payments/ledger/post";
 import { refundReversalBasis } from "@/lib/payments/ledger/refund-reversal-basis";
@@ -168,6 +184,7 @@ function refundReceiptArgs(
   amountPaise: number,
   rail: FundingRail,
   reason: string | null | undefined,
+  bookingOver?: boolean,
 ) {
   return {
     userId: payment.userId,
@@ -176,6 +193,7 @@ function refundReceiptArgs(
     currency: SETTLEMENT_CURRENCY,
     rail,
     reason,
+    bookingOver,
   };
 }
 
@@ -190,6 +208,7 @@ async function stageRefundNotice(
   amountPaise: number,
   rail: FundingRail,
   reason: string | null | undefined,
+  bookingOver: boolean,
   receipt?: PreparedSpecEmails | null,
 ): Promise<StagedRefundNotice> {
   const bell = await notifyRefundProcessed(
@@ -199,7 +218,7 @@ async function stageRefundNotice(
       refundRowId,
       amount: amountPaise,
       currency: SETTLEMENT_CURRENCY,
-      note: refundNote(reason, amountPaise),
+      note: refundNote(reason, amountPaise, bookingOver),
       returnedTo: REFUND_RETURNED_TO[rail],
       // #1527 — the recipient is always the payer.
       dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
@@ -212,8 +231,9 @@ async function stageRefundNotice(
   );
   const emails = await stageRefundProcessedEmail(
     tx,
-    refundReceiptArgs(payment, amountPaise, rail, reason),
-    receipt,
+    refundReceiptArgs(payment, amountPaise, rail, reason, bookingOver),
+    // The receipt rendered ahead does not know the refund ended the booking.
+    bookingOver ? null : receipt,
   );
   return { bell: bell?.staged ?? null, emails };
 }
@@ -601,6 +621,7 @@ async function refundFreeCreditPayment(
           refundId: refundRow.id,
           initiatedByUserId: input.initiatedByUserId ?? null,
           reason: input.reason,
+          miss: await sessionMissOf(tx, payment.id, input.dedupeKey),
         });
         await releaseCreditReturnHoldTx(
           tx,
@@ -614,12 +635,19 @@ async function refundFreeCreditPayment(
           "REFUNDED",
           refundedSeat(input.initiatedByUserId),
         );
+        let bookingOver = false;
         if (payment.appointmentId) {
           await syncExtraSeats(tx, payment.appointmentId);
-          await endExtrasOfPaidBackPlan(tx, payment.appointmentId, {
+          const ending = {
             at: new Date(),
             actorUserId: input.initiatedByUserId,
-          });
+          };
+          await endExtrasOfPaidBackPlan(tx, payment.appointmentId, ending);
+          bookingOver = await endPaidBackBooking(
+            tx,
+            payment.appointmentId,
+            ending,
+          );
         }
         const intentGeneration = await persistRefundRevocationInTx(tx, {
           refundId: refundRow.id,
@@ -633,6 +661,7 @@ async function refundFreeCreditPayment(
           restoredPaise,
           "CREDITS",
           noticeReason(settledOwed, input.reason),
+          bookingOver,
         );
         return {
           result: {
@@ -840,6 +869,7 @@ export async function restoreSessionCredits(input: {
             payment.id,
             input.initiatedByUserId,
           );
+          let bookingOver = false;
           if (completes) {
             await transitionParticipant(
               tx,
@@ -848,10 +878,12 @@ export async function restoreSessionCredits(input: {
               refundedSeat(input.initiatedByUserId),
             );
             await syncExtraSeats(tx, appointmentId);
-            await endExtrasOfPaidBackPlan(tx, appointmentId, {
+            const ending = {
               at: new Date(),
               actorUserId: input.initiatedByUserId,
-            });
+            };
+            await endExtrasOfPaidBackPlan(tx, appointmentId, ending);
+            bookingOver = await endPaidBackBooking(tx, appointmentId, ending);
             revocationGeneration = await persistRefundRevocationInTx(tx, {
               refundId: refundRow.id,
               payerUserId: payment.userId,
@@ -872,6 +904,7 @@ export async function restoreSessionCredits(input: {
             restoredPaise,
             "CREDITS",
             noticeReason(settledOwed, input.reason),
+            bookingOver,
           );
           return {
             refundId: refundRow.id,
@@ -1105,6 +1138,8 @@ async function reverseFreeCreditSettlement(
     share?: { before: number; after: number; den: number };
     /** This return exhausts the credit, so every leg takes its exact remainder. */
     completes?: boolean;
+    /** The one session it pays for. */
+    miss?: SessionMiss | null;
   },
 ): Promise<void> {
   const share = input.share;
@@ -1125,9 +1160,11 @@ async function reverseFreeCreditSettlement(
     );
   // The funding legs move with the credit itself: earlier stages posted the target at `before`.
   const fundingStage = (total: number) => stage(total, upTo(total, "before"));
+  await stopPayoutsForRefundTx(tx, input.paymentId);
   const payment = await tx.payment.findUniqueOrThrow({
     where: { id: input.paymentId },
     select: {
+      id: true,
       originalAmountPaise: true,
       taxAmountPaise: true,
       createdAt: true,
@@ -1142,9 +1179,10 @@ async function reverseFreeCreditSettlement(
           cycleOrdinal: true,
           holdUntilAt: true,
           payoutId: true,
+          releasedFromPayoutId: true,
           payout: {
             select: {
-              status: true,
+              ...EXPERT_SEND_SELECT,
               amountPaise: true,
               tdsAmountPaise: true,
               clawbackInitiatedAt: true,
@@ -1155,14 +1193,16 @@ async function reverseFreeCreditSettlement(
       organizationEarnings: {
         select: {
           id: true,
+          holdUntilAt: true,
           organizationId: true,
           orgSharePaise: true,
           refundedAmountPaise: true,
           status: true,
           orgPayoutId: true,
+          releasedFromPayoutId: true,
           orgPayout: {
             select: {
-              status: true,
+              ...ORG_SEND_SELECT,
               clawbackInitiatedAt: true,
               netPayoutPaise: true,
             },
@@ -1205,27 +1245,22 @@ async function reverseFreeCreditSettlement(
   // `appliedByEarning` is what each row ACTUALLY absorbed (<= request); the TDS
   // filing and counter-posting below must read it, never the request.
   const appliedByEarning = new Map<string, number>();
+  const taxBack = new Map<string, number>();
   const expertClawbacks = new Map<string, PendingExpertClawback>();
   // A plan's tranches bear the per-row targets' total, less what they already bear, in the refund order: undelivered first, paid last.
-  const trancheRows = payment.earnings.filter(
-    (e) => typeof e.cycleOrdinal === "number",
-  );
-  const trancheAbsorb = new Map(
-    allocateCycleClawback(
-      trancheRows,
-      trancheRows.reduce(
+  const takes = await splitShares(tx, payment, {
+    targetOf: (group) =>
+      group.reduce(
         (total, e) =>
           total + stage(e.expertSharePaise, 0) - e.refundedSharePaise,
         0,
       ),
-    ).map((a) => [a.id, a.absorbPaise] as const),
-  );
+    name: input.refundId,
+    miss: input.miss,
+  });
   for (const earnings of payment.earnings) {
-    // The row's refunded total is what is already posted; the final stage asks its exact unreversed rest.
-    const delta =
-      typeof earnings.cycleOrdinal === "number"
-        ? (trancheAbsorb.get(earnings.id) ?? 0)
-        : stage(earnings.expertSharePaise, earnings.refundedSharePaise);
+    // The rows' refunded totals are what is already posted; the final stage asks their exact unreversed rest.
+    const delta = takes.expert.get(earnings.id) ?? 0;
     // #CASC — the shared writer repeats the cap and legal-source predicate in
     // the WHERE and asserts the transition itself, so a concurrent refund wins.
     const reversal = await applyCappedEarningReversal(tx, earnings, delta, {
@@ -1254,6 +1289,8 @@ async function reverseFreeCreditSettlement(
           })
         : null;
 
+    if (tdsBack) taxBack.set(earnings.id, tdsBack.reversedPaise);
+
     accumulatePaidExpertClawback(
       expertClawbacks,
       earnings,
@@ -1274,7 +1311,7 @@ async function reverseFreeCreditSettlement(
   // `appliedByOrgEarning` is the org twin of `appliedByEarning` above.
   const appliedByOrgEarning = new Map<string, number>();
   for (const orgEarn of payment.organizationEarnings) {
-    const orgDelta = stage(orgEarn.orgSharePaise, orgEarn.refundedAmountPaise);
+    const orgDelta = takes.org.get(orgEarn.id) ?? 0;
     // #CASC — same shared CAS writer as the expert rows (org column names);
     // it asserts the transition itself before writing.
     const orgReversal = await applyCappedOrgEarningReversal(
@@ -1298,19 +1335,38 @@ async function reverseFreeCreditSettlement(
       orgApplied > 0
     ) {
       // Gated on the APPLIED figure: a zero must post nothing, as `postLedgerTxn` throws on it.
-      await clawBackCompletedOrgPayout(tx, {
+      const debtPaise = await clawBackCompletedOrgPayout(tx, {
         orgPayout: { ...orgEarn.orgPayout, id: orgEarn.orgPayoutId },
         organizationId: orgEarn.organizationId,
         orgEarningsId: orgEarn.id,
         paymentId: input.paymentId,
         refundId: input.refundId,
+        refundRowId: input.refundId,
         grossPaise: orgApplied,
         amountPaise: orgApplied,
         label: "Credit-funded cancellation clawback",
         initiatedByUserId: input.initiatedByUserId,
       });
+      taxBack.set(orgEarn.id, orgApplied - debtPaise);
     }
   }
+
+  const applied = { expert: appliedByEarning, org: appliedByOrgEarning };
+  await recordSpared(
+    tx,
+    payment.id,
+    input.refundId,
+    takes.spared,
+    applied,
+    taxBack,
+  );
+  await bookTakenAfterFailure(
+    tx,
+    payment,
+    input.refundId,
+    takes.failed,
+    applied,
+  );
 
   // What earlier refund journals already posted to DISCOUNT and GST_PAYABLE.
   const basis = await refundReversalBasis(
@@ -1648,6 +1704,7 @@ async function refundInternalFundedPayment(
           requested,
           "INTERNAL",
           noticeReason(settledOwed, input.reason),
+          seat.bookingOver === true,
           receipt,
         );
         return {

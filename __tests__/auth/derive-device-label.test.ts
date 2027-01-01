@@ -79,4 +79,20 @@ describe("deriveDeviceLabel (#1856)", () => {
       deriveDeviceLabel("Mozilla/5.0 (Windows NT 10.0) CustomBrowser/1.0"),
     ).toBe("Windows");
   });
+
+  it.each([
+    [
+      "Familiarise/1.0.0 (Android 14; Google Pixel 8)",
+      "Familiarise app on Google Pixel 8",
+    ],
+    [
+      "Familiarise/1.2.0 (iOS 18.1; iPhone 15 Pro)",
+      "Familiarise app on iPhone 15 Pro",
+    ],
+    ["Familiarise/unknown (iOS 18.1)", "Familiarise app on iOS"],
+    ["Familiarise/1.0.0 (Android)", "Familiarise app on Android"],
+    ["Familiarise/1.0.0 (fuchsia)", "Familiarise app"],
+  ])("names the app and its phone: %s", (userAgent, label) => {
+    expect(deriveDeviceLabel(userAgent)).toBe(label);
+  });
 });

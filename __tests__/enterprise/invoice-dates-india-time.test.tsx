@@ -46,6 +46,7 @@ vi.mock("@/lib/cron/with-cron-lock", async () => ({
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
+    invoiceLineItem: { findMany: vi.fn(async () => []) },
     $transaction: (reads: Promise<unknown>[]) => Promise.all(reads),
     organizationInvoice: {
       count: vi.fn(),
@@ -96,7 +97,8 @@ vi.mock("@/lib/pdf/supplier", () => {
     platformSupplierForJob: supplier,
   };
 });
-vi.mock("@/lib/payments/billing/org-invoice-settlement", () => ({
+vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
   invoiceOutstandingPaise: async () => 118_000,
 }));
@@ -134,21 +136,17 @@ vi.mock("@/lib/novu/service", () => ({
   },
 }));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams("invoice=inv-1"),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/dashboard/organization/org-1/billing",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
 }));
 vi.mock("@/lib/auth-client", () => ({ useSession: () => ({ data: null }) }));
-// Radix portals render nothing on a server pass; the drawer's body is what is pinned.
-vi.mock("@/components/ui/sheet", () => {
-  const Pass = ({ children }: { children?: unknown }) => <>{children}</>;
-  return {
-    Sheet: Pass,
-    SheetContent: Pass,
-    SheetHeader: Pass,
-    SheetTitle: Pass,
-    SheetDescription: Pass,
-  };
-});
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => false, orgName: "Wipro Limited" }),
+  useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
+}));
 
+import type { ReactNode } from "react";
 import { NextRequest } from "next/server";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -165,8 +163,11 @@ import { GET as consumerCreditNotePdf } from "@/app/api/payments/[paymentId]/cre
 import {
   fetchInvoiceDetail,
   fetchInvoices,
+  invoiceKey,
+  invoicesKey,
 } from "@/app/dashboard/organization/[orgId]/billing/billing-api";
 import { InvoicesPanel } from "@/app/dashboard/organization/[orgId]/billing/InvoicesPanel";
+import { InvoicePage } from "@/app/dashboard/organization/[orgId]/billing/invoices/[invoiceId]/InvoicePage";
 import {
   prepareOrgBillingEmail,
   prepareOrgInvoiceOverdueEmail,
@@ -464,54 +465,65 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
     );
   });
 
-  it("on the Billing list and drawer for a Los Angeles profile", async () => {
-    const routes: Record<string, () => Promise<Response>> = {
-      "/api/organizations/org-1/billing-account/invoices?perPage=50": () =>
-        listInvoices(req("http://localhost/x?perPage=50"), {
-          params: Promise.resolve({ orgId: "org-1" }),
-        }),
-      "/api/organizations/org-1/billing-account/invoices/inv-1": () =>
-        invoiceDetail(req(), {
-          params: Promise.resolve({ orgId: "org-1", invoiceId: "inv-1" }),
-        }),
-    };
+  it("on the Billing list and the invoice's page for a Los Angeles profile", async () => {
     vi.spyOn(global, "fetch").mockImplementation(async (url) =>
-      routes[String(url)](),
+      String(url).endsWith("/inv-1")
+        ? invoiceDetail(req(), {
+            params: Promise.resolve({ orgId: "org-1", invoiceId: "inv-1" }),
+          })
+        : listInvoices(req(`http://localhost${String(url)}`), {
+            params: Promise.resolve({ orgId: "org-1" }),
+          }),
     );
-
+    const firstPage = { page: 1, state: null, year: null };
     const client = new QueryClient();
     client.setQueryData(
-      ["org-billing-invoices", "org-1"],
-      await fetchInvoices("org-1"),
+      [...invoicesKey("org-1"), firstPage],
+      await fetchInvoices("org-1", firstPage),
     );
     client.setQueryData(
-      ["org-invoice-detail", "org-1", "inv-1"],
+      invoiceKey("org-1", "inv-1"),
       await fetchInvoiceDetail("org-1", "inv-1"),
     );
-    const html = renderToStaticMarkup(
-      <QueryClientProvider client={client}>
-        <DisplayZoneProvider zone={VIEWER_ZONE}>
-          <InvoicesPanel
-            orgId="org-1"
-            summary={{
-              data: undefined,
-              isPending: true,
-              isError: false,
-              refetch: () => undefined,
-            }}
-            canPay={false}
-            moneyMoveBlocked={false}
-            moneyMoveReason=""
-          />
-        </DisplayZoneProvider>
-      </QueryClientProvider>,
+    const textOf = (page: ReactNode) =>
+      renderToStaticMarkup(
+        <QueryClientProvider client={client}>
+          <DisplayZoneProvider zone={VIEWER_ZONE}>{page}</DisplayZoneProvider>
+        </QueryClientProvider>,
+      )
+        .replace(/<[^>]+>/g, " ")
+        .replace(/\s+/g, " ");
+    const list = textOf(
+      <InvoicesPanel
+        orgId="org-1"
+        summary={{
+          walletFrozen: false,
+          dunningSuspended: false,
+          unusedCreditPaise: 0,
+          fundingSource: "INVOICE",
+          monthToDate: { net: 0, paymentCount: 0 },
+          outstanding: { amount: 118_000, invoiceCount: 1 },
+          nextToPay: null,
+          creditLimitPaise: null,
+          creditUsedPaise: null,
+          pendingCharges: null,
+          walletLeftPaise: 0,
+          walletHeldPaise: 0,
+          disputePause: null,
+          memberPaid: false,
+          invoiceAddressProblem: null,
+          licenseContract: null,
+        }}
+        canPay={false}
+      />,
     );
-    const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    const page = textOf(<InvoicePage orgId="org-1" invoiceId="inv-1" />);
 
-    expect(text).toContain("Issued (IST) 20 Oct 2026");
-    expect(text).toContain("Due (IST) 19 Nov 2026");
-    expect(text).toContain("WIPRO-CN-2026-0001 · 20 Oct 2026 (IST)");
-    expect(text).not.toMatch(/19 Oct|18 Nov/);
+    expect(list).toContain("due 19 November");
+    expect(page).toContain("Sent 20 October 2026");
+    expect(page).toContain("Due 19 November 2026");
+    expect(page).toContain("on 20 October 2026");
+    expect(`${list} ${page}`).not.toMatch(/19 October|18 November/);
   });
 
   it("in the CSV export", async () => {
@@ -547,7 +559,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
       invoiceId: "inv-1",
       invoiceNumber: "WIPRO-2026-0001",
       orgName: "Wipro Limited",
-      totalPaise: 118_000,
+      owedPaise: 118_000,
       currency: "INR",
       dueDate: DUE,
       daysLate: 3,

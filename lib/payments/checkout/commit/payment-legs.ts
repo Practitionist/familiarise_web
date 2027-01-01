@@ -72,6 +72,7 @@ async function lockCodeStillPricingOrder(
     priced.currency,
     usableCode === null,
     requote.amount === priced.amount,
+    input.validatedData.shownTotalPaise ?? priced.amount,
   );
 }
 

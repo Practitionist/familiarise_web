@@ -53,15 +53,47 @@ const LATE_STARTED_SESSION =
 export const lateStartedSessionReason = (ordinal: number): string =>
   `class session ${ordinal} had started before the payment`;
 
-/** The sentence a refund's bell and receipt add to say what the money is for, read back from its reason. */
+/** The reason of a refund of the member's charge for a session past their programme's limit that was never held. */
+export const EXTRA_NEVER_HELD_REFUND_REASON =
+  "extra session past the limit never held before its plan closed";
+
+const EXTRA_NEVER_HELD_NOTE =
+  "This is what you paid for a session past your programme's limit that was given back.";
+
+/** The reason of a refund of the same share of the member's extra charge as their booking got back. */
+export const EXTRA_SHARE_REFUND_REASON =
+  "extra charge past the limit refunded by its booking's share";
+
+const EXTRA_SHARE_NOTE =
+  "This is the part of your extra charge that goes with the refund of your booking.";
+
+const NO_BOOKING_PREFIX = "no booking linked: ";
+
+/** The reason of a refund whose payment has no booking: every door that sends one builds it here, so the payer is told why. */
+export const noBookingRefundReason = (detail: string): string =>
+  `${NO_BOOKING_PREFIX}${detail}`;
+
+const NO_BOOKING_NOTE =
+  "We found no booking for this payment, so nothing was booked. If you still want the session, please book it again.";
+
+const BOOKING_OVER =
+  "This booking is now over, and none of its remaining sessions will take place.";
+
+/** What a refund's bell and receipt add: what the money is for, read back from its reason, and that the booking is over. */
 export function refundNote(
   reason: string | null | undefined,
   paidPaise: number,
+  /** The refund ended the booking it paid for. */
+  bookingOver = false,
 ): string | undefined {
+  if (reason?.startsWith(NO_BOOKING_PREFIX)) return NO_BOOKING_NOTE;
+  if (reason === EXTRA_NEVER_HELD_REFUND_REASON) return EXTRA_NEVER_HELD_NOTE;
+  if (reason === EXTRA_SHARE_REFUND_REASON) return EXTRA_SHARE_NOTE;
   const session = LATE_STARTED_SESSION.exec(reason ?? "")?.[1];
-  return session
+  const what = session
     ? `Session ${session} had already started when your payment went through, so we returned its share. You keep your seat for the rest of the class.`
     : outageRefundNote(reason, paidPaise);
+  return bookingOver ? [what, BOOKING_OVER].filter(Boolean).join(" ") : what;
 }
 
 /** A credit-funded 1:1 cancel restores the credit in full whatever the tier. */
@@ -182,7 +214,7 @@ export function noticeReason(
 ): string | null | undefined {
   return settledOwed &&
     (refundNoticeKind(settledOwed.reason) !== null ||
-      outageRefundNote(settledOwed.reason, settledOwed.settledPaise))
+      refundNote(settledOwed.reason, settledOwed.settledPaise))
     ? settledOwed.reason
     : reason;
 }

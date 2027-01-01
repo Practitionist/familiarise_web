@@ -83,9 +83,16 @@ async function AppointmentsTabBody({
 
     return (
       <HydrationBoundary state={dehydrate(queryClient)}>
+        <p className="text-sm text-muted-foreground">
+          The latest bookings come first, whenever the session is.
+        </p>
         <AppointmentsPageClient orgId={orgId} />
         {/* #1852 — seats this org funds in sessions hosted elsewhere. */}
         {canSponsor && <SponsoredSeatsSection orgId={orgId} />}
+        <p className="text-sm text-muted-foreground">
+          You see when and with whom. What’s said, shared or recorded stays with
+          the people in the session.
+        </p>
       </HydrationBoundary>
     );
   }
@@ -118,12 +125,12 @@ async function AppointmentsTabBody({
 }
 
 /**
- * /dashboard/organization/[orgId]/appointments — Mine · Everyone · Unscheduled.
+ * /dashboard/organization/[orgId]/appointments — Mine · Everyone · No time yet.
  *
  * "Mine" is the member's own participation (attending or delivering);
  * "Everyone" is the org-wide operations feed (`operations.read`);
- * "Unscheduled" is the payer admins' view of org-funded requests nobody has
- * put times on yet (#1527 Q7, moved from Requests).
+ * "No time yet" (`?tab=unscheduled`) is the payer admins' view of
+ * org-funded requests nobody has put times on.
  *
  * Access floors at active membership: a pure learner must see their own
  * sessions. A viewer asking for a tab they can't use is quietly served
@@ -166,22 +173,13 @@ export default async function OrgAppointmentsPage({
   const rawPage = Number(sp.page ?? "1");
   const page = Number.isInteger(rawPage) && rawPage > 0 ? rawPage : 1;
 
-  const descriptions: Record<AppointmentTab, string> = {
-    mine: `Sessions you're attending or delivering under ${access.org.name}.`,
-    everyone: `All bookings made under ${access.org.name}.`,
-    unscheduled: `Bookings ${access.org.name} funded that are still waiting on times.`,
-  };
-  const header = (
-    <DashboardHeader
-      title="Appointments"
-      description={descriptions[tab]}
-      actions={<AppointmentTabs active={tab} available={available} />}
-    />
-  );
-
   return (
     <>
-      {header}
+      <DashboardHeader
+        title="Appointments"
+        description={`Sessions booked through ${access.org.name}.`}
+      />
+      <AppointmentTabs active={tab} available={available} />
       <DashboardContent>
         {/* #1527 QA wave 3 — Next keeps the previous tab on screen while a
             search-param navigation's server render runs (no loading.tsx), so

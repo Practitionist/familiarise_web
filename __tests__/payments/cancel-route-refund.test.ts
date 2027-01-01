@@ -225,6 +225,17 @@ vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
 
+const mockStageCancelledEmail = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/email/senders/booking", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/senders/booking")>(
+    "../../lib/email/senders/booking",
+  )),
+  stageAppointmentCancelledEmail: async (...a: unknown[]) => {
+    mockStageCancelledEmail(...a);
+    return [];
+  },
+}));
+
 vi.mock("../../lib/enterprise/system-events", () => {
   return {
     recordSystemError: (...a: unknown[]) => mockRecordSystemError(...a),
@@ -701,6 +712,41 @@ describe("a platform cancellation is not the buyer's choice", () => {
 });
 
 describe("mentorships", () => {
+  it("tells both sides the whole plan ended, listing only the sessions still to come", async () => {
+    mockGetSession.mockResolvedValue(sessionAs("learner"));
+    const at = (hours: number) => new Date(Date.now() + hours * HOUR);
+    const next = at(72);
+    mockAppointmentFindUnique.mockResolvedValue({
+      ...mentorshipAppointment(),
+      occurrences: [
+        { startsAt: at(-24), completionStatus: "SCHEDULED" },
+        { startsAt: at(48), completionStatus: "RESCHEDULED" },
+        { startsAt: next, completionStatus: "SCHEDULED" },
+      ],
+    });
+    mockAppointmentFindMany.mockImplementation(async () =>
+      bookingRows({ liveSlotHours: [72, 96, 120] }),
+    );
+    mockStageCancelledEmail.mockClear();
+    (notifyAppointmentCancelled as Mock).mockClear();
+
+    await cancelHandler(
+      makeRequest({ expectedRefundPaise: GROSS }),
+      makeParams(APPT),
+    );
+
+    expect(mockStageCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        startsAt: null,
+        plan: { kind: "mentorship", title: "Monthly plan", sessions: [next] },
+      }),
+    );
+    const [, bell] = (notifyAppointmentCancelled as Mock).mock.calls[0];
+    expect(bell.planTitle).toBe("Monthly plan");
+    expect(bell.dateTime).toBeUndefined();
+  });
+
   it("refunds an untouched plan on the next session's tier", async () => {
     mockGetSession.mockResolvedValue(sessionAs("learner"));
     mockAppointmentFindUnique.mockResolvedValue(mentorshipAppointment());
@@ -1308,6 +1354,11 @@ describe("the refund is bound to the click", () => {
         refundPct: expect.any(Number),
         lessEarlierRefunds: false,
         creditRestoresInFull,
+        sessionsAwaitingResult: 0,
+        outageSessions: 0,
+        outageRefundPaise: 0,
+        memberRefundPaise: 0,
+        memberCancelledPaise: 0,
       });
       expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
       expect(txStub.payment.updateMany).not.toHaveBeenCalled();

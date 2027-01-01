@@ -22,11 +22,17 @@ import { currentGstRegime } from "@/lib/payments/tax/gst-regime";
 import { CONSUMER_TAX_COUNTRY } from "@/lib/payments/tax/tax-engine";
 import { walletCredit, walletDebit } from "@/lib/api/organizations/wallet";
 import { orgBuyerCountry } from "@/lib/compliance/gst";
-import { postLedgerTxn } from "@/lib/payments/ledger/post";
+import {
+  postLedgerTxn,
+  type AccountRef,
+  type Posting,
+} from "@/lib/payments/ledger/post";
 import { overageAccrualKey } from "@/lib/payments/billing/overage-accrual-void";
 import {
+  hasBookingJournal,
   holdParentEarningsForMemberOverage,
   releaseOverageHeldParentEarnings,
+  unreturnedPaise,
 } from "@/lib/payments/billing/overage-base-carve";
 import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -35,7 +41,7 @@ import { sendOrgOverageDueEmail } from "@/lib/email";
 import { getAppUrl } from "@/lib/url";
 import { PaymentError } from "@/lib/payments/core/types";
 import type { Tx } from "@/lib/prisma";
-import { sumPaise } from "@/lib/payments/utils/money";
+import { cycleOverageSoFarPaise } from "@/lib/payments/billing/overage-cycle";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export interface RecordOverageInput {
@@ -142,44 +148,7 @@ export async function recordOverageAtCheckout(
   const lsc = programRow?.licensedSeatConfig;
   const cpc = programRow?.creditPoolConfig;
 
-  // Cycle overage-so-far. A ProgramAssignment is per-cycle, so every
-  // OverageEvent on this assignmentId is already cycle-scoped. No settledAt
-  // filter (a mid-cycle invoice run stamps settledAt but must not reset the
-  // breaker); excludes REVERSED/FAILED so a refunded/never-collected
-  // overage frees the ceiling again. Tax-exclusive (base + surcharge), like the cap.
-  const currentAssignment =
-    typeof tx.programAssignment?.findUnique === "function"
-      ? await tx.programAssignment.findUnique({
-          where: { id: programAssignmentId },
-          select: {
-            periodStart: true,
-            rolledFromAssignment: {
-              select: { id: true, status: true, periodStart: true },
-            },
-          },
-        })
-      : null;
-  const carriedOverPredecessorId =
-    currentAssignment?.rolledFromAssignment &&
-    currentAssignment.rolledFromAssignment.status === "CANCELLED" &&
-    currentAssignment.rolledFromAssignment.periodStart.getTime() ===
-      currentAssignment.periodStart.getTime()
-      ? currentAssignment.rolledFromAssignment.id
-      : null;
-  const cycleAssignmentIds = carriedOverPredecessorId
-    ? [programAssignmentId, carriedOverPredecessorId]
-    : null;
-  const soFarAgg = await tx.overageEvent.aggregate({
-    where: {
-      programAssignmentId: cycleAssignmentIds
-        ? { in: cycleAssignmentIds }
-        : programAssignmentId,
-      chargeStatus: { notIn: ["REVERSED", "FAILED"] },
-    },
-    _sum: { basePaise: true, surchargePaise: true },
-  });
-  const cycleOverageSoFarPaise =
-    sumPaise(soFarAgg._sum.basePaise) + sumPaise(soFarAgg._sum.surchargePaise);
+  const cycleSoFarPaise = await cycleOverageSoFarPaise(tx, programAssignmentId);
 
   // Drive the decision through the shared computeOverageForBooking() mapper.
   // For LICENSED_SEAT the PRE-booking engagement count is needed (the meter
@@ -192,7 +161,7 @@ export async function recordOverageAtCheckout(
           programType: "CREDIT_POOL",
           overageBehavior: cpc?.overageBehavior ?? "BLOCK",
           maxOveragePerCyclePaise: cpc?.maxOveragePerCyclePaise ?? null,
-          cycleOverageSoFarPaise,
+          cycleOverageSoFarPaise: cycleSoFarPaise,
           overageSurchargeBps: cpc?.overageSurchargeBps ?? null,
           creditBudgetPaise: utilization.creditBudgetPaise,
           consumedPaise: utilization.consumedPaiseAfter - amount,
@@ -206,7 +175,7 @@ export async function recordOverageAtCheckout(
           programType: "LICENSED_SEAT",
           overageBehavior: lsc?.overageBehavior ?? "BLOCK",
           maxOveragePerCyclePaise: lsc?.maxOveragePerCyclePaise ?? null,
-          cycleOverageSoFarPaise,
+          cycleOverageSoFarPaise: cycleSoFarPaise,
           overageSurchargeBps: lsc?.overageSurchargeBps ?? null,
           coveredEngagementsPerCycle: lsc?.coveredEngagementsPerCycle ?? null,
           engagementsUsed:
@@ -277,22 +246,27 @@ export async function recordOverageAtCheckout(
   return null;
 }
 
-/** What the carve took off the parent, and the org whose wallet it credited back, if any. */
+/** What the carve took off the parent, and the account its booking had charged for it, if any. */
 interface ParentBaseCarve {
   carvedPaise: number;
-  walletOwnerOrgId: string | null;
+  chargedAccount: AccountRef | null;
 }
 
 async function carveParentBaseForMemberOverage(
   tx: Tx,
   paymentId: string,
+  organizationId: string | null,
   basePaise: number,
   parentInvoiced: boolean,
   isLazyAllocation?: boolean,
 ): Promise<ParentBaseCarve> {
   const carvedOnly = (carvedPaise: number): ParentBaseCarve => ({
     carvedPaise,
-    walletOwnerOrgId: null,
+    chargedAccount: null,
+  });
+  const carvedOffAccrual = (carvedPaise: number): ParentBaseCarve => ({
+    carvedPaise,
+    chargedAccount: { kind: "ORG_RECEIVABLE", organizationId },
   });
   if (basePaise <= 0 || parentInvoiced) {
     // When parent payment was already invoiced in a prior cycle, do not mutate
@@ -305,7 +279,11 @@ async function carveParentBaseForMemberOverage(
     where: { paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" } },
     select: { amountPaise: true },
   });
-  if (parentBase && parentBase.amountPaise >= basePaise) {
+  // A booking under way may be partly refunded: the base comes off only what that left.
+  const carvable = async (legPaise: number) =>
+    Math.min(legPaise, await unreturnedPaise(tx, paymentId));
+  const accrualPaise = parentBase ? await carvable(parentBase.amountPaise) : 0;
+  if (parentBase && accrualPaise >= basePaise) {
     await tx.paymentLeg.update({
       where: {
         paymentId_source: { paymentId, source: "INVOICE_ACCRUAL" },
@@ -316,11 +294,11 @@ async function carveParentBaseForMemberOverage(
       where: { id: paymentId },
       data: { amountPaise: { decrement: basePaise } },
     });
-    return carvedOnly(basePaise);
+    return carvedOffAccrual(basePaise);
   }
 
   if (parentBase && isLazyAllocation) {
-    const lazyCarve = Math.min(parentBase.amountPaise, basePaise);
+    const lazyCarve = Math.min(accrualPaise, basePaise);
     if (lazyCarve > 0) {
       await tx.paymentLeg.update({
         where: {
@@ -333,7 +311,7 @@ async function carveParentBaseForMemberOverage(
         data: { amountPaise: { decrement: lazyCarve } },
       });
     }
-    return carvedOnly(lazyCarve);
+    return carvedOffAccrual(lazyCarve);
   }
 
   if (!parentBase) {
@@ -341,8 +319,9 @@ async function carveParentBaseForMemberOverage(
       where: { paymentId_source: { paymentId, source: "WALLET" } },
       select: { amountPaise: true },
     });
-    if (walletLeg && (walletLeg.amountPaise >= basePaise || isLazyAllocation)) {
-      const carved = Math.min(walletLeg.amountPaise, basePaise);
+    const walletPaise = walletLeg ? await carvable(walletLeg.amountPaise) : 0;
+    if (walletLeg && (walletPaise >= basePaise || isLazyAllocation)) {
+      const carved = Math.min(walletPaise, basePaise);
       if (carved <= 0) return carvedOnly(0);
       const parentRow = await tx.payment.findUnique({
         where: { id: paymentId },
@@ -368,7 +347,10 @@ async function carveParentBaseForMemberOverage(
         reason: "REFUND",
         paymentId,
       });
-      return { carvedPaise: carved, walletOwnerOrgId: ownerOrgId };
+      return {
+        carvedPaise: carved,
+        chargedAccount: { kind: "WALLET", organizationId: ownerOrgId },
+      };
     }
 
     const licenseLeg = await tx.paymentLeg.findUnique({
@@ -379,16 +361,6 @@ async function carveParentBaseForMemberOverage(
       // LICENSE legs carry 0 paise on the booking payment (prepaid at contract
       // level); the member side-payment collects the full over-cap base + surcharge.
       return carvedOnly(basePaise);
-    }
-
-    const cardLeg = await tx.paymentLeg.findUnique({
-      where: { paymentId_source: { paymentId, source: "CARD" } },
-      select: { amountPaise: true },
-    });
-    if (cardLeg) {
-      // On a PERSONAL booking the member's card already paid the base price on
-      // the parent payment; only any overage surcharge remains to be billed.
-      return carvedOnly(0);
     }
   }
 
@@ -415,28 +387,16 @@ async function carveParentBaseForMemberOverage(
   throw carveErr;
 }
 
-/** Whether the parent's `booking:<id>` journal has posted; until then it tallies the live legs itself. */
-async function hasBookingJournal(
-  tx: Tx,
-  parentPaymentId: string,
-): Promise<boolean> {
-  const booking = await tx.ledgerTransaction.findUnique({
-    where: { idempotencyKey: `booking:${parentPaymentId}` },
-    select: { id: true },
-  });
-  return booking !== null;
-}
-
 /**
- * Dr DISCOUNT / Cr WALLET for a base carved back onto the org wallet, the
- * mirror of the restore's line. A parent with no booking journal yet tallies
- * the post-carve WALLET leg itself, so nothing posts here.
+ * Dr DISCOUNT / Cr the account the booking journal charged for a base carved off
+ * it afterwards, the mirror of the restore's line. A parent with no booking
+ * journal yet tallies the post-carve leg itself, so nothing posts here.
  */
-async function journalWalletCarveCredit(
+async function journalCarveCredit(
   tx: Tx,
   args: {
     parentPaymentId: string;
-    ownerOrgId: string;
+    account: AccountRef;
     overageEventId: string;
     carvedPaise: number;
   },
@@ -446,7 +406,7 @@ async function journalWalletCarveCredit(
     idempotencyKey: `overage-carve-credit:${args.overageEventId}`,
     kind: "OVERAGE_MEMBER",
     paymentId: args.parentPaymentId,
-    description: `Member overage ${args.overageEventId}: base carved back onto the org wallet`,
+    description: `Member overage ${args.overageEventId}: base carved off the booking`,
     postings: [
       {
         account: { kind: "DISCOUNT" },
@@ -454,7 +414,7 @@ async function journalWalletCarveCredit(
         amountPaise: args.carvedPaise,
       },
       {
-        account: { kind: "WALLET", organizationId: args.ownerOrgId },
+        account: args.account,
         direction: "CREDIT",
         amountPaise: args.carvedPaise,
       },
@@ -485,10 +445,11 @@ async function recordMemberOverageCharge(
   // Carve the over-cap pass-through (basePaise) out of the org-funded parent
   // FIRST so we know the exact carvedBasePaise to bill the member (preventing
   // double-collection when the parent is already invoiced or partially carved).
-  const { carvedPaise: carvedBasePaise, walletOwnerOrgId } =
+  const { carvedPaise: carvedBasePaise, chargedAccount } =
     await carveParentBaseForMemberOverage(
       tx,
       paymentId,
+      organizationId,
       ctx.basePaise,
       ctx.parentInvoiced,
       input.isLazyAllocation,
@@ -550,10 +511,10 @@ async function recordMemberOverageCharge(
       paymentId: sideCharge.id,
     },
   });
-  if (walletOwnerOrgId) {
-    await journalWalletCarveCredit(tx, {
+  if (chargedAccount && carvedBasePaise > 0) {
+    await journalCarveCredit(tx, {
       parentPaymentId: paymentId,
-      ownerOrgId: walletOwnerOrgId,
+      account: chargedAccount,
       overageEventId: memberOverageEvent.id,
       carvedPaise: carvedBasePaise,
     });
@@ -761,25 +722,16 @@ async function recordOrgOverageCharge(
       where: { paymentId_source: { paymentId, source: "LICENSE" } },
       select: { amountPaise: true },
     });
-    const cardLeg = !licenseLeg
-      ? await tx.paymentLeg.findUnique({
-          where: { paymentId_source: { paymentId, source: "CARD" } },
-          select: { amountPaise: true },
-        })
-      : null;
-    if (input.isLazyAllocation || licenseLeg || cardLeg) {
-      // When the parent has no INVOICE_ACCRUAL leg (lazy allocation, LICENSE,
-      // or PERSONAL card parent), mint a standalone child accrual Payment with
-      // an OVERAGE_INVOICE_ACCRUAL leg and link paymentId on OverageEvent so
+    if (input.isLazyAllocation || licenseLeg) {
+      // When the parent has no INVOICE_ACCRUAL leg (lazy allocation or
+      // LICENSE), mint a standalone child accrual Payment with an
+      // OVERAGE_INVOICE_ACCRUAL leg and link paymentId on OverageEvent so
       // rollupOrgInvoiceAccruals picks up and bills the overage without
       // violating the parent's leg-sum trigger invariant.
-      const effectiveBasePaise = cardLeg ? 0 : basePaise;
-      const accrualPaise = effectiveBasePaise + surchargePaise;
+      const accrualPaise = basePaise + surchargePaise;
       // A licensed parent books no GST, so the GST inside its price is booked here.
       const baseTaxPaise =
-        licenseLeg && !input.priceExcludesGst
-          ? includedTaxPaise(effectiveBasePaise)
-          : 0;
+        licenseLeg && !input.priceExcludesGst ? includedTaxPaise(basePaise) : 0;
       const surchargeTax = await orgSurchargeTaxPaise(
         tx,
         input.organizationId,
@@ -796,7 +748,7 @@ async function recordOrgOverageCharge(
           bookingUtilizationId: ctx.bookingUtilizationId,
           batchKey: input.utilization.usageLedgerEntryId,
           overageBehavior: "CHARGE_ORG",
-          basePaise: effectiveBasePaise,
+          basePaise,
           surchargePaise,
           marginalPaise: accrualPaise + surchargeTax,
           chargeStatus: "PENDING",
@@ -876,7 +828,7 @@ async function recordOrgOverageCharge(
       },
     });
   }
-  await tx.overageEvent.create({
+  const { id: overageEventId } = await tx.overageEvent.create({
     data: {
       programAssignmentId,
       bookingUtilizationId: ctx.bookingUtilizationId,
@@ -888,6 +840,15 @@ async function recordOrgOverageCharge(
       chargeStatus: "PENDING",
       // paymentId / invoiceLineItemId / settledAt stamped by the rollup.
     },
+    select: { id: true },
+  });
+  await journalChargeOnBooking(tx, {
+    paymentId,
+    overageEventId,
+    account: { kind: "ORG_RECEIVABLE", organizationId: input.organizationId },
+    surchargePaise,
+    taxPaise,
+    uncarvedPaise: basePaise - carved,
   });
   return null;
 }
@@ -896,8 +857,7 @@ async function recordOrgOverageCharge(
  * Settle a FAILED member overage the org will now pay: its base and surcharge
  * accrue to the org's next rollup through a CHARGE_ORG child accrual, the
  * member's event is closed as REVERSED, and the parent's OVERAGE hold is
- * released. Only for a parent the base could not be restored onto: an
- * already-invoiced INVOICE_ACCRUAL parent or a LICENSE parent.
+ * released. Only for a LICENSE parent, the one that has nothing to take the base.
  */
 export async function settleFailedMemberOverageAsOrg(
   tx: Tx,
@@ -930,7 +890,6 @@ export async function settleFailedMemberOverageAsOrg(
               id: true,
               userId: true,
               paymentGateway: true,
-              billableToOrgInvoiceId: true,
               legs: { select: { source: true } },
               appointment: { select: { appointmentType: true } },
             },
@@ -959,14 +918,10 @@ export async function settleFailedMemberOverageAsOrg(
     );
   }
   const parent = event.bookingUtilization.payment;
-  const sources = new Set(parent.legs.map((l) => l.source));
-  const licensed = sources.has("LICENSE");
-  const invoicedAccrual =
-    sources.has("INVOICE_ACCRUAL") && parent.billableToOrgInvoiceId !== null;
-  if (!licensed && !invoicedAccrual) {
+  if (!parent.legs.some((leg) => leg.source === "LICENSE")) {
     throw new OpsRefusal(
       "OVERAGE_BASE_RESTORABLE",
-      "This overage's base went back to the org's own accrual; there is nothing to settle.",
+      "This overage's base already went back to the organisation; there is nothing to settle.",
     );
   }
 
@@ -991,7 +946,7 @@ export async function settleFailedMemberOverageAsOrg(
     event.surchargePaise,
   );
   const baseTaxPaise =
-    licensed && parent.appointment?.appointmentType !== "MENTORSHIP"
+    parent.appointment?.appointmentType !== "MENTORSHIP"
       ? includedTaxPaise(event.basePaise)
       : 0;
   const accrualPaise = event.basePaise + event.surchargePaise;
@@ -1108,38 +1063,67 @@ async function recordWalletCollectedOrgOverage(
     },
   });
 
-  if (walletOwnerOrgId && (await hasBookingJournal(tx, args.paymentId))) {
-    await postLedgerTxn(tx, {
-      idempotencyKey: `overage-accrual:${overageEvent.id}`,
-      kind: "BOOKING",
+  if (walletOwnerOrgId) {
+    await journalChargeOnBooking(tx, {
       paymentId: args.paymentId,
-      description: "CHARGE_ORG wallet overage surcharge and output GST",
-      postings: [
-        {
-          account: { kind: "WALLET", organizationId: walletOwnerOrgId },
-          direction: "DEBIT",
-          amountPaise: totalSurchargePaise,
-        },
-        {
-          account: { kind: "PLATFORM_FEE" },
-          direction: "CREDIT",
-          amountPaise: args.surchargePaise,
-        },
-        ...(taxPaise > 0
-          ? [
-              {
-                account: { kind: "GST_PAYABLE" as const },
-                direction: "CREDIT" as const,
-                amountPaise: taxPaise,
-              },
-            ]
-          : []),
-      ],
+      overageEventId: overageEvent.id,
+      account: { kind: "WALLET", organizationId: walletOwnerOrgId },
+      surchargePaise: args.surchargePaise,
+      taxPaise,
     });
   }
 
   // Nothing is owed by anyone, so there is no bell to ring.
   return null;
+}
+
+/**
+ * What an extra charge adds to a booking whose journal has posted: the surcharge, its GST, and any part of the price
+ * the booking's own leg no longer held. A booking with no journal yet tallies its legs itself.
+ */
+async function journalChargeOnBooking(
+  tx: Tx,
+  charge: {
+    paymentId: string;
+    overageEventId: string;
+    account: AccountRef;
+    surchargePaise: number;
+    taxPaise: number;
+    uncarvedPaise?: number;
+  },
+): Promise<void> {
+  const { account, surchargePaise, taxPaise, uncarvedPaise = 0 } = charge;
+  const amountPaise = surchargePaise + taxPaise + uncarvedPaise;
+  if (amountPaise <= 0 || !(await hasBookingJournal(tx, charge.paymentId))) {
+    return;
+  }
+  const credits: Posting[] = [
+    {
+      account: { kind: "PLATFORM_FEE" },
+      direction: "CREDIT",
+      amountPaise: surchargePaise,
+    },
+    {
+      account: { kind: "GST_PAYABLE" },
+      direction: "CREDIT",
+      amountPaise: taxPaise,
+    },
+    {
+      account: { kind: "DISCOUNT" },
+      direction: "CREDIT",
+      amountPaise: uncarvedPaise,
+    },
+  ];
+  await postLedgerTxn(tx, {
+    idempotencyKey: `overage-accrual:${charge.overageEventId}`,
+    kind: "BOOKING",
+    paymentId: charge.paymentId,
+    description: "CHARGE_ORG overage surcharge and output GST",
+    postings: [
+      { account, direction: "DEBIT", amountPaise },
+      ...credits.filter((c) => c.amountPaise > 0),
+    ],
+  });
 }
 
 /**

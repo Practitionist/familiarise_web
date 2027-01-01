@@ -1,6 +1,6 @@
 /**
  * The Novu plan caps the workflows per environment (billing-guardrails novu
- * reference) far below the app's 110 events, so events are grouped into
+ * reference) far below the app's 112 events, so events are grouped into
  * FAMILIES — one per audience-and-opt-out — and each family is delivered by one
  * Novu workflow, which several may share. The event travels as `payload.event`;
  * the app triggers by event id and `toWire` maps it to the workflow.
@@ -151,6 +151,9 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "session-missed-recording": "appointment",
   "window-opened": "appointment",
   "event-seat-opened": "appointment",
+  "event-seats-sold": "appointment",
+  "class-dates-low": "appointment",
+  "class-dates-added": "appointment",
   "appointment-rescheduled": "appointment",
   "appointment-reminder": "appointment",
   "session-host-live": "appointment",
@@ -187,7 +190,6 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
   "referee-welcome-bonus": "referral",
 
   "mentorship-started": "mentorship",
-  "mentorship-cancelled": "mentorship",
   "mentorship-renewed": "mentorship",
   "mentorship-unallocated-refunded": "mentorship",
 

@@ -7,7 +7,7 @@
 // Angeles laptop print one day for one instant; money tiles never share a
 // phone-width row, so no amount is cut off.
 
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../fixtures/text-encoding";
 
 // The reads reach payout setup, whose clawback notices load the email stack (unloadable in jsdom).
@@ -49,9 +49,15 @@ vi.mock("../../lib/prisma", () => {
     },
   };
 });
-let mockSearch = vi.hoisted(() => "");
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(mockSearch),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/dashboard/organization/org-1/billing",
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn() }),
+  useParams: () => ({ orgId: "org-1" }),
+}));
+vi.mock("@/app/dashboard/organization/[orgId]/useOrgRole", () => ({
+  useOrgRole: () => ({ can: () => false, orgName: "Wipro Limited" }),
+  useRequireOrgAccess: () => ({ allowed: true, isLoading: false }),
 }));
 vi.mock("../../lib/auth-client", async () =>
   (
@@ -62,7 +68,8 @@ vi.mock("../../lib/auth-client", async () =>
 );
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
+import type { ReactNode } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
 
@@ -70,6 +77,7 @@ import { getOrgReceivables } from "@/lib/data/org-receivables";
 import { DisplayZoneProvider } from "@/lib/time/zoned-format";
 import { AccruedUsagePanel } from "@/app/dashboard/organization/[orgId]/billing/AccruedUsagePanel";
 import { InvoicesPanel } from "@/app/dashboard/organization/[orgId]/billing/InvoicesPanel";
+import { InvoicePage } from "@/app/dashboard/organization/[orgId]/billing/invoices/[invoiceId]/InvoicePage";
 import { LicensePanel } from "@/app/dashboard/organization/[orgId]/billing/LicensePanel";
 import type { BillingSummary } from "@/app/dashboard/organization/[orgId]/billing/billing-api";
 
@@ -96,9 +104,20 @@ async function usagePanel() {
   );
 }
 
+beforeEach(() => {
+  // The invoice page's dialogs are sheets on a phone; jsdom has no media queries.
+  window.matchMedia = vi.fn().mockImplementation(function (query: string) {
+    return {
+      matches: false,
+      media: query,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    };
+  });
+});
+
 afterEach(() => {
   vi.restoreAllMocks();
-  mockSearch = "";
 });
 
 it("hydrates the Activity date a UTC server printed in an IST browser", async () => {
@@ -120,113 +139,99 @@ it("hydrates the Activity date a UTC server printed in an IST browser", async ()
   const printed = container.textContent;
   container.remove();
   expect(errors).toEqual([]);
-  expect(printed).toContain("20 Oct 2026");
+  expect(printed).toContain("20 October 2026");
 });
 
 // 23:33 UTC on 19 Oct is 20 Oct in India and still 19 Oct in Los Angeles.
 const LATE_UTC = "2026-10-19T23:33:00.000Z";
 
-const summaryOf = (
-  licenseContract: BillingSummary["licenseContract"] = null,
-): BillingSummary => ({
+const summary: BillingSummary = {
   walletFrozen: false,
-  walletFrozenReason: null,
   dunningSuspended: false,
-  dunningSuspendedInvoiceNumber: null,
+  unusedCreditPaise: 0,
   fundingSource: "INVOICE",
   monthToDate: { net: 0, paymentCount: 0 },
   outstanding: { amount: 118_000, invoiceCount: 1 },
+  nextToPay: null,
+  creditLimitPaise: null,
+  creditUsedPaise: null,
   pendingCharges: null,
-  paymentTermsDays: 30,
+  walletLeftPaise: 0,
+  walletHeldPaise: 0,
+  disputePause: null,
+  memberPaid: false,
   invoiceAddressProblem: null,
-  licenseContract,
-});
+  licenseContract: null,
+};
 
-const invoicesPanel = () => (
+const wrap = (page: ReactNode) => (
   <QueryClientProvider
     client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
   >
-    <DisplayZoneProvider zone={PROFILE_ZONE}>
-      <InvoicesPanel
-        orgId="org-1"
-        summary={{
-          data: summaryOf(),
-          isPending: false,
-          isError: false,
-          refetch: () => undefined,
-        }}
-        canPay={false}
-        moneyMoveBlocked={false}
-        moneyMoveReason=""
-      />
-    </DisplayZoneProvider>
+    <DisplayZoneProvider zone={PROFILE_ZONE}>{page}</DisplayZoneProvider>
   </QueryClientProvider>
 );
 
+const invoicesPanel = () =>
+  wrap(<InvoicesPanel orgId="org-1" summary={summary} canPay={false} />);
+
 describe("one instant prints one day in a Los Angeles browser", () => {
-  it("in the invoice list and the invoice drawer", async () => {
+  it("in the invoice list and on the invoice's page", async () => {
     runtimeZone("America/Los_Angeles");
-    mockSearch = "invoice=inv-1";
     const invoice = {
       id: "inv-1",
       invoiceNumber: "FAM-ORG-0001",
       totalPaise: 118_000,
-      displayCurrency: "INR",
+      outstandingPaise: 118_000,
       status: "ISSUED",
       issuedAt: LATE_UTC,
       dueDate: LATE_UTC,
       paidAt: null,
-      autoGenerated: true,
-      createdAt: "2026-09-19T10:00:00.000Z",
-    };
-    const bodies: Record<string, unknown> = {
-      "/api/organizations/org-1/billing-account/invoices?perPage=50": {
-        data: [invoice],
-      },
-      "/api/organizations/org-1/billing-account/invoices/inv-1": {
-        invoice: {
-          ...invoice,
-          subtotalPaise: 100_000,
-          igstPaise: 18_000,
-          cgstPaise: 0,
-          sgstPaise: 0,
-          billingCycleStart: null,
-          billingCycleEnd: null,
-          lineItems: [],
-          creditNotes: [],
-        },
-      },
     };
     global.fetch = vi.fn(async function (url: string) {
       return {
         ok: true,
         status: 200,
-        headers: new Headers({ "content-type": "application/json" }),
-        json: async () => bodies[url],
+        json: async () =>
+          url.endsWith("/inv-1")
+            ? {
+                invoice: {
+                  ...invoice,
+                  subtotalPaise: 100_000,
+                  igstPaise: 18_000,
+                  cgstPaise: 0,
+                  sgstPaise: 0,
+                  lineGroups: [],
+                  contractTerm: null,
+                  creditNotes: [],
+                },
+              }
+            : {
+                data: [invoice],
+                meta: { total: 1, page: 1, perPage: 20, years: [2026] },
+              },
       };
     }) as unknown as typeof fetch;
 
-    render(invoicesPanel());
+    const list = render(invoicesPanel());
+    expect(
+      (await screen.findByText(/due 20 October/)).textContent,
+    ).not.toContain("19 October");
+    list.unmount();
 
-    const drawer = await screen.findByRole("dialog");
-    await within(drawer).findByText("Subtotal");
-    expect(within(drawer).getAllByText("20 Oct 2026")).toHaveLength(2);
-    // The list row behind the open drawer (table cell and phone card) prints the same day.
-    const listed = screen
-      .getAllByText("20 Oct 2026")
-      .filter((el) => !drawer.contains(el));
-    expect(listed.length).toBeGreaterThan(0);
-    expect(document.body.textContent).not.toContain("19 Oct");
+    render(wrap(<InvoicePage orgId="org-1" invoiceId="inv-1" />));
+    expect(await screen.findByText("Sent 20 October 2026")).toBeTruthy();
+    expect(screen.getByText("Due 20 October 2026")).toBeTruthy();
+    expect(document.body.textContent).not.toContain("19 October");
   });
 
   it("on the licence terms", () => {
     runtimeZone("America/Los_Angeles");
     render(
-      <DisplayZoneProvider zone={PROFILE_ZONE}>
+      wrap(
         <LicensePanel
-          summary={summaryOf({
+          contract={{
             id: "contract-1",
-            effectiveFrom: LATE_UTC,
             effectiveTo: null,
             autoRenew: true,
             subscription: {
@@ -237,66 +242,104 @@ describe("one instant prints one day in a Los Angeles browser", () => {
               currentCycleEnd: LATE_UTC,
               nextInvoiceAt: LATE_UTC,
             },
-          })}
-        />
-      </DisplayZoneProvider>,
+          }}
+        />,
+      ),
     );
-    expect(screen.getByText("20 Oct 2026 – 20 Oct 2026")).toBeTruthy();
-    expect(screen.getByText("20 Oct 2026")).toBeTruthy();
+    expect(screen.getByText("20 October 2026 to 20 October 2026")).toBeTruthy();
+    expect(screen.getByText("20 October 2026")).toBeTruthy();
   });
 });
 
-describe("money tiles at phone width", () => {
-  /** The tile row's column count on a phone and from sm. */
-  const phoneColumns = (label: string) =>
-    (
-      screen.getByText(label).closest(".grid")?.className.split(" ") ?? []
-    ).filter((c) => /^(sm:)?grid-cols-\d$/.test(c));
+describe("credit of an earlier invoice on the invoice's page", () => {
+  const use = (invoiceNumber: string, amountPaise: number) => ({
+    invoiceId: `id-${invoiceNumber}`,
+    invoiceNumber,
+    amountPaise,
+  });
+  async function openInvoice(over: object) {
+    const invoice = {
+      id: "inv-7",
+      invoiceNumber: "ACME-0007",
+      status: "ISSUED",
+      totalPaise: 5_000_000,
+      outstandingPaise: 3_820_000,
+      subtotalPaise: 4_237_288,
+      igstPaise: 762_712,
+      cgstPaise: 0,
+      sgstPaise: 0,
+      issuedAt: LATE_UTC,
+      dueDate: LATE_UTC,
+      paidAt: null,
+      lineGroups: [],
+      contractTerm: null,
+      creditNotes: [],
+      ...over,
+    };
+    global.fetch = vi.fn(async function () {
+      return { ok: true, status: 200, json: async () => ({ invoice }) };
+    }) as unknown as typeof fetch;
+    render(wrap(<InvoicePage orgId="org-1" invoiceId="inv-7" />));
+    await screen.findByText("Total");
+    return [...document.querySelectorAll("dl > div")].map(
+      (row) => row.textContent,
+    );
+  }
 
-  it("stack one per row on the usage panel", async () => {
-    render(await usagePanel());
-    expect(phoneColumns("Unpaid balance")).toEqual([
-      "grid-cols-1",
-      "sm:grid-cols-2",
+  it("is a line under the total, naming the invoice it came from", async () => {
+    const lines = await openInvoice({
+      creditTaken: [use("ACME-0001", 1_180_000)],
+    });
+    const total = lines.indexOf("Total₹50,000.00");
+    expect(lines.slice(total, total + 3)).toEqual([
+      "Total₹50,000.00",
+      "Credit from earlier invoices−₹11,800.00 from invoice ACME-0001",
+      "To pay₹38,200.00",
     ]);
+    expect(
+      screen.getByRole("link", { name: "invoice ACME-0001" }),
+    ).toHaveProperty("href", expect.stringContaining("/id-ACME-0001"));
   });
 
-  it("stack one per row on the invoice summary", () => {
-    render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
-        <InvoicesPanel
-          orgId="org-1"
-          summary={{
-            data: {
-              walletFrozen: false,
-              walletFrozenReason: null,
-              dunningSuspended: false,
-              dunningSuspendedInvoiceNumber: null,
-              fundingSource: "INVOICE",
-              monthToDate: { net: 0, paymentCount: 0 },
-              outstanding: { amount: 118_000, invoiceCount: 1 },
-              pendingCharges: null,
-              paymentTermsDays: 30,
-              invoiceAddressProblem: null,
-              licenseContract: null,
-            },
-            isPending: false,
-            isError: false,
-            refetch: () => undefined,
-          }}
-          canPay={false}
-          moneyMoveBlocked={false}
-          moneyMoveReason=""
-        />
-      </QueryClientProvider>,
+  it("is owed again on an invoice that is due again after lending it", async () => {
+    const lines = await openInvoice({
+      outstandingPaise: 6_180_000,
+      creditGiven: [use("ACME-0009", 1_180_000)],
+    });
+    expect(lines).toContain(
+      "Credit already used+₹11,800.00 on invoice ACME-0009",
     );
-    expect(phoneColumns("Outstanding")).toEqual([
-      "grid-cols-1",
-      "sm:grid-cols-2",
-    ]);
+    expect(lines).toContain("To pay₹61,800.00");
+  });
+
+  it("says when it was sent back by bank transfer, on a paid invoice too", async () => {
+    const lines = await openInvoice({
+      status: "PAID",
+      creditSent: [
+        { amountPaise: 180_000, reference: "UTR123456", sentOn: "2026-12-28" },
+        { amountPaise: 500_000, reference: "UTR123457", sentOn: "2026-12-29" },
+      ],
+    });
+    expect(lines).toContain(
+      "Credit sent back by bank transfer₹1,800.00 on 28 December 2026, reference UTR123456₹5,000.00 on 29 December 2026, reference UTR123457",
+    );
+  });
+});
+
+describe("money figures at phone width", () => {
+  /** The columns the figures sit in from sm; a phone gets one, the grid's own default. */
+  const columns = (label: string) =>
+    (
+      screen.getByText(label).closest(".grid")?.className.split(" ") ?? []
+    ).filter((c) => /^(\w+:)?grid-cols-\d$/.test(c));
+
+  it("stack one per row on the charges page", async () => {
+    render(await usagePanel());
+    expect(columns("Not paid yet")).toEqual(["sm:grid-cols-3"]);
+  });
+
+  it("stack one per row above the invoices", () => {
+    render(invoicesPanel());
+    expect(columns("To pay now")).toEqual(["sm:grid-cols-3"]);
   });
 });

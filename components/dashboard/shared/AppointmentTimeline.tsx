@@ -14,10 +14,10 @@
 import type { BookingHistoryEntity } from "@prisma/client";
 import { useQuery } from "@tanstack/react-query";
 import { formatDistanceToNow } from "date-fns";
-import { AlertTriangle, History, Loader2 } from "lucide-react";
+import { AlertTriangle, Loader2 } from "lucide-react";
 
 import { Badge } from "@/components/ui/badge";
-import { Label } from "@/components/ui/label";
+import { Panel } from "@/components/dashboard/Panel";
 import { isKeyOf } from "@/lib/labels/backoffice-labels";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { humanizeEnum } from "@/lib/ui/tone";
@@ -107,7 +107,7 @@ function TimelineRow({ entry }: { entry: BookingTimelineEntry }) {
         )}
       </p>
       {entry.reason && !seatReasonOnly(entry) && (
-        <p className="mt-1 text-xs text-muted-foreground/80">{entry.reason}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{entry.reason}</p>
       )}
     </li>
   );
@@ -134,41 +134,36 @@ export function AppointmentTimeline({
   const entries = data?.entries ?? [];
 
   return (
-    <div>
-      <Label className="flex items-center gap-2 text-xs text-muted-foreground">
-        <History className="h-3.5 w-3.5" />
-        Timeline
-      </Label>
-
+    <Panel title="History" padded>
       {isLoading ? (
-        <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-          Loading the audit trail…
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+          Loading the history…
         </div>
       ) : error ? (
-        <div className="mt-3 flex items-center gap-2 text-xs text-muted-foreground">
-          <AlertTriangle className="h-3.5 w-3.5" />
-          Could not load the audit trail.
+        <div className="flex items-center gap-2 text-sm text-muted-foreground">
+          <AlertTriangle className="h-4 w-4" aria-hidden />
+          Could not load the history.
         </div>
       ) : entries.length === 0 ? (
-        <p className="mt-3 text-xs text-muted-foreground">
+        <p className="text-sm text-muted-foreground">
           Nothing has moved on this booking yet.
         </p>
       ) : (
         <>
-          <ul className="mt-3 max-h-64 space-y-3 overflow-y-auto pr-1">
+          <ul className="space-y-3">
             {entries.map((entry) => (
               <TimelineRow key={`${entry.kind}:${entry.id}`} entry={entry} />
             ))}
           </ul>
           {data?.truncated && (
-            <p className="mt-2 text-xs text-muted-foreground/70">
+            <p className="mt-2 text-xs text-muted-foreground">
               Showing the most recent {entries.length} events; older ones are
               not displayed.
             </p>
           )}
         </>
       )}
-    </div>
+    </Panel>
   );
 }

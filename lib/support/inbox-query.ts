@@ -6,6 +6,7 @@ import type {
 
 import {
   isCaseTopic,
+  PRIVACY_COMPLAINT_CATEGORY,
   supportCaseTopicWhere,
   type CaseTopic,
 } from "./case-topic";
@@ -24,6 +25,7 @@ export const INBOX_VIEWS = [
   "evidence-overdue",
   "financial-pending",
   "appeals",
+  "privacy",
   "mine",
   "unassigned",
   "self-serve",
@@ -32,13 +34,14 @@ export const INBOX_VIEWS = [
 export type InboxView = (typeof INBOX_VIEWS)[number];
 
 export const INBOX_VIEW_LABEL: Record<InboxView, string> = {
-  "needs-reply": "Needs reply",
+  "needs-reply": "Needs a reply",
   "sla-at-risk": "Deadline near or past",
   "evidence-overdue": "Evidence overdue",
   "financial-pending": "Refund waiting or in flight",
   appeals: "Appeals",
-  mine: "Mine",
-  unassigned: "Unassigned",
+  privacy: "Privacy complaints",
+  mine: "Yours",
+  unassigned: "Nobody has it",
   "self-serve": "Self-serve only",
   all: "All",
 };
@@ -55,8 +58,16 @@ export const INBOX_CHIPS = [
   "sla-at-risk",
   "evidence-overdue",
   "appeals",
+  "privacy",
   "financial-pending",
 ] as const satisfies readonly InboxView[];
+
+/** The views whose nearest deadline comes first unless the URL sorts otherwise. */
+export const SORTED_BY_DEADLINE: ReadonlySet<InboxView> = new Set<InboxView>([
+  "needs-reply",
+  "sla-at-risk",
+  "privacy",
+]);
 
 /** The views the inbox shows a count for, each counted as its `?view=` link opens it. */
 export const INBOX_COUNTED_VIEWS = [...INBOX_TABS, ...INBOX_CHIPS] as const;
@@ -139,9 +150,7 @@ export function parseInboxFilters(
   const requestedSort = oneOf(INBOX_SORTS, get("sort"));
   return {
     view,
-    sort:
-      requestedSort ??
-      (view === "needs-reply" || view === "sla-at-risk" ? "sla" : "activity"),
+    sort: requestedSort ?? (SORTED_BY_DEADLINE.has(view) ? "sla" : "activity"),
     scope: oneOf(INBOX_SCOPES, get("scope")),
     status: oneOf(INBOX_STATUSES, get("status")),
     priority: oneOf(PRIORITIES, get("priority")),
@@ -278,6 +287,8 @@ function inboxViewWhere(
           ],
         },
       ];
+    case "privacy":
+      return [CASE_OPEN_WHERE, { category: PRIVACY_COMPLAINT_CATEGORY }];
     case "sla-at-risk":
       return [
         CASE_OPEN_WHERE,

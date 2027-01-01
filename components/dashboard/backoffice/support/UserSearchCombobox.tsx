@@ -17,6 +17,7 @@ const Users = z.object({
       name: z.string().nullable(),
       email: z.string().nullable(),
       role: z.string(),
+      expertProfileId: z.string().nullish(),
     }),
   ),
 });
@@ -27,8 +28,11 @@ export function UserSearchCombobox({
   id,
   value,
   onChange,
+  only = "anyone",
 }: Readonly<{
   id: string;
+  /** Finds only experts whose application was approved. */
+  only?: "anyone" | "verified-experts";
   value: FoundUser | null;
   onChange: (user: FoundUser | null) => void;
 }>) {
@@ -42,12 +46,12 @@ export function UserSearchCombobox({
     return () => clearTimeout(timer);
   }, [text]);
   const results = useQuery({
-    queryKey: supportKeys.userSearch(search),
+    queryKey: supportKeys.userSearch(search, only),
     enabled: search.length >= 2,
     staleTime: 30_000,
     queryFn: async () => {
       const res = await fetch(
-        `/api/admin/users?search=${encodeURIComponent(search)}`,
+        `/api/admin/users?search=${encodeURIComponent(search)}${only === "verified-experts" ? "&verified=yes" : ""}`,
       );
       if (!res.ok) throw new Error("User search failed");
       return Users.parse(await res.json()).users;

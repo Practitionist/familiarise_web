@@ -62,7 +62,12 @@ async function makeWorld(topUpPaise: number) {
               t.idempotencyKey.startsWith(o.idempotencyKey.startsWith),
             ),
           )
-          .flatMap((t) => t.entries.create)
+          .flatMap((t) =>
+            t.entries.create.map((e) => ({
+              ...e,
+              transaction: { idempotencyKey: t.idempotencyKey },
+            })),
+          )
           .filter((e) => e.accountId === RECEIVABLE),
       ),
     },

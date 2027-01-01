@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
-import { COMPANY_INFO } from "@/lib/company";
-import { getMailtoLink, getTelLink } from "./constants";
+import { COMPANY_INFO, CUSTOMER_CARE } from "@/lib/company";
+import { POLICY_BOX } from "./_policy/styles";
+import { contactNumberRows, getMailtoLink, getTelLink } from "./constants";
 
 const LINK_CLASS =
   "font-medium text-foreground underline underline-offset-4 hover:no-underline";
@@ -10,7 +11,7 @@ export function CompanyDetails({
   children,
 }: Readonly<{ children?: ReactNode }>) {
   return (
-    <div className="bg-muted p-4 rounded-lg mt-4">
+    <div className={POLICY_BOX}>
       <p>
         <strong>Company Name:</strong> {COMPANY_INFO.name}
       </p>
@@ -26,14 +27,14 @@ export function CompanyDetails({
           {COMPANY_INFO.email}
         </a>
       </p>
-      {COMPANY_INFO.phone ? (
-        <p>
-          <strong>Phone:</strong>{" "}
-          <a href={getTelLink()} className={LINK_CLASS}>
-            {COMPANY_INFO.phone}
+      {contactNumberRows(CUSTOMER_CARE).map((row) => (
+        <p key={row.label}>
+          <strong>{row.label}:</strong>{" "}
+          <a href={getTelLink(row.value)} className={LINK_CLASS}>
+            {row.value}
           </a>
         </p>
-      ) : null}
+      ))}
       {children}
     </div>
   );

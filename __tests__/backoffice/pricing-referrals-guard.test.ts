@@ -81,7 +81,7 @@ it("hands the gate what the viewer holds in that tree, so an admin in the staff 
 it("sends a viewer the gate refuses to their landing page", async () => {
   mockRole.current = "STAFF";
   await expect(requireBackofficePage(() => false, "staff")).rejects.toThrow(
-    "REDIRECT /dashboard/staff/support",
+    "REDIRECT /dashboard/staff/home",
   );
   // A gate on the admin-only tabs alone refuses staff the same way.
   await expect(
@@ -89,7 +89,7 @@ it("sends a viewer the gate refuses to their landing page", async () => {
       (holds) => holds("discounts.manage") || holds("trialPricing.manage"),
       "staff",
     ),
-  ).rejects.toThrow("REDIRECT /dashboard/staff/support");
+  ).rejects.toThrow("REDIRECT /dashboard/staff/home");
 });
 
 it("still gates a page on one named surface", async () => {
@@ -99,5 +99,5 @@ it("still gates a page on one named surface", async () => {
   ).resolves.toBeDefined();
   await expect(
     requireBackofficePage("discounts.manage", "staff"),
-  ).rejects.toThrow("REDIRECT /dashboard/staff/support");
+  ).rejects.toThrow("REDIRECT /dashboard/staff/home");
 });

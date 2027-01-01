@@ -14,6 +14,7 @@ import { describe, expect, it, vi, type Mock } from "vitest";
 import { claimProgramAssignment } from "@/lib/api/organizations/program-helpers";
 
 type MockTx = {
+  program: { count: Mock };
   programAssignment: {
     createMany: Mock;
     findUniqueOrThrow: Mock;
@@ -34,6 +35,7 @@ function makeTx(
   overlapping: { id: string } | null = null,
 ): MockTx {
   return {
+    program: { count: vi.fn().mockResolvedValue(0) },
     programAssignment: {
       createMany: vi.fn().mockResolvedValue({ count: insertedCount }),
       findUniqueOrThrow: vi

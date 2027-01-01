@@ -3,7 +3,7 @@ title: Failed and lost payouts
 type: reference
 audience: engineers and finance operators who run or change either payout rail
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2026-12-28
 ---
 
 # Failed and lost payouts
@@ -90,15 +90,15 @@ One approved sentence per failure, in the bell and the email (`payoutFailureMess
 
 ## A lost answer: send again in place, or park
 
-A payout is failed only if the request never left, or RazorpayX rejected it definitively: an HTTP 4xx other than 408, 409 and 429 (`classifyGatewaySubmissionError`, both rails). Every other outcome is unknown, and unknown keeps the payout `PROCESSING` with its earnings linked, because a second payout under a new key would pay twice.
+A payout is failed only if the send [refused it before the request](10-an-error-before-a-payout-is-sent.md), or RazorpayX rejected it definitively: an HTTP 4xx other than 408, 409 and 429 (`classifyGatewaySubmissionError`, both rails). Every other outcome is unknown, and unknown keeps the payout `PROCESSING` with its earnings linked, because a second payout under a new key would pay twice.
 
 | Situation                                                             | Result                                                                                    |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
 | RazorpayX accepted the payout but the database write failed           | Stays `PROCESSING` with the gateway id saved if possible; a fatal report names the payout |
 | The request left and failed with a timeout, 5xx or unreadable success | Stays `PROCESSING`, noted as outcome unknown; a job asks RazorpayX by reference           |
-| The request never left, or a definitive 4xx                           | `FAILED` by conditional update, earnings back to `READY`, debt recovery re-opened         |
+| The send refused it, or a definitive 4xx                              | `FAILED` by conditional update, earnings back to `READY`, debt recovery re-opened         |
 
-A request that was stopped or paused just before it left is not "lost", because nothing was sent. An expert first send goes back to `APPROVED`, an organisation first send stays `PROCESSING` for the stuck-payout job, and a retry hands its attempt back.
+A request stopped or paused just before it left is not "lost": nothing was sent. An expert first send goes back to `APPROVED`, an organisation first send stays `PROCESSING` for the stuck-payout job, and a retry hands its attempt back.
 
 ```mermaid
 sequenceDiagram
@@ -192,7 +192,7 @@ A stop longer than six days parks each payout staged before it whose first answe
 
 ### Settling it
 
-No back office page lists or settles parked payouts, so this is an API call. Both outcomes are a compare-and-set that takes only a marked row, needs a fresh sign-in and a reason, and writes one ops log row. The payout's creator may resolve it.
+The Payouts page lists and settles both kinds. Each outcome is a compare-and-set on a marked row, needs a fresh sign-in and a reason, and writes one ops log row. The payout's creator may resolve it.
 
 | Rail         | List                                               | Settle                                                                     |
 | ------------ | -------------------------------------------------- | -------------------------------------------------------------------------- |

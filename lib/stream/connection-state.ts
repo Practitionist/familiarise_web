@@ -47,36 +47,34 @@ export function describeCallingState(
     case CallingState.MIGRATING:
       return {
         tone: "warning",
-        title: "Reconnecting…",
-        description:
-          "The connection dropped and we are putting it back. Stay on this page — your session is still running.",
+        title: "Putting your connection back",
+        description: "Stay on this page. Your session is still running.",
         canRejoin: false,
       };
 
     case CallingState.OFFLINE:
       return {
         tone: "warning",
-        title: "You are offline",
+        title: "Your device is offline",
         description:
-          "Your device has no internet connection. We will reconnect you the moment it comes back.",
+          "Check your Wi-Fi or mobile data. We’ll bring you back the moment it returns.",
         canRejoin: false,
       };
 
     case CallingState.RECONNECTING_FAILED:
       return {
         tone: "terminal",
-        title: "We could not reconnect you",
+        title: "We couldn’t bring you back",
         description:
-          "Several attempts to restore the connection failed. Check that you are online, then rejoin the session.",
+          "We tried several times. Check that you are online, then join again.",
         canRejoin: true,
       };
 
     case CallingState.LEFT:
       return {
         tone: "terminal",
-        title: "You have left this session",
-        description:
-          "You are no longer connected. You can rejoin if the session is still running.",
+        title: "You’re out of the call",
+        description: "You can join again if the session is still running.",
         canRejoin: true,
       };
 

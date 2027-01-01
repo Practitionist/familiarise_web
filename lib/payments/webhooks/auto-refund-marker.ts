@@ -26,6 +26,9 @@ export const AUTO_REFUND_STUCK_PREFIX = "Auto-refund stuck:";
 /** The reason of a capture that landed after its hold was released: it is refunded and never booked. */
 export const HOLD_RELEASED_NOTE = "whose hold was already released";
 
+/** The reason of a capture whose payment has no booking linked: it is refunded and never booked. */
+export const NO_BOOKING_NOTE = "payment with no booking linked";
+
 /** The refund a capture's marker says is on its way or done, read as the checkout replay reads it; null for none. */
 export function autoRefundMoneyState(
   description: string | null,
@@ -51,8 +54,8 @@ const AUTO_REFUND_PREFIXES = [
 ];
 
 /**
- * What a succeeded capture's marker says: it is going back, it was left to a person (a recovery that books
- * it keeps the marker, so only the seat tells the two apart), or nothing.
+ * What a succeeded capture's marker says: it is going back, it was left to a person (a booked payment whose
+ * earnings had no expert carries it too, so only the seat tells the two apart), or nothing.
  */
 export function captureMarker(
   description: string | null,
@@ -117,7 +120,7 @@ export const keptCaptureWhere: Prisma.PaymentWhereInput = {
   disputes: { none: { status: { notIn: DISPUTES_KEEPING_MONEY } } },
 };
 
-/** A capture the recover door may still book: kept, and no refund pending or paid. */
+/** A capture whose money is all still here: kept, and no refund pending or paid. */
 export const unreturnedCaptureWhere: Prisma.PaymentWhereInput = {
   ...keptCaptureWhere,
   refunds: { none: { status: { in: REFUND_STATUSES_RETURNING_MONEY } } },

@@ -30,6 +30,7 @@ import { acquireLock, releaseLock } from "@/lib/redis";
 import { assertPayoutBalance, reportPayoutBalance } from "./balance-preflight";
 import { PAYOUT_CONSTANTS } from "./constants";
 import {
+  lockPaymentsForMint,
   markOrgSendStarting,
   PayoutCreationStoppedError,
   readPayoutControls,
@@ -94,6 +95,9 @@ import {
 } from "@/lib/dashboard/earnings-state";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { awaitsPersonsAnswer, lockEarningsForSend } from "./person-answer-gate";
+import { bearKeptPayAgain } from "./kept-pay";
+import { followConfirmedPayout } from "@/lib/payments/operations/corrected-fault";
+import { returnOrgShares } from "./returned-earnings";
 import {
   buildPayoutCompletionPostings,
   buildPayoutReversalPostings,
@@ -133,6 +137,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export class PayoutLockError extends Error {
   readonly code = "PAYOUT_LOCK_CONFLICT" as const;
+  readonly httpStatus = 409;
   constructor(message?: string) {
     super(
       message ??
@@ -421,6 +426,23 @@ export async function createOrgPayoutBatch(
               );
             }
 
+            // An earning with money owed back on its payment stays READY for a later batch.
+            const batchable = {
+              organizationId: orgId,
+              status: "READY",
+              orgPayoutId: null,
+              createdAt: { gte: periodStart, lt: periodEnd },
+              payment: NO_MONEY_OWED_PAYMENT,
+            } satisfies Prisma.OrganizationEarningsWhereInput;
+            const picked = await tx.organizationEarnings.findMany({
+              where: batchable,
+              select: { paymentId: true },
+            });
+            await lockPaymentsForMint(
+              tx,
+              picked.map((e) => e.paymentId),
+            );
+
             const created = await tx.organizationPayout.create({
               data: {
                 organizationId: orgId,
@@ -442,14 +464,7 @@ export async function createOrgPayoutBatch(
             });
 
             const claim = await tx.organizationEarnings.updateMany({
-              // An earning with money owed back on its payment stays READY for a later batch.
-              where: {
-                organizationId: orgId,
-                status: "READY",
-                orgPayoutId: null,
-                createdAt: { gte: periodStart, lt: periodEnd },
-                payment: NO_MONEY_OWED_PAYMENT,
-              },
+              where: batchable,
               data: { orgPayoutId: created.id },
             });
             if (claim.count === 0) {
@@ -1120,7 +1135,6 @@ async function processOrgPayoutClaim(
         claimed: true,
       };
     }
-    reportSentryError(err, { subsystem: "payments" });
     throw err;
   }
 }
@@ -1266,6 +1280,7 @@ type OrgPayoutDestinationRow = {
   createdAt: Date;
   netPayoutPaise: number;
   retryCount: number;
+  sendStartedAt: Date | null;
   tdsDeductedAt: Date | null;
   debitAccountHash: string | null;
   sentFundAccountId: string | null;
@@ -1297,6 +1312,7 @@ async function readOrgPayoutDestinationRow(
       createdAt: true,
       netPayoutPaise: true,
       retryCount: true,
+      sendStartedAt: true,
       tdsDeductedAt: true,
       debitAccountHash: true,
       sentFundAccountId: true,
@@ -1710,6 +1726,7 @@ export async function retryStagedOrgPayout(
             kind: "send" as const,
             destination,
             retryCount,
+            sendStartedAt: row.sendStartedAt,
           };
         },
         {
@@ -1732,11 +1749,14 @@ export async function retryStagedOrgPayout(
     ...NOT_PARKED,
     retryCount: decision.retryCount + 1,
   } satisfies Prisma.OrganizationPayoutWhereInput;
-  // An attempt that never started is handed back, so the payout stays retryable.
+  // An attempt that never started is handed back, so the payout stays retryable; an earlier send stays recorded.
   const handBack = () =>
     prisma.organizationPayout.updateMany({
       where: { id: payoutId, ...thisAttempt },
-      data: { retryCount: decision.retryCount, sendStartedAt: null },
+      data: {
+        retryCount: decision.retryCount,
+        sendStartedAt: decision.sendStartedAt,
+      },
     });
   const start = await sendStartOrConflict(() =>
     markOrgSendStarting(prisma, payoutId, thisAttempt, (tx) =>
@@ -1926,14 +1946,7 @@ async function markPayoutFailedFromSubmission(
     });
     if (claim.count === 0) return false;
 
-    await tx.organizationEarnings.updateMany({
-      where: { orgPayoutId: payoutId, status: "BATCHED" },
-      data: {
-        status: "READY",
-        orgPayoutId: null,
-        releasedFromPayoutId: payoutId,
-      },
-    });
+    await returnOrgShares(tx, payoutId);
     await releaseClawbackRecovery(tx, payoutId);
 
     await tx.orgAuditLog.create({
@@ -2059,7 +2072,7 @@ export async function processPendingOrgPayouts(
     } catch (err) {
       // The send may have left before the error, so its amount counts.
       claimedPaise += p.amountPaise;
-      reportSentryError(err, { subsystem: "payments" });
+      refusals.add("org-payout.send-error", err, { payoutId: p.id });
       const message = err instanceof Error ? err.message : String(err);
       result.errors.push(`OrgPayout ${p.id}: ${message}`);
     }
@@ -2275,6 +2288,8 @@ async function detectOrgPayoutCompletionShortfall(
     netPayoutPaise: number;
   },
   confirmedAfterFailure: boolean,
+  /** What the platform pays of it itself: pay it left with the organisation, whose share a failure had reversed. */
+  borneByPlatformPaise: number,
 ): Promise<OrgPayoutCompletionShortfall | null> {
   if (typeof tx.organizationEarnings?.findMany !== "function") {
     return null;
@@ -2294,12 +2309,12 @@ async function detectOrgPayoutCompletionShortfall(
     (sum, e) => sum + (e.orgSharePaise - (e.refundedAmountPaise ?? 0)),
     0,
   );
-  if (owedPaise >= payout.netPayoutPaise) {
+  if (owedPaise + borneByPlatformPaise >= payout.netPayoutPaise) {
     return null;
   }
   return {
     organizationId: payout.organizationId,
-    shortfallPaise: payout.netPayoutPaise - owedPaise,
+    shortfallPaise: payout.netPayoutPaise - owedPaise - borneByPlatformPaise,
     owedPaise,
     netPayoutPaise: payout.netPayoutPaise,
   };
@@ -2517,7 +2532,7 @@ async function stageOrgPayoutEmailsInTx(
 
 /**
  * The gateway paid a payout we had already failed and released: it completes,
- * and the earnings still READY and the clawback it was sent net of return to it.
+ * and the earnings still unpaid and the clawback it was sent net of return to it.
  * False when the payout is not FAILED.
  */
 async function claimLocallyFailedOrgPayoutTx(
@@ -2533,7 +2548,7 @@ async function claimLocallyFailedOrgPayoutTx(
   await tx.organizationEarnings.updateMany({
     where: {
       releasedFromPayoutId: payoutId,
-      status: "READY",
+      status: { in: ["READY", "PENDING"] },
       orgPayoutId: null,
     },
     data: { orgPayoutId: payoutId, status: "BATCHED" },
@@ -2633,6 +2648,7 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
           tx,
           payout,
           confirmedAfterFailure,
+          confirmedAfterFailure ? await bearKeptPayAgain(tx, payoutId) : 0,
         );
         // Written with the completion, so the operator event cannot be lost after the commit.
         if (confirmedAfterFailure) {
@@ -2696,6 +2712,9 @@ export async function markOrgPayoutCompleted(payoutId: string): Promise<{
             payoutId,
             completionShortfall,
           );
+        }
+        if (confirmedAfterFailure) {
+          await followConfirmedPayout(tx, { orgPayoutId: payoutId });
         }
 
         await dispatchWebhookEvent({
@@ -2842,14 +2861,7 @@ async function settleUnpaidOrgPayoutTx(
     reversedFrom?: "COMPLETED" | "PROCESSING";
   },
 ) {
-  await tx.organizationEarnings.updateMany({
-    where: { orgPayoutId: payoutId, status: "BATCHED" },
-    data: {
-      status: "READY",
-      orgPayoutId: null,
-      releasedFromPayoutId: payoutId,
-    },
-  });
+  await returnOrgShares(tx, payoutId);
 
   await tx.tDSRecord.deleteMany({
     where: { orgPayoutId: payoutId, isReversal: false },
@@ -3133,10 +3145,7 @@ export async function markOrgPayoutReversed(
               ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG
               : reason.slice(0, 200);
 
-          await tx.organizationEarnings.updateMany({
-            where: { orgPayoutId: payoutId, status: "PAID" },
-            data: { status: "READY", orgPayoutId: null },
-          });
+          await returnOrgShares(tx, payoutId, "PAID");
 
           const orgTds = payout.tdsAmountPaise ?? 0;
           const recoveredPaise = await clawbackRecoveredPaise(tx, payoutId);
