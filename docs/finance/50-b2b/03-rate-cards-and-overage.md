@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Rate cards and overage
@@ -83,7 +83,7 @@ A programme caps what it sponsors per cycle: `LICENSED_SEAT` by engagements (`co
 1. **Covered and over-cap.** A credit pool covers the smaller of the price, the remaining budget and any price cap per engagement. A seat programme covers the booking while seats remain; past that, the over-cap engagements are priced at the booking's price per engagement, capped by `priceCapPerEngagementPaise`. The over-cap part is never more than the price, which at checkout includes GST.
 2. **Surcharge.** `basePaise` is the over-cap part. `surchargePaise = floor(basePaise x overageSurchargeBps / 10000)`. GST is added on the surcharge only, by the payer's country, because the base is a slice of a price that already includes it. A licensed booking posts no GST, so its `CHARGE_ORG` child books the GST inside the base instead. Whether that split suits a member's document is an [open accountant question](../60-tax/06-open-gst-questions-for-the-accountant.md).
 3. **Ceiling.** If the cycle's earlier over-cap total plus this one (base and surcharge, without tax) would pass `maxOveragePerCyclePaise`, the booking is refused with `PROGRAM_CAP_EXHAUSTED` (402) whatever the behaviour. Reversed and failed events do not count, and a seat re-assigned in the same period keeps its earlier total.
-4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout) and bells the member and operators. `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
+4. **Behaviour.** `BLOCK` refuses (`PROGRAM_SESSION_CAP_REACHED` at checkout), and [the sponsor is told](01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal). `CHARGE_MEMBER` books it and charges the member; `CHARGE_ORG` charges the organisation. An unknown value is treated as `BLOCK`.
 
 A charging behaviour needs a positive ceiling, checked when the programme is saved.
 
@@ -126,14 +126,14 @@ The figures below are for a ₹12,000.00 booking (₹14,160.00, 1,416,000 paise,
 | Rail and behaviour                  | Booking payment afterwards                                                          | Collected from                                   |
 | ----------------------------------- | ----------------------------------------------------------------------------------- | ------------------------------------------------ |
 | `CHARGE_ORG`, `INVOICE`             | `INVOICE_ACCRUAL` 416,000 and `OVERAGE_INVOICE_ACCRUAL` 1,177,000; amount 1,593,000 | The next invoice (`PENDING`, then `ACCRUED`)     |
-| `CHARGE_ORG`, `WALLET`              | `WALLET` 1,593,000: 1,416,000 debited, then 177,000                                 | The wallet, at once (born `CHARGED`)             |
+| `CHARGE_ORG`, `WALLET`              | `WALLET` 1,593,000, in one debit                                                    | The wallet, at once (born `CHARGED`)             |
 | `CHARGE_ORG`, `LICENSE`             | Unchanged: `LICENSE` 0, amount 1,416,000                                            | A child payment of 1,177,000 on the next invoice |
-| `CHARGE_MEMBER`, `INVOICE`/`WALLET` | 416,000; a wallet gets the other 1,000,000 back                                     | The member's card, 1,177,000                     |
+| `CHARGE_MEMBER`, `INVOICE`/`WALLET` | 416,000, all a wallet gives                                                         | The member's card, 1,177,000                     |
 | `CHARGE_MEMBER`, `LICENSE`          | Unchanged                                                                           | The member's card, 1,177,000                     |
 
 A charge to a member is a child `Payment`, `PENDING`, with its own `CARD` leg. The member is told by bell and email and pays on the resume page. The capture moves the event to `CHARGED` and posts `Dr GATEWAY_CLEARING / Cr DISCOUNT` (base) `/ Cr PLATFORM_FEE` (surcharge) `/ Cr GST_PAYABLE` under `overage:<childPaymentId>`, so the base reverses the discount that funded the carve. The parent's earnings are held (`OVERAGE` hold) until every member charge on the booking is settled. A carve after the booking journal posted, as for a session scheduled later, also writes `overage-carve-credit:<eventId>` (`Dr DISCOUNT / Cr WALLET` or `ORG_RECEIVABLE`); a surcharge on the wallet or the unbilled booking after it writes `overage-accrual:<eventId>`.
 
-A carve can take all of the leg: with no session left in the limit it falls to ₹0.00, a wallet gets its debit back, and [the member pays the whole booking](06-unpaid-member-charges.md#a-booking-its-member-pays-whole). The wallet must hold the full price for this: with ₹1,050.00 on it, a ₹1,180.00 session whose member would pay ₹180.00 is refused. A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
+A carve can take all of the leg: with no session left in the limit it falls to ₹0.00, and [the member pays the whole booking](06-unpaid-member-charges.md#a-booking-its-member-pays-whole). At checkout the wallet pays once, after the carve, so it needs [only the organisation's own part](01-funding-rails-and-permutations.md#the-gates-checkout-applies). A carve never takes more than the leg holds, or more than the booking's refunds have left of it. If the parent was already invoiced, its legs are left alone. `CHARGE_ORG` writes a child payment for the surcharge and its GST, and with no surcharge records an `ACCRUED` event of zero. The organisation's child is born `SUCCEEDED` with one `OVERAGE_INVOICE_ACCRUAL` leg. `CHARGE_MEMBER` carves nothing, so the member pays only the surcharge. A parent whose funding cannot carry the charge is refused (`OVERAGE_CHARGE_MEMBER_UNSUPPORTED`, `OVERAGE_UNSUPPORTED_FUNDING`), reported to Sentry as a configuration mistake. The rollup bills only charges created while the platform was GST-registered.
 
 ### When a booking with an extra charge is refunded
 
@@ -162,11 +162,11 @@ A mentorship the organisation pays for is metered as the expert places sessions 
 
 **On a programme that blocks, checkout first asks how many sessions fit today's limit** (`mentorshipLimitRefusal`, before the lock and again under it), whenever the mentorship starts:
 
-| Sessions that fit | What happens                                                                                                                 |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold, wallet debit or bell. The page shows it before Pay         |
-| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised." |
-| All, or no limit  | Sold with no warning                                                                                                         |
+| Sessions that fit | What happens                                                                                                                            |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| None              | Refused with `PROGRAM_SESSION_CAP_REACHED` (402). No order, hold or wallet debit. The page shows it before Pay, and the sponsor is told |
+| Some              | Sold. The page says "4 of 8 sessions fit your organisation's limit now. The rest wait until the limit is renewed or raised."            |
+| All, or no limit  | Sold with no warning                                                                                                                    |
 
 **Example.** Eight sessions for ₹12,000.00 are ₹1,500.00 each. A credit pool with ₹7,000.00 left takes four; with ₹1,499.99 left it takes none. A pool whose price cap per session is ₹1,400.00 takes none either.
 

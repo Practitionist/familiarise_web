@@ -90,6 +90,35 @@ it("an inter-state invoice names the place of supply, the IGST rate and no rever
   );
 });
 
+it("one settled by credit note names the note and ₹0.00 received, and never says paid", async () => {
+  const lines = await linesOf({
+    ...invoice({
+      placeOfSupply: "29",
+      igstPaise: 1_800_000,
+      cgstPaise: 0,
+      sgstPaise: 0,
+    }),
+    status: "PAID",
+    paidAt: new Date("2027-02-10T05:00:00Z"),
+    credited: {
+      byCreditNote: true,
+      receivedPaise: 0,
+      notes: [{ creditNoteNumber: "WIPRO-CN-1", totalPaise: 11_800_000 }],
+    },
+  });
+  expect(lines).toEqual(
+    expect.arrayContaining([
+      "SETTLED BY CREDIT NOTE",
+      "Settled: 10 Feb 2027",
+      "Credit note WIPRO-CN-1",
+      "-₹1,18,000.00",
+      "Received",
+      "₹0.00",
+    ]),
+  );
+  expect(lines.join(" ")).not.toMatch(/paid/i);
+});
+
 it("credit from an earlier invoice is a line under a total that does not change, with the total after it", async () => {
   const heads = {
     placeOfSupply: "29",

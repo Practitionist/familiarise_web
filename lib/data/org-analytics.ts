@@ -248,6 +248,8 @@ export async function getOrgAnalytics(
             billingAccountId: baId.id,
             status: "PAID",
             paidAt: { gte: thirtyDaysAgo },
+            // One that credit or credit notes settled brought no money.
+            receipts: { some: {} },
           },
           _sum: { totalPaise: true },
           _count: { _all: true },

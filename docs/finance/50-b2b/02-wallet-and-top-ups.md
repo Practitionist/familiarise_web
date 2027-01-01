@@ -145,7 +145,7 @@ A capture on another order, for another amount, or for a row with no order id is
 
 ## Spending: `walletDebit`
 
-A wallet checkout first reads the freeze state inside the booking transaction, then debits with one conditional statement:
+A wallet checkout reads the freeze state inside the booking transaction, then debits [the organisation's own part](01-funding-rails-and-permutations.md#the-gates-checkout-applies) with one conditional statement:
 
 ```
 UPDATE BillingAccount SET walletBalancePaise = walletBalancePaise - :amount

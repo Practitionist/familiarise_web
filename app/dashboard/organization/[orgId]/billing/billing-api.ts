@@ -86,6 +86,8 @@ const orgInvoiceSchema = z.object({
   totalPaise: z.number(),
   outstandingPaise: z.number(),
   status: invoiceStatus,
+  /** Its credit notes settled it and no money came for it. */
+  settledByCreditNote: z.boolean().default(false),
   issuedAt: z.string().nullable(),
   dueDate: z.string(),
   paidAt: z.string().nullable(),
@@ -147,6 +149,8 @@ const invoiceDetailSchema = z.object({
     /** Earlier invoices' credit that paid part of it, and its own credit that paid later ones. */
     creditTaken: creditUses,
     creditGiven: creditUses,
+    /** The money that came for it, once it is settled with a credit note on it. */
+    receivedPaise: z.number().nullish(),
     /** Its own credit that went back by bank transfer. */
     creditSent: z
       .array(

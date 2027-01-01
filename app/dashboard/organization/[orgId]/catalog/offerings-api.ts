@@ -30,19 +30,23 @@ const facts = z.object({
   seats: z.number().nullable(),
   people: z.number(),
 });
+/** One webinar, or one group of a class. */
+const run = z.object({
+  id: z.string(),
+  status: z.string(),
+  startsAt: z.string().nullable(),
+});
 const oneToOne = plan.extend({ status: z.enum(["DRAFT", "PUBLISHED"]) });
 const event = plan.extend({ facts });
 
 const catalog = z.object({
   consultations: z.array(oneToOne),
   mentorships: z.array(oneToOne),
-  webinars: z.array(event),
+  webinars: z.array(event.extend({ webinars: z.array(run) })),
   classes: z.array(
     event.extend({
       totalSessions: z.number().nullish(),
-      classes: z.array(
-        z.object({ id: z.string(), status: z.string(), sold: z.boolean() }),
-      ),
+      classes: z.array(run.extend({ sold: z.boolean() })),
     }),
   ),
 });
@@ -85,6 +89,8 @@ export interface Offering {
   sessions: number | null;
   /** Classes nobody has bought, whose times can still be set. */
   unsoldClassIds: string[];
+  /** Each webinar or class group people were or can be on, for its list of who joined. */
+  runs: { id: string; startsAt: string | null; cancelled: boolean }[];
   /** A product's files and buyers. */
   product: { files: number; buyers: number } | null;
 }
@@ -117,10 +123,28 @@ function fromPlan(
     facts: null,
     sessions: null,
     unsoldClassIds: [],
+    runs: [],
     product: null,
     ...more,
   };
 }
+
+const startOf = (r: { startsAt: string | null }) =>
+  r.startsAt ? Date.parse(r.startsAt) : Number.MAX_SAFE_INTEGER;
+
+/** Nobody was ever on a draft. The earliest comes first, then one without a time, then the cancelled ones. */
+const runsOf = (runs: z.output<typeof run>[]): Offering["runs"] =>
+  runs
+    .filter((r) => r.status !== "DRAFT")
+    .map(({ id, startsAt, status }) => ({
+      id,
+      startsAt,
+      cancelled: status === "CANCELLED",
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.cancelled) - Number(b.cancelled) || startOf(a) - startOf(b),
+    );
 
 const oneToOneState = (p: { status: "DRAFT" | "PUBLISHED" }): OfferingState =>
   p.status === "DRAFT" ? "draft" : "on-sale";
@@ -135,12 +159,16 @@ export async function fetchPlans(orgId: string): Promise<Offering[]> {
   );
   return [
     ...read.webinars.map((w) =>
-      fromPlan("webinar", w, w.facts.state, { facts: w.facts }),
+      fromPlan("webinar", w, w.facts.state, {
+        facts: w.facts,
+        runs: runsOf(w.webinars),
+      }),
     ),
     ...read.classes.map((c) =>
       fromPlan("class", c, c.facts.state, {
         facts: c.facts,
         sessions: c.totalSessions ?? null,
+        runs: runsOf(c.classes),
         unsoldClassIds: c.archivedAt
           ? []
           : c.classes
@@ -180,6 +208,7 @@ export async function fetchProducts(orgId: string): Promise<Offering[]> {
     facts: null,
     sessions: null,
     unsoldClassIds: [],
+    runs: [],
     product: { files: p._count.assets, buyers: p._count.purchases },
   }));
 }

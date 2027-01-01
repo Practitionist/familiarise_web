@@ -98,6 +98,7 @@ vi.mock("@/lib/pdf/supplier", () => {
   };
 });
 vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
   invoiceOutstandingPaise: async () => 118_000,

@@ -22,15 +22,15 @@ const NO_SESSION_FITS: RefusalShape = {
  */
 export async function mentorshipLimitRefusal(
   db: Pick<Tx, "programAssignment" | "mentorshipPlan">,
-  sale: { programAssignmentId: string; planId: string },
-): Promise<RefusalShape | null> {
+  asked: { programAssignmentId: string; planId: string },
+): Promise<(RefusalShape & { limitUsedUp: boolean }) | null> {
   const assignment = await db.programAssignment.findUniqueOrThrow({
     relationLoadStrategy: "join",
-    where: { id: sale.programAssignmentId },
+    where: { id: asked.programAssignmentId },
     select: programmeUseSelect,
   });
   const plan = await db.mentorshipPlan.findUnique({
-    where: { id: sale.planId },
+    where: { id: asked.planId },
     select: { pricePaise: true, totalSessions: true },
   });
   // A plan that is gone is refused by checkout's own plan read.
@@ -39,11 +39,15 @@ export async function mentorshipLimitRefusal(
     { sessionsTotal: plan.totalSessions, mentorshipPlan: plan },
     { amountPaise: plan.pricePaise, originalAmountPaise: plan.pricePaise },
   );
-  const fit = sessionsWithinLimit(overageContextOf(assignment, 0), {
-    sessionPricePaise: unitPaise,
-    sessions: totalPlanSessions,
-  });
-  return fit === 0 ? NO_SESSION_FITS : null;
+  const limit = overageContextOf(assignment, 0);
+  const sale = { sessionPricePaise: unitPaise, sessions: totalPlanSessions };
+  if (sessionsWithinLimit(limit, sale) !== 0) return null;
+  // A session dearer than the price cap is refused with the limit untouched.
+  const uncapped = { ...limit, priceCapPerEngagementPaise: null };
+  return {
+    ...NO_SESSION_FITS,
+    limitUsedUp: sessionsWithinLimit(uncapped, sale) === 0,
+  };
 }
 
 /** Checkout's gate: throws the refusal before any order, hold or wallet debit exists. */
@@ -55,5 +59,6 @@ export async function assertMentorshipFitsLimit(
   throw Object.assign(new Error(refusal.message), {
     httpStatus: 402,
     code: refusal.code,
+    limitUsedUp: refusal.limitUsedUp,
   });
 }

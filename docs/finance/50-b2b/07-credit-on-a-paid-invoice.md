@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-30
+last-reviewed: 2026-12-31
 ---
 
 # Credit on a paid invoice
@@ -27,6 +27,39 @@ A credit note on an invoice that is already paid leaves the organisation in cred
 - **Paying an invoice posts no journal.** `ORG_RECEIVABLE` is one account for the organisation, and the credit note already lowered it.
 
 The organisation's invoice page, the PDF and the emails say "Credit from earlier invoices", the amount and the invoice it came from. Billing and our own page of the organisation say how much is left for the next invoice.
+
+## An unpaid invoice credited in full
+
+**Decided** 31 December 2026 by the owner. **Enforced by** `settleCreditedInvoices` (`lib/payments/billing/org-invoice-settlement.ts`), the last step of every transaction that can credit an issued invoice: a booking's refund, a plan's close, goodwill that covers money owed, a member's late payment and a lost chargeback.
+
+When credit notes leave ₹0.00 to pay on an `ISSUED` or `OVERDUE` invoice, it becomes `PAID` in the same transaction, by the same settlement as a payment: its extra charges and its dunning end as they do then. Of the pay held until an unverified sponsor pays, it releases only that of its own bookings when no money came ([why](#why-held-pay-waits-for-real-money)).
+
+| A ₹11,800.00 invoice                              | Left to pay | It is                          | Credit for the next invoice |
+| ------------------------------------------------- | ----------- | ------------------------------ | --------------------------- |
+| ₹11,800.00 is credited                            | ₹0.00       | Settled by credit note         | none                        |
+| ₹5,900.00 was paid, ₹5,900.00 is credited         | ₹0.00       | `PAID`                         | none                        |
+| ₹5,000.00 was paid, ₹11,800.00 is credited        | ₹0.00       | `PAID`                         | ₹5,000.00                   |
+| The bank took the payment back, all is credited   | ₹0.00       | Settled by credit note         | none                        |
+| A note past the GST cut-off leaves its GST unpaid | ₹1,800.00   | Still due: the GST is not back | none                        |
+
+- **No page says "Paid" when no money came.** The status stays `PAID` in the database. Both sides' pages, the PDF and the CSV files read `readCreditedSettlements` and say "Settled by credit note" and "Received ₹0.00". The owners' bell and email say the same, and no payment receipt goes out.
+- **An open order is left as it is.** A payment that lands on it afterwards is [parked](04-invoices-purchase-orders-and-dunning.md#paying-void-and-receipts) and an admin sends it back.
+- **It can't be voided.** Its notes already cancelled all of it, and its bookings were refunded, so there is nothing to bill again. A credit note is never edited or cancelled, so none can make it due again.
+
+### Why held pay waits for real money
+
+**Decided** 1 January 2027 by the owner. **Enforced by** `settleOrgInvoicePaid` (`lib/payments/billing/org-invoice-settlement.ts`) and `hasPaidAnInvoice` (`lib/payments/billing/invoice-balance.ts`).
+
+An invoice that its credit notes settle brings no money, so it is no proof that the sponsor pays. It releases only the pay of its own bookings. Amazon and Razorpay pay a seller out after the buyer's funds arrive too.
+
+| What settled the invoice                              | Did money come?                                                                         | What is released                       |
+| ----------------------------------------------------- | --------------------------------------------------------------------------------------- | -------------------------------------- |
+| A card payment or bank transfer                       | Yes                                                                                     | Its bookings, and those not billed yet |
+| A part payment and credit notes                       | Yes                                                                                     | The same                               |
+| Credit of an earlier invoice                          | Yes, once: notes stop at an invoice's total, so an invoice nobody paid leaves no credit | The same                               |
+| Credit notes alone, or the bank took the payment back | No                                                                                      | Its own bookings                       |
+
+**Example.** A new sponsor's only ₹1,180.00 invoice is credited in full, and ₹8,000.00 of pay for later bookings is held. It stays held until the sponsor pays its next invoice or we verify it, and the expert reads "Waiting for Acme's first paid invoice".
 
 ## When one of the two invoices changes
 
