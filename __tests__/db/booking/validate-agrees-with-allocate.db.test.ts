@@ -256,9 +256,10 @@ it("a clash hidden behind closed hours is still a refusal", async () => {
   });
   const id = await seedStoredRequest(host, at);
   const answer = await answerOf("consultation", id, [at.toISOString()]);
-  expect(answer.refusal?.message).toMatch(/already booked/);
+  expect(answer.refusal?.message).toMatch(/is taken by your consultation/);
   const saved = await DOORS.consultation.save(id, confirmStored);
   expect(saved.ok).toBe(false);
+  expect((await saved.json()).error).toBe(answer.refusal?.message);
 });
 
 it("a client's proposal under 24 hours away is judged as the accept is", async () => {

@@ -270,7 +270,11 @@ export async function useRequestedSlots(
     );
 
     if (!validation.isValid) {
-      throw validationRefusal(validation.errors);
+      throw validationRefusal(
+        validation.errors,
+        validation.conflicts,
+        expertProfileId,
+      );
     }
 
     // The rows the flip below targets, fingerprinted so the in-txn re-read

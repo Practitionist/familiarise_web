@@ -78,7 +78,7 @@ it("offers the next plan week once the clock tick crosses into it", () => {
   ).toBeInTheDocument();
 });
 
-it("files a plan under Past at the tick after its last placed session ends", () => {
+it("asks for the next times at the tick after a plan's last placed session ends", () => {
   mockRows.push(mentorshipRow([THIS_WEEK_1]));
   // THIS_WEEK_1 runs 05:30–06:30 UTC on 8 October; a live session keeps a short rejoin grace.
   mockTick = new Date("2026-10-08T06:00:00Z");
@@ -90,6 +90,6 @@ it("files a plan under Past at the tick after its last placed session ends", () 
   mockTick = new Date("2026-10-08T12:00:00Z");
   rerender(page());
   expect(
-    screen.getByText("mentorship-sub-1 past places 1"),
+    screen.getByText("mentorship-sub-1 needsAction places 1"),
   ).toBeInTheDocument();
 });
