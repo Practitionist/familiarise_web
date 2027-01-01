@@ -89,6 +89,8 @@ function txFor(status: string, planEndsAt: Date, money: Money = clean) {
     maintenanceWindow: { findMany: vi.fn(async () => []) },
     platformIncident: { findMany: vi.fn(async () => []) },
     mentorship: {
+      // The plan has no renewal.
+      findFirst: vi.fn(async () => null),
       updateMany: vi.fn(async function () {
         return { count: 1 };
       }),

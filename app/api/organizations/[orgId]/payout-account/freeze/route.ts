@@ -14,6 +14,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { isSameOriginJsonRequest } from "@/lib/api/same-origin";
 import { readPayoutAccountChange } from "@/lib/data/org-payouts";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET(
   _req: NextRequest,
@@ -25,10 +26,12 @@ export async function GET(
     permission: "payouts.account.manage",
   });
   if (access.error) return access.error;
-  return NextResponse.json({
-    organizationName: access.org.name,
-    ...(await readPayoutAccountChange(orgId)),
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      organizationName: access.org.name,
+      ...(await readPayoutAccountChange(orgId)),
+    }),
+  );
 }
 
 export async function POST(

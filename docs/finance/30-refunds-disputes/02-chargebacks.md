@@ -162,6 +162,20 @@ Goodwill given earlier does not shield the shares: ₹500.00 of goodwill and the
 | Organisation wallet, invoice or licence | The funding organisation; shares are still reversed, but a paid share makes no expert receivable                                    |
 | A host organisation's paid share        | The host organisation, as a payout clawback                                                                                         |
 
+### A member's own payment beside a booking
+
+A member can pay for a session past their sponsor's limit, or for a whole booking, on a card payment of their own. It carries no earnings; the booking's payment does. So a dispute on it reaches the booking's pay (`paymentsBehindPay`, `takePayOfMemberLoss`):
+
+| The bank disputes the member's                     | While open                | Lost: the expert gives back       |
+| -------------------------------------------------- | ------------------------- | --------------------------------- |
+| ₹1,319.24 for a whole ₹1,000.00 session            | ₹800.00 held              | ₹800.00                           |
+| ₹3,354.00 for one of a mentorship's four ₹3,000.00 | All ₹9,600.00 of pay held | ₹2,400.00, the pay of one session |
+| ₹1,677.00, half of it                              | The same                  | ₹1,200.00                         |
+
+- Pay is held by whole rows, as for a charge not paid yet, so the sponsor's sessions wait too. Nothing of the sponsor's money moves, and the plan is not paused.
+- What went back once counts once. If we refund the session later, or refunded it before, its pay is not taken twice (`memberLossOf`).
+- A refund we owe them while the bank has not said what it took waits for the figure, then sends what is left: all of it when the bank took nothing.
+
 ### The booking follows the money
 
 In the same transaction (`applyDisputeVerdictToBooking`):
@@ -232,4 +246,4 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 
 ## Deprecated & Superseded Approaches
 
-Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won. A figure once netted only refunds recorded during the figure wait, and a released seat's share was once measured without a session's still-owed marker, so a ban during an open dispute could return too much; one share function and the netting of every held top-up replaced both.
+Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won.

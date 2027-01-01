@@ -20,20 +20,38 @@ const NOT_DELIVERED = [
   "email.failed",
 ];
 
+type MailDb = Pick<
+  PrismaLike,
+  "emailOutbox" | "emailEvent" | "emailSuppression"
+>;
+
 /** The warning of each request, by request id; a request with no such mail is `unrecorded`. */
 export async function readOpeningWarnings(
-  db: Pick<PrismaLike, "emailOutbox" | "emailEvent" | "emailSuppression">,
+  db: MailDb,
   requestIds: string[],
 ): Promise<Map<string, OpeningWarning>> {
-  const warnings = new Map<string, OpeningWarning>(
-    requestIds.map((id) => [id, { state: "unrecorded" }]),
+  const states = await readMailStates(
+    db,
+    requestIds.map((id) => `erasure:${id}`),
+    ERASURE_RECEIVED_EMAIL,
   );
-  if (requestIds.length === 0) return warnings;
+  return new Map(
+    [...states].map(([ref, state]) => [ref.slice("erasure:".length), state]),
+  );
+}
+
+/** What became of the mail of this type about each `entityRef`. */
+export async function readMailStates(
+  db: MailDb,
+  entityRefs: string[],
+  emailType: string,
+): Promise<Map<string, OpeningWarning>> {
+  const warnings = new Map<string, OpeningWarning>(
+    entityRefs.map((ref) => [ref, { state: "unrecorded" }]),
+  );
+  if (entityRefs.length === 0) return warnings;
   const mails = await db.emailOutbox.findMany({
-    where: {
-      entityRef: { in: requestIds.map((id) => `erasure:${id}`) },
-      emailType: ERASURE_RECEIVED_EMAIL,
-    },
+    where: { entityRef: { in: entityRefs }, emailType },
     select: {
       entityRef: true,
       status: true,
@@ -57,7 +75,7 @@ export async function readOpeningWarnings(
     db,
   );
   for (const mail of mails) {
-    const id = mail.entityRef?.slice("erasure:".length) ?? "";
+    const id = mail.entityRef ?? "";
     if (mail.status === "SENT" && mail.sentAt) {
       const bounced =
         (mail.resendId !== null && reported.has(mail.resendId)) ||

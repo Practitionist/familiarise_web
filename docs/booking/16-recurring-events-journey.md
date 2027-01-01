@@ -3,12 +3,12 @@ title: Plans and classes
 type: explanation
 audience: engineers changing how a mentorship or a class is sold, scheduled or ended
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2027-01-01
 ---
 
 # Plans and classes
 
-How does a plan or a class run from purchase to its last session? A **mentorship** is one learner's plan of weekly sessions with one expert. A **class** is many learners on one shared run of sessions. Each purchase has one `Appointment` wrapper and one `AppointmentOccurrence` per session. Money and payouts are in [finance](../finance/README.md), co-hosts in [collaborators](../collaborators/00-overview.md).
+How does a plan or a class run from purchase to its last session? A **mentorship** is one learner's plan of weekly sessions with one expert. A **class** is many learners on one shared run of sessions. Each purchase has one `Appointment` and one `AppointmentOccurrence` per session. Money and payouts are in [finance](../finance/README.md), co-hosts in [collaborators](../collaborators/00-overview.md).
 
 |                  | Mentorship                           | Class                                                  |
 | ---------------- | ------------------------------------ | ------------------------------------------------------ |
@@ -19,7 +19,7 @@ How does a plan or a class run from purchase to its last session? A **mentorship
 | Trial            | Yes ([trials](./09-trials.md))       | No                                                     |
 | Paid             | At checkout                          | Per seat at checkout                                   |
 
-No certificate is issued for either. A plan's columns for one stay unused.
+No certificate is issued for either.
 
 ## 1. A mentorship
 
@@ -27,7 +27,23 @@ No certificate is issued for either. A plan's columns for one stay unused.
 
 `purchaseTermsOf()` stamps the sessions sold (`sessionsTotal`, weeks times sessions a week, a month counting as four weeks), the weekly cap, the session length and the fixed plan end (`planEndsAt`) on the mentorship. A later plan edit applies to new buyers only. A weeks plan ends at the midnight closing its last week, so a 26-week plan of 3 sessions sells 78.
 
-The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`), an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`) and a first week that the expert's hours, minus other sold plans' unplaced sessions, cannot hold at all (409 `NOT_PLACEABLE`). A thin week still sells, after the buyer is told how many sessions fit. Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends. Its first week is judged from its own start, with the renewed plan left out; the page blocks Pay only when that read judged the renewal's start, and the server refuses either way.
+The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`) and an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`). Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends.
+
+**A renewal follows the plan it renews.** A dropped, returned or missed session, an outage or a won dispute can end that plan later. In the same transaction (`followPlanEnd()`, `lib/booking/renewal-window.ts`) a renewal with no session set then starts at the new end, unpaid or paid. One with sessions set keeps them, overlaps the old plan, and ends later by as much, so no week is lost. **Decided** 1 January 2027 by the owner. Example: the old plan ends on 8 instead of 1 February; sessions set from 1 February stay, and the renewal ends a week later. A page or order that showed the earlier start gets 409 `PLAN_START_MOVED`; a payment already on its way buys the later one.
+
+**A plan starts in the first week its expert has free time in.** Plan week 2 opens only once week 1 is full or over, so a plan with a full first week would be refunded after 48 hours. `judgePlanStart()` (`lib/booking/plan-start.ts`) looks from the picked start, one plan week at a time up to 90 days ahead, and the plan starts on the first day of the first week with room. Its weeks, its end and its count run from there. The review step and checkout say "Your plan starts on 8 January. Your expert is full before that." An earlier start can't be bought, whoever pays. Checkout decides it again before the gateway order and in the commit, and a changed start answers 409 `PLAN_START_MOVED` with `nextStartsAt`. A renewal follows the same rule from the end of the plan it renews; that can be past the 90 days, so its own first week decides.
+
+**With no free time at all, a plan is not sold.** When no plan week has room by the end of the 90th day on the expert's calendar, it is refused for every payer and for a renewal (409 `EXPERT_NO_FREE_TIME`): "This expert has no free time in the next 90 days. You can buy this plan once they open more hours." With only earlier weeks free, it asks for an earlier start. **Decided** 1 January 2027 by the owner. A ₹7,500 plan sold then would be refunded in 48 hours and lose about ₹265 in gateway fees.
+
+**Example.** On 1 January Riya opens a ₹7,500.00 plan of 5 sessions a week, 20 in all. Her expert is full until 7 January. The plan starts on 8 January, all 20 sessions fit, and it ends at midnight after 4 February.
+
+**A first week with some free time keeps its start.** With 2 free days in week 1, none in week 2 and enough in weeks 3 and 4, 12 of 20 sessions count as fitting, because each later week opens on its own first day. A session that would end after its plan week, or after the plan, is never counted.
+
+**Some open hours are enough to sell.** From that start, checkout counts how many sessions of the first weeks (four, or fewer for a shorter plan) can get a time in the expert's hours, after booked time and other sold plans' unplaced sessions. Those move to other free times of their week when that gives the new plan room; none is dropped. When some can't, the page asks for a tick above Pay. A changed start or a new count clears it. The page sends the missing number as `acceptedUnplacedSessions`. `assertMentorshipDemandRoom()` counts again before the gateway order and in the commit, answering 409 `ROOM_UNCONFIRMED` when more sessions lack a time than were accepted.
+
+**A buyer holds one unpaid order of a plan.** Pay pressed again resumes it while its start and count still stand (`acceptRoomOnResume`). Another start or payer, or a plan the expert changed since, replaces it once the new sale has passed its checks: the old order is `EXPIRED` and its plan `CANCELLED`. Money that still arrives on the old one is refunded. A paid plan keeps its terms.
+
+**Example.** Priya picks a 4-week plan of 3 sessions a week, and Hannah's hours still fit 6 of its 12 sessions. Priya reads "Only 6 of your 12 sessions in the first 4 weeks can get a time right now." With the tick, the request carries `acceptedUnplacedSessions: 6` and she pays for all 12. If another buyer takes one of those times first, the server asks her again. If no session gets a time within 48 hours she is refunded in full; if some do, the rest is refunded when the plan ends.
 
 **Example.** Priya buys Hannah's plan of 12 weeks, 2 sessions of an hour a week, for ₹12,000.00 (1,200,000 paise), starting Monday 11 January 2027 IST. The mentorship records 24 sessions and ends at midnight after 4 April.
 
@@ -162,7 +178,7 @@ The rule and its rejected options are in [the overview](./00-architecture-decisi
 
 **Decided** 4 November 2026 by the owner. **Enforced by** `purchaseTermsOf()` and `mentorshipPlanEnd()`.
 
-A plan sells a number of sessions and a date, so a plan edit cannot change what a buyer bought and unused sessions can be refunded by a formula. A monthly cycle gated on delivery was replaced, because it made the expert return about 24 times and could strand sessions.
+A plan sells a number of sessions and a date, so a plan edit cannot change what a buyer bought and unused sessions can be refunded by a formula. A monthly cycle gated on delivery made the expert return about 24 times and could strand sessions.
 
 | Considered                       | Why not                                                  |
 | -------------------------------- | -------------------------------------------------------- |
@@ -178,19 +194,22 @@ A plan sells a number of sessions and a date, so a plan edit cannot change what 
 
 **Enforced by** the panel of the class and webinar pages (`components/explore/details/DetailsFrame.tsx`).
 
-The card sits under the title, beside the content on a wide screen and before it on a phone. A small second copy would need every state (sold out, waitlist, enrolled, closed) and offer two buttons for one decision.
+The card sits under the title, beside the content on a wide screen and before it on a phone. A small second copy would need every state and offer two buttons for one decision.
 
 ## Where in code
 
-- `lib/booking/entitlement.ts`, `week-nudge.ts`, `release-weeks.ts`, `session-return.ts`, `session-drop.ts`, `plan-refund.ts`, `class-completion.ts`, `class-enrolment.ts`, `class-series.ts`, `batch-cards.ts`, `feasibility.ts`
+- `lib/booking/entitlement.ts`, `week-nudge.ts`, `release-weeks.ts`, `session-return.ts`, `session-drop.ts`, `plan-refund.ts`, `class-completion.ts`, `class-enrolment.ts`, `class-series.ts`, `batch-cards.ts`, `feasibility.ts`, `plan-start.ts`
 - `lib/booking/allocation/counts.ts`, `commit/number-class-sessions.ts`, `lib/payments/checkout/mentorship-demand.ts`, `renewal.ts`
 - `scripts/appointments/settle-cancelled-sessions.ts`, `auto-complete-appointments.ts`
 - Tests: `__tests__/booking/class-end-completion.test.ts`, `__tests__/booking/week-nudge-scan.test.ts`
 
 ## Deprecated & Superseded Approaches
 
+- A checkout that refused a mentorship when the expert's first weeks had too little room.
+- A plan sold, with a tick, to an expert with no free time at all.
+- A full first week sold from the day picked.
 - A cycle of 7 days that opened only after the previous one was delivered, and a background job that placed weeks or filled classes.
 - One `Appointment` per plan session, and class learners linked to each session.
 - A class's second save re-planning it unless a flag said to add, session numbers in save order, and counts over only the sessions that exist.
 - Completing a class one hour after its last placed session.
-- A certificate toggle. Do not add a reader or a toggle back until a generator exists.
+- A certificate toggle. Add none back until a generator exists.

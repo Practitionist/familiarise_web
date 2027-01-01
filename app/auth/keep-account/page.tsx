@@ -10,5 +10,5 @@ export const metadata: Metadata = {
 
 /** Opened from the email about an erasure request support opened; only its button stops the request. */
 export default function KeepAccountPage() {
-  return <KeepAccountByLink />;
+  return <KeepAccountByLink what="account" />;
 }

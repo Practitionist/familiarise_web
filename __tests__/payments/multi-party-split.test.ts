@@ -206,6 +206,8 @@ function createEarningsTestHarness(options: EarningsHarnessOptions = {}) {
       }),
     },
     supportCase: { findMany: vi.fn(async () => []) },
+    // No payment of a member's stands beside it.
+    payment: { findMany: vi.fn(async () => []) },
     organizationEarnings: {
       findFirst: vi.fn(async () => null),
       create: vi.fn(

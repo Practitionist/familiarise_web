@@ -49,6 +49,7 @@ import {
   openOrderTargetOf,
 } from "@/lib/payments/checkout/order-reuse";
 import type { CheckoutInput } from "@/schemas/checkout";
+import { purchaseTermsOf } from "@/lib/booking/entitlement";
 
 // The page sends its load time as the start, which the server clamps to "now".
 const input: CheckoutInput = {
@@ -60,6 +61,12 @@ const input: CheckoutInput = {
 const openedAt = new Date(Date.now() - 10 * 60_000);
 
 /** The buyer's own unpaid order for this plan, as the reuse lookup reads it. */
+const offering = {
+  sessionsPerWeek: 1,
+  sessionDurationInHours: 1,
+  durationInMonths: 1,
+  durationInWeeks: null,
+};
 const openOrder = (amount: number, discountCodeId: string | null = null) => ({
   id: "pay-open",
   paymentIntent: "order_open",
@@ -77,6 +84,10 @@ const openOrder = (amount: number, discountCodeId: string | null = null) => ({
       schedulingPeriodEndsAt: new Date(openedAt.getTime() + 7 * 86_400_000),
       createdAt: openedAt,
       renewedFromMentorshipId: null,
+      // Frozen on the offering's own terms.
+      schedulingTimezone: "Asia/Kolkata",
+      ...purchaseTermsOf(offering, openedAt, "Asia/Kolkata"),
+      mentorshipPlan: offering,
     },
     participants: [],
   },
@@ -154,7 +165,7 @@ it("prices a start-now reload with credits like the first tab, so the open order
   expect(supersede).toEqual([]);
 });
 
-it("does not count or supersede a start-now order for a checkout with a chosen later start", async () => {
+it("counts and replaces a start-now order of the plan when a later start is chosen", async () => {
   const later = {
     ...input,
     useReferralCredits: true,
@@ -167,7 +178,8 @@ it("does not count or supersede a start-now order for a checkout with a chosen l
     _sum: { amountPaise: BigInt(20_000) },
   });
   const priced = await calculateAmountAndValidate(later, "buyer");
-  expect(priced.creditsApplied).toBe(0);
+  // The replaced order gives its credit back, so this one may use it.
+  expect(priced.creditsApplied).toBe(20_000);
   const { reusable, supersede } = await findReusablePendingOrderPayment(
     tx as never,
     {
@@ -182,7 +194,9 @@ it("does not count or supersede a start-now order for a checkout with a chosen l
     },
   );
   expect(reusable).toBeNull();
-  expect(supersede).toEqual([]);
+  expect(supersede).toEqual([
+    { id: expect.any(String), reason: "start-changed" },
+  ]);
 });
 
 it("does not let the buyer's own open order exhaust a one-use code; another buyer's does", async () => {
