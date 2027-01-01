@@ -221,11 +221,9 @@ in `lib/payments/operations/cancellation-policy-store.ts`
 module above stays Prisma-free. Checkout resolves the version once inside the
 booking transaction, and an org's ladder governs only the bookings that **org
 funds** — a personal booking merely tagged to an org keeps the platform ladder.
-Webinar and class seats always use the platform ladder, because one shared
-`Appointment` serves every registrant; a class seat keeps the version it was sold
-under (`AppointmentParticipant.cancellationPolicyId`). Editing a ladder publishes a new version
-and archives the old one under `withSerializableRetry`; nothing updates a version
-in place.
+Webinar and class seats use the platform ladder; a class seat keeps the version
+it was sold under (`AppointmentParticipant.cancellationPolicyId`). An edit
+publishes a new version and archives the old one under `withSerializableRetry`.
 
 A learner leaving a class is priced on the seat's own ladder before and after
 the first session alike (`classSeatQuote` in `lib/booking/seat-leave.ts`):
