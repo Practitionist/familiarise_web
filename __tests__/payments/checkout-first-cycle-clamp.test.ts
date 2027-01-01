@@ -26,20 +26,12 @@ vi.mock("../../lib/db/serializable-retry", () => ({
 }));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 // The room check reads published hours; the whole cadence fits by default.
-const mockRoom = vi.hoisted(() => ({ weeks: [2] }));
-vi.mock("../../lib/booking/feasibility", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../lib/booking/feasibility")>()),
-  assessExpertFeasibility: vi.fn(async () => ({
-    verdict: "ok",
-    weeks: mockRoom.weeks.map((placeable) => ({
-      weekStartMs: 0,
-      publishedCapacity: 2,
-      placeable,
-    })),
-    longestWindowMinutes: 120,
-    bestWeekPublishedSessions: 2,
-    reasons: [],
-  })),
+const mockStart = vi.hoisted(() => ({
+  movedToMs: null as number | null,
+  room: { fits: 8, needed: 8, weeks: 4 },
+}));
+vi.mock("../../lib/booking/plan-start", () => ({
+  judgePlanStart: vi.fn(async () => mockStart),
 }));
 vi.mock("../../lib/events/capacity", () => ({
   __esModule: true,
@@ -48,7 +40,7 @@ vi.mock("../../lib/events/capacity", () => ({
 }));
 
 import "../fixtures/class-checkout-edges";
-import { assessExpertFeasibility } from "../../lib/booking/feasibility";
+import { judgePlanStart } from "../../lib/booking/plan-start";
 import { handleMentorshipCheckout } from "../../lib/payments/checkout/handlers/mentorship";
 import {
   classifyError,
@@ -168,10 +160,13 @@ it("persists end = start + 7 zone-days and sessionsTotal = 24 despite a 90-day c
   expect(data.sessionsPerWeek).toBe(2);
   expect(data.sessionMinutes).toBe(60);
   expect(data.schedulingTimezone).toBe("Asia/Kolkata");
-  // The first-week room also counts the expert's other sold, unplaced plans.
-  expect(assessExpertFeasibility).toHaveBeenCalledWith(
+  // The start and the room are judged again here, inside the sale's own transaction.
+  expect(judgePlanStart).toHaveBeenCalledWith(
     tx,
-    expect.objectContaining({ planDemand: { excludeMentorshipIds: [] } }),
+    expect.objectContaining({
+      startMs: START.getTime(),
+      excludeMentorshipIds: [],
+    }),
   );
   // The buyer holds a seat on the placeholder from the moment of purchase.
   const seated = (tx.appointmentParticipant.createMany as Mock).mock.calls[0][0]
@@ -285,9 +280,9 @@ it("the Zod edge accepts a start alone and still refuses a reversed pair", () =>
 });
 
 describe("a plan whose sessions don't all have an open time", () => {
-  /** Two sessions a week are sold; `weeks` says how many of each week's fit. */
-  const buy = (tx: Tx, weeks: number[], accepted?: number) => {
-    mockRoom.weeks = weeks;
+  /** Of the first weeks' eight sessions, `fits` can get a time. */
+  const buy = (tx: Tx, fits: number, accepted?: number) => {
+    mockStart.room = { fits, needed: 8, weeks: 4 };
     return handleMentorshipCheckout(
       tx,
       {
@@ -305,29 +300,29 @@ describe("a plan whose sessions don't all have an open time", () => {
   const historyReason = (tx: Tx) =>
     (tx.bookingStatusHistory.create as Mock).mock.calls[0][0].data.reason;
   afterEach(() => {
-    mockRoom.weeks = [2];
+    mockStart.room = { fits: 8, needed: 8, weeks: 4 };
+    mockStart.movedToMs = null;
   });
 
   it("sells without a question, and without a note, when every session fits", async () => {
     const tx = makeTx();
-    await buy(tx, [2, 2]);
+    await buy(tx, 8);
     expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
     expect(historyReason(tx) ?? null).toBeNull();
   });
 
   it.each([
-    ["some sessions", [2, 1], undefined, { fits: 3, needed: 4, weeks: 2 }],
-    ["the first week", [0, 2], undefined, { fits: 2, needed: 4, weeks: 2 }],
-    ["one more than accepted", [1, 0], 2, { fits: 1, needed: 4, weeks: 2 }],
+    ["some sessions", 7, undefined],
+    ["one more than accepted", 1, 6],
   ])(
     "asks the buyer with the count when %s has no time, and books nothing",
-    async (_what, weeks, accepted, room) => {
+    async (_what, fits, accepted) => {
       const tx = makeTx();
-      const error = await buy(tx, weeks, accepted).catch((e: unknown) => e);
+      const error = await buy(tx, fits, accepted).catch((e: unknown) => e);
       expect(error).toMatchObject({
         httpStatus: 409,
         code: "ROOM_UNCONFIRMED",
-        room,
+        room: { fits, needed: 8, weeks: 4 },
       });
       expect(tx.mentorship.create).not.toHaveBeenCalled();
       expect(isBusinessErrorCode("ROOM_UNCONFIRMED")).toBe(true);
@@ -339,21 +334,41 @@ describe("a plan whose sessions don't all have an open time", () => {
   );
 
   it.each([
-    ["exactly the accepted count", [1, 1], 2],
-    ["fewer than the accepted count", [2, 1], 2],
-    ["none of the sessions fitting", [0, 0], 4],
-  ])("sells with %s, and keeps what was accepted", async (_what, weeks, n) => {
+    ["exactly the accepted count", 6, 2],
+    ["fewer than the accepted count", 7, 2],
+    ["none of the sessions fitting", 0, 8],
+  ])("sells with %s, and keeps what was accepted", async (_what, fits, n) => {
     const tx = makeTx();
-    await buy(tx, weeks, n);
+    await buy(tx, fits, n);
     expect(tx.mentorship.create).toHaveBeenCalledTimes(1);
-    const fits = weeks[0] + weeks[1];
     expect(historyReason(tx)).toBe(
-      `Bought after accepting up to ${n} with no time yet: ${fits} of the first 4 had one`,
+      `Bought after accepting up to ${n} with no time yet: ${fits} of the first 8 had one`,
     );
   });
 
+  it("never sells a start whose first week is full, whatever was accepted, and names the new one", async () => {
+    // 9 March in India.
+    mockStart.movedToMs = Date.parse("2026-03-08T18:30:00.000Z");
+    const tx = makeTx();
+    const error = await buy(tx, 6, 8).catch((e: unknown) => e);
+    expect(error).toMatchObject({
+      httpStatus: 409,
+      code: "PLAN_START_MOVED",
+      nextStartsAt: "2026-03-08T18:30:00.000Z",
+      zone: "Asia/Kolkata",
+      message: expect.stringMatching(
+        /^Your plan starts on 9 March\. Your expert is full before that\. .* You have not been charged\.$/,
+      ),
+    });
+    expect(tx.mentorship.create).not.toHaveBeenCalled();
+    expect(classifyError(error)).toMatchObject({
+      httpStatus: 409,
+      errorType: "PLAN_START_MOVED_ERROR",
+    });
+  });
+
   it("a tick never buys past a held plan or the expert's client limit", async () => {
-    await expect(buy(makeTx([heldRow(4)]), [0, 0], 4)).rejects.toMatchObject({
+    await expect(buy(makeTx([heldRow(4)]), 0, 8)).rejects.toMatchObject({
       code: "MENTORSHIP_ALREADY_ACTIVE",
     });
     const full = makeTx();
@@ -366,7 +381,7 @@ describe("a plan whose sessions don't all have an open time", () => {
       async (args: { distinct?: unknown }) =>
         args.distinct ? [{ requestedById: "someone-else" }] : [],
     );
-    await expect(buy(full, [0, 0], 4)).rejects.toMatchObject({
+    await expect(buy(full, 0, 8)).rejects.toMatchObject({
       code: "PLAN_CLIENTS_FULL",
     });
   });

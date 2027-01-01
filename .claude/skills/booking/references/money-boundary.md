@@ -39,8 +39,10 @@ Checkout resumes or supersedes the same buyer's open orders before it mints
 (`lib/payments/checkout/order-reuse.ts`). It supersedes only a lapsed hold, a
 released seat, or a same-window order at a stale price, stamping the old row
 `EXPIRED` with `expiresAt: new Date()` so its hold dies immediately. A live order
-for a **different** window is another booking and is neither resumed nor
-superseded, so one buyer can hold two checkouts in two tabs. A replay under the
+for a **different** 1:1 window is another booking and is neither resumed nor
+superseded, so one buyer can hold two checkouts in two tabs. A mentorship is held
+once per buyer, so a live order of the same plan at another start or under another
+payer is superseded (`start-changed`, `payer-changed`). A replay under the
 same idempotency key must match the priced inputs it was minted with: the
 `Payment.requestFingerprint` is compared, and a mismatch mints a fresh attempt
 instead of replaying (`replayByIdempotencyKey` in
@@ -54,7 +56,8 @@ item is the same plan and exactly the same window for a 1:1; for a mentorship,
 the same plan and exactly the same first cycle for a chosen later start, or any
 live "start now" order of the plan when the start is absent or already past
 (renewals keep the exact rule); and the same event with the seat still HELD for a
-webinar or class; another window is never counted. The commit-time credit CAS
+webinar or class; another 1:1 window is never counted, and a mentorship order the
+sale would supersede is. The commit-time credit CAS
 still decides (`CREDIT_SHORTFALL`, `DISCOUNT_EXHAUSTED`). Every unpaid exit also
 returns the organisation engagement with `reverseBookingUtilization`, beside the
 credits and the code use. `PaymentStatus` has exactly

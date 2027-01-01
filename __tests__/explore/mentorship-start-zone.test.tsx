@@ -72,19 +72,29 @@ it("starts the plan at the expert's midnight for a learner in another zone", () 
 });
 
 it("warns the learner before checkout how many sessions have no time, and lets them go on", () => {
+  room.value = { fits: 2, needed: 6, weeks: 2, nextStartsAt: null };
+  const onBook = openReview();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    /^Only 2 of your 6 sessions in the first 2 weeks can get a time right now\. You pay for all 6 today\./,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
+  expect(onBook).toHaveBeenCalledTimes(1);
+});
+
+it("starts the plan in the expert's first free week by itself, and says so", () => {
+  // Kolkata's 18 January starts at 18:30 UTC.
   room.value = {
-    fits: 2,
+    fits: 6,
     needed: 6,
     weeks: 2,
     nextStartsAt: "2027-01-17T18:30:00.000Z",
   };
   const onBook = openReview();
-  expect(screen.getByRole("status")).toHaveTextContent(
-    /^Only 2 of your 6 sessions in the first 2 weeks can get a time right now\. You pay for all 6 today\./,
+  expect(screen.getByRole("status").textContent).toBe(
+    "Your plan starts on 18 January. Your expert is full before that.",
   );
-  // The later start is the learner's to pick; Kolkata's 18 January starts at 18:30 UTC.
-  fireEvent.click(
-    screen.getByRole("button", { name: "Start on 18 January instead" }),
+  expect(screen.getByText(/First cycle:/)).toHaveTextContent(
+    "Jan 18, 2027 → Jan 24, 2027",
   );
   fireEvent.click(screen.getByRole("button", { name: "Continue to Checkout" }));
   expect(onBook.mock.calls[0][1].startDate.toISOString()).toBe(

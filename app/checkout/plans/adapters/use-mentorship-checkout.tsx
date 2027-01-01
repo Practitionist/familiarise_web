@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import {
   useCallback,
   useEffect,
@@ -30,6 +29,8 @@ import {
   mentorshipCheckoutBlocked,
   mentorshipCheckoutBlockedLabel,
   planRoomWarning,
+  planStartMovedSchema,
+  planStartNotice,
   roomUnconfirmedSchema,
   unplacedSessions,
   type PlanRoom,
@@ -108,6 +109,8 @@ function confirmationText(data: {
 const ASK_TO_TICK = "Tick this box before you pay.";
 const ASK_AFTER_REFUSAL =
   "These are the latest numbers. Tick this box before you pay. You have not been charged.";
+const START_MOVED_AT_PAY =
+  "This changed while you were on the page. You have not been charged.";
 
 /** The buyer's explicit yes to sessions that may get no time; the server refuses without it. */
 function RoomConfirm({
@@ -116,7 +119,6 @@ function RoomConfirm({
   onChange,
   ask,
   boxRef,
-  otherStart,
 }: Readonly<{
   warning: string;
   checked: boolean;
@@ -124,23 +126,11 @@ function RoomConfirm({
   /** Shown at the tick after a press of Pay that needed it. */
   ask: string | null;
   boxRef: RefObject<HTMLButtonElement>;
-  /** This checkout from a later start whose first week has open time. */
-  otherStart: { href: string; day: string } | null;
 }>) {
   const id = useId();
   return (
     <CheckoutNotice tone="warn" role="status">
       <p>{warning}</p>
-      {otherStart && (
-        <Link
-          href={otherStart.href}
-          replace
-          scroll={false}
-          className="w-fit font-semibold underline underline-offset-2"
-        >
-          Start on {otherStart.day} instead
-        </Link>
-      )}
       <div className="flex items-start gap-2">
         <Checkbox
           ref={boxRef}
@@ -226,25 +216,41 @@ export function useMentorshipCheckout(
     };
   }, [validatedSearchParams]);
 
+  // A start checkout moved at Pay, for the start the page was opened with.
+  const requestedStart =
+    effectiveSearchParams?.schedulingPeriodStartsAt ?? null;
+  const [movedAtPay, setMovedAtPay] = useState<{
+    requestedStart: string | null;
+    startsAt: string;
+    zone: string;
+  } | null>(null);
+  const moved =
+    movedAtPay?.requestedStart === requestedStart ? movedAtPay : null;
   // The expert's room for this cadence over the first weeks, counting today's bookings.
   const feasibility = usePlanFeasibility(
     planId,
-    effectiveSearchParams?.schedulingPeriodStartsAt ?? null,
+    moved?.startsAt ?? requestedStart,
     { renewsMentorshipId: effectiveSearchParams?.renewsMentorshipId },
   );
   const isRenewal = !!effectiveSearchParams?.renewsMentorshipId;
   // The read judged a renewal's own weeks only when it returned the renewal's start.
   const unjudgedRenewal = isRenewal && !feasibility?.renewalStartsAt;
+  // The start the plan gets when the week asked for is full; the counts are from it, and Pay sends it.
+  const laterStart =
+    (unjudgedRenewal ? null : feasibility?.nextStartsAt) ??
+    moved?.startsAt ??
+    null;
+  const startIso = laterStart ?? requestedStart;
   const blockedMessage = feasibility?.fullyBooked
     ? PLAN_CLIENTS_FULL_MESSAGE
     : feasibility?.alreadyHeld;
 
   // The zone the server cuts the first cycle in: the expert's scheduling zone.
-  const cycleZone = feasibility?.zone ?? null;
+  const cycleZone = feasibility?.zone ?? moved?.zone ?? null;
 
   // Checkout's own count wins over the page's read, for the start it was asked about.
   const saleKey = JSON.stringify([
-    effectiveSearchParams?.schedulingPeriodStartsAt,
+    startIso,
     effectiveSearchParams?.renewsMentorshipId,
   ]);
   const [refused, setRefused] = useState<{
@@ -258,15 +264,6 @@ export function useMentorshipCheckout(
         ? null
         : feasibility;
   const unplaced = room && !blockedMessage ? unplacedSessions(room) : 0;
-  const nextStartsAt = feasibility?.nextStartsAt;
-  const otherStart = useMemo(() => {
-    if (!nextStartsAt || !cycleZone) return null;
-    const { schedulingPeriodEndsAt: _ignored, ...rest } = searchParams;
-    return {
-      href: `?${searchParamsKey({ ...rest, schedulingPeriodStartsAt: nextStartsAt })}`,
-      day: formatInViewerZone(nextStartsAt, cycleZone, "d MMMM"),
-    };
-  }, [nextStartsAt, cycleZone, searchParams]);
   // A tick stands only for the start and the count it was given for.
   const tickKey = room
     ? JSON.stringify([saleKey, room.fits, room.needed])
@@ -287,9 +284,14 @@ export function useMentorshipCheckout(
   }, [unplaced, roomAccepted, saleKey]);
   const onCheckoutRefusal = useCallback(
     (errorData: CheckoutApiError) => {
-      const answer = roomUnconfirmedSchema.safeParse(
-        errorData.body ?? errorData,
-      );
+      const body = errorData.body ?? errorData;
+      const later = planStartMovedSchema.safeParse(body);
+      if (later.success) {
+        const { nextStartsAt, zone } = later.data;
+        setMovedAtPay({ requestedStart, startsAt: nextStartsAt, zone });
+        return true;
+      }
+      const answer = roomUnconfirmedSchema.safeParse(body);
       if (!answer.success) return false;
       const { fits, needed, weeks } = answer.data;
       setRefused({ saleKey, room: { fits, needed, weeks } });
@@ -297,15 +299,14 @@ export function useMentorshipCheckout(
       setAsk({ saleKey, text: ASK_AFTER_REFUSAL });
       return true;
     },
-    [saleKey],
+    [saleKey, requestedStart],
   );
 
   // The first cycle in `cycleZone`, so the buyer reads the dates the server stores.
-  const startIso = effectiveSearchParams?.schedulingPeriodStartsAt;
-  // A renewal shows the start the server stores (the renewed plan's end), never the sent one.
+  // A renewal shows the start the server stores (the renewed plan's end at the earliest), never the sent one.
   const shownStartIso = isRenewal
-    ? (feasibility?.renewalStartsAt ?? null)
-    : (startIso ?? null);
+    ? (laterStart ?? feasibility?.renewalStartsAt ?? null)
+    : startIso;
   const sessionsPerWeekTerm = plan?.sessionsPerWeek ?? 1;
   const durationInMonthsTerm = plan?.durationInMonths ?? 1;
   const firstCycle = useMemo(
@@ -359,29 +360,29 @@ export function useMentorshipCheckout(
       throw new Error("Invalid mentorship parameters");
     }
     if (!planData?.data?.id) throw new Error("Mentorship plan not found");
-    if (!effectiveSearchParams.schedulingPeriodStartsAt) {
+    if (!startIso) {
       throw new Error("A start date is required for mentorships");
     }
     // The first cycle the buyer was shown must not have fully elapsed.
     if (cycleEnd && cycleEnd.getTime() < Date.now()) {
       throw new Error(START_PASSED);
     }
-  }, [effectiveSearchParams, planData, cycleEnd]);
+  }, [effectiveSearchParams, startIso, planData, cycleEnd]);
 
   // No item until the plan has loaded: the shell's reads about it need its id.
   const loadedPlanId = plan?.id;
+  const renewsMentorshipId = effectiveSearchParams?.renewsMentorshipId;
   const checkoutPlanFields = useMemo(
     () =>
-      effectiveSearchParams?.schedulingPeriodStartsAt && loadedPlanId
+      startIso && loadedPlanId
         ? {
             appointmentType: "MENTORSHIP" as const,
             planId: loadedPlanId,
-            schedulingPeriodStartsAt:
-              effectiveSearchParams.schedulingPeriodStartsAt,
-            renewsMentorshipId: effectiveSearchParams.renewsMentorshipId,
+            schedulingPeriodStartsAt: startIso,
+            renewsMentorshipId,
           }
         : null,
-    [effectiveSearchParams, loadedPlanId],
+    [startIso, renewsMentorshipId, loadedPlanId],
   );
 
   const sessionsPerWeek = plan?.sessionsPerWeek || 1;
@@ -414,8 +415,9 @@ export function useMentorshipCheckout(
         <div className="space-y-2">
           {effectiveSearchParams?.renewsMentorshipId && (
             <div className="rounded-md border border-primary/30 bg-primary/5 px-3 py-2 text-xs text-foreground">
-              Renewing your existing mentorship — your new period will start
-              immediately after your current mentorship ends
+              {laterStart
+                ? "Renewing your existing mentorship."
+                : "Renewing your existing mentorship — your new period will start immediately after your current mentorship ends"}
             </div>
           )}
           {blockedMessage && (
@@ -536,20 +538,32 @@ export function useMentorshipCheckout(
               buyerPays: buyerPays(ctx),
             })
           : null;
+      const startNotice =
+        laterStart && cycleZone && !blockedMessage
+          ? planStartNotice(laterStart, cycleZone)
+          : null;
+      if (!startNotice && !warning) return null;
       return (
-        warning && (
-          <RoomConfirm
-            warning={warning}
-            checked={roomAccepted}
-            onChange={(checked) => {
-              setTickedFor(checked ? tickKey : null);
-              setAsk(null);
-            }}
-            ask={!roomAccepted && ask?.saleKey === saleKey ? ask.text : null}
-            boxRef={tickRef}
-            otherStart={otherStart}
-          />
-        )
+        <>
+          {startNotice && (
+            <CheckoutNotice tone="warn" role={moved ? "alert" : "status"}>
+              <p>{startNotice}</p>
+              {moved && <p>{START_MOVED_AT_PAY}</p>}
+            </CheckoutNotice>
+          )}
+          {warning && (
+            <RoomConfirm
+              warning={warning}
+              checked={roomAccepted}
+              onChange={(checked) => {
+                setTickedFor(checked ? tickKey : null);
+                setAsk(null);
+              }}
+              ask={!roomAccepted && ask?.saleKey === saleKey ? ask.text : null}
+              boxRef={tickRef}
+            />
+          )}
+        </>
       );
     },
     // The server's per-viewer answer: an existing client is never fully booked.

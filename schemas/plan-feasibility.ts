@@ -1,5 +1,7 @@
 import { z } from "zod";
 
+import { formatInViewerZone } from "@/lib/time/viewer-zone";
+
 /** The sessions a plan's first weeks owe the buyer, and how many of them have open time. */
 export const planRoomSchema = z.object({
   fits: z.number().int().nonnegative(),
@@ -12,7 +14,7 @@ export type PlanRoom = z.infer<typeof planRoomSchema>;
 
 /** The buyer-facing feasibility read (`GET /api/plans/mentorships/[id]/feasibility`). */
 export const planFeasibilitySchema = planRoomSchema.extend({
-  /** A later start whose first week has open time, when the chosen one has none; never for a renewal. */
+  /** The start the plan gets instead, when the first week asked for has no free time; the counts are then from it. */
   nextStartsAt: z.string().datetime().nullish(),
   /** The expert's plan-client limit turns this buyer away; never the limit itself. */
   fullyBooked: z.boolean(),
@@ -20,7 +22,7 @@ export const planFeasibilitySchema = planRoomSchema.extend({
   alreadyHeld: z.string().nullish(),
   /** The expert's scheduling zone, which the server cuts the first cycle in. */
   zone: z.string().min(1),
-  /** A renewal's start as checkout will store it; null when not a renewal. */
+  /** A renewal's own start, the end of the plan it renews at the earliest; null when not a renewal. */
   renewalStartsAt: z.string().datetime().nullish(),
 });
 
@@ -30,6 +32,19 @@ export type PlanFeasibility = z.infer<typeof planFeasibilitySchema>;
 export const roomUnconfirmedSchema = planRoomSchema.extend({
   code: z.literal("ROOM_UNCONFIRMED"),
 });
+
+/** The 409 checkout answers for a start whose first week has no free time, with the start the plan gets. */
+export const planStartMovedSchema = z.object({
+  code: z.literal("PLAN_START_MOVED"),
+  nextStartsAt: z.string().datetime(),
+  /** The expert's scheduling zone, whose calendar day the start is. */
+  zone: z.string().min(1),
+});
+
+/** What a buyer reads when the plan starts later than they asked; the pages and the server's refusal share it. */
+export function planStartNotice(nextStartsAt: string, zone: string): string {
+  return `Your plan starts on ${formatInViewerZone(nextStartsAt, zone, "d MMMM")}. Your expert is full before that.`;
+}
 
 /** The sessions of the counted weeks that have no open time. */
 export function unplacedSessions(room: PlanRoom): number {

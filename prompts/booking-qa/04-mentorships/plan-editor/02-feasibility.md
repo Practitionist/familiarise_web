@@ -2,7 +2,7 @@
 
 **Needs:** F-AV2 (H2), F-AV4 (H4), F-AV1 (H1). Preview OK.
 **Personas:** H2 (IST), H4 (Asia/Kathmandu), H1 (IST), B2 (Europe/London) for the GET endpoint.
-**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `planRoom`, `laterOpenWeekStarts`); `schemas/plan-feasibility.ts` (`planRoomWarning`); `app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route.ts`.
+**Docs under test:** decision 6 in `docs/decisions/2026-11-09-scheduling-surfaces-and-feasibility.md`; `lib/booking/feasibility.ts` (`assessFeasibility`, `planPublishFeasibility`, `planRoom`); `lib/booking/plan-start.ts` (`judgePlanStart`); `schemas/plan-feasibility.ts` (`planRoomWarning`); `app/api/plans/mentorships/[mentorshipPlanId]/feasibility/route.ts`.
 
 **How the gate counts (so you can predict every number):** the expert's published hours for the next 4 plan weeks, cut on the expert's zone days, snapped inward to the UTC half hour, at most **1 session per day** for a mentorship. Existing bookings are **ignored** when publishing (they are counted at checkout). `impossible` → 422 on publish; `tight` → saved with warnings.
 

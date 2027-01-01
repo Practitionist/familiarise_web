@@ -94,10 +94,14 @@ import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map"
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
   BookingRuleError,
+  PlanStartMovedError,
   RoomUnconfirmedError,
   SlotTakenError,
 } from "../../lib/booking/booking-rule-error";
-import { roomUnconfirmedSchema } from "../../schemas/plan-feasibility";
+import {
+  planStartMovedSchema,
+  roomUnconfirmedSchema,
+} from "../../schemas/plan-feasibility";
 import { DiscountPriceChangedError } from "../../lib/payments/pricing/discount-price-changed-error";
 
 function checkoutRequest(body: Record<string, unknown> = {}) {
@@ -223,6 +227,28 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
     expect(roomUnconfirmedSchema.parse(body)).toEqual({
       code: "ROOM_UNCONFIRMED",
       ...room,
+    });
+  });
+
+  it("answers a full first week with the start the checkout page then shows", async () => {
+    const later = {
+      nextStartsAt: "2027-01-07T18:30:00.000Z",
+      zone: "Asia/Kolkata",
+    };
+    handleCheckout.mockRejectedValue(
+      new PlanStartMovedError(
+        later.nextStartsAt,
+        later.zone,
+        "Your plan starts on 8 January.",
+      ),
+    );
+
+    const res = await POST(checkoutRequest());
+
+    expect(res.status).toBe(409);
+    expect(planStartMovedSchema.parse(await res.json())).toEqual({
+      code: "PLAN_START_MOVED",
+      ...later,
     });
   });
 

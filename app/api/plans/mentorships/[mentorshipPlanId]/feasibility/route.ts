@@ -5,36 +5,26 @@ import { z } from "zod";
 import { malformedIdResponse } from "@/lib/api/parse";
 import { getSession } from "@/lib/auth-server";
 import prisma from "@/lib/prisma";
-import {
-  assessExpertFeasibility,
-  laterOpenWeekStarts,
-  planRoom,
-  purchaseFeasibilityWeeks,
-} from "@/lib/booking/feasibility";
 import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
-import { leadMsFor } from "@/lib/booking/lead-time";
+import { judgePlanStart } from "@/lib/booking/plan-start";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   isLiveRenewal,
   resolvePlanStart,
   resolvePriorPlanEnd,
-  PLAN_START_HORIZON_DAYS,
 } from "@/lib/payments/checkout/renewal";
 import { ownPlansAtCheckout } from "@/lib/payments/checkout/mentorship-demand";
 import { applyRateLimit, checkoutContextLimiter } from "@/lib/rate-limit";
 import { resolveSchedulingTimezone } from "@/lib/scheduling/schedulingTimezone";
-import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
-
-const DAY_MS = 86_400_000;
 
 const QuerySchema = z.object({
   startsAt: z.string().datetime().optional(),
   renewsMentorshipId: z.string().uuid().optional(),
 });
 
-/** The start checkout will store for this renewal, by checkout's own rules; null when the viewer cannot renew it. */
+/** This renewal's own start, by checkout's rules; null when the viewer cannot renew it. */
 async function renewalStartFor(
   userId: string,
   planId: string,
@@ -82,10 +72,11 @@ async function renewalStartFor(
  * its first weeks, counting today's bookings and other sold plans' unplaced
  * sessions, never the viewer's own hold or purchase of this plan: how many of
  * those weeks' sessions fit, which checkout asks them to accept when not all do
- * (409 `ROOM_UNCONFIRMED`), and whether it will refuse because they already have
+ * (409 `ROOM_UNCONFIRMED`), the start the plan gets when the first week asked for
+ * has no free time (409 `PLAN_START_MOVED`; the counts are then from it), and whether it will refuse because they already have
  * the plan (409 `MENTORSHIP_ALREADY_ACTIVE`). Counts only, never times or other
- * buyers' bookings. With `renewsMentorshipId` it also returns the start
- * checkout will store; a mentorship the viewer cannot renew answers exactly like no renewal.
+ * buyers' bookings. With `renewsMentorshipId` it also returns the renewal's own
+ * start; a mentorship the viewer cannot renew answers exactly like no renewal.
  */
 export async function GET(
   request: NextRequest,
@@ -122,6 +113,7 @@ export async function GET(
         expertProfileId: true,
         sessionsPerWeek: true,
         sessionDurationInHours: true,
+        durationInMonths: true,
         durationInWeeks: true,
         expertProfile: {
           select: {
@@ -157,62 +149,23 @@ export async function GET(
       ? Date.parse(renewalStartsAt)
       : requestedStartMs;
     const zone = resolveSchedulingTimezone(plan.expertProfile?.user?.timezone);
-    const latestStartMs = now + PLAN_START_HORIZON_DAYS * DAY_MS;
-    const question = {
-      expertProfileId: plan.expertProfileId,
-      zone,
-      sessionMinutes: Math.round(plan.sessionDurationInHours * 60),
-      sessionsPerWeek: plan.sessionsPerWeek,
-      perDayCap: MAX_MENTORSHIP_SESSIONS_PER_DAY,
-      notBeforeMs: Math.max(
-        startsAtMs,
-        now + leadMsFor("allocate", { settled: true }),
-      ),
-      countBookings: true,
-      // The checkout gate's count, so the notice and the refusal agree.
-      planDemand: { excludeMentorshipIds: own.mentorshipIds },
-    };
-    const report = await assessExpertFeasibility(prisma, {
-      ...question,
-      weeks: purchaseFeasibilityWeeks(plan),
-    });
-
-    // Other plans' unplaced sessions are owed from the start asked about, so a later week is offered only once it has room when asked about itself.
-    const firstStartWithRoom = async (starts: number[]) => {
-      for (const startMs of starts) {
-        if (startMs > latestStartMs) return null;
-        const alone = await assessExpertFeasibility(prisma, {
-          ...question,
-          notBeforeMs: startMs,
-          weeks: 1,
-        });
-        if (planRoom(alone, plan.sessionsPerWeek).fits > 0) {
-          return new Date(startMs).toISOString();
-        }
-      }
-      return null;
-    };
-    let laterStarts = query.data.renewsMentorshipId
-      ? []
-      : laterOpenWeekStarts(report);
-    // None of the plan's own weeks has room, so look as far ahead as a plan may start.
-    const weeksAhead = Math.ceil((latestStartMs - startsAtMs) / (7 * DAY_MS));
-    if (
-      !query.data.renewsMentorshipId &&
-      planRoom(report, plan.sessionsPerWeek).fits === 0 &&
-      weeksAhead > report.weeks.length
-    ) {
-      laterStarts = laterOpenWeekStarts(
-        await assessExpertFeasibility(prisma, {
-          ...question,
-          weeks: weeksAhead,
-        }),
-      );
-    }
+    const { movedToMs, room } = await judgePlanStart(
+      prisma,
+      {
+        expertProfileId: plan.expertProfileId,
+        zone,
+        plan,
+        startMs: Math.max(startsAtMs, now),
+        // The checkout gate's count, so the notice and the refusal agree.
+        excludeMentorshipIds: own.mentorshipIds,
+      },
+      new Date(now),
+    );
     return NextResponse.json(
       {
-        ...planRoom(report, plan.sessionsPerWeek),
-        nextStartsAt: await firstStartWithRoom(laterStarts),
+        ...room,
+        nextStartsAt:
+          movedToMs === null ? null : new Date(movedToMs).toISOString(),
         // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
         fullyBooked: await planBuyBlockedFor(
           prisma,

@@ -72,6 +72,8 @@ export const ErrorTypes = {
   MENTORSHIP_ALREADY_ACTIVE: "MENTORSHIP_ALREADY_ACTIVE_ERROR",
   // The buyer has not accepted how many of the plan's sessions have no open time.
   ROOM_UNCONFIRMED: "ROOM_UNCONFIRMED_ERROR",
+  // The plan's first week has no free time, so it starts later than the page said.
+  PLAN_START_MOVED: "PLAN_START_MOVED_ERROR",
   // The expert's limit on live plan clients is reached.
   PLAN_CLIENTS_FULL: "PLAN_CLIENTS_FULL_ERROR",
   // A direct 1:1 checkout for an expert who reviews requests first.
@@ -508,6 +510,11 @@ const BUSINESS_ERROR_ENTRIES = [
   {
     code: "ROOM_UNCONFIRMED",
     errorType: ErrorTypes.ROOM_UNCONFIRMED,
+    httpStatus: 409,
+  },
+  {
+    code: "PLAN_START_MOVED",
+    errorType: ErrorTypes.PLAN_START_MOVED,
     httpStatus: 409,
   },
   {

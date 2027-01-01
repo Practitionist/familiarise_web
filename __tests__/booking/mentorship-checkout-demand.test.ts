@@ -21,10 +21,14 @@ vi.mock("../../lib/payments/checkout/mentorship-demand", async () => ({
     typeof import("../../lib/payments/checkout/mentorship-demand")
   >("../../lib/payments/checkout/mentorship-demand")),
   assertMentorshipDemandRoom: vi.fn(),
+  acceptRoomOnResume: vi.fn(),
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
-import { assertMentorshipDemandRoom } from "../../lib/payments/checkout/mentorship-demand";
+import {
+  acceptRoomOnResume,
+  assertMentorshipDemandRoom,
+} from "../../lib/payments/checkout/mentorship-demand";
 import { calls, resetDouble } from "./repro/checkout-harness/setup";
 import { lockRequestCap, unlockRequestCap } from "../../utils/appointmentlock";
 
@@ -82,7 +86,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED"])(
+it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED", "PLAN_START_MOVED"])(
   "a %s refusal reaches the buyer before any gateway order",
   async (code) => {
     demandRoom.mockRejectedValueOnce(refusal(code));
@@ -92,7 +96,7 @@ it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED"])(
   },
 );
 
-it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED"])(
+it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED", "PLAN_START_MOVED"])(
   "the commit still answers %s when the room went after the pre-check, and tombstones the order",
   async (code) => {
     demandRoom
@@ -108,14 +112,16 @@ it.each(["PLAN_CLIENTS_FULL", "ROOM_UNCONFIRMED"])(
   },
 );
 
-it("an older open order resumes without a new room check or tick", async () => {
+it("an open order resumes only while its own start and count still stand, and is never replaced by that check", async () => {
   expect(await checkout()).toBeNull();
   const written = (path: string) =>
     (calls.find((c) => c.path === path)?.args as { data: object }).data;
   const order = written("payment.create");
   const hold = written("mentorship.create");
   createPaymentIntent.mockClear();
-  demandRoom.mockReset().mockRejectedValue(refusal("ROOM_UNCONFIRMED"));
+  demandRoom.mockReset();
+  const judged = vi.mocked(acceptRoomOnResume);
+  judged.mockRejectedValueOnce(refusal("PLAN_START_MOVED"));
   resetDouble({
     ...rows,
     "payment.findMany": () => [
@@ -124,6 +130,7 @@ it("an older open order resumes without a new room check or tick", async () => {
         id: "pay-open",
         appointment: {
           mentorship: {
+            id: "sub-open",
             renewedFromMentorshipId: null,
             ...hold,
             mentorshipPlanId: "plan-1",
@@ -135,8 +142,18 @@ it("an older open order resumes without a new room check or tick", async () => {
       },
     ],
   });
+  expect(await checkout()).toMatchObject({ code: "PLAN_START_MOVED" });
+  expect(calls.some((c) => c.path === "payment.updateManyAndReturn")).toBe(
+    false,
+  );
   // `checkout` resolves null when the sale is answered with an order.
   expect(await checkout()).toBeNull();
+  expect(judged).toHaveBeenLastCalledWith(
+    expect.anything(),
+    expect.objectContaining({
+      mentorship: expect.objectContaining({ id: "sub-open" }),
+    }),
+  );
   expect(demandRoom).not.toHaveBeenCalled();
   expect(createPaymentIntent).not.toHaveBeenCalled();
 });

@@ -158,6 +158,7 @@ A time a co-host has not published is a different refusal: 409 `COHOST_OUTSIDE_H
 
 - Checkout page, Pay without the tick: nothing is sent; "Tick this box before you pay." at the box.
 - Checkout 409 `ROOM_UNCONFIRMED` with `fits`, `needed`, `weeks`. The page keeps the refusal at the box ("These are the latest numbers. Tick this box before you pay. You have not been charged.") and shows no toast. Its own title, for a page that can't read the counts, is "Some sessions may not get a time".
+- Checkout 409 `PLAN_START_MOVED` with `nextStartsAt`, `zone` (SU-28). The page shows the new start with "This changed while you were on the page. You have not been charged." and no toast. Its own title elsewhere is "Your plan starts later".
 - Reschedule 200 outcome `NOT_PLACEABLE` with "We couldn't confirm that time, so your session is released and waiting for the expert to place it. Withdraw the request to keep your original time."
 
 **Probe further:** does a buyer understand from the warning alone what they pay today, and when money comes back? For the reschedule: is the second sentence true (is the original time still restorable by withdrawing)?

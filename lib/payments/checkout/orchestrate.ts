@@ -90,6 +90,7 @@ import {
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
 import { assertNewSaleStands } from "@/lib/payments/checkout/new-sale";
+import { acceptRoomOnResume } from "@/lib/payments/checkout/mentorship-demand";
 import {
   assertOrgBillingAvailable,
   currentGstRegime,
@@ -142,6 +143,7 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
     "DISCOUNT_CODE_INVALID",
     "MENTORSHIP_ALREADY_ACTIVE",
     "ROOM_UNCONFIRMED",
+    "PLAN_START_MOVED",
     "PLAN_CLIENTS_FULL",
     "NOT_ACCEPTING_BOOKINGS",
     "ACCOUNT_CLOSING",
@@ -502,6 +504,15 @@ export async function handleCheckout(
       );
     }
     if (reusableOrder) {
+      const { mentorship } = reusableOrder;
+      if (mentorship) {
+        await acceptRoomOnResume(prisma, {
+          data: validatedData,
+          userId,
+          learnerProfileId: priced.learnerProfileId,
+          mentorship,
+        });
+      }
       // The buyer's lock is held, so two tabs cannot both write it.
       if (validatedData.acceptSeatClash) {
         await keepSeatClashConfirmation(prisma, {

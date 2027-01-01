@@ -1,0 +1,425 @@
+/**
+ * A mentorship starts in the first week its expert has free time in, on Postgres: the allocator opens week 2
+ * only after week 1, so a plan sold with an empty first week could place nothing and was refunded after 48 hours.
+ * The buyer's own unpaid order for the plan is replaced or resumed, never held against them.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { randomUUID } from "node:crypto";
+import prisma from "../../../lib/prisma";
+import { zoneDayBoundaries } from "../../../lib/booking/feasibility";
+import { HOUR_MS, seedHost, type SeededLearner } from "./harness";
+import { seedBuyer } from "./harness-host";
+import { seedWalletMember } from "./harness-overage";
+import { refundedPaise, refundOnRowsEachTest } from "./harness-refunds";
+
+vi.mock("../../../lib/payments/index", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).orderGatewayMock(),
+);
+vi.mock("../../../lib/compliance/dpdp", async () =>
+  (
+    await vi.importActual<typeof import("./harness-edges")>("./harness-edges")
+  ).consentGrantedMock(),
+);
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
+);
+
+import { allocate } from "../../../lib/booking/allocation";
+import { handleCheckout } from "../../../lib/payments/checkout";
+import { createPaymentIntent } from "../../../lib/payments/index";
+import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
+
+refundOnRowsEachTest();
+// An organisation pays only while the platform is registered for GST.
+beforeEach(() => {
+  vi.stubEnv("PLATFORM_GSTIN", "06AAFCF1234Q1ZN");
+  vi.mocked(createPaymentIntent).mockClear();
+});
+afterEach(() => vi.unstubAllEnvs());
+
+const ZONE = "Asia/Kolkata";
+/** Days of the expert's calendar from today, `[0]` being today's midnight in India. */
+const days = zoneDayBoundaries(Date.now(), ZONE, 130);
+const dayStart = (day: number) => new Date(days[day]).toISOString();
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+/** A five-a-week, four-week plan (₹7,500) of an expert whose only open hours are 10:00–11:00 on `openDays`. */
+async function plan(openDays: number[], pricePaise = 750_000) {
+  const host = await seedHost();
+  await prisma.user.update({
+    where: { id: host.userId },
+    data: { timezone: ZONE },
+  });
+  await prisma.expertProfile.update({
+    where: { id: host.expertProfileId },
+    data: { verificationStatus: "VERIFIED", scheduleType: "CUSTOM" },
+  });
+  const hourOn = (day: number) => ({
+    startsAt: new Date(days[day] + 10 * HOUR_MS),
+    endsAt: new Date(days[day] + 11 * HOUR_MS),
+  });
+  const open = (more: number[]) =>
+    prisma.availabilityWindowCustom.createMany({
+      data: more.map((day) => ({
+        expertProfileId: host.expertProfileId,
+        ...hourOn(day),
+      })),
+    });
+  await open(openDays);
+  const { id: planId } = await prisma.mentorshipPlan.create({
+    data: {
+      title: "Five a week",
+      pricePaise: BigInt(pricePaise),
+      expertProfileId: host.expertProfileId,
+      sessionsPerWeek: 5,
+      durationInMonths: 1,
+      durationInWeeks: 4,
+      sessionDurationInHours: 1,
+      totalSessions: 20,
+    },
+  });
+  return {
+    host,
+    planId,
+    close: (day: number) =>
+      prisma.availabilityWindowCustom.deleteMany({
+        where: {
+          expertProfileId: host.expertProfileId,
+          startsAt: hourOn(day).startsAt,
+        },
+      }),
+  };
+}
+
+const buy = (
+  buyer: SeededLearner,
+  planId: string,
+  over: {
+    schedulingPeriodStartsAt?: string;
+    acceptedUnplacedSessions?: number;
+    organizationId?: string;
+    renewsMentorshipId?: string;
+  } = {},
+) =>
+  handleCheckout(
+    {
+      appointmentType: "MENTORSHIP",
+      planId,
+      paymentGateway: "RAZORPAY",
+      clientIdempotencyKey: `start-${randomUUID()}`,
+      consumerStateCode: "29",
+      ...over,
+    },
+    buyer.userId,
+  );
+const refusal = (checkout: Promise<unknown>) =>
+  checkout.then(
+    () => null,
+    (error: unknown) => error,
+  );
+const plansOf = (buyer: SeededLearner) =>
+  prisma.mentorship.findMany({
+    where: { requestedById: buyer.learnerProfileId },
+    orderBy: { createdAt: "asc" },
+  });
+const order = (paymentIntent: string) =>
+  prisma.payment.findUniqueOrThrow({
+    where: { paymentIntent },
+    select: { id: true, paymentStatus: true, amountPaise: true },
+  });
+const capture = async (buyer: SeededLearner, planId: string, id: string) =>
+  handlePaymentSuccess(
+    id,
+    {
+      appointmentId: "pending",
+      userId: buyer.userId,
+      appointmentType: "MENTORSHIP",
+      planId,
+    },
+    Number((await order(id)).amountPaise),
+    undefined,
+    { captureTime: { kind: "signed_event", at: new Date() } },
+  );
+
+describe("an expert full for the first week and free for the next three", () => {
+  it("is not sold from today; from the first free week every session gets a time as its week opens", async () => {
+    const { planId } = await plan(range(7, 40));
+    const buyer = await seedBuyer();
+
+    expect(await refusal(buy(buyer, planId))).toMatchObject({
+      httpStatus: 409,
+      code: "PLAN_START_MOVED",
+      nextStartsAt: dayStart(7),
+    });
+    // Ticking the box buys no earlier start.
+    expect(
+      await refusal(buy(buyer, planId, { acceptedUnplacedSessions: 20 })),
+    ).toMatchObject({ code: "PLAN_START_MOVED" });
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+    expect(await plansOf(buyer)).toEqual([]);
+
+    const sold = await buy(buyer, planId, {
+      schedulingPeriodStartsAt: dayStart(7),
+    });
+    const [held] = await plansOf(buyer);
+    expect(held.schedulingPeriodStartsAt.toISOString()).toBe(dayStart(7));
+    expect(held.schedulingPeriodEndsAt.toISOString()).toBe(dayStart(14));
+    expect(held.planEndsAt?.toISOString()).toBe(dayStart(35));
+
+    // Within the 48 hours, the expert can place the whole first week.
+    await capture(buyer, planId, sold.paymentIntent.id);
+    expect(
+      await allocate({
+        eventType: "mentorship",
+        eventId: held.id,
+        mode: "auto",
+      }),
+    ).toMatchObject({ success: true });
+    expect(
+      await prisma.appointmentOccurrence.count({
+        where: {
+          appointment: { mentorshipId: held.id },
+          startsAt: { gte: dayStart(7), lt: dayStart(14) },
+        },
+      }),
+    ).toBe(5);
+  }, 60_000);
+
+  it("decides again at Pay: a week that filled meanwhile moves the start once more, before any order", async () => {
+    const { planId, close } = await plan([8, ...range(15, 45)]);
+    const buyer = await seedBuyer();
+    await close(8);
+    expect(
+      await refusal(
+        buy(buyer, planId, { schedulingPeriodStartsAt: dayStart(7) }),
+      ),
+    ).toMatchObject({
+      code: "PLAN_START_MOVED",
+      nextStartsAt: dayStart(14),
+    });
+    expect(createPaymentIntent).not.toHaveBeenCalled();
+  }, 30_000);
+
+  it("holds for a free plan and one an organisation pays for", async () => {
+    const free = await plan(range(7, 40), 0);
+    const buyer = await seedBuyer();
+    expect(await refusal(buy(buyer, free.planId))).toMatchObject({
+      code: "PLAN_START_MOVED",
+    });
+
+    const paid = await plan(range(7, 40));
+    const member = await seedBuyer();
+    const { orgId } = await seedWalletMember(member.userId, 10_000_000);
+    await prisma.program.updateMany({
+      where: { contract: { organizationId: orgId } },
+      data: { coveredPlanTypes: [] },
+    });
+    expect(
+      await refusal(buy(member, paid.planId, { organizationId: orgId })),
+    ).toMatchObject({ code: "PLAN_START_MOVED" });
+  }, 30_000);
+
+  it("moves a renewal's start too, past the end of the plan it renews", async () => {
+    const { planId } = await plan(range(12, 60));
+    const buyer = await seedBuyer();
+    const { id: renewsMentorshipId } = await prisma.mentorship.create({
+      data: {
+        mentorshipPlanId: planId,
+        status: "COMPLETED",
+        requestedById: buyer.learnerProfileId,
+        bookingSource: "DIRECT_CHECKOUT",
+        schedulingPeriodStartsAt: new Date(days[0] - 28 * 24 * HOUR_MS),
+        schedulingPeriodEndsAt: new Date(days[0]),
+        planEndsAt: new Date(days[2]),
+      },
+    });
+    expect(
+      await refusal(buy(buyer, planId, { renewsMentorshipId })),
+    ).toMatchObject({
+      code: "PLAN_START_MOVED",
+      nextStartsAt: dayStart(9),
+    });
+    await buy(buyer, planId, {
+      renewsMentorshipId,
+      schedulingPeriodStartsAt: dayStart(9),
+      // Days 12 to 15 of that week are free: four of its five sessions.
+      acceptedUnplacedSessions: 1,
+    });
+    const held = (await plansOf(buyer)).find((p) => p.status === "PENDING");
+    expect(held?.schedulingPeriodStartsAt.toISOString()).toBe(dayStart(9));
+  }, 30_000);
+});
+
+it("a first week with some free time keeps its start, and counts the later weeks that open by date", async () => {
+  // Two free days in week 1, none in week 2, all of weeks 3 and 4.
+  const { planId } = await plan([2, 4, ...range(14, 27)]);
+  const buyer = await seedBuyer();
+  expect(await refusal(buy(buyer, planId))).toMatchObject({
+    code: "ROOM_UNCONFIRMED",
+    room: { fits: 12, needed: 20, weeks: 4 },
+  });
+}, 30_000);
+
+it("no free time on any start in reach keeps the count: none fits, and the buyer may accept that", async () => {
+  const { planId } = await plan([]);
+  const buyer = await seedBuyer();
+  expect(await refusal(buy(buyer, planId))).toMatchObject({
+    code: "ROOM_UNCONFIRMED",
+    room: { fits: 0, needed: 20, weeks: 4 },
+  });
+  await buy(buyer, planId, { acceptedUnplacedSessions: 20 });
+  expect(await plansOf(buyer)).toHaveLength(1);
+
+  // The last start in reach is full and the week after it is past the 90 days: nothing can be placed.
+  const late = await plan(range(97, 120));
+  expect(
+    await refusal(
+      buy(buyer, late.planId, { schedulingPeriodStartsAt: dayStart(89) }),
+    ),
+  ).toMatchObject({ code: "ROOM_UNCONFIRMED", room: { fits: 0 } });
+}, 30_000);
+
+describe("the buyer's own unpaid order for the plan", () => {
+  it("gives way to another start, and money taken on the old order later is refunded in full", async () => {
+    const { planId } = await plan(range(1, 60));
+    const buyer = await seedBuyer();
+    const first = await buy(buyer, planId, {
+      schedulingPeriodStartsAt: dayStart(2),
+    });
+    const second = await buy(buyer, planId, {
+      schedulingPeriodStartsAt: dayStart(5),
+    });
+
+    expect((await order(first.paymentIntent.id)).paymentStatus).toBe("EXPIRED");
+    expect((await order(second.paymentIntent.id)).paymentStatus).toBe(
+      "PENDING",
+    );
+    expect((await plansOf(buyer)).map((p) => p.status)).toEqual([
+      "CANCELLED",
+      "PENDING",
+    ]);
+
+    await capture(buyer, planId, first.paymentIntent.id);
+    expect(await refundedPaise((await order(first.paymentIntent.id)).id)).toBe(
+      Number((await order(first.paymentIntent.id)).amountPaise),
+    );
+    await capture(buyer, planId, second.paymentIntent.id);
+    expect((await order(second.paymentIntent.id)).paymentStatus).toBe(
+      "SUCCEEDED",
+    );
+  }, 60_000);
+
+  it("that was paid in the meantime stands: another start is refused and nothing is released", async () => {
+    const { planId } = await plan(range(1, 60));
+    const buyer = await seedBuyer();
+    const first = await buy(buyer, planId, {
+      schedulingPeriodStartsAt: dayStart(2),
+    });
+    await capture(buyer, planId, first.paymentIntent.id);
+    expect(
+      await refusal(
+        buy(buyer, planId, { schedulingPeriodStartsAt: dayStart(5) }),
+      ),
+    ).toMatchObject({ code: "MENTORSHIP_ALREADY_ACTIVE" });
+    expect((await order(first.paymentIntent.id)).paymentStatus).toBe(
+      "SUCCEEDED",
+    );
+    expect((await plansOf(buyer)).map((p) => p.status)).toEqual(["PENDING"]);
+  }, 60_000);
+
+  it("whose payment failed after its time no longer counts as having the plan", async () => {
+    const { planId } = await plan(range(1, 60));
+    const buyer = await seedBuyer();
+    const start = { schedulingPeriodStartsAt: dayStart(2) };
+    const first = await buy(buyer, planId, start);
+    await prisma.payment.update({
+      where: { paymentIntent: first.paymentIntent.id },
+      data: {
+        paymentStatus: "FAILED",
+        expiresAt: new Date(Date.now() - 60_000),
+      },
+    });
+    const again = await buy(buyer, planId, start);
+    expect((await order(again.paymentIntent.id)).paymentStatus).toBe("PENDING");
+  }, 30_000);
+
+  it("gives way when an organisation pays instead", async () => {
+    const { planId } = await plan(range(1, 60));
+    const buyer = await seedBuyer();
+    const { orgId } = await seedWalletMember(buyer.userId, 10_000_000);
+    await prisma.program.updateMany({
+      where: { contract: { organizationId: orgId } },
+      data: { coveredPlanTypes: [] },
+    });
+    const start = { schedulingPeriodStartsAt: dayStart(2) };
+    const own = await buy(buyer, planId, start);
+    await buy(buyer, planId, { ...start, organizationId: orgId });
+    expect((await order(own.paymentIntent.id)).paymentStatus).toBe("EXPIRED");
+    expect((await plansOf(buyer)).map((p) => p.status)).toEqual([
+      "CANCELLED",
+      "PENDING",
+    ]);
+  }, 60_000);
+
+  it("resumes only at a count the buyer accepts now, and keeps that count in the booking's history", async () => {
+    const { planId, close } = await plan(range(1, 27).filter((d) => d % 7));
+    const buyer = await seedBuyer();
+    const start = { schedulingPeriodStartsAt: dayStart(1) };
+    const first = await buy(buyer, planId, start);
+    // Week 1 (days 1 to 7) keeps two of its six open days.
+    for (const day of [1, 2, 3, 4]) await close(day);
+
+    expect(await refusal(buy(buyer, planId, start))).toMatchObject({
+      code: "ROOM_UNCONFIRMED",
+      room: { fits: 17, needed: 20 },
+    });
+    expect((await order(first.paymentIntent.id)).paymentStatus).toBe("PENDING");
+
+    const accepted = { ...start, acceptedUnplacedSessions: 3 };
+    for (const again of [1, 2]) {
+      expect(again && (await buy(buyer, planId, accepted))).toMatchObject({
+        reused: true,
+        orderId: first.paymentIntent.id,
+      });
+    }
+    const [held] = await plansOf(buyer);
+    const kept = await prisma.bookingStatusHistory.findMany({
+      where: { entityId: held.id, reason: { not: null } },
+      select: { reason: true, actorUserId: true, appointmentId: true },
+    });
+    expect(kept).toEqual([
+      {
+        reason:
+          "Bought after accepting up to 3 with no time yet: 17 of the first 20 had one",
+        actorUserId: buyer.userId,
+        appointmentId: expect.any(String),
+      },
+    ]);
+  }, 60_000);
+
+  it("is not resumed from a start whose first week filled since", async () => {
+    const { planId, close } = await plan([3, ...range(8, 45)]);
+    const buyer = await seedBuyer();
+    const start = { schedulingPeriodStartsAt: dayStart(1) };
+    const first = await buy(buyer, planId, {
+      ...start,
+      acceptedUnplacedSessions: 4,
+    });
+    await close(3);
+    expect(
+      await refusal(
+        buy(buyer, planId, { ...start, acceptedUnplacedSessions: 4 }),
+      ),
+    ).toMatchObject({ code: "PLAN_START_MOVED", nextStartsAt: dayStart(8) });
+    // The new start then replaces the old order.
+    await buy(buyer, planId, { schedulingPeriodStartsAt: dayStart(8) });
+    expect((await order(first.paymentIntent.id)).paymentStatus).toBe("EXPIRED");
+  }, 60_000);
+});

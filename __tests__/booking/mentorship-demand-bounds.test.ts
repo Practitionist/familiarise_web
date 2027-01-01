@@ -19,7 +19,6 @@ vi.mock("../../utils/appointmentlock", async () => {
 });
 
 import {
-  assessExpertFeasibility,
   assessFeasibility,
   readFeasibilitySpans,
   type TimeSpan,
@@ -29,8 +28,10 @@ import {
   heldPlanWhere,
   holdsPlanWith,
   planClientsFull,
-  readUnplacedPlanSessions,
+  readHeldPlans,
+  unplacedPlanSessions,
 } from "@/lib/booking/plan-demand";
+import { judgePlanStart } from "@/lib/booking/plan-start";
 import { lockExpertPlanSales } from "@/lib/payments/checkout/locks";
 import {
   isBusinessErrorCode,
@@ -95,7 +96,7 @@ const room = (
     })),
   }).weeks[0].placeable;
 
-/** A held plan row as `readUnplacedPlanSessions` selects it. */
+/** A held plan row as `readHeldPlans` selects it. */
 function plan(placedStarts: number[] = []) {
   return {
     schedulingPeriodStartsAt: new Date(MONDAY),
@@ -188,12 +189,14 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
   it("reserves each held plan's unplaced cadence, not its placed sessions", async () => {
     const placedMonday = MONDAY + 10 * HOUR;
     const { db, findMany } = fakeDb([plan(), plan([placedMonday])]);
-    const owed = await readUnplacedPlanSessions(db, {
+    const held = await readHeldPlans(db, {
       expertProfileId: "cp-1",
-      weekStarts: [MONDAY, MONDAY + 7 * DAY],
+      fromMs: MONDAY,
+      toMs: MONDAY + 7 * DAY,
       excludeMentorshipIds: ["own-renewed-plan"],
       now: NOW,
     });
+    const owed = unplacedPlanSessions(held, [MONDAY, MONDAY + 7 * DAY], NOW);
     // 3 unplaced, and 3 − 1 placed (which is busy time already) = 2.
     expect(owed).toEqual([
       expect.objectContaining({ count: 3, placedStarts: [] }),
@@ -240,22 +243,23 @@ describe("bound 1: checkout counts sold-but-unplaced plans", () => {
           ],
         },
       } as unknown as Tx;
-      const report = await assessExpertFeasibility(
+      const { room } = await judgePlanStart(
         db,
         {
           expertProfileId: "cp-1",
           zone: "Asia/Kolkata",
-          sessionMinutes: 60,
-          sessionsPerWeek: 1,
-          perDayCap: 1,
-          notBeforeMs: MONDAY,
-          weeks: 1,
-          countBookings: true,
-          planDemand: { excludeMentorshipIds: [] },
+          plan: {
+            sessionsPerWeek: 1,
+            sessionDurationInHours: 1,
+            durationInMonths: 1,
+            durationInWeeks: 1,
+          },
+          startMs: MONDAY,
+          excludeMentorshipIds: [],
         },
         NOW,
       );
-      return report.weeks[0].placeable;
+      return room.fits;
     }
 
     it("sells the hour after the other plan has ended", async () => {

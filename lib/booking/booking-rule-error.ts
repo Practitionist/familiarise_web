@@ -42,6 +42,7 @@ export type BookingRuleCode =
   | "SCHEDULE_CONFLICT"
   | "SEAT_CLASH_UNCONFIRMED"
   | "ROOM_UNCONFIRMED"
+  | "PLAN_START_MOVED"
   | "WINDOW_DURATION_MISMATCH"
   | "SEAT_REBUY_UNSUPPORTED"
   | "NOT_ACCEPTING_BOOKINGS"
@@ -119,6 +120,18 @@ export class RoomUnconfirmedError extends BookingRuleError {
     message: string,
   ) {
     super("ROOM_UNCONFIRMED", message);
+  }
+}
+
+/** A plan sale refused because its first week has no free time; it carries the start the plan gets instead. */
+export class PlanStartMovedError extends BookingRuleError {
+  constructor(
+    readonly nextStartsAt: string,
+    /** The expert's zone, whose calendar day the start is. */
+    readonly zone: string,
+    message: string,
+  ) {
+    super("PLAN_START_MOVED", message);
   }
 }
 

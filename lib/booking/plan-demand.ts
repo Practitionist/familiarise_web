@@ -36,34 +36,28 @@ export function heldPlanWhere(
   };
 }
 
-/**
- * Sold sessions not yet placed, per held plan and assessed week: its frozen
- * weekly cadence less the sessions it already holds there, never more than its
- * unplaced entitlement or the days it can still use there. Placed sessions are busy time already, so not counted here.
- */
-export async function readUnplacedPlanSessions(
+type HeldPlan = Awaited<ReturnType<typeof readHeldPlans>>[number];
+
+/** The expert's held plans that run at any time in the range, with the sessions each already holds. */
+export function readHeldPlans(
   db: Pick<Tx, "mentorship">,
   params: {
     expertProfileId: string;
-    /** Week boundaries, `weeks + 1` instants. */
-    weekStarts: readonly number[];
+    fromMs: number;
+    toMs: number;
     excludeMentorshipIds: readonly string[];
     now: Date;
   },
-): Promise<OwedWeek[]> {
-  const { weekStarts, now } = params;
-  const weeks = weekStarts.length - 1;
-  const reserved: OwedWeek[] = [];
-  if (weeks <= 0) return reserved;
+) {
   // join-loading: allow shared helper whose client can be a transaction
-  const rows = await db.mentorship.findMany({
+  return db.mentorship.findMany({
     where: {
-      ...heldPlanWhere(params.expertProfileId, now),
+      ...heldPlanWhere(params.expertProfileId, params.now),
       id: { notIn: [...params.excludeMentorshipIds] },
-      schedulingPeriodStartsAt: { lt: new Date(weekStarts[weeks]) },
+      schedulingPeriodStartsAt: { lt: new Date(params.toMs) },
       OR: [
         { planEndsAt: null },
-        { planEndsAt: { gt: new Date(weekStarts[0]) } },
+        { planEndsAt: { gt: new Date(params.fromMs) } },
       ],
     },
     select: {
@@ -98,7 +92,21 @@ export async function readUnplacedPlanSessions(
       },
     },
   });
+}
 
+/**
+ * Sold sessions not yet placed, per held plan and assessed week: its frozen
+ * weekly cadence less the sessions it already holds there, never more than its
+ * unplaced entitlement or the days it can still use there. Placed sessions are busy time already, so not counted here.
+ */
+export function unplacedPlanSessions(
+  rows: readonly HeldPlan[],
+  /** Week boundaries, `weeks + 1` instants. */
+  weekStarts: readonly number[],
+  now: Date,
+): OwedWeek[] {
+  const weeks = weekStarts.length - 1;
+  const reserved: OwedWeek[] = [];
   for (const row of rows) {
     const occurrences = row.appointment?.occurrences ?? [];
     const terms = soldTermsOf(row);

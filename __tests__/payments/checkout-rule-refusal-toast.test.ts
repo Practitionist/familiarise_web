@@ -34,6 +34,7 @@ it("a full expert gets its own fully-booked copy, with no raw code", () => {
 
 it.each([
   ["ROOM_UNCONFIRMED_ERROR", undefined, "Some sessions may not get a time"],
+  ["PLAN_START_MOVED_ERROR", undefined, "Your plan starts later"],
   [
     "BOOKING_RULE_ERROR",
     "NOT_ACCEPTING_BOOKINGS",

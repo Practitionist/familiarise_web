@@ -46,6 +46,13 @@ type ReuseWhere = {
 };
 
 // The notify-me hooks are pinned by their own suites; here they stage nothing.
+// Every session of a plan fits from its own start.
+vi.mock("../../lib/booking/plan-start", () => ({
+  judgePlanStart: async () => ({
+    movedToMs: null,
+    room: { fits: 12, needed: 12, weeks: 4 },
+  }),
+}));
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageSeatOpenedNotices: vi.fn(async function () {
     return { pages: [], emails: [] };
@@ -330,7 +337,8 @@ function matchesReuseWhere(row: ReuseRow, where: ReuseWhere): boolean {
   if (row.userId !== where.userId) return false;
   if (row.paymentStatus !== where.paymentStatus) return false;
   // Null-safe org equality — mirrors Prisma's behavior for `organizationId`.
-  if (row.organizationId !== where.organizationId) return false;
+  if ("organizationId" in where && row.organizationId !== where.organizationId)
+    return false;
   if (row.paymentGateway !== where.paymentGateway) return false;
   if (row.deletedAt !== where.deletedAt) return false;
   if (where.expiresAt?.gt) {
@@ -969,7 +977,7 @@ describe("#1220-triage — reuse gates", () => {
     });
   });
 
-  test("MENTORSHIP: a live order for another period is left alone; both-null matches both-null only", async () => {
+  test("MENTORSHIP: a live order for another period or payer gives way; both-null matches both-null only", async () => {
     const withPeriod = openSibling({
       id: "pay-period",
       appointment: {
@@ -997,7 +1005,9 @@ describe("#1220-triage — reuse gates", () => {
       },
     );
     expect(gated.reusable?.id).toBe("pay-period");
-    expect(gated.supersede).toEqual([]);
+    expect(gated.supersede).toEqual([
+      { id: "pay-noperiod", reason: "start-changed" },
+    ]);
 
     // Keyless request must not resume a hold that carries a period.
     const keyless = await findReusablePendingOrderPayment(
@@ -1014,7 +1024,28 @@ describe("#1220-triage — reuse gates", () => {
       },
     );
     expect(keyless.reusable).toBeNull();
-    expect(keyless.supersede).toEqual([]);
+    expect(keyless.supersede).toEqual([
+      { id: "pay-period", reason: "start-changed" },
+    ]);
+
+    // The organisation pays now: the buyer's own order for the same plan and start gives way.
+    const paidByOrg = await findReusablePendingOrderPayment(
+      gateDb([withPeriod]) as never,
+      {
+        userId: "user-1",
+        appointmentType: "MENTORSHIP",
+        planId: "plan-1",
+        organizationId: "org-1",
+        paymentGateway: "RAZORPAY" as never,
+        expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
+        schedulingPeriod: SLOT,
+      },
+    );
+    expect(paidByOrg.reusable).toBeNull();
+    expect(paidByOrg.supersede).toEqual([
+      { id: "pay-period", reason: "payer-changed" },
+    ]);
   });
 });
 
@@ -1152,6 +1183,7 @@ describe("a plan buyer resuming their own open order", () => {
         amountPaise: 300_000,
         appointment: {
           mentorship: {
+            id: "sub-open",
             mentorshipPlanId: "plan-1",
             schedulingPeriodStartsAt: createdAt,
             schedulingPeriodEndsAt: new Date(Date.now() + 30 * 24 * 3600_000),

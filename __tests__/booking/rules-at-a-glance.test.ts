@@ -173,6 +173,7 @@ const NUMBERS: Record<string, string> = {
   M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
+  M18: `Up to ${PLAN_START_HORIZON_DAYS} days ahead`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
   W2: hours(sittingDurationInHoursSchema),
   W3: spoken(EVENT_SCHEDULE_LEAD_MS),

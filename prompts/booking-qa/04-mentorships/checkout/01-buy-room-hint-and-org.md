@@ -145,33 +145,34 @@ Zone reference for November 2026: 09:00 IST = 03:30Z = 03:30 London = 19:30 LA (
 - H1's plan (every week fits): no warning, no box, and no `acceptedUnplacedSessions` in the request. A box there is a **BUG** (P2).
 - Compare "If some do, the rest is refunded when the plan ends." with SU-78's real outcome.
 
-## SU-28 — Nothing free in week 1: "Start on … instead", and the sale still goes through
+## SU-28 — Nothing free in week 1: the plan starts in the first week with free time
 
-**Why it matters:** a plan whose first week is empty still sells, so the buyer must read it plainly and be offered a better start.
+**Why it matters:** week 2 opens only once week 1 is full or over, so a plan sold with an empty first week gets no session in 48 hours and is refunded.
 
 **Setup:** `qa-SU-17` (H4, 1/week × 1 h, published; N weeks). As H4, switch Availability to **Custom Schedule** and add one date 10 days from today, 10:15–11:45 Kathmandu. Note F-AV4 to restore.
 
 **Steps:**
 
 1. As B3 (LA), open H4's page, choose `qa-SU-17`, start today. Read the review step, then continue.
-2. On checkout read the warning and the feasibility GET. Press Pay without the tick, then replay the `POST` without `acceptedUnplacedSessions`.
-3. Tick the box, then click **Start on <date> instead**. Read the start, the first cycle, the box and the URL.
-4. Tick and pay (mock). [local]
+2. On checkout read the notices, the start, the first cycle and the feasibility GET. Replay the `POST` with today's start and `acceptedUnplacedSessions: 4`.
+3. Tick the box. In a second browser, as H4, move the custom date to 17 days from today. Press Pay, then read the page again.
+4. Put the date back to 10 days from today, reload, tick and pay (mock). [local]
 5. As H4, remove the custom date, so no hours are open. As a buyer who doesn't hold the plan, open its checkout again.
 6. Restore H4's weekly hours (R-02).
 
 **Expect:**
 
-- Steps 1 and 2 UI: "Only 1 of your 4 sessions in the first 4 weeks can get a time right now. …" for a plan of 4 weeks or more (a shorter plan counts its own weeks), and "Start on <date> instead", where the date is the first day of plan week 2 in H4's zone. No red alert and Pay is on.
-- Step 2 API: GET → `fits: 1` and a `nextStartsAt` at the first instant of plan week 2. `POST /api/checkout` → 409 `ROOM_UNCONFIRMED`. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
-- Step 3: the page shows the later start, the box is empty again, and no link is offered, because the new first week has room.
-- Step 4: checkout succeeds.
-- Step 5: "None of your 4 sessions in the first 4 weeks can get a time right now. …", no "Start on" link (no week in the next 90 days has room), and the tick is still enough to pay. Don't pay.
+- Steps 1 and 2 UI: "Your plan starts on <date>. Your expert is full before that.", where the date is the first day of plan week 2 in H4's zone, and the start and first cycle show it. The count is from that start: "Only 1 of your 4 sessions in the first 4 weeks can get a time right now. …" No red alert and Pay is on.
+- Step 2 API: GET → `fits: 1` and a `nextStartsAt` at the first instant of plan week 2. `POST /api/checkout` with today's start → 409 `PLAN_START_MOVED` with the same `nextStartsAt`, tick or no tick. No `Mentorship`, `Appointment` or `Payment` row (R-08 by `requestNotes` if you typed `qa-SU-28` in the notes).
+- Step 3: nothing is charged. The page shows the first day of plan week 3 and "This changed while you were on the page. You have not been charged."
+- Step 4: checkout succeeds, and `Mentorship.schedulingPeriodStartsAt` is the date the page showed.
+- Step 5: "None of your 4 sessions in the first 4 weeks can get a time right now. …" with the start unchanged (no week in the next 90 days has room), and the tick is still enough to pay. Don't pay.
 
 **Probe further:**
 
-- The link looks up to 90 days ahead, past the weeks of a short plan. For an expert whose next open week is week 6, expect that week's start; no link there is a **BUG** (P2).
+- The start is looked for up to 90 days ahead, past the weeks of a short plan. For an expert whose next open week is week 6, expect that week's start; none there is a **BUG** (P2).
 - The buyer's own open order never counts against them. With an expert whose first weeks have room for exactly one plan, start a gateway checkout (not mock), leave the order unpaid, then reload the page and open it in a second tab. Expect no warning; `POST /api/checkout` → 200 with `reused: true` and the same order id. A warning there is a **BUG** (P1). A second buyer on the same plan must read the warning while that hold is live.
+- Close the payment window, follow **Choose another start date**, pick another day and press Pay. Expect a new order; the first `Payment` is `EXPIRED` and its `Mentorship` `CANCELLED`. "You already have this plan" there is a **BUG** (P1).
 - After step 4, H4's allocate page for B3: one session fits in week 1 (the custom date). Do the tray warnings say the other weeks can't fit (SU-50)?
 
 ## SU-29 — Buying the same plan twice while sessions remain

@@ -44,6 +44,7 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 import {
   BookingRuleError,
+  PlanStartMovedError,
   RoomUnconfirmedError,
   SlotTakenError,
 } from "@/lib/booking/booking-rule-error";
@@ -515,6 +516,10 @@ export async function POST(req: NextRequest) {
         ...(error instanceof BookingRuleError ? { code: error.code } : {}),
         // The count the buyer must accept, as this checkout judged it.
         ...(error instanceof RoomUnconfirmedError ? error.room : {}),
+        // The start the plan gets instead of the one asked for.
+        ...(error instanceof PlanStartMovedError
+          ? { nextStartsAt: error.nextStartsAt, zone: error.zone }
+          : {}),
         ...(error instanceof DiscountExhaustedError
           ? {
               code: error.code,

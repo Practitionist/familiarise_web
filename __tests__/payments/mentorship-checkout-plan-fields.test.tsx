@@ -140,6 +140,7 @@ describe("a plan whose sessions don't all have an open time", () => {
   let reads: (url: string) => object | undefined;
   const pressed: { go: boolean; accepted: number | undefined }[] = [];
   let handled: boolean | undefined;
+  let sentStart: string | undefined;
   const refusal = (fits: number) => ({
     error: "Some sessions have no time.",
     body: { code: "ROOM_UNCONFIRMED", fits, needed: 4, weeks: 4 },
@@ -164,11 +165,13 @@ describe("a plan whose sessions don't all have an open time", () => {
     if (!adapter.checkoutPlanFields) return null;
     return (
       <>
+        {adapter.detailRows}
         {adapter.renderAbovePay?.(payer)}
         <button
           type="button"
           disabled={adapter.soldOut}
           onClick={async () => {
+            sentStart = adapter.checkoutPlanFields?.schedulingPeriodStartsAt;
             pressed.push({
               go: (await adapter.beforePay?.()) ?? true,
               accepted: adapter.acceptedUnplacedSessions,
@@ -251,20 +254,52 @@ describe("a plan whose sessions don't all have an open time", () => {
     expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
-  it("offers a later start as a link to this checkout, and changes nothing by itself", async () => {
-    reads = () => ({ ...room(2), nextStartsAt: "2030-01-17T18:30:00.000Z" });
+  it("starts the plan in the first free week by itself: the dates, the count and Pay follow it", async () => {
+    // Kolkata's 18 January, 2030.
+    const nextStartsAt = "2030-01-17T18:30:00.000Z";
+    reads = () => ({ ...room(3), nextStartsAt });
     render(<Page />, { wrapper: Wrapper });
-    const link = await screen.findByRole("link", {
-      name: "Start on 18 January instead",
-    });
     expect(
-      new URLSearchParams(link.getAttribute("href") ?? "").get(
-        "schedulingPeriodStartsAt",
+      await screen.findByText(
+        "Your plan starts on 18 January. Your expert is full before that.",
       ),
-    ).toBe("2030-01-17T18:30:00.000Z");
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(/18 Jan 2030/)[0]).toBeInTheDocument();
     fireEvent.click(await tick());
-    expect(await press("Pay")).toEqual({ go: true, accepted: 2 });
+    expect(await press("Pay")).toEqual({ go: true, accepted: 1 });
+    expect(sentStart).toBe(nextStartsAt);
   });
+
+  it.each<[string, string | undefined, boolean]>([
+    ["a new plan", undefined, true],
+    ["a renewal", "sub-1", true],
+    ["a page whose own read fails", undefined, false],
+  ])(
+    "shows the new date, in the expert's zone, when checkout moves the start of %s",
+    async (_what, renews, readsNext) => {
+      const nextStartsAt = "2030-01-24T18:30:00.000Z";
+      reads = (url) => {
+        const asked = new URL(url, "http://x").searchParams.get("startsAt");
+        if (asked === nextStartsAt) return readsNext ? room(4) : undefined;
+        return { ...room(4), renewalStartsAt: renews ? START : null };
+      };
+      const answer = {
+        error: "Your plan starts on 25 January.",
+        body: { code: "PLAN_START_MOVED", nextStartsAt, zone: "Asia/Kolkata" },
+      };
+      render(<Page renews={renews} answer={answer} />, { wrapper: Wrapper });
+      await press("Refuse");
+      expect(handled).toBe(true);
+      await waitFor(() =>
+        expect(screen.getByRole("alert")).toHaveTextContent(
+          "Your plan starts on 25 January. Your expert is full before that.This changed while you were on the page. You have not been charged.",
+        ),
+      );
+      expect(screen.getAllByText(/25 Jan 2030/)[0]).toBeInTheDocument();
+      await press("Pay");
+      expect(sentStart).toBe(nextStartsAt);
+    },
+  );
 
   it("another start date takes the tick away, even with the same count", async () => {
     const { rerender } = render(<Page />, { wrapper: Wrapper });

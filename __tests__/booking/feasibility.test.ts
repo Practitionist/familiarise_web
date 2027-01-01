@@ -134,6 +134,21 @@ describe("assessFeasibility", () => {
     expect(report.weeks.map((w) => w.publishedCapacity)).toEqual([3, 3, 3, 3]);
   });
 
+  it("leaves out a session that would end after its week, which the allocator never places", () => {
+    // Open 23:30 to 00:30 every night: the seventh night's hour ends in the next week.
+    const windows = Array.from({ length: 7 }, (_, day) => ({
+      startMs: MONDAY + (day * 24 + 23.5) * HOUR,
+      endMs: MONDAY + (day * 24 + 24.5) * HOUR,
+    }));
+    const report = assessFeasibility({
+      ...base,
+      sessionsPerWeek: 7,
+      weeks: 1,
+      windows,
+    });
+    expect(report.weeks[0].placeable).toBe(6);
+  });
+
   it("never counts two sessions that would overlap across midnight", () => {
     // 23:00 to 02:30 holds one two-hour session, not one per calendar day.
     const report = assessFeasibility({

@@ -8,7 +8,8 @@
  * half-hour lattice, one session per start day up to the per-day cap.
  *
  * A session counts on the zone-day it starts, so one that runs past midnight
- * still counts. Counted sessions never overlap, so a verdict of "ok" is never
+ * still counts, unless it would end after its week: the allocator's week window
+ * is closed then. Counted sessions never overlap, so a verdict of "ok" is never
  * optimistic. Spacing is ignored, because the allocator packs when it cannot
  * space.
  */
@@ -17,7 +18,6 @@ import { MAX_MENTORSHIP_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessi
 import type { Tx } from "@/lib/prisma";
 import { dayStartInstant } from "@/lib/time/grid-zone";
 import { placeOwedSessions, type OwedWeek } from "@/lib/booking/owed-sessions";
-import { readUnplacedPlanSessions } from "@/lib/booking/plan-demand";
 import { customRowDaySlices } from "@/lib/booking/allocation/search/recurrence";
 import { reportIncompleteWeeklyRows } from "@/lib/scheduling/incomplete-weekly-rows";
 import type { PlanRoom } from "@/schemas/plan-feasibility";
@@ -164,7 +164,7 @@ export function subtractSpans(
 /**
  * Sessions per zone-day, each on the day it starts: placed back to back from
  * the earliest lattice start in sorted, disjoint spans, at most `perDayCap` a day,
- * on top of the plan's own sessions in `ownStarts`.
+ * on top of the plan's own sessions in `ownStarts`. None runs past the end of its week.
  */
 function sessionsByStartDay(
   spans: readonly TimeSpan[],
@@ -188,7 +188,10 @@ function sessionsByStartDay(
     let cursor = ceilAtom(Math.max(span.startMs, notBeforeMs, days[0]));
     while (cursor + sessionMs <= end && cursor < horizon) {
       while (days[day + 1] <= cursor) day += 1;
-      if (counts[day] < perDayCap) {
+      const weekEnd = days[(Math.floor(day / 7) + 1) * 7];
+      if (cursor + sessionMs > weekEnd) {
+        cursor = ceilAtom(weekEnd);
+      } else if (counts[day] < perDayCap) {
         counts[day] += 1;
         cursor += sessionMs;
       } else {
@@ -270,15 +273,18 @@ export function zoneDayBoundaries(
 export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   const sessionMs = input.sessionMinutes * 60_000;
   const windows = mergeSpans(input.windows);
-  const free = clip(
-    subtractSpans(windows, input.busy),
-    input.notBeforeMs,
-    input.planEndsMs ?? Number.POSITIVE_INFINITY,
-  );
   const days = zoneDayBoundaries(
     input.weeksFromMs ?? input.notBeforeMs,
     input.zone,
     input.weeks * 7,
+  );
+  const free = clip(
+    subtractSpans(windows, input.busy),
+    input.notBeforeMs,
+    Math.min(
+      input.planEndsMs ?? Number.POSITIVE_INFINITY,
+      days[days.length - 1],
+    ),
   );
 
   const longestWindowMinutes = longestSpanMinutes(windows);
@@ -377,15 +383,6 @@ export function assessFeasibility(input: FeasibilityInput): FeasibilityReport {
   };
 }
 
-/** The later assessed weeks with room, when the week the plan would start in has none. */
-export function laterOpenWeekStarts(
-  report: Pick<FeasibilityReport, "weeks">,
-): number[] {
-  const [first, ...later] = report.weeks;
-  if (!first || first.placeable > 0) return [];
-  return later.filter((w) => w.placeable > 0).map((w) => w.weekStartMs);
-}
-
 /** The sessions the assessed weeks owe a buyer, and how many of them have open time. */
 export function planRoom(
   report: Pick<FeasibilityReport, "weeks">,
@@ -475,21 +472,16 @@ export async function readFeasibilitySpans(
   return { windows: clip(windows, range.fromMs, range.toMs), busy };
 }
 
-/** The client a feasibility read needs: the hours, the held time and the sold plans. */
-type FeasibilityDb = Pick<
-  Tx,
-  "expertProfile" | "appointmentOccurrence" | "mentorship"
->;
+/** The client a feasibility read needs: the hours and the held time. */
+type FeasibilityDb = Pick<Tx, "expertProfile" | "appointmentOccurrence">;
 
-/** Read and assess in one call: the shape every caller (editor, checkout, tray) uses. */
+/** Read and assess in one call, for a plan being written or already sold; a sale asks `judgePlanStart`. */
 export async function assessExpertFeasibility(
   db: FeasibilityDb,
   params: Omit<FeasibilityInput, "windows" | "busy" | "reservedSessions"> & {
     expertProfileId: string;
-    /** Plan editing ignores today's bookings; a buyer's checkout counts them. */
+    /** Plan editing ignores today's bookings; a sold plan's page counts them. */
     countBookings: boolean;
-    /** A buyer's checkout also counts other sold plans' unplaced sessions, except these. */
-    planDemand?: { excludeMentorshipIds: readonly string[] };
   },
   now: Date = new Date(),
 ): Promise<FeasibilityReport> {
@@ -502,24 +494,10 @@ export async function assessExpertFeasibility(
     { fromMs: fromMs - DAY_MS, toMs },
     now,
   );
-  const reservedSessions =
-    params.countBookings && params.planDemand
-      ? await readUnplacedPlanSessions(db, {
-          expertProfileId: params.expertProfileId,
-          weekStarts: zoneDayBoundaries(
-            weeksFromMs,
-            params.zone,
-            params.weeks * 7,
-          ).filter((_, day) => day % 7 === 0),
-          excludeMentorshipIds: params.planDemand.excludeMentorshipIds,
-          now,
-        })
-      : undefined;
   return assessFeasibility({
     ...params,
     windows: spans.windows,
     busy: params.countBookings ? spans.busy : [],
-    reservedSessions,
   });
 }
 

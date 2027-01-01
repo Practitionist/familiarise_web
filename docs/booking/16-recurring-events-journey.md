@@ -3,7 +3,7 @@ title: Plans and classes
 type: explanation
 audience: engineers changing how a mentorship or a class is sold, scheduled or ended
 status: live
-last-reviewed: 2026-12-24
+last-reviewed: 2027-01-01
 ---
 
 # Plans and classes
@@ -29,7 +29,15 @@ No certificate is issued for either. A plan's columns for one stay unused.
 
 The buyer picks a start up to 90 days ahead. Checkout refuses a buyer who still has unscheduled sessions of the same plan (409 `MENTORSHIP_ALREADY_ACTIVE`) and an expert at their optional client limit (409 `PLAN_CLIENTS_FULL`). Publishing a plan for the first time, or changing its cadence, checks that it can be delivered at all ([offerings](./02-event-types-and-validation.md)). A renewal is possible from an approved or completed plan and never starts before that plan ends. Its first weeks are counted from its own start, with the renewed plan left out.
 
-**Too few open hours never refuse a sale.** Checkout counts how many sessions of the first weeks (four, or fewer for a shorter plan) can get a time in the expert's hours, after booked time and other sold plans' unplaced sessions. When some can't, the page says so above Pay and asks for a tick. The tick stands only for that start and that count, so a changed start or a new count clears it. The page sends the missing number as `acceptedUnplacedSessions`. `assertMentorshipDemandRoom()` counts again before the gateway order and in the commit, and answers 409 `ROOM_UNCONFIRMED` when more sessions lack a time than were accepted. The booking's opening history row keeps what was accepted. When the first week has no room but a later week does, up to 90 days ahead, the page also offers "Start on 18 January instead", never for a renewal.
+**A plan starts in the first week its expert has free time in.** Plan week 2 opens only once week 1 is full or over, so a plan whose first week is full could get no session in its first 48 hours, and would be refunded. `judgePlanStart()` (`lib/booking/plan-start.ts`) looks from the start the buyer picked, one plan week at a time and up to 90 days ahead, for the first week with room, and the plan starts on that week's first day. Its weeks, its end and its count run from there. The review step and checkout use that start by themselves and say "Your plan starts on 8 January. Your expert is full before that." An earlier start can't be bought, with or without a tick, whoever pays. Checkout decides it again under the expert's lock, before the gateway order and in the commit, and answers 409 `PLAN_START_MOVED` with `nextStartsAt` when it changed. The page then shows the new date, and nothing is charged. A renewal follows the same rule from the end of the plan it renews. When no week in reach has room, the start stays and the count says that none fits.
+
+**Example.** On 1 January Riya opens a ₹7,500.00 plan of 5 sessions a week, 20 in all. Her expert is full until 7 January and free after that. The page proposes 8 January, all 20 sessions fit, and the plan ends at midnight after 4 February. If the expert's only free hour in that week goes to someone else before she pays, she is told "Your plan starts on 15 January" and pays nothing yet.
+
+**A first week with some free time keeps its start.** With 2 free days in week 1, none in week 2 and enough in weeks 3 and 4, 12 of 20 sessions count as fitting: each later week opens on its own first day even when the week before it could not be filled. A session that would end after its plan week, or after the plan, is never counted, because the allocator can't place it.
+
+**Too few open hours never refuse a sale.** From that start, checkout counts how many sessions of the first weeks (four, or fewer for a shorter plan) can get a time in the expert's hours, after booked time and other sold plans' unplaced sessions. When some can't, the page says so above Pay and asks for a tick. The tick stands only for that start and that count, so a changed start or a new count clears it. The page sends the missing number as `acceptedUnplacedSessions`. `assertMentorshipDemandRoom()` counts again before the gateway order and in the commit, and answers 409 `ROOM_UNCONFIRMED` when more sessions lack a time than were accepted. The booking's history keeps what was accepted.
+
+**A buyer holds one unpaid order of a plan.** Pay again at the same start resumes it: the start and the count are judged again first, and a count accepted then is added to the history (`acceptRoomOnResume`). Another start, or another payer, replaces it once the new sale has passed its checks: the old order is `EXPIRED` and its plan `CANCELLED`. Money that still arrives on the old order is refunded in full. An order already paid is a plan the buyer has, so another purchase is refused.
 
 **Example.** Priya picks a 4-week plan of 3 sessions a week, and Hannah's hours still fit 6 of its 12 sessions. Priya reads "Only 6 of your 12 sessions in the first 4 weeks can get a time right now." If she pays without the tick, no order is made. With it, the request carries `acceptedUnplacedSessions: 6` and she pays for all 12. If another buyer takes one of those times first, 7 are missing, so the server asks her again and charges nothing. If no session gets a time within 48 hours she is refunded in full; if some do, the rest is refunded when the plan ends.
 
@@ -186,7 +194,7 @@ The card sits under the title, beside the content on a wide screen and before it
 
 ## Where in code
 
-- `lib/booking/entitlement.ts`, `week-nudge.ts`, `release-weeks.ts`, `session-return.ts`, `session-drop.ts`, `plan-refund.ts`, `class-completion.ts`, `class-enrolment.ts`, `class-series.ts`, `batch-cards.ts`, `feasibility.ts`
+- `lib/booking/entitlement.ts`, `week-nudge.ts`, `release-weeks.ts`, `session-return.ts`, `session-drop.ts`, `plan-refund.ts`, `class-completion.ts`, `class-enrolment.ts`, `class-series.ts`, `batch-cards.ts`, `feasibility.ts`, `plan-start.ts`
 - `lib/booking/allocation/counts.ts`, `commit/number-class-sessions.ts`, `lib/payments/checkout/mentorship-demand.ts`, `renewal.ts`
 - `scripts/appointments/settle-cancelled-sessions.ts`, `auto-complete-appointments.ts`
 - Tests: `__tests__/booking/class-end-completion.test.ts`, `__tests__/booking/week-nudge-scan.test.ts`
@@ -194,6 +202,7 @@ The card sits under the title, beside the content on a wide screen and before it
 ## Deprecated & Superseded Approaches
 
 - A checkout that refused a mentorship when the expert's first weeks had too little room.
+- A full first week sold from the day picked, with "Start on 18 January instead" only offered, and the free time of weeks 2 to 4 counted as fitting although week 2 could not open in time.
 - A cycle of 7 days that opened only after the previous one was delivered, and a background job that placed weeks or filled classes.
 - One `Appointment` per plan session, and class learners linked to each session.
 - A class's second save re-planning it unless a flag said to add, session numbers in save order, and counts over only the sessions that exist.
