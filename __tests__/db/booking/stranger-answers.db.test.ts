@@ -172,6 +172,36 @@ describe("someone tied to the booking who may not do that keeps the 403", () => 
     }
   });
 
+  it("a member of an organisation that paid for one seat cannot cancel the class", async () => {
+    const [attendee, member] = [await seedLearner(), await seedLearner()];
+    const payer = await prisma.organization.create({
+      data: { name: "Paying org", slug: `db-tier-${randomUUID()}` },
+    });
+    await prisma.orgMembership.create({
+      data: {
+        userId: member.userId,
+        organizationId: payer.id,
+        role: "SUPPORT",
+        status: "ACTIVE",
+      },
+    });
+    await prisma.payment.create({
+      data: {
+        userId: attendee.userId,
+        appointmentId: cls.appointmentId,
+        organizationId: payer.id,
+        amountPaise: BigInt(0),
+        originalAmountPaise: BigInt(0),
+        paymentMethod: "NONE",
+        paymentIntent: `org_${randomUUID()}`,
+        paymentGateway: "RAZORPAY",
+        paymentStatus: "FAILED",
+      },
+    });
+    signIn(member.userId);
+    expect((await ask(cancel, cls, { body: {} })).status).toBe(403);
+  });
+
   it("the plan's expert cannot return a session for the learner", async () => {
     signIn(plan.expertUserId);
     expect((await ask(returnSession, plan, { body: {} })).status).toBe(403);

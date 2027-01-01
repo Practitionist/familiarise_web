@@ -26,7 +26,7 @@ function tiesOf(userId: string) {
   const appointment = {
     OR: [
       { participants: { some: { userId } } },
-      { payments: { some: { userId } } },
+      { payments: { some: { OR: [{ userId }, { organization: member }] } } },
       { organization: member },
       { consultation },
       { mentorship },

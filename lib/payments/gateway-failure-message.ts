@@ -132,14 +132,18 @@ export function gatewayFailureMessage(
 }
 
 /**
- * Reports one failure whose reason is not worded above, grouped by reason, so the map can grow. An
- * expected decline is never reported: a `payment.failed` webhook already stores its full payload.
+ * Reports one failure whose reason is not worded above, grouped by reason, so the map can grow, also when its code
+ * is worded. An expected decline is never reported: a `payment.failed` webhook already stores its full payload.
+ * True when it reported.
  */
 export function reportUnmappedGatewayFailure(
   error: GatewayFailure | null | undefined,
   surface: string,
-): void {
-  if (gatewayFailureMessage(error).known) return;
+): boolean {
+  const worded = error?.reason
+    ? error.reason in BY_REASON
+    : gatewayFailureMessage(error).known;
+  if (worded) return false;
   Sentry.captureMessage("Razorpay payment.failed with an unmapped reason", {
     level: "warning",
     tags: { subsystem: "payments", surface, gatewayCode: error?.code },
@@ -153,4 +157,5 @@ export function reportUnmappedGatewayFailure(
       paymentId: error?.metadata?.payment_id,
     },
   });
+  return true;
 }

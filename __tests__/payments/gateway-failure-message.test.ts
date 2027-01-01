@@ -91,6 +91,18 @@ describe("reportUnmappedGatewayFailure", () => {
     expect(captureMessage).not.toHaveBeenCalled();
   });
 
+  it("reports an unworded reason although its code is worded, and says whether it reported", () => {
+    const report = (error: { code?: string; reason?: string }) =>
+      reportUnmappedGatewayFailure(error, "digital-product");
+    expect(report({ code: "BAD_REQUEST_ERROR", reason: "card_declined" })).toBe(
+      false,
+    );
+    expect(report({ code: "GATEWAY_ERROR", reason: "something_new" })).toBe(
+      true,
+    );
+    expect(captureMessage).toHaveBeenCalledTimes(1);
+  });
+
   it("reports an unworded reason once, grouped by that reason", () => {
     reportUnmappedGatewayFailure(
       {

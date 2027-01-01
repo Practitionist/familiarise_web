@@ -319,9 +319,7 @@ export function ProductPurchasePanel({
           variant: "destructive",
         });
         // At most one event per checkout, and only for a reason the message map lacks.
-        if (reported) return;
-        reported = true;
-        reportUnmappedGatewayFailure(error, "digital-product");
+        reported ||= reportUnmappedGatewayFailure(error, "digital-product");
       });
       rzp.open();
       opened = true;

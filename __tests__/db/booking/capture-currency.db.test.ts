@@ -38,6 +38,11 @@ import { GET as verifyPoll } from "../../../app/api/checkout/verify/route";
 import { reconcilePaymentStatus } from "../../../scripts/payments/reconcile-payment-status";
 import { cleanupAbandonedPayments } from "../../../scripts/payments/cleanup-abandoned-payments";
 import { handleCheckout } from "../../../lib/payments/checkout";
+import {
+  openOrderTargetOf,
+  ownOpenOrderHolds,
+} from "../../../lib/payments/checkout/order-reuse";
+import { handlePaymentSuccess } from "../../../lib/payments/webhooks/handlers";
 
 refundOnRowsEachTest();
 signWebhooksWithSuiteSecret();
@@ -301,6 +306,45 @@ it("a buyer who checks out again before that hold lapses gets an order they can 
   expect(order).toMatchObject({ paymentStatus: "PENDING", description: null });
   expect(order.expiresAt!.getTime()).toBeGreaterThan(Date.now() + 10 * MIN);
   expect(await parkedRow()).toEqual(parked);
+
+  // The closed order's row carries no marker now, and this late delivery names no currency.
+  expect(
+    await handlePaymentSuccess(
+      seat.order.paymentIntent,
+      {},
+      50_000,
+      seat.paymentId,
+    ),
+  ).toBe("parked_not_inr");
+  expect(await parkedRow()).toEqual(parked);
+  expect(await journalsOf(seat)).toBe(0);
+});
+
+it("the order parked for its USD capture still counts as the buyer's own hold, so its credit and code use are priced as free", async () => {
+  const seat = await heldSeatPaidInUsd();
+  await webhookDoor(seat);
+  const code = await prisma.discountCode.create({
+    data: {
+      code: `PARKED${newId().slice(-8).toUpperCase()}`,
+      description: "Ten percent",
+      discountType: "PERCENTAGE",
+      percentBps: 1_000,
+    },
+  });
+  await prisma.payment.update({
+    where: { id: seat.order.id },
+    data: { discountCodeId: code.id },
+  });
+  const target = openOrderTargetOf(
+    seatCheckoutInput(seat.webinar, `holds-${seat.order.id}`),
+    seat.buyer.userId,
+    null,
+    null,
+  );
+  expect(await ownOpenOrderHolds(prisma, target!)).toMatchObject({
+    paymentId: null,
+    discountCodeIds: [code.id],
+  });
 });
 
 it("a capture reported in lower-case inr is an INR capture and confirms the seat", async () => {
