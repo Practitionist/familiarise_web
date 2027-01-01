@@ -88,11 +88,12 @@ export async function ownClashSentence(
       own: false,
     };
     const when = `${formatInViewerZone(row.startsAt, zone, "EEE d MMM")}, ${timeRange(row.startsAt, row.endsAt, zone, { named: !savedZone })}`;
-    const what = `${draft ? "draft " : ""}${KIND[appointmentType]}${title ? ` “${title}”` : ""}`;
+    const named = title ? ` “${title}”` : "";
+    const what = `${draft ? "draft " : ""}${KIND[appointmentType]}${named}`;
     return `${when} is taken by your ${what}. Pick another time.`;
-  } catch (fault) {
+  } catch (error_) {
     // The refusal stands without the name.
-    reportSentryError(fault, {
+    reportSentryError(error_, {
       subsystem: "scheduling",
       op: "ownClashSentence",
       expected: true,

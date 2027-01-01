@@ -89,6 +89,17 @@ const refusals = [
     },
   },
   {
+    name: "400 SLOT_TAKEN, naming the expert's own booking",
+    title: "That time is taken — pick another",
+    answer: {
+      httpStatus: 400,
+      errorCode: "SLOT_TAKEN",
+      error:
+        "Wed 12 Jun, 10:00 – 11:00 AM is taken by your class “Interview”. Pick another time.",
+      takenSlotStarts: [new Date(FIRST).toISOString()],
+    },
+  },
+  {
     name: "409 COHOST_OUTSIDE_HOURS, in the server's own words",
     title: "Outside a co-host's hours",
     answer: {
@@ -164,7 +175,7 @@ describe.each(refusals)("$name", ({ answer, title }) => {
     expect(mockToast).toHaveBeenCalledWith(
       expect.objectContaining({
         title,
-        description: expect.stringMatching(/10:00\s?am/i),
+        description: expect.stringMatching(/10:00(\s?am| – 11:00 AM)/i),
       }),
     );
     vi.useRealTimers();

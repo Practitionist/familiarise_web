@@ -101,14 +101,15 @@ export async function allocate(
     if (error instanceof SponsorLimitError) {
       await tellSponsor(request, error);
     }
+    const ownClash = await ownClashSentence(error, {
+      userId: request.actorUserId,
+      zone: request.viewer,
+    });
     return {
       success: false,
-      error:
-        (await ownClashSentence(error, {
-          userId: request.actorUserId,
-          zone: request.viewer,
-        })) ?? allocationFailureCopy(error, errorCode, httpStatus),
-      errorCode,
+      error: ownClash ?? allocationFailureCopy(error, errorCode, httpStatus),
+      // The code tells the grid to show this sentence, not its own list of times.
+      errorCode: ownClash ? "SLOT_TAKEN" : errorCode,
       httpStatus,
       // #1206 — a shortage refusal carries the count the client needs to
       // offer "allocate N now, the rest when availability opens".

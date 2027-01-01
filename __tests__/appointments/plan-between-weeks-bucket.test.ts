@@ -56,7 +56,9 @@ const learnerEvents = ({ mentorship, ...appointment }: Row) =>
 const onLearnerList = (row: Row, now: Date) =>
   mapLearnerEvents(learnerEvents(row), now)[0];
 const onLearnerHome = (row: Row, now: Date) =>
-  processAllEvents(learnerEvents(row), now).map((e) => e.needsActionReason);
+  processAllEvents(learnerEvents(row), now).flatMap(
+    (e) => e.needsActionReason ?? [],
+  );
 
 const held = { status: "COMPLETED" };
 
@@ -106,6 +108,24 @@ it("a plan with no session left to place is past once its last one is over", () 
   expect(onLearnerList(row, now).bucket).toBe("past");
 });
 
+it("a plan whose last week is full is past, even with earlier sessions never placed", () => {
+  const row = mentorshipRow(
+    ["2026-10-26T05:30:00Z", "2026-10-27T05:30:00Z"].map((at) => ({
+      at,
+      ...held,
+    })),
+    paid,
+  );
+  const now = new Date("2026-10-28T12:00:00Z");
+  expect(onExpertList(row, now)).toMatchObject({
+    bucket: "past",
+    needsActionReason: null,
+    sessionsToPlace: 0,
+  });
+  expect(onLearnerList(row, now).bucket).toBe("past");
+  expect(onLearnerHome(row, now)).toEqual([]);
+});
+
 it.each([
   ["with sessions never placed", [{ ...THIS_WEEK_1, ...held }]],
   ["with no session ever placed", []],
@@ -120,6 +140,6 @@ it.each([
     });
     expect(onLearnerList(row, after).bucket).toBe("past");
     expect(onBookingPage(row, "expert", after).bucket).toBe("past");
-    expect(onLearnerHome(row, after)).not.toContain("AWAITING_SCHEDULING");
+    expect(onLearnerHome(row, after)).toEqual([]);
   },
 );
