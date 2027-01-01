@@ -225,6 +225,7 @@ export function FinanceOverview({
           walletFrozen={billing.data.walletFrozen}
           dunningSuspended={billing.data.dunningSuspended}
           walletHeldPaise={billing.data.walletHeldPaise}
+          walletPracticePaise={billing.data.walletPracticePaise}
           disputePause={billing.data.disputePause}
           fundingSource={billing.data.fundingSource}
           help={

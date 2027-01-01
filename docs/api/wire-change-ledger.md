@@ -1263,6 +1263,19 @@ Nothing is renamed. One refusal code and one flag are new.
 | `GET /api/organizations/[orgId]/billing-account/invoices/export`                              | res | status `PAID` for these                                                                      | `SETTLED_BY_CREDIT_NOTE`                                                                               |
 | the `invoice.paid` outbound webhook                                                           | out | absent                                                                                       | `creditNotePaise`: the invoice's credit notes                                                          |
 
+### 6.50 Practice money from before the go-live moment (`claude/go-live-moment`)
+
+Nothing is renamed. `practice` is true for an earning whose payment is from before `PAYMENTS_LIVE_FROM`; it is listed and never paid out.
+
+| Route                                                          | Dir | Old                                                      | New                                                    |
+| -------------------------------------------------------------- | --- | -------------------------------------------------------- | ------------------------------------------------------ |
+| `GET /api/expert/earnings`, `GET /api/expert/earnings/history` | res | absent                                                   | `practice` on each earning; the totals leave those out |
+| `GET /api/expert/earnings/schedule`                            | res | every earning                                            | no practice earning                                    |
+| `GET /api/organizations/[orgId]/earnings`                      | res | absent                                                   | `practice` on each row; `aggregates` leave those out   |
+| `GET /api/organizations/[orgId]/payouts/[payoutId]`            | res | `failedBecause` of `account-changed`, `account`, `other` | also `practice`                                        |
+| `GET /api/organizations/[orgId]/billing`                       | res | absent                                                   | `walletPracticePaise`                                  |
+| `POST /api/expert/payouts/instant`                             | res | 503 `PAYOUTS_DISABLED` while live payouts are off        | also while they are on without a usable moment         |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

@@ -4,6 +4,7 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { attachDatabasePool } from "@vercel/functions/db-connections";
 import { Pool } from "pg";
 
+import { runAfterCommitQueues } from "./db/after-commit";
 import { detectPoolHost, resolvePoolSize } from "./db/pool-size";
 import { utcPoolConfig } from "./db/utc-session";
 import { moneyResultExtensions } from "./prisma-extensions";
@@ -206,7 +207,8 @@ const globalForPrisma = globalThis as unknown as {
   prisma: Db | undefined;
 };
 
-const prisma = globalForPrisma.prisma ?? makeClient();
+// Telemetry of a row written in a transaction waits for that transaction's commit.
+const prisma = globalForPrisma.prisma ?? runAfterCommitQueues(makeClient());
 
 export default prisma;
 
