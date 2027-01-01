@@ -119,6 +119,8 @@ import {
   HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
+  autoRefundedDescription,
+  manualRecoveryDescription,
   refusedConfirmationNote,
   notSettledElsewhereWhere,
   NO_BOOKING_NOTE,
@@ -715,7 +717,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: await stampCapture(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
+                description: autoRefundPendingDescription(
+                  `capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}`,
+                ),
               },
             });
             if (claimed.count === 0) {
@@ -923,7 +927,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: await stampCapture(),
-                description: `REQUIRES_MANUAL_RECOVERY: ${reason}. Customer charged but booking NOT confirmed.`,
+                description: manualRecoveryDescription(
+                  `${reason}. Customer charged but booking NOT confirmed.`,
+                ),
               },
             });
             if (parked.count === 0) {
@@ -1101,7 +1107,9 @@ export async function handlePaymentSuccess(
                 await tx.payment.update({
                   where: { id: payment.id },
                   data: {
-                    description: `Auto-refund pending: capture landed on a ${trial?.status ?? "missing"} trial. Booking NOT confirmed.`,
+                    description: autoRefundPendingDescription(
+                      `capture landed on a ${trial?.status ?? "missing"} trial`,
+                    ),
                   },
                 });
                 await parkCapture();
@@ -1469,8 +1477,12 @@ export async function handlePaymentSuccess(
         const { gatewayAmountPaise: capturedPaise, expectedAmount } = txResult;
         await replacePendingAutoRefundMarker(txResult.paymentId, () =>
           surplusPaise > 0
-            ? `REQUIRES_MANUAL_RECOVERY: Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`
-            : `Auto-refunded: capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p. Booking NOT confirmed.`,
+            ? manualRecoveryDescription(
+                `Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`,
+              )
+            : autoRefundedDescription(
+                `capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p`,
+              ),
         );
       }
     } catch (refundError) {
