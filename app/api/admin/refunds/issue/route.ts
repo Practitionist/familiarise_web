@@ -1,4 +1,9 @@
+import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+
+import { requireBackofficeSurface } from "@/lib/auth-helpers";
+import { quoteBesideRefund } from "@/lib/backoffice/session-refund-charges";
+import prisma from "@/lib/prisma";
 
 import {
   withOpsAction,
@@ -70,6 +75,43 @@ async function clearedIssueAmount(
   }
   assertQuoteUnchanged(cleared, await refundablePaymentPaise(body.paymentId));
   return fullRefundAmount(body.paymentId, cleared);
+}
+
+const besideQuerySchema = z.object({
+  paymentId: z.uuid(),
+  amountPaise: z.coerce.number().int().positive().optional(),
+  tierOverridePct: z.coerce.number().min(0).max(100).optional(),
+  purpose: refundPurposeSchema.optional(),
+});
+
+/** What the refund the dialog is about to send also gives a member for a session past their organisation's limit. */
+export async function GET(req: NextRequest) {
+  const auth = await requireBackofficeSurface("refunds.manage");
+  if (auth.error) return auth.error;
+  const query = besideQuerySchema.safeParse(
+    Object.fromEntries(req.nextUrl.searchParams),
+  );
+  if (!query.success) {
+    return NextResponse.json({ error: "Invalid refund" }, { status: 400 });
+  }
+  const { paymentId, purpose } = query.data;
+  try {
+    const paise = await refundPaiseOf(query.data);
+    return NextResponse.json(
+      await quoteBesideRefund(prisma, paymentId, {
+        paise,
+        isGoodwill: purpose === "GOODWILL",
+      }),
+    );
+  } catch (error) {
+    if (error instanceof OpsRefusal) {
+      return NextResponse.json(
+        { error: error.message, code: error.code },
+        { status: error.httpStatus },
+      );
+    }
+    throw error;
+  }
 }
 
 /**
@@ -239,10 +281,21 @@ async function priceIssue(body: {
   );
   // A matching replay moves no money: the door answers the stored refund.
   if (replay) return { amountPaise: 0, replay: true };
+  if (body.tierOverridePct !== undefined && body.amountPaise !== undefined) {
+    return 0;
+  }
+  return refundPaiseOf(body);
+}
+
+/** The amount named, the ladder's at the percentage named, or everything left. */
+async function refundPaiseOf(body: {
+  paymentId: string;
+  amountPaise?: number;
+  tierOverridePct?: number;
+}): Promise<number> {
   if (body.tierOverridePct === undefined) {
     return body.amountPaise ?? refundablePaymentPaise(body.paymentId);
   }
-  if (body.amountPaise !== undefined) return 0;
   return (await ladderOverrideAmount(body.paymentId, body.tierOverridePct))
     .amountPaise;
 }
