@@ -80,16 +80,12 @@ async function promoCapFor(
   });
 }
 
-/**
- * The limiter's 429 with a `message`, which the discount field shows: without it
- * the field fell back to "Invalid discount code" for a code it never checked.
- */
+/** The limiter's 429 with the `message` the discount field shows, since the code was never checked. */
 async function tooManyTries(limited: NextResponse): Promise<NextResponse> {
-  const body = (await limited.json()) as { retryAfterSeconds?: number };
-  const seconds = body.retryAfterSeconds ?? 60;
+  const seconds = Number(limited.headers.get("Retry-After"));
   return NextResponse.json(
     {
-      ...body,
+      ...(await limited.json()),
       valid: false,
       message: `Too many tries. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
     },

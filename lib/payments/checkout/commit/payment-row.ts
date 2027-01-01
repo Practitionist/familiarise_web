@@ -200,8 +200,7 @@ export async function writeCheckoutPayment(
       data: {
         ...paymentData,
         gatewayPaymentId: null,
-        // A new order: dated now, not by the lapsed attempt, which the tombstone keeps. The
-        // payment pages, the 7-day orphan retirement and the 48-hour clock read this date.
+        // A new order: the payment pages, the orphan age and the allocation clock date it from now.
         createdAt: new Date(),
         // A seat confirmed here is sold now.
         capturedAt: skipPayment ? new Date() : null,

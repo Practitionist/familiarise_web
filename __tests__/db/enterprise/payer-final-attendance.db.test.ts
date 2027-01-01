@@ -165,7 +165,7 @@ async function paidSession(
   } = {},
 ) {
   const [host, learner] = await Promise.all([seedHost(), seedLearner()]);
-  // One clock read: two would make the session an hour and a millisecond or two long.
+  // One clock read, so every session is exactly an hour long.
   const endsAt = ago(endedHoursAgo);
   const startsAt = new Date(endsAt.getTime() - HOUR_MS);
   const seeded = await seedOneToOne(
