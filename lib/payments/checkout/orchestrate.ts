@@ -83,9 +83,7 @@ import { calculateAmountAndValidate } from "@/lib/payments/checkout/pricing";
 import { assertShownTotalStillHolds } from "@/lib/payments/checkout/shown-total";
 import { revalidateInsideLock } from "@/lib/payments/checkout/revalidate";
 import {
-  assertWithinInvoiceCreditLimit,
   fundingSourceChangedError,
-  readInvoiceExposurePaise,
   resolveOrgFunding,
 } from "@/lib/payments/checkout/org-funding";
 import { commitCheckout } from "@/lib/payments/checkout/commit";
@@ -261,19 +259,6 @@ export async function handleCheckout(
       hasBilledSupply(amount, creditsApplied)
     ) {
       consumerBuyerStateSchema.parse(validatedData);
-    }
-
-    // INVOICE fundingSource: fast-fail on the credit limit before any lock is
-    // taken. #1744 row 4 — the booking itself counts: `exposure >= limit` let
-    // one booking of any size through at ₹1 under the limit, so the predicate
-    // is `exposure + this booking > limit` here and inside the tx alike.
-    if (
-      fundingSource === "INVOICE" &&
-      creditEffectiveLimit !== null &&
-      organizationId
-    ) {
-      const exposure = await readInvoiceExposurePaise(prisma, organizationId);
-      assertWithinInvoiceCreditLimit(exposure, amount, creditEffectiveLimit);
     }
 
     // Get plan data for expert ID (needed for lock acquisition)

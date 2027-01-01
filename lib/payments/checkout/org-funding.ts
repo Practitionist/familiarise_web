@@ -32,16 +32,15 @@ import type { CoveredPlanType } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 
 /**
- * #1744 row 4 — the one credit-limit predicate both gates share: the booking
- * being priced counts, so `exposure + booking > limit` refuses. Copy is in
- * whole rupees; the limit is a business figure, not a paise integer.
+ * The credit limit counts the organisation's own part of the booking too, so `exposure + part > limit` refuses, and a
+ * booking its member pays whole never does. Copy is in whole rupees.
  */
 export function assertWithinInvoiceCreditLimit(
   exposurePaise: number,
-  bookingPaise: number,
+  ownPartPaise: number,
   limitPaise: number,
 ): void {
-  if (exposurePaise + bookingPaise <= limitPaise) return;
+  if (ownPartPaise === 0 || exposurePaise + ownPartPaise <= limitPaise) return;
   const rupees = (p: number) =>
     `₹${Math.round(p / 100).toLocaleString("en-IN")}`;
   throw Object.assign(
@@ -95,8 +94,8 @@ export async function readUnbilledAccrualPaise(
 
 /**
  * An org's open invoice exposure: unbilled accruals NET of
- * their refund reversal legs, plus what its unpaid invoices still owe. Both
- * credit-limit gates read this.
+ * their refund reversal legs, plus what its unpaid invoices still owe,
+ * which the credit limit counts.
  */
 export async function readInvoiceExposurePaise(
   db: PrismaLike,
@@ -234,8 +233,7 @@ export async function resolveOrgFunding(
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;
-  // #785 B6 — effective INVOICE credit limit; threaded to the Serializable
-  // booking tx for a race-safe re-check (the pre-lock check below is fast-fail only).
+  // The effective INVOICE credit limit, which the Serializable booking transaction checks once the member's part is known.
   let creditEffectiveLimit: number | null = null;
   // Set when org funding strips the buyer's referral credits; the UI says so.
   let referralCreditsDropped = false;
@@ -396,8 +394,6 @@ export async function resolveOrgFunding(
             ? explicitLimit
             : Math.min(explicitLimit, governanceLimit);
       creditEffectiveLimit = effectiveLimit;
-      // #1744 row 4 — the fast-fail exposure check moved below STEP 1: it needs
-      // this booking's price, which is not derived yet at this point.
     }
 
     // Resolve a currently-active ProgramAssignment for this member that

@@ -35,38 +35,50 @@ Each gate fails closed, and a sponsored rail never falls back to charging the le
 ```mermaid
 flowchart TD
   accTitle: Gates before an organisation pays
-  accDescr: The organisation, member and consent are checked for every organisation booking. A sponsored rail then needs a learner with a covering seat and a GST registration, and an invoice booking also needs a verified domain and room under the credit limit.
+  accDescr: The organisation, member and consent are checked for every organisation booking. A sponsored rail then needs a learner with a covering seat and a GST registration, and an invoice booking also needs a verified domain. The transaction then checks the cap, and the wallet or the credit limit.
   A["Checkout with<br/>organizationId"] --> B{"Organisation, member,<br/>consent, dunning ok?"}
   B -->|no| X1["Refused"]
   B -->|yes| C{"Rail"}
   C -->|PERSONAL| P["Learner pays<br/>by card"]
   C -->|"other three"| D{"Learner persona and<br/>covering seat?"}
   D -->|no| X2["409 refused"]
-  D -->|yes| E{"GST registered; for INVOICE<br/>domain and credit?"}
+  D -->|yes| E{"GST registered; for INVOICE<br/>a verified domain?"}
   E -->|no| X3["402 or 403 refused"]
-  E -->|yes| F{"Cap, wallet and panel ok<br/>in the transaction?"}
+  E -->|yes| F{"Cap, panel, and wallet or<br/>credit ok in the transaction?"}
   F -->|no| X4["Rolled back"]
   F -->|yes| S["Booked, paid by<br/>the organisation"]
 ```
 
-| Gate, in order                                                                                                          | Refusal                                                                                |
-| ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| The organisation is `ACTIVE` or `PENDING_VERIFICATION`, on every rail                                                   | 403 `ORG_NOT_OPERATIONAL`                                                              |
-| `canSponsor` is true                                                                                                    | 403 `ORG_CANNOT_SPONSOR`                                                               |
-| With `ENABLE_DUNNING_SUSPEND` on, no `OVERDUE` invoice carries `dunningSuspendedAt`                                     | 402 `BILLING_SUSPENDED_DUNNING`                                                        |
-| The caller holds an `ACTIVE` `OrgMembership` there                                                                      | 403 `ORG_MEMBERSHIP_REQUIRED`                                                          |
-| The caller has a live `SESSION_BOOKING` consent (DPDP)                                                                  | 403 `CONSENT_REQUIRED`                                                                 |
-| Sponsored rails: the membership's persona is `LEARNER`                                                                  | 409 `SPONSOR_SEAT_ROLE`                                                                |
-| `INVOICE`: the organisation has a verified domain                                                                       | 403 `DOMAIN_VERIFICATION_REQUIRED`                                                     |
-| Sponsored rails: an `ACTIVE` seat on an `ACTIVE` programme that covers this kind of booking, under an in-term contract  | 409 `PROGRAM_ASSIGNMENT_INACTIVE`                                                      |
-| Sponsored rails: the platform is GST-registered (`assertOrgBillingAvailable`)                                           | 403 `GST_REGISTRATION_REQUIRED`                                                        |
-| `INVOICE`: exposure plus this booking stays within the credit limit                                                     | 402 `ORG_CREDIT_LIMIT_REACHED`                                                         |
-| Under the lock, again: organisation, rail, membership, consent, seat; also the expert panel and exclusivity             | as above, or 409 `EXPERT_NOT_ON_PANEL`, `EXPERT_EXCLUSIVE_ENGAGEMENT`                  |
-| In the transaction: the credit limit again, the wallet not frozen and large enough, the programme cap and overage rules | 402 `ORG_CREDIT_LIMIT_REACHED`, `WALLET_INSUFFICIENT_FUNDS` or `PROGRAM_*`; 409 frozen |
+| Gate, in order                                                                                                                                      | Refusal                                                                                |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| The organisation is `ACTIVE` or `PENDING_VERIFICATION`, on every rail                                                                               | 403 `ORG_NOT_OPERATIONAL`                                                              |
+| `canSponsor` is true                                                                                                                                | 403 `ORG_CANNOT_SPONSOR`                                                               |
+| With `ENABLE_DUNNING_SUSPEND` on, no `OVERDUE` invoice carries `dunningSuspendedAt`                                                                 | 402 `BILLING_SUSPENDED_DUNNING`                                                        |
+| The caller holds an `ACTIVE` `OrgMembership` there                                                                                                  | 403 `ORG_MEMBERSHIP_REQUIRED`                                                          |
+| The caller has a live `SESSION_BOOKING` consent (DPDP)                                                                                              | 403 `CONSENT_REQUIRED`                                                                 |
+| Sponsored rails: the membership's persona is `LEARNER`                                                                                              | 409 `SPONSOR_SEAT_ROLE`                                                                |
+| `INVOICE`: the organisation has a verified domain                                                                                                   | 403 `DOMAIN_VERIFICATION_REQUIRED`                                                     |
+| Sponsored rails: an `ACTIVE` seat on an `ACTIVE` programme that covers this kind of booking, under an in-term contract                              | 409 `PROGRAM_ASSIGNMENT_INACTIVE`                                                      |
+| Sponsored rails: the platform is GST-registered (`assertOrgBillingAvailable`)                                                                       | 403 `GST_REGISTRATION_REQUIRED`                                                        |
+| Under the lock, again: organisation, rail, membership, consent, seat; also the expert panel and exclusivity                                         | as above, or 409 `EXPERT_NOT_ON_PANEL`, `EXPERT_EXCLUSIVE_ENGAGEMENT`                  |
+| In the transaction: the wallet not frozen, the programme cap and overage rules, then the credit limit or the wallet for the organisation's own part | 402 `ORG_CREDIT_LIMIT_REACHED`, `WALLET_INSUFFICIENT_FUNDS` or `PROGRAM_*`; 409 frozen |
 
 A rail that changes between the two reads refuses with `ORG_CANNOT_SPONSOR` instead of billing the wrong party. The cap refusals are on [rate cards and overage](03-rate-cards-and-overage.md), and the wallet ones on [wallet and top-ups](02-wallet-and-top-ups.md).
 
-**The invoice credit limit.** Exposure is unbilled accruals, net of their reversal legs, plus `ISSUED` and `OVERDUE` invoices (`readInvoiceExposurePaise`). The limit is `BillingAccount.creditLimitPaise`, and an empty value means none. An organisation that is not yet `ACTIVE` is also held to the starter limit of ₹50,000.00 (5,000,000 paise, `MAX_INVOICE_BOOKING_PAISE` in `lib/enterprise/governance.ts`), whichever is lower. The check runs again inside the Serializable transaction, so two concurrent bookings cannot both pass it.
+**The invoice credit limit.** Exposure is unbilled accruals, net of their reversal legs, plus `ISSUED` and `OVERDUE` invoices (`readInvoiceExposurePaise`). The limit is `BillingAccount.creditLimitPaise`, and an empty value means none. An organisation that is not yet `ACTIVE` is also held to the starter limit of ₹50,000.00 (5,000,000 paise, `MAX_INVOICE_BOOKING_PAISE` in `lib/enterprise/governance.ts`), whichever is lower. The check runs inside the Serializable transaction, so two concurrent bookings cannot both pass it.
+
+**Only the organisation's own part counts**, on the wallet and for the credit limit. **Decided** 30 December 2026 by the owner. **Enforced by** `debitWalletLeg` (`lib/payments/checkout/commit/org-utilization.ts`) and `assertOwnPartFits` (`lib/payments/checkout/commit/index.ts`), after the member's part is off the booking. A session costs ₹1,180.00:
+
+| The organisation pays                                 | Its wallet, or what is left of its credit limit, must hold |
+| ----------------------------------------------------- | ---------------------------------------------------------- |
+| Up to ₹1,000.00 of a session; the member pays ₹180.00 | ₹1,000.00                                                  |
+| Nothing, as its limit is used up                      | ₹0.00                                                      |
+| All of it                                             | ₹1,180.00                                                  |
+
+- If the member never pays, their part goes back to the organisation, which [can owe it](06-unpaid-member-charges.md) until its next top-up, or finds it on its next invoice, even past its credit limit.
+- A wallet also pays the fee and GST of a session it is charged for past the limit. The credit limit does not count them.
+- A mentorship needs its whole price: its sessions are charged as they are placed.
+- A frozen wallet sells nothing, even at ₹0.00.
 
 **The payer picker** asks three of these questions before Pay. `orgFundingRefusal` runs the seat lookup, the GST check and a mentorship's [room under the limit](03-rate-cards-and-overage.md#mentorships), and `GET /api/organizations/[orgId]/checkout/overage-preview` returns its answer as `fundingRefusal`, so an organisation that cannot fund this booking type is shown disabled. The other gates answer only at Pay.
 
