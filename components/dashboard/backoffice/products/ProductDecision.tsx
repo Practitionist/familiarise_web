@@ -15,6 +15,7 @@ import {
   productReportDismissRequest,
   productRestoreRequest,
 } from "@/lib/backoffice/product-takedown";
+import { formatReportReference } from "@/lib/moderation/report-reference";
 import { formatOperatorInstant } from "@/lib/time/operator-zone";
 
 const REASON = { label: "Reason (kept in the activity log)" };
@@ -98,7 +99,8 @@ export function ProductDecision({
               className="text-xs text-muted-foreground"
               title={formatOperatorInstant(report.createdAt)}
             >
-              Reported {formatDistanceToNow(new Date(report.createdAt))} ago
+              {formatReportReference(report.id)}, reported{" "}
+              {formatDistanceToNow(new Date(report.createdAt))} ago
             </p>
             {canModerate && (
               <ConfirmDialog

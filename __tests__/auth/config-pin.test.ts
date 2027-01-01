@@ -143,7 +143,7 @@ describe("lib/auth.ts config pin", () => {
 
     await options.emailAndPassword?.sendResetPassword?.({
       user: { id: "u-1", email: "a@example.com", name: "A" } as never,
-      url: "",
+      url: `https://app.test/api/auth/reset-password/reset-token?callbackURL=${encodeURIComponent("/auth/reset-password?callbackUrl=%2Fcheckout%2Fp-1")}`,
       token: "reset-token",
     });
     await options.emailAndPassword?.onExistingUserSignUp?.({
@@ -161,7 +161,11 @@ describe("lib/auth.ts config pin", () => {
     expect(mockSendExisting).not.toHaveBeenCalled();
     for (const [task] of after.mock.calls) await task();
     expect(mockSendReset).toHaveBeenCalledWith(
-      expect.objectContaining({ token: "reset-token", userId: "u-1" }),
+      expect.objectContaining({
+        token: "reset-token",
+        userId: "u-1",
+        callbackUrl: "/checkout/p-1",
+      }),
     );
     expect(mockSendCode).toHaveBeenCalledWith(
       expect.objectContaining({ email: "b@example.com", otp: "123456" }),
