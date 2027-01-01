@@ -19,6 +19,10 @@
  * issued document, so the org already owes the base on that invoice. See
  * `neutraliseInvoicedOverageBase` for the correction.
  */
+import {
+  captureStamp,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import prisma from "@/lib/prisma";
 import type { Tx } from "@/lib/prisma";
 import { PaymentStatus, Prisma } from "@prisma/client";
@@ -218,11 +222,13 @@ async function settleOverageSidePaymentInTx(
   capturedPaise: number | undefined,
   gatewayPaymentId?: string,
   method?: string,
+  captureTime?: CaptureTimeEvidence,
 ): Promise<OverageTxOutcome> {
   const side = await tx.payment.findUnique({
     where: { paymentIntent: paymentIntentId },
     select: {
       id: true,
+      createdAt: true,
       amountPaise: true,
       taxAmountPaise: true,
       organizationId: true,
@@ -251,7 +257,12 @@ async function settleOverageSidePaymentInTx(
       data: {
         paymentStatus: PaymentStatus.SUCCEEDED,
         ...capturedGatewayId,
-        capturedAt: new Date(),
+        capturedAt: await captureStamp(tx, {
+          evidence: captureTime,
+          orderId: paymentIntentId,
+          gatewayPaymentId,
+          payable: side,
+        }),
         description: autoRefundPendingDescription(
           `capture landed on replaced overage order ${paymentIntentId}`,
         ),
@@ -434,6 +445,8 @@ export async function handleOverageMemberSuccess(
   gatewayPaymentId?: string,
   /** Razorpay's `method` for the capture; absent, the side payment keeps its own. */
   method?: string,
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   if (
     await checkFastPathSettledOverage(
@@ -455,6 +468,7 @@ export async function handleOverageMemberSuccess(
           capturedPaise,
           gatewayPaymentId,
           method,
+          captureTime,
         ),
       {
         isolationLevel: Prisma.TransactionIsolationLevel.Serializable,

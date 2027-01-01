@@ -1277,6 +1277,8 @@ async function holdOrgPayoutOnShortBalance(
   });
   // A missing or unclaimable row is decided by the claim transaction's own read.
   if (!payout || !isClaimableOrgPayout(payout)) return null;
+  // Its gate fails it and sends nothing, so no balance is asked for.
+  if ((await practiceOrgPayoutIds([payoutId])).has(payoutId)) return null;
   const preflight = await assertPayoutBalance(payout.amountPaise);
   if (preflight.ok) return null;
   console.warn(
@@ -2016,6 +2018,19 @@ function staleProcessingOrgPayoutWhere(
   };
 }
 
+/** Which of these payouts hold practice money, so their send gate fails them. */
+async function practiceOrgPayoutIds(
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const practice = practicePaymentWhere();
+  if (!practice || ids.length === 0) return new Set();
+  const rows = await prisma.organizationPayout.findMany({
+    where: { id: { in: [...ids] }, earnings: { some: { payment: practice } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 /** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
 export async function processPendingOrgPayouts(
   opts: {
@@ -2034,8 +2049,12 @@ export async function processPendingOrgPayouts(
   });
   result.scanned = pending.length;
 
+  // One that holds practice money is failed by its gate, whatever the balance: it asks for none and runs first.
+  const practiceIds = await practiceOrgPayoutIds(pending.map((p) => p.id));
+  const payable = pending.filter((p) => !practiceIds.has(p.id));
+
   // One balance read per run, for what this run can disburse, as on the expert rail; reported once.
-  const slice = pending.slice(0, opts.limit);
+  const slice = payable.slice(0, opts.limit);
   const checkedPaise = slice.reduce((s, p) => s + p.amountPaise, 0);
   const balance = await assertPayoutBalance(checkedPaise, { report: false });
   reportPayoutBalance(balance, { payoutIds: slice.map((p) => p.id) });
@@ -2049,19 +2068,23 @@ export async function processPendingOrgPayouts(
   const refusals = createRunFailureReporter("payments");
   // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
   let claimedPaise = 0;
-  for (const p of balance.ok ? pending : []) {
+  let started = 0;
+  const run = [
+    ...pending.filter((p) => practiceIds.has(p.id)),
+    ...(balance.ok ? payable : []),
+  ];
+  for (const p of run) {
     if (opts.signal?.aborted) break;
-    if (
-      opts.limit !== undefined &&
-      result.advanced + result.errors.length >= opts.limit
-    ) {
-      break;
-    }
-    if (claimedPaise + p.amountPaise > checkedPaise) continue;
+    const practice = practiceIds.has(p.id);
+    if (!practice && opts.limit !== undefined && started >= opts.limit) break;
+    if (!practice && claimedPaise + p.amountPaise > checkedPaise) continue;
     try {
       const out = await processOrgPayoutClaim(p.id, opts.signal);
-      if (out.claimed || out.accountRefusal) result.advanced++;
-      if (out.claimed) claimedPaise += p.amountPaise;
+      if (out.claimed || out.accountRefusal) {
+        result.advanced++;
+        if (!practice) started++;
+      }
+      if (out.claimed && !practice) claimedPaise += p.amountPaise;
       if (out.heldAtSend) {
         refusals.add(
           "org-payout.held-at-send",
@@ -2074,18 +2097,18 @@ export async function processPendingOrgPayouts(
       }
       if (out.shortfall) {
         // Practice money is expected around the go-live moment; a shortfall is a fault.
-        const practice = failedForPracticeMoney(out.shortfall);
+        const forPractice = failedForPracticeMoney(out.shortfall);
         refusals.add(
-          practice
+          forPractice
             ? "org-payout.before-go-live"
             : "org-payout.shortfall-before-send",
           new Error(
-            practice
+            forPractice
               ? "Organisation payout failed before its send: it holds practice money"
               : "Organisation payout failed before its send: its earnings no longer cover it",
           ),
           { payoutId: p.id, reason: out.shortfall },
-          practice ? { expected: true } : { level: "error" },
+          forPractice ? { expected: true } : { level: "error" },
         );
       }
       if (out.accountRefusal) {
@@ -2100,7 +2123,10 @@ export async function processPendingOrgPayouts(
       }
     } catch (err) {
       // The send may have left before the error, so its amount counts.
-      claimedPaise += p.amountPaise;
+      if (!practice) {
+        claimedPaise += p.amountPaise;
+        started++;
+      }
       refusals.add("org-payout.send-error", err, { payoutId: p.id });
       const message = err instanceof Error ? err.message : String(err);
       result.errors.push(`OrgPayout ${p.id}: ${message}`);

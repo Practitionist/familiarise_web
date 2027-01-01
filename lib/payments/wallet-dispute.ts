@@ -11,7 +11,10 @@ import {
 import { outstandingPaiseByInvoice } from "@/lib/payments/billing/invoice-balance";
 import { readWalletDebt } from "@/lib/payments/ledger/wallet-debt";
 import { sumPaise } from "@/lib/payments/utils/money";
-import { practiceWalletPaise } from "@/lib/payments/wallet-practice-money";
+import {
+  practiceWalletPaise,
+  readWalletReserve,
+} from "@/lib/payments/wallet-practice-money";
 
 /**
  * Net operator-granted credit on the org's WALLET journal (`adjustWallet`, kind
@@ -114,6 +117,24 @@ export async function disputeHeldPaise(
 ): Promise<number> {
   const holds = await walletHolds(db, organizationId, balancePaise);
   return [...holds.values()].reduce((sum, paise) => sum + paise, 0);
+}
+
+/**
+ * What a refund of the wallet to its cards leaves in it, each paisa once: {@link disputeHeldPaise}, practice money and
+ * the credit staff granted (`grantedPaise`). Credit granted before the go-live moment is part of the practice money.
+ */
+export async function keptFromCardRefundPaise(
+  db: PrismaLike,
+  organizationId: string,
+  balancePaise: number,
+  grantedPaise: number,
+): Promise<number> {
+  const disputed = await disputeHeldPaise(db, organizationId, balancePaise);
+  const reserve = await readWalletReserve(db, organizationId);
+  return (
+    disputed +
+    (reserve ? reserve.practicePaise + reserve.grantedPaise : grantedPaise)
+  );
 }
 
 /** What no debit may spend: {@link disputeHeldPaise}, and practice money from before the go-live moment. */

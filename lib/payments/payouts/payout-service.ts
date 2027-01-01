@@ -1489,6 +1489,19 @@ export const APPROVED_PAYOUT_WHERE = {
   retryCount: { lt: PAYOUT_CONSTANTS.MAX_RETRY_ATTEMPTS },
 } satisfies Prisma.ExpertPayoutWhereInput;
 
+/** Which of these payouts hold practice money, so their send gate fails them. */
+async function practicePayoutIds(
+  ids: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const practice = practicePaymentWhere();
+  if (!practice || ids.length === 0) return new Set();
+  const rows = await prisma.expertPayout.findMany({
+    where: { id: { in: [...ids] }, earnings: { some: { payment: practice } } },
+    select: { id: true },
+  });
+  return new Set(rows.map((r) => r.id));
+}
+
 export async function processApprovedPayouts(
   opts: {
     budgetMs?: number;
@@ -1547,9 +1560,21 @@ export async function processApprovedPayouts(
     // A paused expert's payouts are skipped up front: no start, no cap headroom, no balance share.
     const results: PayoutResult[] = [];
     const disbursable: typeof approvedPayouts = [];
+    // Nor does one that holds practice money: its gate fails it, whatever the balance, so it runs first.
+    const practice = await practicePayoutIds(approvedPayouts.map((p) => p.id));
+    const failedPractice: PayoutResult[] = [];
     for (const payout of approvedPayouts) {
       if (payout.expertProfile.payoutsPausedAt) {
         results.push({ payoutId: payout.id, success: false, skipped: true });
+      } else if (practice.has(payout.id)) {
+        const outOfTime =
+          opts.budgetMs !== undefined &&
+          Date.now() - startedAt >= opts.budgetMs;
+        if (!opts.signal?.aborted && !outOfTime) {
+          failedPractice.push(
+            await processSinglePayout(payout, failures, opts.signal),
+          );
+        }
       } else {
         disbursable.push(payout);
       }
@@ -1579,7 +1604,7 @@ export async function processApprovedPayouts(
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
-      return [];
+      return failedPractice;
     }
 
     // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
@@ -1660,7 +1685,7 @@ export async function processApprovedPayouts(
       );
     }
 
-    return results;
+    return [...failedPractice, ...results];
   } finally {
     failures.flush();
     await releaseLock(PAYOUT_PROCESS_LOCK_KEY, lockToken);
@@ -1900,6 +1925,10 @@ export async function processPayoutById(
       include: APPROVED_PAYOUT_INCLUDE,
     });
     if (!payout) return null;
+    // Its gate fails it and sends nothing, so no balance is asked for.
+    if ((await practicePayoutIds([payoutId])).has(payoutId)) {
+      return await processSinglePayout(payout, failures);
+    }
     const preflight = await assertPayoutBalance(payout.amountPaise);
     if (!preflight.ok) {
       console.warn(

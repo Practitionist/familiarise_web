@@ -29,12 +29,27 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import { PAYOUT_FAILURE_FACTS_SELECT } from "@/lib/payments/payouts/payout-service";
 import { readPayoutControls } from "@/lib/payments/payouts/payout-controls";
 import { payoutFailureLines } from "@/lib/data/payout-failure-lines";
+import {
+  failedForPracticeMoney,
+  PRACTICE_PAYOUT_WORDS,
+} from "@/lib/dashboard/payout-failure-words";
 
-/** A classified failed or returned payout's approved line; nothing more is read for any other payout. */
+/** A classified failed or returned payout's approved line, or a practice payout's; nothing more is read for any other payout. */
 async function detailFailureLine(
   expertProfileId: string,
-  payout: { id: string; status: PayoutStatus; failureClass: string | null },
+  payout: {
+    id: string;
+    status: PayoutStatus;
+    failureClass: string | null;
+    failureReason: string | null;
+  },
 ): Promise<string | null> {
+  if (
+    payout.status === "FAILED" &&
+    failedForPracticeMoney(payout.failureReason)
+  ) {
+    return PRACTICE_PAYOUT_WORDS;
+  }
   if (
     (payout.status !== "FAILED" && payout.status !== "REVERSED") ||
     (payout.failureClass !== "BAD_ACCOUNT" &&

@@ -12,6 +12,16 @@ Before launch, production takes payments on Razorpay test keys. A test payment l
 
 A payment is dated by its capture, or by its creation when it has no capture time, such as a booking paid from a wallet. The one place that reads the setting and holds the rule is `lib/payments/go-live.ts`.
 
+**A test payment can be processed after the moment,** when a stored webhook runs again. Our own clock would then date it as real, so for an order from before the moment `captureStamp` (`lib/payments/webhooks/capture-time.ts`) decides by the gateway:
+
+| What Razorpay says                                                | Result                                                                                           |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| Taken before the moment                                           | Practice money                                                                                   |
+| Taken, or only started, after it, such as an old order paid again | Real money                                                                                       |
+| Only started before it, or nothing at all                         | Counts as practice money, and one `CAPTURE_TIME_UNPROVEN` system event asks a person to check it |
+
+If that person finds in Razorpay's live dashboard that the money is real, an engineer corrects `capturedAt`, and the next batch pays it.
+
 ## The setting
 
 | Value                                                                                                                             | Payouts                                                                          | GST turnover         |
@@ -27,18 +37,26 @@ A payment is dated by its capture, or by its creation when it has no capture tim
 
 ## What practice money cannot do
 
-| Money                                                                   | Rule                                                                                                                       | Enforced by                                                                     |
-| ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
-| An expert's or a host organisation's earning, digital products included | In no weekly batch, no "Get paid now" and no retry of a failed payout                                                      | `batchableEarnings`, `payableOrgPayment`                                        |
-| A payout made before the moment was set                                 | Fails at its send with `BEFORE_GO_LIVE`. Its earnings return, and the real ones go with the next batch                     | `decidePayoutSend`                                                              |
-| The same, when its first send had no answer                             | Parked for a person, never sent again                                                                                      | `retryStagedExpertPayout`, `retryStagedOrgPayout`                               |
-| A sponsor's wallet balance at the moment                                | Cannot be spent; a booking that needs it is refused for insufficient balance. A top-up after the moment is spent as always | `practiceWalletPaise`, read by `walletDebit` through `heldForOpenDisputesPaise` |
-| A wallet refund of a practice booking, after the moment                 | Practice money too                                                                                                         | The same                                                                        |
-| Any payment before the moment                                           | Not in the GST turnover                                                                                                    | `financialYearPaymentWhere`                                                     |
+| Money                                                                                             | Rule                                                                                                                                                       | Enforced by                                                                     |
+| ------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- |
+| An expert's or a host organisation's earning, digital products included                           | In no weekly batch, no "Get paid now" and no retry of a failed payout                                                                                      | `batchableEarnings`, `payableOrgPayment`                                        |
+| A payout made before the moment was set                                                           | Fails with `BEFORE_GO_LIVE`, before the balance is checked, so it holds no real payout back. Its earnings return, and the real ones go with the next batch | `decidePayoutSend`, `practicePayoutIds`, `practiceOrgPayoutIds`                 |
+| The same, when its first send had no answer                                                       | Parked for a person, never sent again                                                                                                                      | `retryStagedExpertPayout`, `retryStagedOrgPayout`                               |
+| A sponsor's wallet balance at the moment                                                          | Cannot be spent; a booking that needs it is refused for insufficient balance. A top-up after the moment is spent as always                                 | `practiceWalletPaise`, read by `walletDebit` through `heldForOpenDisputesPaise` |
+| A wallet refund of a practice booking, or a top-up opened before the moment and credited after it | Practice money too                                                                                                                                         | The same                                                                        |
+| Any payment before the moment                                                                     | Not in the GST turnover                                                                                                                                    | `financialYearPaymentWhere`                                                     |
 
 **Example.** Grace pays ₹1,000.00 for a practice session on 3 January and Charlotte ₹1,000.00 for a real one on 12 January; the moment is 10 January, 18:00 IST. The expert's share is ₹800.00 of each. The batch on 19 January pays ₹800.00, not ₹1,600.00. If a payout of ₹1,600.00 was already approved, it fails at its send and the next one pays the ₹800.00.
 
-**To empty a practice wallet,** an administrator debits it with a wallet correction. A debit takes practice money first, so the hold ends when it has covered it.
+**What is left in a wallet** has one definition, `readWalletReserve` (`lib/payments/wallet-practice-money.ts`). It replays the wallet's journal in order and never goes below zero:
+
+- It starts with the whole balance at the moment, credit we granted included.
+- It grows with the refund of a practice booking or invoice, and with a top-up opened before the moment.
+- It shrinks with an administrator's debit, which takes practice money first. What the debit takes beyond it was real, and counts for nothing later.
+- After a top-up is refunded or lost in a dispute, it is at most what the wallet still holds.
+- A booking or a real top-up does not change it.
+
+Where the journal cannot tell which money left, it holds too much, never too little. To free the wallet, staff debit the practice money with a wallet correction. Refunding the rest of a wallet to its cards leaves the practice money and the granted credit in it, each once.
 
 ## What the pages say
 

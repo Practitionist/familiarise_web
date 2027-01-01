@@ -16,6 +16,10 @@ import type {
   Prisma,
 } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
+import {
+  captureStamp,
+  type CaptureTimeEvidence,
+} from "@/lib/payments/webhooks/capture-time";
 import prisma, { type Tx } from "@/lib/prisma";
 import {
   createEarningsFromPayment,
@@ -66,6 +70,7 @@ const buyerNoteSchema = digitalProductChargeNotesSchema.pick({ userId: true });
 
 const PURCHASE_SELECT = {
   id: true,
+  createdAt: true,
   productId: true,
   buyerId: true,
   amountPaise: true,
@@ -86,6 +91,7 @@ const PURCHASE_SELECT = {
 
 interface SettlingPurchase {
   id: string;
+  createdAt: Date;
   productId: string;
   buyerId: string;
   amountPaise: number;
@@ -158,6 +164,7 @@ async function refundOrphanCapture(
   input: {
     orderId: string;
     gatewayPaymentId: string | undefined;
+    captureTime: CaptureTimeEvidence | undefined;
     notes: Record<string, string> | undefined;
     capturedPaise: number | undefined;
     method: string | undefined;
@@ -186,6 +193,8 @@ async function refundOrphanCapture(
     charge: resolveStandaloneCharge(RAIL, orderId, capturedPaise, input.notes),
     organizationId: null,
     gatewayPaymentId: input.gatewayPaymentId,
+    // No row dates the order; the whole capture goes back to the buyer.
+    capturedAt: input.captureTime?.at ?? new Date(),
     method: input.method,
     reason: `capture on digital product order ${orderId}; its purchase no longer exists`,
   });
@@ -266,6 +275,7 @@ async function settleProductSale(
     orderPayment: Omit<CreateEarningsParams["payment"], "appointment"> | null;
     orderId: string;
     gatewayPaymentId: string | undefined;
+    capturedAt: Date;
     method: string | undefined;
     chargedPaise: number;
     charge: StandaloneCharge;
@@ -305,7 +315,7 @@ async function settleProductSale(
       buyerCountry: CONSUMER_TAX_COUNTRY,
       ...attribution,
       paymentMethod,
-      capturedAt: new Date(),
+      capturedAt: input.capturedAt,
       description,
       ...(gatewayPaymentId ? { gatewayPaymentId } : {}),
     });
@@ -324,7 +334,7 @@ async function settleProductSale(
         paymentIntent: orderId,
         paymentGateway: "RAZORPAY",
         paymentStatus: "SUCCEEDED",
-        capturedAt: new Date(),
+        capturedAt: input.capturedAt,
         description,
         organizationId:
           product.visibility === "PUBLIC" ? null : product.organizationId,
@@ -378,6 +388,7 @@ async function settleCapture(
   notes: Record<string, string> | undefined,
   capturedPaise: number | undefined,
   method: string | undefined,
+  captureTime: CaptureTimeEvidence | undefined,
 ): Promise<CaptureOutcome | null> {
   const purchase: SettlingPurchase | null =
     await tx.digitalProductPurchase.findUnique({
@@ -392,6 +403,7 @@ async function settleCapture(
     return refundOrphanCapture(tx, {
       orderId,
       gatewayPaymentId,
+      captureTime,
       notes,
       capturedPaise,
       method,
@@ -405,7 +417,14 @@ async function settleCapture(
     throw new Error(`[${RAIL}] invalid charged amount for order ${orderId}`);
   }
   const charge = resolveStandaloneCharge(RAIL, orderId, chargedPaise, notes);
-  const refundCapture = (paymentIntent: string, reason: string) =>
+  const stampCapture = () =>
+    captureStamp(tx, {
+      evidence: captureTime,
+      orderId,
+      gatewayPaymentId,
+      payable: purchase,
+    });
+  const refundCapture = async (paymentIntent: string, reason: string) =>
     stageRefund(tx, {
       paymentIntent,
       buyerId: purchase.buyerId,
@@ -413,6 +432,7 @@ async function settleCapture(
       charge,
       organizationId: null,
       gatewayPaymentId,
+      capturedAt: await stampCapture(),
       method,
       reason,
     });
@@ -530,6 +550,7 @@ async function settleCapture(
     orderPayment,
     orderId,
     gatewayPaymentId,
+    capturedAt: await stampCapture(),
     method,
     chargedPaise,
     charge,
@@ -569,6 +590,8 @@ export async function handleDigitalProductPurchaseSuccess(
   capturedPaise?: number,
   /** Razorpay's `method` for the capture. */
   method?: string,
+  /** What the door knows of when the gateway took the money. */
+  captureTime?: CaptureTimeEvidence,
 ): Promise<void> {
   // The receipt renders alongside the settled check; once settled it is null after one read.
   const [existing, receipt] = await Promise.all([
@@ -607,6 +630,7 @@ export async function handleDigitalProductPurchaseSuccess(
       notes,
       capturedPaise,
       method,
+      captureTime,
     );
     // The receipt obligation commits with the sale; a crash after commit leaves it staged.
     const emails: StagedRecipientEmail[] =

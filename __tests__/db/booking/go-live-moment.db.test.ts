@@ -3,7 +3,16 @@
  * instantly or sent again), leaves the GST turnover, and is not promised on the expert's or the organisation's pages.
  */
 // First: the payout doubles must be registered before any module below loads.
-import { afterEach, beforeAll, afterAll, describe, expect, it } from "vitest";
+import {
+  afterAll,
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { openPayoutControlsForSuite } from "./harness-payout-controls";
@@ -11,6 +20,7 @@ import { openPayoutControlsForSuite } from "./harness-payout-controls";
 import { financialYearPaymentWhere } from "../../../lib/compliance/gst-turnover";
 import { buildExpertEarningsPayload } from "../../../lib/data/expert-earnings-analytics";
 import { readEarningsSchedule } from "../../../lib/data/expert-earnings-schedule";
+import { readExpertPayoutDetail } from "../../../lib/data/expert-payout-detail";
 import { readExpertPayoutSetup } from "../../../lib/data/expert-payout-setup";
 import { readOfferingStats } from "../../../lib/data/offering-stats";
 import {
@@ -22,6 +32,7 @@ import {
   createInstantPayout,
   createPayoutBatch,
   previewInstantPayout,
+  processApprovedPayouts,
   processPayoutById,
   retryStagedExpertPayout,
 } from "../../../lib/payments/payouts/payout-service";
@@ -30,7 +41,9 @@ import {
   createOrgPayoutBatches,
   getOrgPayoutEligibility,
   processOrgPayout,
+  processPendingOrgPayouts,
 } from "../../../lib/payments/payouts/org-payout-service";
+import { assertPayoutBalance } from "../../../lib/payments/payouts/balance-preflight";
 import { createRunFailureReporter } from "../../../lib/observability/run-failures";
 import { releaseEarningsFromHold } from "../../../scripts/earnings/release-earnings";
 import { HOUR_MS } from "./harness";
@@ -59,6 +72,12 @@ beforeAll(() => {
 });
 afterAll(() => {
   delete process.env.ENABLE_LIVE_PAYOUTS;
+});
+beforeEach(() => {
+  vi.mocked(assertPayoutBalance).mockImplementation(async () => ({
+    ok: true,
+    balancePaise: null,
+  }));
 });
 const goLive = (at: string = GO_LIVE) => {
   process.env.PAYMENTS_LIVE_FROM = at;
@@ -143,11 +162,45 @@ describe("the expert rail", () => {
     expect(await bellMessageFor(old.id)).toEqual([PRACTICE_PAYOUT_WORDS]);
     const page = await buildExpertEarningsPayload(cp);
     expect(page.payouts[0].failureLine).toBe(PRACTICE_PAYOUT_WORDS);
+    const detail = await readExpertPayoutDetail({
+      payoutId: old.id,
+      expertProfileId: cp,
+    });
+    expect(detail?.failureLine).toBe(PRACTICE_PAYOUT_WORDS);
 
     const next = await mintApproved(cp);
     expect(Number(next.amountPaise)).toBe(SHARE);
     expect((await earningOf(real.id)).payoutId).toBe(next.id);
     expect((await earningOf(practice.id)).payoutId).toBeNull();
+  });
+
+  it("fails a practice payout whatever the balance, so it never keeps the run's real payouts back", async () => {
+    const mixed = await seedMixed();
+    const old = await mintApproved(mixed.cp);
+    const other = await seedMixed();
+    goLive();
+    const real = await mintApproved(other.cp);
+    // RazorpayX holds ₹800: enough for the real payout alone.
+    vi.mocked(assertPayoutBalance).mockImplementation(async (paise) => ({
+      ok: paise <= SHARE,
+      balancePaise: SHARE,
+    }));
+    await prisma.expertPayout.updateMany({
+      where: { id: { notIn: [old.id, real.id] }, status: "APPROVED" },
+      data: { status: "CANCELLED" },
+    });
+
+    await processApprovedPayouts();
+
+    expect((await payoutOf(old.id)).status).toBe("FAILED");
+    expect((await payoutOf(real.id)).status).toBe("PROCESSING");
+    expect(createPayout).toHaveBeenCalledTimes(1);
+    const single = await seedMixed();
+    delete process.env.PAYMENTS_LIVE_FROM;
+    const one = await mintApproved(single.cp);
+    goLive();
+    await processPayoutById(one.id);
+    expect((await payoutOf(one.id)).status).toBe("FAILED");
   });
 
   it("does not send again a payout whose first send was lost: it waits for a person", async () => {
@@ -274,6 +327,39 @@ describe("the organisation rail", () => {
     );
     expect((await shareOf(real.id)).orgPayoutId).toBe(payoutId);
     expect((await shareOf(practice.id)).orgPayoutId).toBeNull();
+  });
+
+  it("fails a practice payout whatever the balance, in the run and alone, so the real one goes", async () => {
+    const mixed = await seedOrgMixed();
+    const old = await approvedOrgPayout(mixed.orgId);
+    const alone = await seedOrgMixed();
+    const one = await approvedOrgPayout(alone.orgId);
+    const other = await seedOrgMixed();
+    goLive();
+    const real = await approvedOrgPayout(other.orgId);
+    vi.mocked(assertPayoutBalance).mockImplementation(async (paise) => ({
+      ok: paise <= SHARE,
+      balancePaise: SHARE,
+    }));
+    await prisma.organizationPayout.updateMany({
+      where: { id: { notIn: [old, one, real] }, status: "APPROVED" },
+      data: { status: "CANCELLED" },
+    });
+    const statusOf = async (id: string) =>
+      (
+        await prisma.organizationPayout.findUniqueOrThrow({
+          where: { id },
+          select: { status: true },
+        })
+      ).status;
+
+    await processOrgPayout(one);
+    expect(await statusOf(one)).toBe("FAILED");
+    await processPendingOrgPayouts();
+
+    expect(await statusOf(old)).toBe("FAILED");
+    expect(await statusOf(real)).toBe("PROCESSING");
+    expect(createPayout).toHaveBeenCalledTimes(1);
   });
 
   it("the weekly run passes an organisation that has only practice money", async () => {

@@ -30,6 +30,10 @@ import {
   adjustWallet,
   walletCredit,
 } from "../../../lib/api/organizations/wallet";
+import {
+  bookTopUpRefund,
+  refundRemainingWalletBalance,
+} from "../../../lib/payments/operations/wallet-refund";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { practiceWalletPaise } from "../../../lib/payments/wallet-practice-money";
 import prisma from "../../../lib/prisma";
@@ -40,6 +44,7 @@ import {
   RUPEE,
   seedOrg,
   spend,
+  topUp,
   walletOf,
   type Org,
 } from "./harness-receipt-disputes";
@@ -162,4 +167,83 @@ it("holds nothing while no moment is set", async () => {
   await creditedTopUp(org, 100);
   expect(await left(org)).toBe(0);
   await spend(org, 100);
+});
+
+const adjust = (org: Org, rupees: number) =>
+  prisma.$transaction((tx) =>
+    adjustWallet(tx, {
+      billingAccountId: org.billingAccountId,
+      amountPaise: rupees * RUPEE,
+      idempotencyKey: randomUUID(),
+      description: "Correction",
+    }),
+  );
+const refundTopUp = (org: Org, key: string, rupees: number) =>
+  prisma.$transaction((tx) =>
+    bookTopUpRefund(tx, {
+      topUp: {
+        billingAccountId: org.billingAccountId,
+        amountPaise: rupees * RUPEE,
+        clientIdempotencyKey: key,
+      },
+      refundId: `rfnd_${randomUUID()}`,
+      amountPaise: rupees * RUPEE,
+    }),
+  );
+
+it("lets go of a practice top-up that went back after the moment, so later money is free", async () => {
+  const org = await seedOrg("WALLET");
+  const { key } = await creditedTopUp(org, 100);
+  await goLiveNow();
+  await refundTopUp(org, key, 100);
+
+  expect(await left(org)).toBe(0);
+  await creditedTopUp(org, 100);
+  await spend(org, 100);
+});
+
+it("keeps a correction of real money apart from practice money that comes later", async () => {
+  const org = await seedOrg("WALLET");
+  const before = new Date();
+  await goLiveNow();
+  await creditedTopUp(org, 300);
+  await adjust(org, -300);
+  await refundBooking(org, 100, before);
+
+  expect(await left(org)).toBe(100 * RUPEE);
+  await expect(spend(org, 1)).rejects.toThrow();
+});
+
+it("holds a top-up opened before the moment and credited after it", async () => {
+  const org = await seedOrg("WALLET");
+  const opened = await topUp(org, 100);
+  await goLiveNow();
+  await opened.confirm();
+
+  expect(await left(org)).toBe(100 * RUPEE);
+  await expect(spend(org, 1)).rejects.toThrow();
+});
+
+it("refunds a real top-up in full beside credit we granted before the moment, and never that credit", async () => {
+  const org = await seedOrg("WALLET");
+  await adjust(org, 100);
+  await goLiveNow();
+  const real = await creditedTopUp(org, 100);
+  await adjust(org, 50);
+  gateway.create.mockImplementation(async ({ amount }: { amount: number }) => ({
+    refundId: `rfnd_${randomUUID()}`,
+    amount,
+    status: "SUCCEEDED",
+  }));
+
+  const run = await refundRemainingWalletBalance({
+    billingAccountId: org.billingAccountId,
+    reason: "Account closed",
+  });
+
+  expect(run.refunds).toMatchObject([
+    { topUpId: real.id, amountPaise: 100 * RUPEE },
+  ]);
+  expect(await walletOf(org)).toBe(150 * RUPEE);
+  await expectWalletAgrees(org);
 });

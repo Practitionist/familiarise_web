@@ -129,18 +129,21 @@ it("sends an event written outside a transaction at once, also while one is open
   const key = randomUUID();
   await recordSystemEvent(event(`alone ${key}`));
   expect(sent.lines).toEqual([`alone ${key}`]);
-  await prisma
-    .$transaction(async () => {
+  await expect(
+    prisma.$transaction(async () => {
       await recordSystemError({
         category: "PAYOUT",
         summary: "beside",
         err: new Error(key),
       });
-      expect(sent.lines).toHaveLength(2);
-      expect(sent.captures).toEqual([key]);
+      expect(sent).toEqual({
+        lines: [`alone ${key}`, `beside: ${key}`],
+        captures: [key],
+      });
       throw new Error("rolled back");
-    })
-    .catch(() => undefined);
+    }),
+  ).rejects.toThrow("rolled back");
+  expect(sent.captures).toEqual([key]);
   expect(sent.lines).toHaveLength(2);
 });
 

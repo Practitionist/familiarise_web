@@ -149,14 +149,24 @@ describe("expert rail: the sends of a run stay within what the balance preflight
       id,
       amountPaise: amount,
     }));
-    mocks.expertPayout.findMany.mockResolvedValue(payouts);
+    // None of them holds practice money.
+    mocks.expertPayout.findMany.mockImplementation(
+      async ({ where }: { where: { earnings?: unknown } }) =>
+        where.earnings ? [] : payouts,
+    );
     mocks.expertPayout.findUnique.mockImplementation(
       async ({ where }: { where: { id: string } }) =>
         payouts.find((p) => p.id === where.id) ?? null,
     );
     mocks.expertEarnings.findFirst.mockImplementation(
-      async ({ where }: { where: { payoutId: string } }) =>
-        held.includes(where.payoutId) ? { id: "ce_disputed" } : null,
+      async ({
+        where,
+      }: {
+        where: { payoutId: string; payment?: { disputes?: unknown } };
+      }) =>
+        where.payment?.disputes && held.includes(where.payoutId)
+          ? { id: "ce_disputed" }
+          : null,
     );
   };
   const started = async (limit: number) =>
