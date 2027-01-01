@@ -43,7 +43,11 @@ vi.mock("@/lib/prisma", () => {
         }),
         findMany: write,
       },
-      billingSubscription: { findMany: vi.fn(), updateMany: write },
+      billingSubscription: {
+        fields: {},
+        findMany: vi.fn(),
+        updateMany: write,
+      },
       organizationInvoice: { create: write },
       $transaction: write,
       $executeRaw: write,
@@ -85,6 +89,7 @@ vi.mock("@/lib/api/organizations/wallet", () => ({
 }));
 vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
   generateOrgInvoiceNumber: (...a: unknown[]) => mockWrite(...a),
+  numberForNewInvoice: (...a: unknown[]) => mockWrite(...a),
 }));
 const mockFundingSource = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/payments/checkout/org-funding", () => ({

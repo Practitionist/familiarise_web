@@ -100,8 +100,10 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
     }
 
     expect(missingRequireActive).toEqual([
-      // An org awaiting verification must still pay what it accrued; the route refuses only suspended orgs.
+      // An organisation pays what it owes whether it awaits verification or is suspended.
       "app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/pay/route.ts#POST",
+      // Active, or suspended with an order needed on every invoice: the route judges it.
+      "app/api/organizations/[orgId]/billing-account/purchase-orders/route.ts#POST",
       "app/api/organizations/[orgId]/consent/route.ts#DELETE",
       "app/api/organizations/[orgId]/data-exports/route.ts#POST",
       "app/api/organizations/[orgId]/invitations/[invitationId]/resend/route.ts#POST",
@@ -111,6 +113,8 @@ describe("Enterprise org mutation routes requireActive enforcement & DPDP compli
       "app/api/organizations/[orgId]/members/leave/route.ts#POST",
       // A payee freezing its own payouts is protective; a suspended org must still reach it.
       "app/api/organizations/[orgId]/payout-account/freeze/route.ts#POST",
+      // A suspended organisation may save only its registered address; the route judges it.
+      "app/api/organizations/[orgId]/route.ts#PATCH",
       "app/api/organizations/[orgId]/route.ts#DELETE",
       "app/api/organizations/[orgId]/verification/resubmit/route.ts#POST",
     ]);
