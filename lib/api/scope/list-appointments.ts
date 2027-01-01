@@ -30,6 +30,16 @@ import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
 import { parkedSessionCounts } from "@/lib/booking/awaiting-decision";
 import { planEndedOf } from "@/lib/appointments/list-status-facts";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import {
+  bookingAttendance,
+  hostedAmong,
+  maskStatus,
+  maskVerdict,
+  openIn,
+  readPayerOpenVerdicts,
+  type OpenVerdicts,
+} from "@/lib/booking/payer-attendance";
 
 /** Live sessions a list row carries; the rest are counted, not loaded. */
 const LIST_UPCOMING_OCCURRENCES = 3;
@@ -60,6 +70,8 @@ export interface ListAppointmentsParams {
   /** Narrows the scoped set further (e.g. suspended members' sessions). */
   extraWhere?: Prisma.AppointmentWhereInput;
   now?: Date;
+  /** `readPayerOpenVerdicts` for this organisation, when the caller already read it. */
+  openVerdicts?: OpenVerdicts;
 }
 
 export interface ListAppointmentsResult {
@@ -422,9 +434,24 @@ export async function listAppointmentsScoped(
     }),
   ]);
 
-  const [owners, parked] = await Promise.all([
-    params.scope.kind === "org"
-      ? readOrgOwnerUserIds(prisma, params.scope.orgId)
+  const orgId = params.scope.kind === "org" ? params.scope.orgId : null;
+  const [owners, open, hosted, parked] = await Promise.all([
+    orgId ? readOrgOwnerUserIds(prisma, orgId) : null,
+    orgId
+      ? (params.openVerdicts ??
+        readPayerOpenVerdicts(
+          prisma,
+          orgId,
+          { id: { in: items.map((a) => a.id) } },
+          now,
+        ))
+      : null,
+    orgId
+      ? hostedAmong(
+          prisma,
+          orgId,
+          items.map((a) => a.id),
+        )
       : null,
     parkedSessionCounts(
       prisma,
@@ -452,7 +479,12 @@ export async function listAppointmentsScoped(
         });
   const latestById = new Map(latest.map((a) => [a.id, a.occurrences]));
   return {
-    items: items.map((a) => {
+    items: items.map((stored) => {
+      const sessions = latestById.get(stored.id) ?? stored.occurrences;
+      const a =
+        open && hosted && !hosted.has(stored.id)
+          ? forPayer({ ...stored, occurrences: sessions }, open, now)
+          : { ...stored, occurrences: sessions };
       const expertUserId = (
         a.consultation?.consultationPlan ??
         a.mentorship?.mentorshipPlan ??
@@ -461,8 +493,8 @@ export async function listAppointmentsScoped(
       )?.expertProfile?.user.id;
       return {
         ...a,
-        occurrences: latestById.get(a.id) ?? a.occurrences,
-        parkedSessions: parked.get(a.id) ?? 0,
+        // That our team is checking a session says it is disputed, so a payer is not told.
+        parkedSessions: "attendance" in a ? 0 : (parked.get(a.id) ?? 0),
         planEnded: planEndedOf(a.mentorship, now),
         // Org lists flag sessions an OWNER of this org delivered on its money
         // (the `payments` include is already this org's funded rails only).
@@ -478,5 +510,48 @@ export async function listAppointmentsScoped(
     total,
     page,
     perPage,
+  };
+}
+
+type ListedSession = Prisma.AppointmentOccurrenceGetPayload<{
+  select: typeof LIST_OCCURRENCE_SELECT;
+}>;
+type WithStatus = { status: string } | null;
+
+/** A row as an organisation that pays for it and does not host it reads it: no verdict before it is final. */
+function forPayer<
+  T extends {
+    id: string;
+    appointmentType: AppointmentsType;
+    updatedAt: Date;
+    createdAt: Date;
+    occurrences: ListedSession[];
+    consultation: WithStatus;
+    mentorship: WithStatus;
+    webinar: WithStatus;
+    class: WithStatus;
+  },
+>(row: T, verdicts: OpenVerdicts, now: Date) {
+  const open = openIn(verdicts, row.id);
+  const mask = <B extends WithStatus>(booking: B) =>
+    booking && {
+      ...booking,
+      status: maskStatus(booking.status, row.appointmentType, open),
+    };
+  return {
+    ...row,
+    // The write that recorded a verdict moves it.
+    updatedAt: open.size > 0 ? row.createdAt : row.updatedAt,
+    occurrences: row.occurrences.map((o) => maskVerdict(o, open)),
+    consultation: mask(row.consultation),
+    mentorship: mask(row.mentorship),
+    webinar: mask(row.webinar),
+    class: mask(row.class),
+    attendance: bookingAttendance(
+      row.appointmentType,
+      row.occurrences.filter((o) => !isDeadOccurrence(o)),
+      open,
+      now,
+    ),
   };
 }

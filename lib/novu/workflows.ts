@@ -688,7 +688,8 @@ export type DisputePayload = {
   amountPaise: number;
   currency: string;
   reason?: string;
-  status?: string;
+  /** How it ended, as the buyer reads it; only once it is decided. */
+  outcome?: string;
   expertName?: string;
   learnerName?: string;
   dashboardUrl: string;

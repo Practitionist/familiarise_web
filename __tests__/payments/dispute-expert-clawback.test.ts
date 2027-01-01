@@ -164,6 +164,8 @@ interface PaymentRow {
   amountPaise: number;
   organizationId: string | null;
   billingAccountId: string | null;
+  /** No dispute row is read back through the payment here. */
+  disputes: never[];
 }
 
 interface DisputeRow {
@@ -211,6 +213,8 @@ const store: {
 
 function makeTxStub() {
   return {
+    // The lock of a seat behind the payment; this one has none.
+    $queryRaw: async () => [],
     // No Refunds-list item is raised yet; the writer itself is mocked above.
     systemEvent: { findFirst: async () => null },
     // No unpaid invoice of the organisation has a credit note.
@@ -361,6 +365,7 @@ function seedPayment(amountPaise: number): void {
     amountPaise: amountPaise,
     organizationId: null,
     billingAccountId: null,
+    disputes: [],
   });
 }
 

@@ -44,6 +44,7 @@ import {
   shownQuoteBody,
   UNPAID_CANCEL_QUOTE,
 } from "@/lib/appointments/cancel-requote";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 import type { OrgEventMove } from "@/lib/appointments/org-event-move";
 import type { OrgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { trialCancelRequest } from "@/schemas/trials";
@@ -78,6 +79,8 @@ export interface OrgActorDetailProps {
     planEnded?: boolean;
     /** A one-session booking whose session was voided. */
     missed?: { outcome: string | null };
+    /** Set for an organisation that pays and does not host: what it may read of the attendance. */
+    attendance?: PayerAttendance;
     reschedule?: OpenRescheduleInput | null;
     expertName: string | null;
     learnerName: string | null;
@@ -91,6 +94,7 @@ export interface OrgActorDetailProps {
       endsAt: Date | null;
       /** The word for a voided session, else null. */
       voidedAs?: string | null;
+      attendance?: PayerAttendance;
     }[];
   };
   canCancel: boolean;
@@ -107,6 +111,12 @@ export interface OrgActorDetailProps {
   /** Set for a platform operator, who reschedules and cancels from the back office instead. */
   opsHref?: string | null;
 }
+
+const SESSION_WORDS: Record<NonNullable<PayerAttendance>, string> = {
+  WAITING: "waiting for confirmation",
+  ATTENDED: "attended",
+  ABSENT: "missed",
+};
 
 const count = (n: number, noun: string) =>
   `${n} ${n === 1 ? noun : `${noun}s`}`;
@@ -474,7 +484,10 @@ export function OrgActorDetail({
                     : meta.sessions
                         .map((s) => {
                           const at = datedStamp(s.startsAt, zone);
-                          return s.voidedAs ? `${at} (${s.voidedAs})` : at;
+                          const how =
+                            s.voidedAs ??
+                            (s.attendance && SESSION_WORDS[s.attendance]);
+                          return how ? `${at} (${how})` : at;
                         })
                         .join(" · "),
               },
