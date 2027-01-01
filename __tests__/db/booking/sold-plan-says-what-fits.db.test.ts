@@ -1,7 +1,7 @@
 /**
  * "New mentorship" to the expert, on real Postgres: when the plan's first sessions do not all fit their open hours,
  * the one sale notice says how many do and until when a session must be set, counted when the sale is confirmed.
- * One reminder follows a day before the refund, only while no session is set.
+ * The reminders at 12, 24 and 36 hours still follow it, only while no session is set.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
@@ -184,7 +184,7 @@ describe("a mentorship sold with too few open hours", () => {
   }, 60_000);
 });
 
-describe("the reminder a day before the refund", () => {
+describe("the reminders after the sale notice", () => {
   async function soldPlan() {
     const made = await plan([1, 2, 3]);
     const buyer = await seedBuyer();
@@ -204,22 +204,23 @@ describe("the reminder a day before the refund", () => {
     return { expert: made.host.userId, mentorshipId: id, paidHoursAgo };
   }
 
-  it("goes out once, at hour 24 and not before or after it again", async () => {
+  it("go out at hours 12, 24 and 36, once each", async () => {
     const { expert, paidHoursAgo } = await soldPlan();
-    await paidHoursAgo(23);
+    await paidHoursAgo(11);
     await expireStaleRequests();
     expect(await reminder(expert)).toEqual({ bells: [], emails: [] });
-    for (const hours of [25, 37, 47]) {
+    for (const hours of [13, 25, 37, 47]) {
       await paidHoursAgo(hours);
       await expireStaleRequests();
     }
     const { bells, emails } = await reminder(expert);
-    expect(bells).toHaveLength(1);
-    expect(emails).toHaveLength(1);
-    expect(emails[0]).toContain("Set at least one session by");
+    expect(bells.map(({ nudgeHours }) => nudgeHours).sort()).toEqual([
+      12, 24, 36,
+    ]);
+    expect(emails).toHaveLength(3);
   }, 60_000);
 
-  it("never goes out once a session is set", async () => {
+  it("stop once a session is set", async () => {
     const { expert, mentorshipId, paidHoursAgo } = await soldPlan();
     expect(
       await allocate({

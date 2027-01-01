@@ -3,8 +3,10 @@
  */
 
 /**
- * The expert's one reminder for a paid plan that still has no session times:
- * the bell is keyed per plan through the notification outbox and the email
+ * expert nudges for a paid plan that still has no
+ * session times: the stage is the latest of hour 12 / 24 / 36 since the
+ * capture the row has reached, the
+ * bell is keyed per stage through the notification outbox and the email
  * through its own EmailOutbox row, so a re-run repeats neither.
  */
 
@@ -84,6 +86,7 @@ import prisma from "../../lib/prisma";
 import { deriveTransactionId } from "../../lib/novu/outbox";
 import {
   expireStaleRequests,
+  nudgeStageFor,
   mentorshipNudgeDedupeKey,
 } from "../../scripts/appointments/expire-stale-requests";
 
@@ -119,8 +122,18 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe("nudge stage", () => {
+  it("is the latest of 12 / 24 / 36 hours the row has reached", () => {
+    expect(nudgeStageFor(11 * HOUR)).toBeNull();
+    expect(nudgeStageFor(12 * HOUR)).toBe(12);
+    // #1775 C-4 pin — 30 h since capture → stage 24 only.
+    expect(nudgeStageFor(30 * HOUR)).toBe(24);
+    expect(nudgeStageFor(47 * HOUR)).toBe(36);
+  });
+});
+
 describe("nudgeUnscheduledMentorships", () => {
-  it("goes out once — bell keyed through the outbox, then the email", async () => {
+  it("sends the stage once — bell keyed through the outbox, then the email", async () => {
     // The nudge read is the one mentorship cohort that pins deletedAt.
     db.mentorship.findMany.mockImplementation(
       async (args: { where: { deletedAt?: null } }) =>
@@ -128,7 +141,7 @@ describe("nudgeUnscheduledMentorships", () => {
     );
     const result = await expireStaleRequests();
     expect(result.mentorshipNudgesSent).toBe(1);
-    const dedupeKey = mentorshipNudgeDedupeKey("sub_1");
+    const dedupeKey = mentorshipNudgeDedupeKey("sub_1", 24);
     expect(mockNudgeBell).toHaveBeenCalledWith(
       "u_expert",
       expect.objectContaining({

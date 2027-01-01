@@ -2,7 +2,7 @@
  * The expert's deadline alerts on real Postgres, as arms of the stale-request
  * sweep: a request six hours from lapsing rings one bell and stages one email
  * however often the sweep runs, an expert with every switch off gets neither,
- * and the unplaced-plan reminder names the 48-hour refund time.
+ * and the hour-36 unplaced-plan nudge names the 48-hour refund time.
  */
 import { describe, expect, it, vi } from "vitest";
 const mockTrigger = vi.hoisted(() =>
@@ -151,7 +151,7 @@ describe("request about to lapse", () => {
   });
 });
 
-describe("paid plan still unplaced a day before its refund", () => {
+describe("paid plan still unplaced at hour 36", () => {
   it("names the time the buyer is refunded", async () => {
     const host = await seedHost();
     const subscriber = await seedLearner();
@@ -170,13 +170,13 @@ describe("paid plan still unplaced a day before its refund", () => {
           NOVU_WORKFLOWS.NEW_BOOKING_REQUEST,
           [host.userId],
           {},
-          mentorshipNudgeDedupeKey(sub.mentorshipId),
+          mentorshipNudgeDedupeKey(sub.mentorshipId, 36),
         ),
       },
       select: { payload: true },
     });
     expect(row.payload).toMatchObject({
-      nudgeHours: 24,
+      nudgeHours: 36,
       refundAtIso: new Date(paidAt.getTime() + 48 * HOUR_MS).toISOString(),
     });
   });
