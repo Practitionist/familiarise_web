@@ -38,6 +38,7 @@ import {
 } from "@/lib/backoffice/tds-quarter";
 import { tdsFilingShape, tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
 import { searchId } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const QUARTERS = [1, 2, 3, 4] as const;
 
@@ -290,15 +291,17 @@ async function quarterView(
     if (truncated) file.headers.set(CSV_EXPORT_TRUNCATED_HEADER, "1");
     return file;
   }
-  return NextResponse.json({
-    financialYear: fy,
-    quarter,
-    rows: rows.slice((page - 1) * pageSize, page * pageSize),
-    total: rows.length,
-    page,
-    pageSize,
-    cappedDeductees,
-  });
+  return NextResponse.json(
+    withAmountCurrency({
+      financialYear: fy,
+      quarter,
+      rows: rows.slice((page - 1) * pageSize, page * pageSize),
+      total: rows.length,
+      page,
+      pageSize,
+      cappedDeductees,
+    }),
+  );
 }
 
 /** The return export a filing of the quarter is recorded for. */
@@ -369,7 +372,9 @@ export async function GET(req: NextRequest) {
 
     // Closed quarters of any year with no filing recorded, oldest first.
     if (view === "due") {
-      return NextResponse.json({ quarters: await readDueQuarters() });
+      return NextResponse.json(
+        withAmountCurrency({ quarters: await readDueQuarters() }),
+      );
     }
 
     if (view === "form26q") {
@@ -429,7 +434,9 @@ export async function GET(req: NextRequest) {
         createdAt: r.createdAt,
       }));
 
-      return NextResponse.json({ financialYear: fy, records: form26qData });
+      return NextResponse.json(
+        withAmountCurrency({ financialYear: fy, records: form26qData }),
+      );
     }
 
     const [summary, yearRecords, deducteeQuarterGroups, unfiledQuarterGroups] =

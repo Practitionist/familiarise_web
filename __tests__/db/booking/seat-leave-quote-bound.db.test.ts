@@ -45,6 +45,7 @@ const FULL_REFUND_TERMS = {
   creditRestoresInFull: false,
   paid: true,
   supportDecides: false,
+  currency: "INR",
 };
 
 const waiterStatus = async (id: string) => (await waiterAfter(id)).status;

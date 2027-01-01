@@ -14,7 +14,10 @@ import {
 } from "@/lib/booking/list-selects";
 import { Prisma, AppointmentStatus } from "@prisma/client";
 import { NextRequest, NextResponse } from "next/server";
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { UpdateMentorshipStatusSchema } from "@/schemas/mentorships";
 import {
   requireApiAuth,
@@ -189,19 +192,21 @@ export async function GET(request: NextRequest) {
       prisma.mentorship.count({ where: whereClause }),
     ]);
 
-    return NextResponse.json({
-      // Every consumer sizes a sold plan off the plan block, so it carries the
-      // weekly cap and session length the buyer bought.
-      data: mentorships.map(withListPaymentCurrency).map((sub) => ({
-        ...sub,
-        mentorshipPlan: {
-          ...sub.mentorshipPlan,
-          sessionsPerWeek: soldSessionsPerWeek(sub),
-          sessionDurationInHours: soldSessionMinutes(sub) / 60,
-        },
-      })),
-      meta: pageMeta(total, page, limit),
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        // Every consumer sizes a sold plan off the plan block, so it carries the
+        // weekly cap and session length the buyer bought.
+        data: mentorships.map(withListPaymentCurrency).map((sub) => ({
+          ...sub,
+          mentorshipPlan: {
+            ...sub.mentorshipPlan,
+            sessionsPerWeek: soldSessionsPerWeek(sub),
+            sessionDurationInHours: soldSessionMinutes(sub) / 60,
+          },
+        })),
+        meta: pageMeta(total, page, limit),
+      }),
+    );
   } catch (error) {
     return bookingListFailure(error, "mentorships");
   }
@@ -374,10 +379,12 @@ export async function PATCH(request: NextRequest) {
         },
       });
 
-      return NextResponse.json({
-        data: withPlanCurrency(withListPaymentCurrency(mentorship)),
-        rejectionRefund,
-      });
+      return NextResponse.json(
+        withAmountCurrency({
+          data: withPlanCurrency(withListPaymentCurrency(mentorship)),
+          rejectionRefund,
+        }),
+      );
     } catch (error) {
       if (error instanceof BookingRuleError) throw error;
       Sentry.captureException(
