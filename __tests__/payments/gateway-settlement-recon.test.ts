@@ -496,6 +496,7 @@ const continuation = (result: RunResult) =>
       foreign: string[];
     };
     failedDays: string[];
+    failedSkips: Array<{ key: string; skip: number }>;
     reread: Array<{ key: string; skip: number }>;
   };
 /** A checkpoint that says every day up to `read` was read in full. */
@@ -1999,6 +2000,42 @@ describe("a date whose report cannot be read does not stop the run", () => {
     });
     expect(mockJournals.get("settlement:setl_2026-10-12")).toBe(1_000);
     expect(continuation(third).failedDays).toEqual([]);
+  });
+
+  it("a failed date longer than one run can read is retried from the page its last retry reached, and leaves the list at its end", async () => {
+    mockCheckpoint.value = readThrough("2026-10-09");
+    mockFailingDays.add("2026-10-12");
+    mockPagesByDay.set("2026-10-12", [
+      ...Array.from({ length: 20 }, (_, page) =>
+        Array.from({ length: 1000 }, (_, i) => ({
+          entity_id: `trf_f_${page}_${i}`,
+          type: "transfer",
+          amount: 1,
+        })),
+      ),
+      [line("trf_f_tail", "2026-10-12")],
+    ]);
+
+    const first = await run();
+    expect(continuation(first).failedDays).toEqual(["2026-10-12"]);
+
+    carryOn(first);
+    mockFailingDays.clear();
+    const second = await run();
+    expect(mockReportCalls[0]).toEqual({ day: "2026-10-12", skip: 0 });
+    expect(continuation(second)).toMatchObject({
+      failedDays: ["2026-10-12"],
+      failedSkips: [{ key: "2026-10-12", skip: 20_000 }],
+    });
+
+    carryOn(second);
+    const third = await run();
+    expect(mockReportCalls[0]).toEqual({ day: "2026-10-12", skip: 20_000 });
+    expect(mockLines.some((l) => l.entityId === "trf_f_tail")).toBe(true);
+    expect(continuation(third)).toMatchObject({
+      failedDays: [],
+      failedSkips: [],
+    });
   });
 
   it("a second failing date in one run stops the walk there, and the later passes still run", async () => {

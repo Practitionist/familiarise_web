@@ -123,7 +123,8 @@ const dayKeySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
  * stopped at, the last line re-matched, and the settlement examination pass.
  * `settle.from` is the earliest day read that no full pass has covered yet;
  * `stale` says such a day was read while a pass was under way.
- * `failedDays` are days at or before `read` whose report could not be read.
+ * `failedDays` are days at or before `read` whose report could not be read,
+ * or whose retry was cut; `failedSkips` is the page such a retry stopped at.
  * `reread` is the page a re-read of one of the last two days stopped at.
  * `settle.held` are held settlements kept in the cohort by id once their lines
  * are at or beyond the lookback's far edge, until they are posted.
@@ -145,6 +146,12 @@ const continuationSchema = z.object({
     foreign: z.array(z.string()).default([]),
   }),
   failedDays: z.array(dayKeySchema).max(MAX_FAILED_DAYS).default([]),
+  failedSkips: z
+    .array(
+      z.object({ key: dayKeySchema, skip: z.number().int().nonnegative() }),
+    )
+    .max(MAX_FAILED_DAYS)
+    .default([]),
   reread: z
     .array(
       z.object({ key: dayKeySchema, skip: z.number().int().nonnegative() }),
@@ -160,6 +167,7 @@ const freshContinuation = (): Continuation => ({
   rematchAfter: null,
   settle: { from: null, after: null, stale: false, held: [], foreign: [] },
   failedDays: [],
+  failedSkips: [],
   reread: [],
 });
 
@@ -1444,14 +1452,23 @@ async function reconcileFromContinuation(
   };
   const completed: IstDay[] = [];
 
-  // One date that failed earlier is tried again first; if it fails again it goes to the back.
+  // One date that failed earlier is tried again first, from the page its last retry reached; until a
+  // retry reads it to its end it goes to the back, so a date longer than one run can read still finishes.
   const retryKey = state.failedDays[0];
   const retryDay = retryKey === undefined ? null : dayFromKey(retryKey);
+  const failedSkips = new Map(state.failedSkips.map((f) => [f.key, f.skip]));
   if (retryKey !== undefined) {
     state.failedDays = state.failedDays.slice(1);
-    const outcome = retryDay ? await readSafely(retryDay, 0) : null;
-    if (retryDay && outcome?.complete) completed.push(retryDay);
-    else if (retryDay) state.failedDays.push(retryKey);
+    const outcome = retryDay
+      ? await readSafely(retryDay, failedSkips.get(retryKey) ?? 0)
+      : null;
+    if (retryDay && outcome?.complete) {
+      completed.push(retryDay);
+      failedSkips.delete(retryKey);
+    } else if (retryDay) {
+      state.failedDays.push(retryKey);
+      if (outcome) failedSkips.set(retryKey, outcome.nextSkip);
+    }
   }
 
   let read = readBefore;
@@ -1601,6 +1618,9 @@ async function reconcileFromContinuation(
     }
   }
 
+  state.failedSkips = [...failedSkips]
+    .filter(([key]) => state.failedDays.includes(key))
+    .map(([key, skip]) => ({ key, skip }));
   result.failedDays = [
     ...new Set([
       ...state.failedDays,

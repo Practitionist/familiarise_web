@@ -79,7 +79,7 @@ sequenceDiagram
 - The walk goes one IST day at a time, from the day after the last day read in full to yesterday. A missed day is caught up, and `daysBehind` counts what is left.
 - A day is read in pages until a short page. One cut by a bound or the deadline resumes at the same page.
 - Once nothing older is unread, the last two days are read again for late rows.
-- A date that cannot be read does not end the run. The first one is passed over, kept in `failedDays` and retried first on a later run. A second failing date, or a full list, stops the walk there; the later steps still run.
+- A date that cannot be read does not end the run. The first one is passed over, kept in `failedDays` and retried first on a later run. A retry cut short keeps its page in `failedSkips` and the next retry goes on from there, so the date leaves the list only once it is read to its end. A second failing date, or a full list, stops the walk there; the later steps still run.
 - A row that fails validation is counted and not stored. A line is stored once per `[provider, entityId, type]`.
 - A row that is **not in INR** books no fee and is not stored. Its settlement is held on every later run until an operator posts the `settlement:<setl_id>` journal by hand. The hold is saved before any INR row of the same page is stored, so a run that fails or is killed afterwards, one started by hand for an old date included, still leaves it held.
 
