@@ -18,6 +18,7 @@ import { NextRequest } from "next/server";
 import { PATCH as patchInvoice } from "../../../app/api/organizations/[orgId]/billing-account/invoices/[invoiceId]/route";
 import { runGenerateSubscriptionInvoices } from "../../../jobs/billing/generate-subscription-invoices";
 import { issueDraftOrgInvoice } from "../../../lib/payments/billing/create-org-invoice";
+import { indianFiscalYear } from "../../../lib/payments/billing/invoice-numbering";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { voidOrgInvoice } from "../../../lib/payments/billing/org-invoice-void";
@@ -374,6 +375,55 @@ describe("a draft whose booking changed after it was drafted", () => {
       ).toMatchObject({ remainingAmountPaise: 100_000 - owedPaise });
     },
   );
+
+  it("drafted in one financial year and issued in the next, takes the next number of the year it is issued in", async () => {
+    const { userId } = await seedLearner();
+    const orgId = await seedOrg("IN", { gstStateCode: "29" });
+    await seedBooking(orgId, userId, 1_800, [
+      { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
+    ]);
+    const held = await rollupOrgInvoiceAccruals({ organizationId: orgId });
+    const thisYear = indianFiscalYear(new Date());
+    // The draft as it was numbered before 1 April.
+    const draft = await prisma.organizationInvoice.update({
+      where: { id: held.invoiceId! },
+      data: {
+        fiscalYear: thisYear - 1,
+        invoiceNumber: `OLD-${thisYear - 1}-0007`,
+      },
+      select: { invoiceNumber: true },
+    });
+    await addBengaluru(orgId);
+
+    const issued = await issueDraft(orgId, held.invoiceId!);
+
+    const row = await prisma.organizationInvoice.findUniqueOrThrow({
+      where: { id: held.invoiceId! },
+      select: { invoiceNumber: true, fiscalYear: true, status: true },
+    });
+    expect(row.status).toBe("ISSUED");
+    expect(row.fiscalYear).toBe(thisYear);
+    expect(row.invoiceNumber).toMatch(new RegExp(`-${thisYear}-\\d{4}$`));
+    expect(row.invoiceNumber).not.toBe(draft.invoiceNumber);
+    expect(issued.invoiceNumber).toBe(row.invoiceNumber);
+  });
+
+  it("drafted and issued in the same financial year, keeps its number", async () => {
+    const { userId } = await seedLearner();
+    const orgId = await seedOrg("IN", { gstStateCode: "29" });
+    await seedBooking(orgId, userId, 1_800, [
+      { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
+    ]);
+    const held = await rollupOrgInvoiceAccruals({ organizationId: orgId });
+    const before = await prisma.organizationInvoice.findUniqueOrThrow({
+      where: { id: held.invoiceId! },
+      select: { invoiceNumber: true },
+    });
+    await addBengaluru(orgId);
+    expect(await issueDraft(orgId, held.invoiceId!)).toMatchObject({
+      invoiceNumber: before.invoiceNumber,
+    });
+  });
 
   it("is issued while its bookings still equal it", async () => {
     const { userId } = await seedLearner();

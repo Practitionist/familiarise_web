@@ -32,6 +32,8 @@ vi.mock("@/lib/payments/billing/consumer-invoice", () => ({
   SupplierStateMismatchError: class extends Error {},
 }));
 vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  // The draft fixtures carry this year, so issuing one keeps its number.
+  indianFiscalYear: () => 2026,
   generateOrgInvoiceNumber: vi.fn(async function () {
     return {
       invoiceNumber: "INV-2026-0007",
@@ -205,6 +207,7 @@ it("a draft issued by the platform names INR beside its total", async () => {
         return {
           id: "inv_draft",
           status: "DRAFT",
+          fiscalYear: 2026,
           invoiceNumber: "INV-2026-0003",
           subtotalPaise: 50_000,
           igstPaise: 9_000,
