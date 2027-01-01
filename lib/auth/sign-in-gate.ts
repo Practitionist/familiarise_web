@@ -17,6 +17,7 @@ import {
   revokeAllUserSessions,
   revokeSessionById,
 } from "@/lib/auth/session-revoke";
+import { emailOtpVerificationIdentifiers } from "@/lib/auth/verification-rows";
 import { reportSentryError } from "@/lib/observability/report";
 import prisma, { type Tx } from "@/lib/prisma";
 
@@ -25,10 +26,10 @@ interface Journal {
   sessions: { id: string; userId: string }[];
   /** Provider links, and a first password with the hash it was written with. */
   links: { id: string; userId: string; password: string | null }[];
-  /** Hashes written over an existing password. */
+  /** Written over an existing password, as stored until the gate accepts them. */
   passwords: string[];
-  /** Reset links, codes and two-factor steps; the user is null where the row does not name one. */
-  tokens: { id: string; userId: string | null }[];
+  /** Reset links, codes and two-factor steps, with the person they name or the address a code is for. */
+  tokens: { id: string; userId: string | null; email: string | null }[];
 }
 const emptyJournal = (): Journal => ({
   sessions: [],
@@ -46,13 +47,29 @@ interface AuthRequest {
   failed: boolean;
   /** Written and not yet checked. */
   journal: Journal;
+  /** Checked after the answer: see `SETTLED_LATER`. */
+  later: boolean;
+  /** Something it wrote came too late and was removed. */
+  refused: boolean;
+  /** One check at a time, so whoever asks second waits for the first one's verdict. */
+  checking: Promise<unknown>;
 }
 const current = defineRequestState<AuthRequest>(() => ({
   snapshot: null,
   own: [],
   failed: false,
   journal: emptyJournal(),
+  later: false,
+  refused: false,
+  checking: Promise.resolve(),
 }));
+
+/** No password matches a stored value that is not a bcrypt hash. */
+const PENDING = "!pending:";
+
+const withEmail = z.object({
+  body: z.object({ email: z.string().trim().toLowerCase() }),
+});
 
 /** Reads a session on every page and writes none, so it needs no start. */
 const READ_ONLY_PATHS = new Set(["/get-session", "/ok", "/error"]);
@@ -66,7 +83,7 @@ export async function noteSignInStart(path: string | undefined): Promise<void> {
   request.snapshot = snapshot;
 }
 
-/** The database hooks write the journal: first thing after the row is written. */
+/** The database hooks write the journal: first thing after the row is written, for a password just before. */
 export const noteWritten = {
   session: async (row: { id: string; userId: string }) => {
     const { journal } = await current.get();
@@ -81,16 +98,32 @@ export const noteWritten = {
     const { id, userId, password = null } = row;
     journal.links.push({ id, userId, password });
   },
-  /** Before the write: the library's hook after it does not always name the row. */
+  /** Returns what to store: the gate puts the hash itself in place. */
   password: async (hash: string) => {
-    (await current.get()).journal.passwords.push(hash);
+    const stored = pendingPassword(hash);
+    (await current.get()).journal.passwords.push(stored);
+    return stored;
   },
-  token: async (row: { id: string; value: string }) => {
+  /** A code's row names nobody, so its person is found by the address in the request. */
+  token: async (
+    row: { id: string; value: string; identifier: string },
+    ctx: unknown,
+  ) => {
     const { journal } = await current.get();
     const userId = z.uuid().safeParse(row.value).data ?? null;
-    journal.tokens.push({ id: row.id, userId });
+    const given = withEmail.safeParse(ctx).data?.body.email ?? null;
+    const isCode =
+      given && emailOtpVerificationIdentifiers(given).includes(row.identifier);
+    journal.tokens.push({ id: row.id, userId, email: isCode ? given : null });
   },
 };
+
+/** A new password is stored so that it can't be used before the gate has accepted it. */
+export const pendingPassword = (hash: string) => `${PENDING}${hash}`;
+
+const lockPeople = (tx: Tx, userIds: string[]) => tx.$queryRaw`
+  SELECT 1 FROM "User" WHERE "id" = ANY(${userIds}::uuid[])
+  ORDER BY "id" FOR SHARE`;
 
 /**
  * Whether the request began after these people's sessions were last ended. The lock is a statement
@@ -103,9 +136,7 @@ async function stillValid(
   userIds: string[],
 ): Promise<boolean> {
   if (!snapshot) return false;
-  await tx.$queryRaw`
-    SELECT 1 FROM "User" WHERE "id" = ANY(${userIds}::uuid[])
-    ORDER BY "id" FOR SHARE`;
+  await lockPeople(tx, userIds);
   const rows = await tx.$queryRaw<{ valid: boolean }[]>`
     SELECT CASE
       WHEN "signInsEndedByTx" IS NULL THEN true
@@ -118,11 +149,30 @@ async function stillValid(
   return rows.length === userIds.length && rows.every((row) => row.valid);
 }
 
-/** Removes exactly what the journal lists. A password written since by another request stays. */
+/** Puts the accepted passwords in place. One that another request has replaced since stays replaced. */
+async function activatePasswords(
+  tx: Tx,
+  { links, passwords }: Journal,
+): Promise<void> {
+  const written = [...passwords, ...links.flatMap((l) => l.password ?? [])];
+  for (const stored of written.filter((p) => p.startsWith(PENDING))) {
+    await tx.account.updateMany({
+      where: { providerId: "credential", password: stored },
+      data: { password: stored.slice(PENDING.length) },
+    });
+  }
+}
+
+/**
+ * Removes exactly what the journal lists. A password written since by another request stays. The
+ * User row is locked first, as by everything else that ends sessions or removes sign-in methods.
+ */
 async function removeWritten(
   tx: Tx,
-  { sessions, links, passwords, tokens }: Journal,
+  journal: Journal,
 ): Promise<EndedSessions[]> {
+  await lockPeople(tx, await peopleIn(tx, journal));
+  const { sessions, links, passwords, tokens } = journal;
   const ended: EndedSessions[] = [];
   for (const { id, userId } of sessions) {
     ended.push(...(await revokeSessionById(tx, userId, id)).ended);
@@ -133,7 +183,6 @@ async function removeWritten(
   if (passwords.length > 0) {
     await tx.account.updateMany({
       where: { providerId: "credential", password: { in: passwords } },
-      // Not a bcrypt hash, so no password matches it.
       data: { password: `!disabled:${randomBytes(32).toString("base64url")}` },
     });
   }
@@ -145,15 +194,21 @@ async function removeWritten(
 
 /** Whose sessions decide about the journal. */
 async function peopleIn(tx: Tx, journal: Journal): Promise<string[]> {
+  const { passwords } = journal;
   const changed =
-    journal.passwords.length === 0
+    passwords.length === 0
       ? []
       : await tx.account.findMany({
-          where: {
-            providerId: "credential",
-            password: { in: journal.passwords },
-          },
+          where: { providerId: "credential", password: { in: passwords } },
           select: { userId: true },
+        });
+  const emails = journal.tokens.flatMap(({ email }) => email ?? []);
+  const addressed =
+    emails.length === 0
+      ? []
+      : await tx.user.findMany({
+          where: { email: { in: emails } },
+          select: { id: true },
         });
   return [
     ...new Set(
@@ -162,21 +217,34 @@ async function peopleIn(tx: Tx, journal: Journal): Promise<string[]> {
         ...journal.links,
         ...journal.tokens,
         ...changed,
+        ...addressed.map(({ id }) => ({ userId: id })),
       ].flatMap(({ userId }) => userId ?? []),
     ),
   ];
 }
 
-/** Checks everything written since the last call and removes it when it came too late; false then. */
-async function settle(request: AuthRequest): Promise<boolean> {
+/** Checks everything written since the last call, and removes it when it came too late; false then. */
+function settle(request: AuthRequest): Promise<boolean> {
+  const verdict = request.checking
+    .catch(() => undefined)
+    .then(() => settleNow(request));
+  request.checking = verdict;
+  return verdict;
+}
+
+async function settleNow(request: AuthRequest): Promise<boolean> {
   const { journal } = request;
   if (Object.values(journal).every((rows) => rows.length === 0)) return true;
+  request.journal = emptyJournal();
   let valid = !request.failed;
   if (valid) {
     try {
       valid = await prisma.$transaction(async (tx) => {
         const people = await peopleIn(tx, journal);
-        return people.length === 0 || stillValid(tx, request, people);
+        if (people.length === 0) return true;
+        if (!(await stillValid(tx, request, people))) return false;
+        await activatePasswords(tx, journal);
+        return true;
       });
     } catch (error) {
       reportSentryError(error, { subsystem: "auth", op: "sign-in-gate" });
@@ -184,11 +252,30 @@ async function settle(request: AuthRequest): Promise<boolean> {
     }
   }
   if (!valid) {
-    const ended = await prisma.$transaction((tx) => removeWritten(tx, journal));
-    await stampSessionEnds(ended);
+    request.refused = true;
+    try {
+      await stampSessionEnds(
+        await prisma.$transaction((tx) => removeWritten(tx, journal)),
+      );
+    } catch (error) {
+      // For the next call, which an unexpected error always makes.
+      request.journal = journal;
+      throw error;
+    }
   }
-  request.journal = emptyJournal();
   return valid;
+}
+
+/**
+ * Called while a request runs; answers, once its response is sent, whether what it wrote may be
+ * used. The mail with a reset link or a code waits for this.
+ */
+export async function passesGateLater(): Promise<() => Promise<boolean>> {
+  const request = await current.get();
+  return async () => {
+    await settle(request);
+    return !request.refused;
+  };
 }
 
 const SIGN_IN_ENDED = {
@@ -197,7 +284,11 @@ const SIGN_IN_ENDED = {
 };
 
 /** Answers that don't tell whether the address has an account, and must not take longer when it has one. */
-const SETTLED_LATER = new Set(["/sign-up/email", "/request-password-reset"]);
+const SETTLED_LATER = new Set([
+  "/sign-up/email",
+  "/request-password-reset",
+  "/email-otp/send-verification-otp",
+]);
 
 /**
  * The gate every auth request passes after all other work and before its answer leaves. Nothing that
@@ -212,9 +303,8 @@ export const signInGate = {
         handler: createAuthMiddleware(async (ctx) => {
           const request = await current.get();
           if (SETTLED_LATER.has(ctx.path ?? "")) {
-            const later = { ...request };
-            request.journal = emptyJournal();
-            void scheduleAfter(() => settle(later), "auth:sign-in-gate");
+            request.later = true;
+            void scheduleAfter(() => settle(request), "auth:sign-in-gate");
             return;
           }
           if (await settle(request)) return;
@@ -246,7 +336,8 @@ export async function throughSignInGate(
     try {
       response = await call();
     } finally {
-      valid = await settle(await current.get());
+      const request = await current.get();
+      valid = request.later || (await settle(request));
     }
     return valid || response.status >= 400
       ? response

@@ -36,7 +36,7 @@ sequenceDiagram
 3. The request keeps a **journal**: a list in memory of what it wrote that lets somebody in. That is a session, a provider link, a password (as the hash it wrote), and a reset link, code or two-factor step.
 4. The **gate** (`signInGate`) runs once, after all other work and before the answer or a cookie leaves. It asks Postgres whether that transaction was already visible at the start. If not, it removes exactly what the journal lists.
 
-A password is only disabled while the row still holds the request's own hash. So a refused old change never undoes a newer one.
+A password is only disabled while the row still holds the request's own hash. So a refused old change never undoes a newer one. The clean-up locks the person's row first, then sessions, sign-in methods and codes. Everything that ends sessions uses this order, so two of them never block each other.
 
 Step 2 also deletes the person's reset links, emailed codes and waiting two-factor steps. So a step that began before cannot be finished in a second request.
 
@@ -54,6 +54,12 @@ Transaction numbers start again in a restored database, where a stored number co
 
 Checked before a write, a revocation could still commit between the check and the write. Checked after each write, a later write or a later revocation slips through. At the end there are only two cases: the revocation comes later and deletes the session, or the gate sees it. `FOR SHARE` makes the gate wait for one that has not committed yet.
 
+### Nothing new works before the gate
+
+- **A new password** is stored with `!pending:` in front of its hash, which no password matches. The gate puts the hash itself in place. A password chosen at sign-up is stored as it is, because it opens nothing before the emailed code.
+- **A reset link or code** is mailed only after the gate has accepted it.
+- **A provider link** works as soon as it is written. To use it before the gate removes it, somebody needs a provider account that proves the same mailbox, a request that overlaps the end of all sessions by milliseconds, and a second sign-in inside that gap. We accept this.
+
 ### When something fails
 
 | What fails                                       | What happens                                                   |
@@ -62,11 +68,11 @@ Checked before a write, a revocation could still commit between the check and th
 | The library, with an unexpected error            | `throughSignInGate` runs the gate before the error is answered |
 | The server process, between a write and the gate | The row stays, see below                                       |
 
-If the process is killed between its write and the gate, and all sessions were ended during exactly that request, its provider link or password stays. Nobody got an answer or a cookie, so it only matters when somebody then signs in with that leftover.
+If the process is killed between its write and the gate, and all sessions were ended during exactly that request, its provider link stays. Nobody got an answer or a cookie, so it only matters when somebody then signs in with that leftover. A password written by a killed request does not work, and the person resets it.
 
-### Two requests are checked after their answer
+### Three requests are checked after their answer
 
-Signing up and asking for a reset link must take equally long whether or not the address has an account. For these two the gate runs right after the answer. They open no session.
+Signing up and asking for a reset link or a code must take equally long whether or not the address has an account. For these three the gate runs right after the answer. They open no session.
 
 ## Requests that end all sessions and go on
 

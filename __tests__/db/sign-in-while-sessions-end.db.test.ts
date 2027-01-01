@@ -23,6 +23,7 @@ const meanwhile = vi.hoisted(() => ({
   link: null as (() => Promise<unknown>) | null,
   afterLink: null as (() => Promise<unknown>) | null,
   afterSession: null as (() => Promise<unknown>) | null,
+  cleanUp: null as (() => Promise<unknown>) | null,
 }));
 const outside = AsyncResource.bind((run: () => Promise<unknown>) => run());
 async function once(step: keyof typeof meanwhile) {
@@ -56,6 +57,21 @@ vi.mock("../../lib/sso/account-domain", async () => {
     ) => {
       await once("link");
       return actual.assertSsoAccountLink(...args);
+    },
+  };
+});
+vi.mock("../../lib/auth/session-revoke", async () => {
+  const actual = await vi.importActual<
+    typeof import("../../lib/auth/session-revoke")
+  >("../../lib/auth/session-revoke");
+  return {
+    ...actual,
+    revokeSessionById: async (
+      ...args: Parameters<typeof actual.revokeSessionById>
+    ) => {
+      const result = await actual.revokeSessionById(...args);
+      await once("cleanUp");
+      return result;
     },
   };
 });
@@ -97,6 +113,7 @@ vi.mock("../../lib/enterprise/outbound-webhooks/ssrf-guard", async () => ({
 
 import { POST } from "../../app/api/auth/[...all]/route";
 import { signInThrottle } from "../../lib/auth/account-throttle";
+import { undoEmailChange } from "../../lib/auth/email-change";
 import {
   revokeAllUserSessions,
   revokeEmailDomainSessions,
@@ -130,6 +147,7 @@ beforeEach(async () => {
   meanwhile.link = null;
   meanwhile.afterLink = null;
   meanwhile.afterSession = null;
+  meanwhile.cleanUp = null;
   ({ userId } = await seedUser());
   ({ email } = await prisma.user.update({
     where: { id: userId },
@@ -361,6 +379,42 @@ describe("with the organisation's provider", () => {
     expect(await links()).toBe(0);
   });
 
+  it("does not get in the way of an undone change of email when it cleans up", async () => {
+    const providerId = await member();
+    const expiresAt = new Date(Date.now() + 600_000);
+    const change = await prisma.verification.create({
+      data: {
+        identifier: randomUUID(),
+        value: `${userId}:${email}`,
+        expiresAt,
+      },
+    });
+    const token = randomUUID();
+    await prisma.verification.create({
+      data: {
+        identifier: storedVerificationIdentifier(
+          `email-change-undo-link-${token}`,
+        ),
+        value: `${userId}:${change.id}`,
+        expiresAt,
+      },
+    });
+    // The check fails, so the session and the link are both there to clean up.
+    await prisma.user.update({
+      where: { id: userId },
+      data: { signInsValidFrom: new Date(), signInsEndedByTx: "unreadable" },
+    });
+    let undone: ReturnType<typeof undoEmailChange> | undefined;
+    meanwhile.cleanUp = async () => {
+      undone = undoEmailChange(token);
+      await waitForLockWaiters(1);
+    };
+    expect(signedIn(await sso.signIn(providerId))).toBe(false);
+    expect(await undone).toBeNull();
+    expect(await sessions()).toBe(0);
+    expect(await prisma.account.count({ where: { userId } })).toBe(0);
+  });
+
   it("leaves no link to the provider either", async () => {
     const providerId = await member();
     meanwhile.link = endAll;
@@ -453,6 +507,49 @@ describe("with a new password", () => {
         },
       }),
     ).toBe(0);
+  });
+
+  it("leaves no code that was asked for before the sessions ended", async () => {
+    const identifier = storedVerificationIdentifier(
+      `forget-password-otp-${email}`,
+    );
+    const codes = () => prisma.verification.count({ where: { identifier } });
+    const ask = () =>
+      sso.auth.api.createVerificationOTP({
+        body: { email, type: "forget-password" },
+      });
+    const revocation = await holdOpen((tx) =>
+      revokeAllUserSessions(tx, userId),
+    );
+    const asked = ask().then(
+      () => "issued",
+      () => "refused",
+    );
+    try {
+      await waitForLockWaiters(1);
+    } finally {
+      await revocation.release();
+    }
+    expect(await asked).toBe("refused");
+    expect(await codes()).toBe(0);
+    await ask();
+    expect(await codes()).toBe(1);
+  });
+
+  it("does not take a new password before its request has passed the check", async () => {
+    const reset = await resetLink();
+    let early: boolean | undefined;
+    const clear = vi
+      .spyOn(signInThrottle, "clear")
+      .mockImplementationOnce(async () => {
+        await outside(async () => {
+          early = await passwordWorks(NEXT_PASSWORD);
+        });
+      });
+    expect((await reset(NEXT_PASSWORD)).status).toBe(200);
+    clear.mockRestore();
+    expect(early).toBe(false);
+    expect(await passwordWorks(NEXT_PASSWORD)).toBe(true);
   });
 
   it("leaves no working password when the request fails after writing it", async () => {

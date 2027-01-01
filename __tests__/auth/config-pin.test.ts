@@ -145,18 +145,21 @@ describe("lib/auth.ts config pin", () => {
       options: { sendVerificationOTP: (data: object) => Promise<void> };
     };
 
-    await options.emailAndPassword?.sendResetPassword?.({
-      user: { id: "u-1", email: "a@example.com", name: "A" } as never,
-      url: `https://app.test/api/auth/reset-password/reset-token?callbackURL=${encodeURIComponent("/auth/reset-password?callbackUrl=%2Fcheckout%2Fp-1")}`,
-      token: "reset-token",
-    });
-    await options.emailAndPassword?.onExistingUserSignUp?.({
-      user: { id: "u-2", email: "c@example.com" } as never,
-    });
-    await otp.options.sendVerificationOTP({
-      email: "b@example.com",
-      otp: "123456",
-      type: "email-verification",
+    // As the library runs them: inside the state of one request.
+    await runWithRequestState(new WeakMap(), async () => {
+      await options.emailAndPassword?.sendResetPassword?.({
+        user: { id: "u-1", email: "a@example.com", name: "A" } as never,
+        url: `https://app.test/api/auth/reset-password/reset-token?callbackURL=${encodeURIComponent("/auth/reset-password?callbackUrl=%2Fcheckout%2Fp-1")}`,
+        token: "reset-token",
+      });
+      await options.emailAndPassword?.onExistingUserSignUp?.({
+        user: { id: "u-2", email: "c@example.com" } as never,
+      });
+      await otp.options.sendVerificationOTP({
+        email: "b@example.com",
+        otp: "123456",
+        type: "email-verification",
+      });
     });
 
     expect(mockSendReset).not.toHaveBeenCalled();

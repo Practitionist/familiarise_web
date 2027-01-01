@@ -135,6 +135,8 @@ import {
   undoEmailChange,
 } from "../../lib/auth/email-change";
 import { cleanupAuthTokens } from "../../lib/auth/cleanup-auth-tokens";
+import { holdOpen } from "./erasure-harness";
+import { waitForLockWaiters } from "./seed";
 import { revokeAllUserSessions } from "../../lib/auth/session-revoke";
 import { STEP_UP_WINDOW_MS } from "../../lib/auth/step-up";
 import prisma from "../../lib/prisma";
@@ -410,6 +412,29 @@ describe("sign-up and the code", () => {
       status: 422,
       code: "PASSWORD_COMPROMISED",
     });
+  });
+
+  it("mails no code that was asked for before all sessions ended", async () => {
+    await register(lena, "another-good-password-1");
+    await runTasks();
+    world.mail.length = 0;
+    const resend = () =>
+      post(resendCode.POST, "/auth/resend-code", { email: lena });
+    const { id } = await userRow(lena);
+    const revocation = await holdOpen((tx) => revokeAllUserSessions(tx, id));
+    let sent: Promise<void> | undefined;
+    try {
+      expect((await resend()).status).toBe(202);
+      sent = runTasks();
+      await waitForLockWaiters(1);
+    } finally {
+      await revocation.release();
+    }
+    await sent;
+    expect(world.mail).toEqual([]);
+    expect((await resend()).status).toBe(202);
+    await runTasks();
+    expect(lastCode("verify", lena)).toMatch(/^\d{6}$/);
   });
 
   it("sends at most 5 codes an hour to one address, from any network", async () => {

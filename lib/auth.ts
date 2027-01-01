@@ -84,6 +84,8 @@ import {
   endSessionsWithinRequest,
   noteSignInStart,
   noteWritten,
+  passesGateLater,
+  pendingPassword,
   signInGate,
 } from "@/lib/auth/sign-in-gate";
 import {
@@ -294,7 +296,9 @@ export const auth = betterAuth({
       };
       // Better Auth starts this callback before the response; the send itself
       // begins only after it, so timing cannot reveal the account.
+      const mayMail = await passesGateLater();
       void scheduleAfter(async () => {
+        if (!(await mayMail())) return;
         // Loaded on send so the email stack stays out of every route's auth graph.
         const { sendPasswordResetEmail } = await import("@/lib/email");
         await sendPasswordResetEmail({
@@ -595,8 +599,13 @@ export const auth = betterAuth({
     },
     account: {
       create: {
-        before: async (account) => {
-          if (account.providerId === "credential") return;
+        before: async (account, ctx) => {
+          if (account.providerId === "credential") {
+            // A sign-up's password opens nothing before the emailed code, which is mailed after the gate.
+            return account.password && ctx?.path !== "/sign-up/email"
+              ? { data: { password: pendingPassword(account.password) } }
+              : undefined;
+          }
           const user = await prisma.user.findUnique({
             where: { id: account.userId },
             select: { role: true, email: true },
@@ -627,14 +636,15 @@ export const auth = betterAuth({
       },
       update: {
         before: async (account) => {
-          if (account.password) await noteWritten.password(account.password);
           await assertSsoAccountUpdate(account);
-          return WITHOUT_ID_TOKEN;
+          if (!account.password) return WITHOUT_ID_TOKEN;
+          const password = await noteWritten.password(account.password);
+          return { data: { ...WITHOUT_ID_TOKEN.data, password } };
         },
       },
     },
     verification: {
-      create: { after: async (row) => noteWritten.token(row) },
+      create: { after: async (row, ctx) => noteWritten.token(row, ctx) },
     },
   },
 
@@ -688,8 +698,10 @@ export const auth = betterAuth({
         // Begins after the response, like the reset link above.
         if (type === "email-verification") {
           const refused = await codeRefusedLater();
+          const mayMail = await passesGateLater();
           void scheduleAfter(async () => {
-            if (!refused()) await sendVerificationCode(email, otp);
+            if (!refused() && (await mayMail()))
+              await sendVerificationCode(email, otp);
           }, "auth:verification-code");
         }
       },
