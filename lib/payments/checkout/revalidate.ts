@@ -11,7 +11,6 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
-import { invoiceCreditLimitPaise } from "@/lib/payments/checkout/org-funding";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -50,17 +49,15 @@ export interface OrgFundingContext {
 /**
  * The org money state RE-READ under the lock. Everything rail-dependent is
  * derived from this, never from the pre-lock value: `PATCH
- * /api/organizations/[orgId]/billing-account` can flip `fundingSource` and
- * resize `creditLimitPaise` at any moment behind a FINANCE_MUTATORS permission, with
- * no coordination with a checkout in flight.
+ * /api/organizations/[orgId]/billing-account` can flip `fundingSource` at any
+ * moment behind a FINANCE_MUTATORS permission, with no coordination with a
+ * checkout in flight.
  */
 export interface OrgFundingRead {
   /** The rail as it stands under the lock; "PERSONAL" when there is no account. */
   fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE";
   /** The account actually read — null once the org has none. */
   billingAccountId: string | null;
-  /** The INVOICE credit limit at this read; the booking transaction reads and checks its own. */
-  creditEffectiveLimit: number | null;
 }
 
 async function revalidateTx(
@@ -150,7 +147,7 @@ async function revalidateTx(
       // the account even if one appeared (or vanished) between the two reads.
       const billingAccount = await tx.billingAccount.findFirst({
         where: { ownerOrgId: orgContext.organizationId },
-        select: { id: true, fundingSource: true, creditLimitPaise: true },
+        select: { id: true, fundingSource: true },
       });
       // An account that was there pre-lock and is gone now (sponsorship turned
       // off mid-flight) would otherwise leave the caller debiting and stamping
@@ -170,10 +167,6 @@ async function revalidateTx(
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,
-        creditEffectiveLimit: invoiceCreditLimitPaise(
-          billingAccount?.creditLimitPaise ?? null,
-          org.status,
-        ),
       };
       const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },

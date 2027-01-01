@@ -649,7 +649,6 @@ export interface DisputeNoticeEmailArgs {
   reason?: string | null;
   /** How it ended, as the buyer reads it (`disputeOutcomeWords`). */
   outcome?: string | null;
-  respondBy?: Date | null;
   dashboardUrl?: string;
 }
 
@@ -684,9 +683,6 @@ function buildDisputeNoticeEmail(args: DisputeNoticeEmailArgs): {
           paymentId: args.paymentId,
           reason: args.reason,
           outcome: args.outcome,
-          respondByText: args.respondBy
-            ? dateText(args.respondBy, r.zone)
-            : null,
           dashboardUrl: resolvedDashboardUrl,
         }),
     },

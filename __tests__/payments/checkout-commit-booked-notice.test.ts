@@ -228,7 +228,6 @@ function commit(
     perAttemptTtl: 60_000,
     organizationId: isOrgSponsoredPayment ? "org-1" : null,
     fundingSource: null,
-    creditEffectiveLimit: null,
     isMockPayment: Boolean(rail.isMockPayment),
     isZeroAmountPayment: Boolean(rail.isZeroAmountPayment),
     isOrgWalletPayment: Boolean(rail.isOrgWalletPayment),

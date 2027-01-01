@@ -646,3 +646,47 @@ it("a schema refusal out of handleCheckout answers 400 naming the field", async 
     field: "consumerStateCode",
   });
 });
+
+describe("one log line per refused checkout", () => {
+  const asked = {
+    appointmentType: "CONSULTATION",
+    planId: "plan_1",
+    startsAt: "2027-01-10T04:30:00.000Z",
+  };
+  const logged = () =>
+    vi
+      .mocked(console.warn)
+      .mock.calls.flatMap(([line]) =>
+        typeof line === "string" && line.includes("checkout_refused")
+          ? [JSON.parse(line)]
+          : [],
+      );
+
+  it("names the code, the plan and the time, and nobody", async () => {
+    handleCheckout.mockRejectedValueOnce(new SlotTakenError());
+    const taken = await POST(checkoutRequest({ ...asked, notes: "Private" }));
+    expect(taken.status).toBe(409);
+    handleCheckout.mockRejectedValueOnce(
+      new BookingRuleError("PLAN_CLIENTS_FULL", "Full"),
+    );
+    await POST(checkoutRequest({ ...asked, startsAt: undefined }));
+    const line = {
+      event: "checkout_refused",
+      status: 409,
+      appointmentType: "CONSULTATION",
+      planId: "plan_1",
+      timestamp: expect.any(String),
+    };
+    expect(logged()).toEqual([
+      { ...line, code: "SLOT_TAKEN", startsAt: asked.startsAt },
+      { ...line, code: "PLAN_CLIENTS_FULL" },
+    ]);
+  });
+
+  it("is not written for a checkout that goes through or is malformed", async () => {
+    handleCheckout.mockResolvedValueOnce({ success: true });
+    await POST(checkoutRequest(asked));
+    await POST(checkoutRequest({ ...asked, clientIdempotencyKey: "" }));
+    expect(logged()).toEqual([]);
+  });
+});

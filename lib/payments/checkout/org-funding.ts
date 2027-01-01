@@ -44,7 +44,7 @@ import type { CoveredPlanType, OrgStatus } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
 
 /** What the organisation may owe at once: its own limit and, until we verified it, the starter limit, the lower one. */
-export function invoiceCreditLimitPaise(
+function invoiceCreditLimitPaise(
   creditLimitPaise: number | null,
   orgStatus: OrgStatus,
 ): number | null {
@@ -268,7 +268,6 @@ export interface OrgFundingGate {
   programAssignmentId: string | null;
   fundingProgramId: string | null;
   callerMembershipId: string | null;
-  creditEffectiveLimit: number | null;
   referralCreditsDropped: boolean;
   validatedData: CheckoutRequest;
 }
@@ -300,8 +299,6 @@ export async function resolveOrgFunding(
   // check in revalidateInsideLock.
   let fundingProgramId: string | null = null;
   let callerMembershipId: string | null = null;
-  // The INVOICE credit limit as priced; the booking transaction reads it again and checks that one.
-  let creditEffectiveLimit: number | null = null;
   // Set when org funding strips the buyer's referral credits; the UI says so.
   let referralCreditsDropped = false;
 
@@ -317,7 +314,6 @@ export async function resolveOrgFunding(
           select: {
             id: true,
             fundingSource: true,
-            creditLimitPaise: true,
             walletBalancePaise: true,
           },
         },
@@ -444,11 +440,6 @@ export async function resolveOrgFunding(
       // asserts the orthogonal domain-ownership proof (OrgDomainClaim), the
       // gate governance.ts documents for INVOICE funding but had no caller.
       await assertVerifiedDomainOrThrow(prisma, org.id, "INVOICE_FUNDING");
-
-      creditEffectiveLimit = invoiceCreditLimitPaise(
-        org.billingAccount?.creditLimitPaise ?? null,
-        org.status,
-      );
     }
 
     // Resolve a currently-active ProgramAssignment for this member that
@@ -501,7 +492,6 @@ export async function resolveOrgFunding(
     programAssignmentId,
     fundingProgramId,
     callerMembershipId,
-    creditEffectiveLimit,
     referralCreditsDropped,
     validatedData,
   };

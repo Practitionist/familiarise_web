@@ -24,7 +24,7 @@ import { WalletFrozenError } from "@/lib/payments/wallet-freeze";
 import { WalletInsufficientFundsError } from "@/lib/api/organizations/wallet";
 import { DomainVerificationRequiredError } from "@/lib/enterprise/governance";
 import { checkoutLimiter, applyRateLimit } from "@/lib/rate-limit";
-import { ZodError } from "zod";
+import { z, ZodError } from "zod";
 import {
   checkoutRequestFingerprint,
   replayByIdempotencyKey,
@@ -105,7 +105,50 @@ function isSlotTaken(error: unknown): boolean {
   return isExclusionViolation(error) || error instanceof SlotTakenError;
 }
 
+/** What a refused checkout's log line names: never the buyer. */
+type Asked = Partial<
+  Pick<CheckoutRequest, "appointmentType" | "planId" | "eventId" | "startsAt">
+>;
+
+const refusalSchema = z.object({
+  code: z.string().optional(),
+  errorType: z.string().optional(),
+});
+
+/** One line per checkout refused for a conflict or an outage, whichever branch answered it. */
+async function logRefusedCheckout(
+  answer: NextResponse,
+  asked: Asked,
+): Promise<void> {
+  if (answer.status !== 409 && answer.status !== 503) return;
+  const body = refusalSchema.safeParse(
+    await answer
+      .clone()
+      .json()
+      .catch(() => null),
+  );
+  console.warn(
+    JSON.stringify({
+      event: "checkout_refused",
+      status: answer.status,
+      code: body.data?.code ?? body.data?.errorType,
+      ...asked,
+      timestamp: new Date().toISOString(),
+    }),
+  );
+}
+
 export async function POST(req: NextRequest) {
+  const asked: Asked = {};
+  const answer = await answerCheckout(req, asked);
+  await logRefusedCheckout(answer, asked);
+  return answer;
+}
+
+async function answerCheckout(
+  req: NextRequest,
+  asked: Asked,
+): Promise<NextResponse> {
   const deadline = checkoutDeadline();
   // #828 — hoisted so the P2002 catch can replay without re-reading the
   // (already consumed) request body.
@@ -133,6 +176,8 @@ export async function POST(req: NextRequest) {
     if (read.error) return read.error;
     const body = read.body;
     const input = checkoutSchema.parse(body);
+    const { appointmentType, planId, eventId, startsAt } = input;
+    Object.assign(asked, { appointmentType, planId, eventId, startsAt });
     if (!input.clientIdempotencyKey) {
       return NextResponse.json(
         {

@@ -1924,7 +1924,6 @@ export async function handleDisputeCreated(
             amountPaise: amount,
             currency: SETTLEMENT_CURRENCY,
             reason,
-            respondBy: dueAt ? new Date(dueAt * 1000) : null,
             dashboardUrl,
           });
         }
@@ -2908,7 +2907,6 @@ async function stageDisputeUpdatedNotification(
   disputeId: string,
   /** What the bank took, null while it is not known. */
   takenPaise: number | null,
-  respondBy?: number | null,
 ): Promise<{
   notification: StagedTrigger | null;
   emails: StagedRecipientEmail[];
@@ -2948,7 +2946,6 @@ async function stageDisputeUpdatedNotification(
           amountPaise: dispute.amountPaise,
           currency: SETTLEMENT_CURRENCY,
           reason: dispute.reason,
-          respondBy: respondBy ? new Date(respondBy * 1000) : null,
           dashboardUrl,
         })
       : [];
@@ -3155,7 +3152,6 @@ export async function handleDisputeUpdated(
           mappedStatus,
           disputeId,
           updateData.deductedAmountPaise,
-          respondBy,
         );
 
         return {
