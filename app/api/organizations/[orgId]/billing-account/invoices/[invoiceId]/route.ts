@@ -228,7 +228,7 @@ export async function PATCH(
         ) {
           throw Object.assign(
             new Error(
-              "This draft can't be cancelled: licence billing has moved past its days, or its contract has been replaced or has ended, so they would not be billed again. Contact Familiarise support.",
+              "This draft can't be cancelled: licence billing has moved past its days, or its contract has been replaced, so they would not be billed again. Contact Familiarise support.",
             ),
             { httpStatus: 409 },
           );

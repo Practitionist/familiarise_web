@@ -65,7 +65,7 @@ function OrgStatusBanner({ status }: { status: OrgStatus }) {
     },
     SUSPENDED: {
       title: "Organization suspended",
-      body: "Invitations and payments are paused. Contact support to restore access.",
+      body: "Invitations, new bookings and top-ups are paused. You can still pay invoices in Billing. Contact support to restore access.",
       tone: "bg-rose-50 border-rose-200 text-rose-900",
     },
     ACTIVE: null,

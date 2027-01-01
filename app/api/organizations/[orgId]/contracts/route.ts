@@ -64,6 +64,7 @@ export async function GET(
           flatFeePaise: true,
           ratePerSeatPaise: true,
           activeSeatCount: true,
+          startsAt: true,
         },
       },
       _count: { select: { programs: true } },

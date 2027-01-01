@@ -28,7 +28,10 @@ import prisma from "@/lib/prisma";
 import { addIstDays, istDayOfMonth } from "@/lib/compliance/ist-period";
 import { createRunReport } from "@/lib/email/send-report";
 import { notifyIssuedOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
-import { billableLicenceContractWhere } from "@/lib/payments/billing/invoice-bookings-release";
+import {
+  billableLicenceContractWhere,
+  licenceEnd,
+} from "@/lib/payments/billing/invoice-bookings-release";
 import {
   hasLicencePrice,
   licenceTermsAsRead,
@@ -74,8 +77,8 @@ function billedContractWhere(now: Date): Prisma.ContractWhereInput {
 }
 
 /**
- * Subscriptions due by `asOf` on a contract still billed, and those whose term
- * ran out by then on an organisation still billed.
+ * Subscriptions due by `asOf` on a contract still billed, and those with days
+ * open whose term ran out or was ended by hand by then, on an organisation still billed.
  */
 function dueSubscriptionWhere(
   asOf: Date,
@@ -91,26 +94,25 @@ function dueSubscriptionWhere(
           effectiveTo: { lte: asOf < now ? asOf : now },
         },
       },
+      {
+        endsAt: { lte: asOf < now ? asOf : now },
+        currentCycleStart: { lt: prisma.billingSubscription.fields.endsAt },
+        contract: {
+          organization: { status: { in: BILLABLE_ORG_STATUSES } },
+          status: { in: ["TERMINATED", "EXPIRED"] },
+        },
+      },
     ],
   };
 }
 
-/**
- * The end of a term that ran out, while days before it are still open; null for
- * a licence in force, one already billed to its end, and one ended by hand.
- */
+/** When an ended licence ended, while days before that are still open; null for one in force or billed to its end. */
 function openTermEnd(
-  sub: {
-    currentCycleStart: Date;
-    endsAt: Date | null;
-    contract: { effectiveTo?: Date | null };
-  },
+  sub: Parameters<typeof licenceEnd>[0] & { currentCycleStart: Date },
   now: Date,
 ): Date | null {
-  const end = sub.contract.effectiveTo;
-  if (!end || end > now) return null;
-  if (sub.endsAt && sub.endsAt < end) return null;
-  return sub.currentCycleStart < end ? end : null;
+  const end = licenceEnd(sub, now);
+  return end && sub.currentCycleStart < end ? end : null;
 }
 
 /** Unreminded subscriptions renewing within the window, on a contract still billed. */
@@ -181,17 +183,13 @@ async function generateSubscriptionInvoices(
   });
   // A term billed to its end stays ended for good, so it is not work.
   const dueSubs = found.filter(
-    (sub) =>
-      !sub.contract.effectiveTo ||
-      sub.contract.effectiveTo > now ||
-      openTermEnd(sub, now) !== null,
+    (sub) => licenceEnd(sub, now) === null || openTermEnd(sub, now) !== null,
   );
 
   let generated = 0;
   let skipped = 0;
   const heldForPo: { organizationId: string; invoiceId: string }[] = [];
-  const heldForAddress: { organizationId: string; invoiceId: string }[] =
-    [];
+  const heldForAddress: { organizationId: string; invoiceId: string }[] = [];
   let failed = 0;
   let attempted = 0;
   let visited = 0;

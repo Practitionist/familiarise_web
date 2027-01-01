@@ -11,6 +11,7 @@ const subscription = z.object({
   flatFeePaise: z.number().nullable(),
   ratePerSeatPaise: z.number().nullable(),
   activeSeatCount: z.number(),
+  startsAt: z.string().optional(),
 });
 
 const contract = z.object({

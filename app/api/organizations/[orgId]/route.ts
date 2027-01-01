@@ -408,6 +408,19 @@ function buildBrandingProfileUpsert(
   return { upsert: { create: fields, update: fields } };
 }
 
+/** What a suspended organisation may still save: the whole registered address, with the GST state that belongs to it. */
+const INVOICE_ADDRESS_FIELDS: ReadonlySet<string> = new Set([
+  ...Object.keys(REGISTERED_ADDRESS_PATCH_FIELDS),
+  "gstStateCode",
+  "expectedVersion",
+]);
+const savesOnlyInvoiceAddress = (body: PatchBody): boolean =>
+  body.registeredAddressLine1 !== undefined &&
+  Object.entries(body).every(
+    ([field, value]) =>
+      value === undefined || INVOICE_ADDRESS_FIELDS.has(field),
+  );
+
 function buildTaxInfoUpsert(
   body: PatchBody,
   gstStateCode: string | null | undefined,
@@ -553,20 +566,9 @@ export async function PATCH(
 ) {
   const { orgId } = await params;
   const access = await requireOrgAccess(orgId, {
-    // Pre-verification orgs update branding/tax details here before resubmitting (requireActive: true omitted; SUSPENDED rejected below).
+    // Pre-verification orgs update branding/tax details here before resubmitting, and a suspended one the address its invoices need, so the status is judged below.
   });
   if (access.error) return access.error;
-  if (access.org?.status === "SUSPENDED") {
-    return NextResponse.json(
-      {
-        error: "ORG_NOT_ACTIVE",
-        message: "Organization settings cannot be modified while suspended.",
-        status: access.org.status,
-      },
-      { status: 409 },
-    );
-  }
-
   const raw = await req.json().catch(() => null);
   const parsed = PatchBodySchema.safeParse(raw);
   if (!parsed.success) {
@@ -576,6 +578,18 @@ export async function PATCH(
     );
   }
   const body = parsed.data;
+  if (access.org?.status === "SUSPENDED" && !savesOnlyInvoiceAddress(body)) {
+    return NextResponse.json(
+      {
+        error: "ORG_NOT_ACTIVE",
+        code: "ORG_NOT_ACTIVE",
+        message:
+          "While the organisation is suspended, only the address on its invoices can be changed.",
+        status: access.org.status,
+      },
+      { status: 409 },
+    );
+  }
   if (
     access.org?.status &&
     access.org.status !== "ACTIVE" &&

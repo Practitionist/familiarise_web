@@ -297,7 +297,10 @@ export async function loadAuditNameBook(
     invoices: new Map(
       invoices.map((i) => [
         i.id,
-        { number: invoiceNumberText(i.invoiceNumber), totalPaise: Number(i.totalPaise) },
+        {
+          number: invoiceNumberText(i.invoiceNumber),
+          totalPaise: Number(i.totalPaise),
+        },
       ]),
     ),
   };

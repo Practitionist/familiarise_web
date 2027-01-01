@@ -44,11 +44,8 @@ const STATES = [
   { value: "ended", label: "Cancelled or refunded" },
 ];
 
-/** Why the Pay button is off; the server refuses the same organisations. */
+/** Why the Pay button is off. A suspended organisation can still pay what it owes. */
 export function payBlockedReason(status: string | undefined): string | null {
-  if (status === "SUSPENDED") {
-    return "Paying is off while the organisation is suspended.";
-  }
   if (status === "PENDING_VERIFICATION") {
     return "Paying opens once we’ve checked your organisation.";
   }

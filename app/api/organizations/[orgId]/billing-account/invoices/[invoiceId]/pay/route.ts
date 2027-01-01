@@ -3,8 +3,9 @@
  *
  * Mints (or reuses) a Razorpay order for what an issued invoice still owes and
  * returns it for hosted checkout. The webhook and bounded gateway healer both
- * settle captures through the same invoice handler. An org awaiting
- * verification may pay; a suspended one may not.
+ * settle captures through the same invoice handler. An organisation awaiting
+ * verification may pay, and so may a suspended one: paying what it owes lifts
+ * no suspension that our staff made.
  */
 
 import * as Sentry from "@sentry/nextjs";
@@ -66,15 +67,6 @@ export async function POST(
     onboarded: true,
   });
   if (access.error) return access.error;
-  if (access.org.status === "SUSPENDED") {
-    return NextResponse.json(
-      {
-        error: "ORG_SUSPENDED",
-        message: "This organisation is suspended; contact Familiarise support.",
-      },
-      { status: 409 },
-    );
-  }
 
   // #677/PM-36 — pay initiates a gateway order for a statutory document.
   // #1236-triage — per-ACTOR key (see pdf route note).

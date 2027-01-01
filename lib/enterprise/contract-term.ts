@@ -41,10 +41,13 @@ export const renewedStart = (startsAt: Date, renewedAt: Date): Date =>
  * The end of one more term after `contract`: as many IST calendar months when it
  * spans whole months, else as many days. `replaced` is the contract it renewed;
  * one renewed early starts before that ends, so its term runs from that end.
+ * `licenceStartsAt` is the day its licence counts periods from, which a run of
+ * short months hides: a licence of 29 February ends its leap year on the 29th.
  */
 export function renewedEnd(
   contract: { effectiveFrom: Date; effectiveTo: Date },
   replaced?: { effectiveFrom: Date; effectiveTo: Date | null } | null,
+  licenceStartsAt?: Date | null,
 ): Date {
   const { effectiveFrom, effectiveTo } = contract;
   const start =
@@ -60,7 +63,10 @@ export function renewedEnd(
     ? addIstMonths(
         effectiveTo,
         months,
-        chainAnchorDay(start, replaced?.effectiveFrom),
+        Math.max(
+          chainAnchorDay(start, replaced?.effectiveFrom),
+          licenceStartsAt ? istDayOfMonth(licenceStartsAt) : 0,
+        ),
       )
     : new Date(
         effectiveTo.getTime() + (effectiveTo.getTime() - start.getTime()),

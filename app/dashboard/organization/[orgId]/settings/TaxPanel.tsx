@@ -119,6 +119,8 @@ function TaxFormView({
   const { toast } = useToast();
   const owner = can("settings.ownerFields");
   const inIndia = data.profile.dataResidencyRegion === "IN";
+  // The server then takes the address alone, so that what is owed can be invoiced.
+  const suspended = data.profile.status === "SUSPENDED";
   const saved = taxFormOf(data);
   const { version, taxInfo } = data.profile;
   const { form, set, reset } = useKeptForm(saved, version);
@@ -207,7 +209,7 @@ function TaxFormView({
           )}
         </div>
       </Panel>
-      {owner && (
+      {owner && !suspended && (
         <Panel title="GST and PAN" padded>
           <div className="space-y-4">
             <SelectField

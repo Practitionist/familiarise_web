@@ -308,7 +308,9 @@ export function InvoicePage({
   return (
     <>
       <DashboardHeader
-        title={invoice.status === "DRAFT" ? "Draft invoice" : `Invoice ${number}`}
+        title={
+          invoice.status === "DRAFT" ? "Draft invoice" : `Invoice ${number}`
+        }
         back={back}
         meta={
           <>

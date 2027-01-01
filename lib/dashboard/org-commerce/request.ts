@@ -104,8 +104,6 @@ const PLAIN: Record<string, string> = {
     "We’re still confirming your payment. Wait a few minutes and don’t pay again.",
   PAYMENT_CAPTURE_REQUIRES_REVIEW:
     "We have your payment, and someone here has to match it to this invoice. Don’t pay again.",
-  ORG_SUSPENDED:
-    "This organisation is suspended, so it can’t pay from here. Ask us about it.",
   FIELD_RBAC_FORBIDDEN: "Your role can’t change this. Ask an owner to do it.",
   EXPORT_EXPIRED: "That file is gone. Ask for a new one.",
   EXPORT_NOT_READY: "That file isn’t ready yet. We email you when it is.",

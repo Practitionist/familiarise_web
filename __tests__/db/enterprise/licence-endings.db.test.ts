@@ -407,7 +407,7 @@ describe("a place that ends partway through a period", () => {
       { quantity: 1, unitPricePaise: 12 * A_DAY },
     ]);
     expect(january.lineItems[1].description).toContain(
-      "1 seat that ended, 12 seat-days of a 31-day period",
+      "1 person who joined or left partway, 12 seat-days of a 31-day period",
     );
 
     at("2027-03-01");
@@ -465,7 +465,7 @@ describe("a place that ends partway through a period", () => {
     }
   });
 
-  it("does not bill a person twice who is given a new place in the same period", async () => {
+  it("bills a person given a new place in the same period for the days of each, and not between", async () => {
     const { first } = await twoPeople();
     await cancel(first.placeId);
     at("2027-01-20");
@@ -480,7 +480,8 @@ describe("a place that ends partway through a period", () => {
     expect(again.status).toBeLessThan(300);
     at("2027-02-01");
     await bill();
-    expect(await subtotals()).toEqual([2 * RATE]);
+    // 1 to 12 January, then 20 to 31.
+    expect(await subtotals()).toEqual([RATE + (12 + 12) * A_DAY]);
   });
 
   it.each([
@@ -695,7 +696,7 @@ describe("a place that ends partway through a period", () => {
     );
     at("2027-02-01");
     await bill();
-    expect(await subtotals()).toEqual([2 * RATE]);
+    expect(await subtotals()).toEqual([RATE + (12 + 12) * A_DAY]);
   });
 
   it("bills an overlap once, and no gap, when the overlapping place ends too", async () => {
@@ -815,7 +816,7 @@ describe("a place that ends partway through a period", () => {
     expect((await clock()).currentCycleStart).toEqual(day("2027-04-01"));
   });
 
-  it("bills the rest of a period whose later days were invoiced by hand", async () => {
+  it("bills nothing for the days before someone joined when theirs were invoiced by hand", async () => {
     await licensedOrg({ model: "PER_SEAT", seats: 1 });
     const person = await addMember(org.orgId, "MEMBER");
     await seedSeat(programId, person.membershipId, {
@@ -827,8 +828,8 @@ describe("a place that ends partway through a period", () => {
     await billByHand("2027-01-10", "2027-02-01", true, 22 * A_DAY);
     at("2027-02-01");
     await bill();
-    // The period someone joins in is charged whole, however it is split.
-    expect(await subtotals()).toEqual([22 * A_DAY, 9 * A_DAY]);
+    expect(await subtotals()).toEqual([22 * A_DAY]);
+    expect((await clock()).currentCycleStart).toEqual(day("2027-02-01"));
   });
 
   it("bills unchanged places as before", async () => {
@@ -901,6 +902,7 @@ describe("a person who joins partway through a period", () => {
 
   it("who leaves the same day pays for that day", async () => {
     const place = await join("2027-01-20");
+    vi.setSystemTime(Date.now() + 60_000);
     await cancel(place.id);
     at("2027-02-01");
     await bill();
@@ -911,7 +913,10 @@ describe("a person who joins partway through a period", () => {
     await join("2027-01-16");
     at("2027-01-21");
     // Five days, 16 to 20 January; the day it ends is not charged.
-    expect(await shownBill()).toMatchObject({ people: 1, subtotalPaise: 9_677 });
+    expect(await shownBill()).toMatchObject({
+      people: 1,
+      subtotalPaise: 9_677,
+    });
   });
 });
 
@@ -1007,7 +1012,7 @@ describe("a period nobody held a place in", () => {
     }
   };
 
-  it("passes unbilled, one after another, and the next person pays from the period they join", async () => {
+  it("passes unbilled, one after another, and the next person pays from the day they join", async () => {
     await everyoneLeft();
     await billDaily("2027-03-01", "2027-04-01");
     expect((await clock()).currentCycleStart).toEqual(day("2027-04-01"));
@@ -1015,7 +1020,8 @@ describe("a period nobody held a place in", () => {
     const joiner = await addMember(org.orgId, "MEMBER");
     await assignAgain(joiner.membershipId, "2027-04-10", "2027-06-01");
     await billDaily("2027-05-01");
-    expect(await subtotals()).toEqual([JANUARY, RATE]);
+    // 10 to 30 April: 21 of 30 days.
+    expect(await subtotals()).toEqual([JANUARY, 217_000]);
     const [, april] = await invoices();
     expect(april).toMatchObject({
       billingCycleStart: day("2027-04-01"),
@@ -1031,7 +1037,8 @@ describe("a period nobody held a place in", () => {
     // One period a run: February, March and April pass, then May is billed.
     await billDaily("2027-06-01", "2027-06-01", "2027-06-01", "2027-06-01");
     await bill();
-    expect(await subtotals()).toEqual([JANUARY, RATE]);
+    // 10 to 31 May.
+    expect(await subtotals()).toEqual([JANUARY, 22 * A_DAY]);
     expect(await clock()).toMatchObject({
       currentCycleStart: day("2027-06-01"),
       currentCycleEnd: day("2027-07-01"),
@@ -1102,7 +1109,8 @@ describe("a period nobody held a place in", () => {
     await bill();
     expect(await subtotals()).toEqual([JANUARY, 5_000]);
     await billDaily("2027-04-01");
-    expect(await subtotals()).toEqual([JANUARY, 5_000, RATE]);
+    // 5 to 31 March.
+    expect(await subtotals()).toEqual([JANUARY, 5_000, 27 * A_DAY]);
   });
 
   it("sends no renewal reminder, until someone is on the licence", async () => {
@@ -1412,7 +1420,7 @@ describe("closing an organisation", () => {
     expect(await invoices()).toEqual([]);
   });
 
-  it("bills whole, once, the days of a suspended organisation whose first place began partway", async () => {
+  it("bills once the days of a suspended organisation whose first place began partway", async () => {
     await licensedOrg({ model: "PER_SEAT", seats: 1 });
     const person = await addMember(org.orgId, "MEMBER");
     await seedSeat(programId, person.membershipId, {
@@ -1421,12 +1429,12 @@ describe("closing an organisation", () => {
       createdAt: day("2027-01-10"),
     });
     await suspend();
-    // The period someone joins in is charged from its first day.
+    // The open days run from the period's first; only the days held cost anything.
     expect((await readOrgDetail(org.orgId))?.openLicence).toEqual([
       {
         from: day("2027-01-01"),
         lastDay: day("2027-01-12"),
-        subtotalPaise: 12 * A_DAY,
+        subtotalPaise: 3 * A_DAY,
       },
     ]);
     const part = await raise(
@@ -1435,10 +1443,12 @@ describe("closing an organisation", () => {
     );
     expect(part.status).toBe(409);
     expect((await closeByUs()).status).toBe(409);
-    expect((await raise({ from: "2027-01-01", to: "2027-01-13" })).status).toBe(
-      201,
+    const whole = await raise(
+      { from: "2027-01-01", to: "2027-01-13" },
+      3 * A_DAY,
     );
-    expect(await subtotals()).toEqual([12 * A_DAY]);
+    expect(whole.status).toBe(201);
+    expect(await subtotals()).toEqual([3 * A_DAY]);
     expect((await closeByUs()).status).toBe(200);
   });
 

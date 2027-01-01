@@ -200,8 +200,7 @@ export function placesHeld(
     const days = runs.reduce((sum, run) => sum + run.days * run.programs, 0);
     if (days === 0) continue;
     const always = Math.min(...runs.map((run) => run.programs));
-    const part =
-      days - always * runs.reduce((sum, run) => sum + run.days, 0);
+    const part = days - always * runs.reduce((sum, run) => sum + run.days, 0);
     held.people.push(person);
     held.whole += always;
     held.partDays += part;
