@@ -11,7 +11,7 @@
  * those rows and re-runs the (idempotent) confirm to land the credit. A late capture
  * owed back to the card is one of those rows until its refund has gone through.
  * It credits only the payment Razorpay recorded on the top-up's order at its amount;
- * a mismatch is never credited, and after 30 days ops refunds it by hand.
+ * a mismatch is never credited. A capture is read at any age until it is credited or refunded.
  */
 import type { Prisma } from "@prisma/client";
 import prisma, { type PrismaLike } from "@/lib/prisma";
@@ -43,26 +43,25 @@ export interface TopupCaptureSweepResult {
 export interface TopupCaptureSweepOptions {
   /** Let confirmTopUp's own in-request path settle first. */
   graceMinutes?: number;
-  /** Long tail — the money is real; don't silently drop very old captures. */
-  maxAgeHours?: number;
   limit?: number;
   /** When the request began; rows stop starting at the shared start deadline. */
   startedAt?: number;
 }
 
 const DEFAULT_GRACE_MINUTES = 5;
-const DEFAULT_MAX_AGE_HOURS = 720; // 30 days
 
-/** Shared by the sweep's query and the ticker's idle probe. */
+/**
+ * Shared by the sweep's query and the ticker's idle probe. No lower age bound: the money is held until the
+ * top-up is credited or the capture is refunded, and the read cursor keeps old failures from crowding out new ones.
+ */
 function orphanedTopupCaptureWhere(
   captureBefore: Date,
-  tooOld: Date,
 ): Prisma.WalletTopUpWhereInput {
   return {
     // FAILED is an abandoned row whose order captured late.
     status: { in: ["PENDING", "FAILED"] },
     gatewayPaymentId: { not: null },
-    capturedAt: { lt: captureBefore, gte: tooOld },
+    capturedAt: { lt: captureBefore },
     captureRefundedAt: null,
   };
 }
@@ -77,7 +76,6 @@ export async function hasOrphanedTopupCaptureWork(
   const row = await db.walletTopUp.findFirst({
     where: orphanedTopupCaptureWhere(
       new Date(now.getTime() - DEFAULT_GRACE_MINUTES * 60_000),
-      new Date(now.getTime() - DEFAULT_MAX_AGE_HOURS * 3_600_000),
     ),
     select: { id: true },
   });
@@ -121,11 +119,9 @@ async function sweepOrphanedTopupCapturesUnlocked(
   signal: AbortSignal,
 ): Promise<TopupCaptureSweepResult> {
   const graceMinutes = opts.graceMinutes ?? DEFAULT_GRACE_MINUTES;
-  const maxAgeHours = opts.maxAgeHours ?? DEFAULT_MAX_AGE_HOURS;
   const limit = opts.limit ?? 200;
   const now = Date.now();
   const captureBefore = new Date(now - graceMinutes * 60_000);
-  const tooOld = new Date(now - maxAgeHours * 3_600_000);
   const stop = untilAborted(startDeadline(opts.startedAt ?? now), signal);
   const leftMs = () => (stop.until ?? Number.POSITIVE_INFINITY) - Date.now();
 
@@ -133,7 +129,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
   // CONFIRMED ⇒ the confirm/ledger post rolled back. `lt/gte` on capturedAt also
   // excludes null (null never satisfies a comparison in Postgres).
   const orphans = await prisma.walletTopUp.findMany({
-    where: orphanedTopupCaptureWhere(captureBefore, tooOld),
+    where: orphanedTopupCaptureWhere(captureBefore),
     select: {
       id: true,
       clientIdempotencyKey: true,

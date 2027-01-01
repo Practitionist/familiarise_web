@@ -167,7 +167,7 @@ The behaviour of each is described with the money rules: [refunds](../finance/30
 | `alert-orphaned-payments`          | Read-only, the same kind of row from the last 7 days                                                         | Any orphan fails the run; one `SystemEvent` per payment                                                                        |
 | `reconcile-refunds`                | Pending refunds, placeholder resends for up to 23 hours, missing cascades, discovery                         | Placeholder failed after 24 hours; cascade dead-lettered after 3 re-drives                                                     |
 | `retry-auto-refunds`               | Auto-refund markers and owed markers, after 15 minutes                                                       | 3 attempts, then an operator refunds by hand                                                                                   |
-| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, 5 minutes to 30 days old                                               | A mismatch is never credited and is named until Razorpay shows it refunded; no retry count                                     |
+| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, over 5 minutes old, at any age                                         | A mismatch is never credited and is named until Razorpay shows it refunded; no retry count                                     |
 
 ### Earnings, payouts, disputes and ledger
 

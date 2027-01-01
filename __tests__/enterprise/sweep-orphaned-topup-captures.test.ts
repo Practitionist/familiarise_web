@@ -95,6 +95,8 @@ describe("sweepOrphanedTopupCaptures (#785)", () => {
     expect(where.status).toEqual({ in: ["PENDING", "FAILED"] });
     expect(where.gatewayPaymentId).toEqual({ not: null });
     expect(where.capturedAt).toHaveProperty("lt");
+    // No age limit: a capture stays owed until it is credited or refunded.
+    expect(where.capturedAt).not.toHaveProperty("gte");
   });
 
   it("already-CONFIRMED (confirmed=false) is not counted as recredited", async () => {
