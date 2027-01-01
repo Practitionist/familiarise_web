@@ -259,8 +259,9 @@ export async function warnHolderAgain(
     );
   }
   const mailedAt = request.processAfter.getTime() - ERASURE_WAIT_MS;
-  const mail = await holderMailOf(tx, requestId);
-  if (mail !== "unsent" || Date.now() - mailedAt < SENDING_MS) {
+  const { mail, queued } = await holderMailOf(tx, requestId);
+  const sending = queued && Date.now() - mailedAt < SENDING_MS;
+  if (mail !== "unsent" || sending) {
     throw new OpsRefusal(
       "ERASURE_ALREADY_WARNED",
       mail === "unreachable"

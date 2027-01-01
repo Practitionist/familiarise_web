@@ -30,11 +30,14 @@ const mailOf = (warning: OpeningWarning | undefined): HolderMail => {
     : "unsent";
 };
 
-export const holderMailOf = async (
+/** As above, and whether the mail still waits for its turn. */
+export async function holderMailOf(
   db: PrismaLike,
   requestId: string,
-): Promise<HolderMail> =>
-  mailOf((await readOpeningWarnings(db, [requestId])).get(requestId));
+): Promise<{ mail: HolderMail; queued: boolean }> {
+  const warning = (await readOpeningWarnings(db, [requestId])).get(requestId);
+  return { mail: mailOf(warning), queued: warning?.state === "waiting" };
+}
 
 /** The 7 days count from the mail that left us; null while none has, because then nobody could object. */
 function startsAtOf(

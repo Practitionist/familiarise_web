@@ -45,7 +45,7 @@ const linkValue = ({ id, email }: Holder) =>
  */
 export type MoveWait =
   | { state: "waiting" | "ready"; readyAt: Date }
-  | { state: "unsent" }
+  | { state: "unsent"; queued: boolean }
   | { state: "unreachable" };
 
 /** A move somebody asked for, by hashes of what allows it and of its address. */
@@ -60,7 +60,10 @@ export interface MoveRequest {
   wait: MoveWait;
 }
 
-export const justAsked = ({ askedAt }: MoveRequest): boolean =>
+/** Our first send may still be under way. */
+export const isSending = ({ askedAt, wait }: MoveRequest): boolean =>
+  wait.state === "unsent" &&
+  wait.queued &&
   Date.now() - askedAt.getTime() < SENDING_MS;
 
 /** The account's request that has not lapsed; null when there is none. */
@@ -102,7 +105,7 @@ function waitOf(mail: OpeningWarning | undefined): MoveWait {
   }
   return mail?.state === "undelivered" && !mail.ourFault
     ? { state: "unreachable" }
-    : { state: "unsent" };
+    : { state: "unsent", queued: mail?.state === "waiting" };
 }
 
 /** Records the move, in place of an earlier request, and mails the account's current address. */

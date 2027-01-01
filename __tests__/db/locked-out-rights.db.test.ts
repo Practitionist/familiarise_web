@@ -190,6 +190,7 @@ describe("opening an erasure", () => {
     });
     expect(logged.after).toMatchObject({ facts: FACTS });
     const params = { params: Promise.resolve({ id }) };
+    await mailed(id, "sent");
 
     const early = await process(eraseRequest(id), params);
     expect(early.status).toBe(409);

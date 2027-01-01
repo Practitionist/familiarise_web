@@ -6,7 +6,7 @@ import {
   clearMoveRequestTx,
   moveCodeIdentifier,
   moveRequestOf,
-  justAsked,
+  isSending,
   type MoveRequest,
 } from "@/lib/auth/company-address-wait";
 import {
@@ -280,7 +280,7 @@ export async function sendMoveCode(
   await assertUsableFacts(tx, account, facts, NOTHING_TO_CARRY);
   if (kind !== "away") {
     const request = await openRequest(tx, account, to, basis, replaceRequest);
-    if (request?.wait.state === "unsent" && justAsked(request)) {
+    if (request && isSending(request)) {
       throw new OpsRefusal(
         "MOVE_WAITING",
         "We are sending the mail to the current address now. Look again in a few minutes.",
