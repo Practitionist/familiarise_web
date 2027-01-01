@@ -303,6 +303,13 @@ export async function handleOrgPaymentSuccess(
         `[Webhook] credit_purchase confirmed=${result.confirmed} order=${walletEntryOrderId} org=${organizationId ?? "?"} balanceAfter=${result.balanceAfter ?? "?"}`,
       );
       const settledPaise = result.receivableSettledPaise ?? 0;
+      // A refund made at the gateway before the credit came off the capture; owners are told what arrived.
+      const refundedPaise = result.refundedPaise ?? 0;
+      const creditedPaise = paise - refundedPaise;
+      const refundedNote =
+        refundedPaise > 0
+          ? `, after ${formatCurrencyAmount(refundedPaise, "INR")} of the ${formatCurrencyAmount(paise, "INR")} payment was refunded to the card`
+          : "";
       const settledNote =
         settledPaise > 0
           ? `, ₹${(settledPaise / 100).toLocaleString("en-IN")} of it settled the org's open receivable`
@@ -324,11 +331,12 @@ export async function handleOrgPaymentSuccess(
               actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
-              description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}${lateRefundNote}`,
+              description: `Top-up confirmed: ₹${(creditedPaise / 100).toLocaleString("en-IN")}${refundedNote}${settledNote}${lateRefundNote}`,
               details: {
                 walletEntryOrderId,
                 providerPaymentId: razorpayPaymentId,
                 amountPaise: paise,
+                refundedPaise,
                 receivableSettledPaise: settledPaise,
                 lateCaptureRefund: lateRefund ?? null,
               },
@@ -394,7 +402,7 @@ export async function handleOrgPaymentSuccess(
               organizationId,
               {
                 orgName: orgRow.name,
-                amountPaise: paise,
+                amountPaise: creditedPaise,
                 currency,
                 newBalancePaise,
                 dashboardUrl,
@@ -412,7 +420,7 @@ export async function handleOrgPaymentSuccess(
                       organizationId,
                       orgName: orgRow.name,
                       kind: "WALLET_TOPUP_CONFIRMED",
-                      amountPaise: paise,
+                      amountPaise: creditedPaise,
                       currency,
                       newBalancePaise,
                       receivableSettledPaise: settledPaise,

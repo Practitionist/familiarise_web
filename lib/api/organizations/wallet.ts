@@ -471,6 +471,8 @@ async function settleTopUp(
   confirmed: true;
   balanceAfter: number;
   receivableSettledPaise: number;
+  /** What the gateway had already refunded of the capture: the wallet keeps the capture less this. */
+  refundedPaise: number;
 } | null> {
   return prisma.$transaction(async (tx) => {
     // Exactly one racing delivery sees count === 1 and credits the wallet.
@@ -579,10 +581,15 @@ async function settleTopUp(
       where: { id: topUp.billingAccountId },
       select: { walletBalancePaise: true },
     });
+    const { returnedPaise } = await tx.walletTopUp.findUniqueOrThrow({
+      where: { id: topUp.id },
+      select: { returnedPaise: true },
+    });
     return {
       confirmed: true as const,
       balanceAfter: walletBalancePaise ?? 0,
       receivableSettledPaise,
+      refundedPaise: returnedPaise,
     };
   });
 }
@@ -603,6 +610,8 @@ export async function confirmTopUp(
   confirmed: boolean;
   balanceAfter?: number;
   receivableSettledPaise?: number;
+  /** What the gateway had already refunded of the capture when it was credited. */
+  refundedPaise?: number;
   /** Set when a late capture goes back to the card; `refundIssued` once the gateway holds the refund. */
   lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
 }> {

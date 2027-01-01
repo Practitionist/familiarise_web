@@ -31,6 +31,11 @@ vi.mock("../../../lib/payments/core/razorpay", async () => ({
 }));
 
 import { confirmTopUp } from "../../../lib/api/organizations/wallet";
+import { handleOrgPaymentSuccess } from "../../../app/api/webhooks/utils";
+import { AUDIT_ACTIONS } from "../../../lib/enterprise/audit-actions";
+import { NOVU_WORKFLOWS } from "../../../lib/novu/workflows";
+import { formatCurrencyAmount } from "../../../utils/formatting";
+import { seedUser } from "../seed";
 import { RefundError } from "../../../lib/payments/core/types";
 import { sweepOrphanedTopupCaptures } from "../../../scripts/cleanup/sweep-orphaned-topup-captures";
 
@@ -142,7 +147,19 @@ async function abandonedTopUp(orgStatus: "ACTIVE" | "DEACTIVATED") {
       .map((t) => t.kind)
       .sort(),
   });
-  return { topUp, capture, sweep, state };
+  /** The capture as the gateway's webhook delivers it. */
+  const webhook = () =>
+    handleOrgPaymentSuccess(
+      {
+        type: "credit_purchase",
+        walletEntryOrderId: topUp.clientIdempotencyKey,
+        organizationId: org.id,
+        amountPaise: String(PAISE),
+      },
+      gatewayPaymentId,
+      PAISE,
+    );
+  return { org, topUp, capture, webhook, sweep, state };
 }
 
 const RETURNED = {
@@ -168,7 +185,8 @@ it("a refund the gateway refused is sent by the sweep, then never again", async 
     gateway.push(refund);
     return refund;
   });
-  await sweep();
+  // Sent back to the card, so the run counts it as refunded, never as re-credited.
+  expect(await sweep()).toMatchObject({ refundedToCard: 1, recredited: 0 });
   expect(await state()).toEqual(RETURNED);
 
   await capture();
@@ -236,6 +254,65 @@ it("a late payment someone already refunded at the gateway is not left in an ope
 
   expect(createRefund).not.toHaveBeenCalled();
   expect(await state()).toEqual(RETURNED);
+});
+
+it("a late payment partly refunded at the gateway is credited less that refund, and says so", async () => {
+  const { topUp, capture, state } = await abandonedTopUp("ACTIVE");
+  const REFUNDED = 30_000;
+  gateway.push({
+    ...gatewayRefund("SUCCEEDED", topUp),
+    amount: REFUNDED,
+    metadata: {},
+  });
+
+  expect(await capture()).toMatchObject({
+    confirmed: true,
+    refundedPaise: REFUNDED,
+  });
+
+  expect(createRefund).not.toHaveBeenCalled();
+  expect(await state()).toEqual({
+    status: "CONFIRMED",
+    balance: PAISE - REFUNDED,
+    journals: ["TOPUP", "TOPUP_REFUND"],
+  });
+});
+
+it("tells the owners what reached the wallet when a late payment was partly refunded first", async () => {
+  const { org, topUp, webhook } = await abandonedTopUp("ACTIVE");
+  const owner = await seedUser();
+  await prisma.orgMembership.create({
+    data: {
+      organizationId: org.id,
+      userId: owner.userId,
+      role: "OWNER",
+      status: "ACTIVE",
+    },
+  });
+  gateway.push({
+    ...gatewayRefund("SUCCEEDED", topUp),
+    amount: 30_000,
+    metadata: {},
+  });
+
+  await webhook();
+
+  const audit = await prisma.orgAuditLog.findFirstOrThrow({
+    where: {
+      organizationId: org.id,
+      action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
+    },
+  });
+  expect(audit.description).toBe(
+    `Top-up confirmed: ₹700, after ${formatCurrencyAmount(30_000, "INR")} of the ${formatCurrencyAmount(PAISE, "INR")} payment was refunded to the card`,
+  );
+  const bell = await prisma.notificationOutbox.findFirstOrThrow({
+    where: {
+      workflowId: NOVU_WORKFLOWS.ORG_WALLET_TOPUP_CONFIRMED,
+      recipients: { has: owner.userId },
+    },
+  });
+  expect(bell.payload).toMatchObject({ amountPaise: 70_000 });
 });
 
 it("a late payment to an open wallet is credited", async () => {

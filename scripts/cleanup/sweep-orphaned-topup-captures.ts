@@ -30,6 +30,8 @@ export interface TopupCaptureSweepResult {
   success: boolean;
   scanned: number;
   recredited: number;
+  /** Late captures the wallet could not take: confirmed as sent back to the card, not credited. */
+  refundedToCard: number;
   stillFailing: number;
   /** Captures whose amount or order differs from the top-up's: never credited, listed in one alert per run. */
   mismatched: number;
@@ -151,6 +153,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
   const closed: string[] = [];
   let scanned = 0;
   let recredited = 0;
+  let refundedToCard = 0;
   let stillFailing = 0;
   let cursorFailures = 0;
 
@@ -189,6 +192,8 @@ async function sweepOrphanedTopupCapturesUnlocked(
         errors.push(
           `${t.clientIdempotencyKey}: the late capture's card refund could not be sent`,
         );
+      } else if (result.confirmed && result.lateCaptureRefund) {
+        refundedToCard++;
       } else if (result.confirmed) {
         recredited++;
         console.log(`✅ Re-credited captured top-up ${t.clientIdempotencyKey}`);
@@ -207,6 +212,7 @@ async function sweepOrphanedTopupCapturesUnlocked(
     success: true,
     scanned,
     recredited,
+    refundedToCard,
     stillFailing,
     mismatched: mismatches.length,
     closed: closed.length,

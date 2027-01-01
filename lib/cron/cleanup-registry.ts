@@ -3061,6 +3061,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         summarize: (r) => ({
           scanned: r.scanned,
           recredited: r.recredited,
+          refundedToCard: r.refundedToCard,
           stillFailing: r.stillFailing,
           mismatched: r.mismatched,
           closed: r.closed,
