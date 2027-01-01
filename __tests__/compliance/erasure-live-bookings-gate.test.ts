@@ -9,6 +9,7 @@
  * live, and is never scrubbed. Erasure never cancels a booking itself.
  */
 
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 import { beforeEach, expect, it, vi } from "vitest";
 const mockScrub = vi.hoisted(() =>
   vi.fn(async function () {
@@ -241,7 +242,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
   });
   expect(body.error).toContain("1 session under way");
   expect(mockScrub).not.toHaveBeenCalled();
-  // A live session that has started and not ended, on a webinar the expert
+  // A live session of no draft that has started and not ended, on a webinar the expert
   // hosts or on a webinar or class they co-host by an accepted invitation.
   const acceptedCoHost = {
     collaborators: {
@@ -258,6 +259,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
           startsAt: { lt: expect.any(Date) },
           appointment: {
             deletedAt: null,
+            ...NOT_DRAFT_EVENT,
             webinar: {
               webinarPlan: { expertProfileId: "expert-profile" },
             },
@@ -267,6 +269,7 @@ it("refuses an expert whose webinar or co-hosted session is under way, until it 
           startsAt: { lte: expect.any(Date) },
           appointment: {
             deletedAt: null,
+            ...NOT_DRAFT_EVENT,
             OR: [
               { webinar: { webinarPlan: acceptedCoHost } },
               { class: { classPlan: acceptedCoHost } },
