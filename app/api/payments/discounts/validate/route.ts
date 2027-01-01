@@ -81,6 +81,23 @@ async function promoCapFor(
 }
 
 /**
+ * The limiter's 429 with a `message`, which the discount field shows: without it
+ * the field fell back to "Invalid discount code" for a code it never checked.
+ */
+async function tooManyTries(limited: NextResponse): Promise<NextResponse> {
+  const body = (await limited.json()) as { retryAfterSeconds?: number };
+  const seconds = body.retryAfterSeconds ?? 60;
+  return NextResponse.json(
+    {
+      ...body,
+      valid: false,
+      message: `Too many tries. Try again in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`,
+    },
+    { status: limited.status, headers: limited.headers },
+  );
+}
+
+/**
  * POST /api/discount-codes/validate
  * Validates a discount code and returns discount details
  */
@@ -97,7 +114,7 @@ export async function POST(request: NextRequest) {
 
     // Rate limit: 10 discount validations per minute per user
     const rl = await applyRateLimit(discountLimiter, session.user.id);
-    if (rl) return rl;
+    if (rl) return tooManyTries(rl);
 
     const parsed = validateDiscountRequestSchema.safeParse(
       await request.json().catch(() => null),
