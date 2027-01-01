@@ -56,7 +56,7 @@ flowchart TD
 
 The built-in card has no id, which is how the code knows a default was used. The override is `OrgMembership.rateCardOverride`, and it counts only if it belongs to the resolving organisation or contract.
 
-**Settlement follows the order above.** It passes the organisation, the member override and the booking's contract, plan type and plan, so a scoped card outranks the organisation default. A contract is used only when its organisation is the host being settled, so one tenant's negotiated split never reaches another. A collaborator's share never sees the seller's contract or plan. When the buying organisation is not the host, the buyer's funding pays and the host's card sets the split.
+**Settlement follows the order above.** It passes the organisation, the member override and the booking's contract, plan type and plan, so a scoped card outranks the organisation default; a trial uses its mentorship plan's card. A mentorship counts against its programme only when its sessions are set, after it is settled, so a contract's card never reaches one. A contract is used only when its organisation is the host being settled, so one tenant's negotiated split never reaches another. A collaborator's share never sees the seller's contract or plan. When the buying organisation is not the host, the buyer's funding pays and the host's card sets the split.
 
 ## The split arithmetic
 

@@ -338,9 +338,10 @@ async function resolveOrgSplit(
   if (!ENABLE_HOST_ORGS) return null;
 
   // Webinar and class pass their plan; a 1:1 plan is read from the booking.
+  const oneToOnePlan = plan ? null : await readOneToOnePlan(tx, booking);
   const ownerOrgId = plan
     ? await resolveScopeOrganizationId(tx, plan)
-    : await resolveOneToOneOwnerOrgId(tx, booking);
+    : (oneToOnePlan?.organizationId ?? null);
 
   // Arch-4: OrgMembership where role=EXPERT and parent org canHost=true.
   // Rate card resolved via the time-scoped resolver at the booking instant.
@@ -394,10 +395,7 @@ async function resolveOrgSplit(
           orgId,
         ),
         planType: RATE_CARD_PLAN_TYPE[booking.appointmentType],
-        // Only Webinar and Class carry a plan id into settlement. A
-        // consultation- or subscription-plan-scoped card therefore still
-        // resolves at planType granularity, not plan granularity.
-        planId: plan?.id ?? null,
+        planId: plan?.id ?? oneToOnePlan?.id ?? null,
       }
     : {};
 
@@ -515,14 +513,14 @@ async function resolveScopeOrganizationId(
   );
 }
 
-/** The organisation that owns a consultation, mentorship or trial booking's plan. */
-async function resolveOneToOneOwnerOrgId(
+/** A consultation, mentorship or trial booking's plan, with the organisation that owns it. */
+async function readOneToOnePlan(
   db: Tx | typeof prisma,
   booking: {
     appointmentId: string | null;
     appointmentType: AppointmentType;
   } | null,
-): Promise<string | null> {
+): Promise<{ id: string; organizationId: string | null } | null> {
   if (
     !booking?.appointmentId ||
     (booking.appointmentType !== "CONSULTATION" &&
@@ -535,20 +533,26 @@ async function resolveOneToOneOwnerOrgId(
     relationLoadStrategy: "join",
     select: {
       consultation: {
-        select: { consultationPlan: { select: { organizationId: true } } },
+        select: {
+          consultationPlan: { select: { id: true, organizationId: true } },
+        },
       },
       mentorship: {
-        select: { mentorshipPlan: { select: { organizationId: true } } },
+        select: {
+          mentorshipPlan: { select: { id: true, organizationId: true } },
+        },
       },
       trial: {
-        select: { mentorshipPlan: { select: { organizationId: true } } },
+        select: {
+          mentorshipPlan: { select: { id: true, organizationId: true } },
+        },
       },
     },
   });
   return (
-    appointment?.consultation?.consultationPlan?.organizationId ??
-    appointment?.mentorship?.mentorshipPlan?.organizationId ??
-    appointment?.trial?.mentorshipPlan?.organizationId ??
+    appointment?.consultation?.consultationPlan ??
+    appointment?.mentorship?.mentorshipPlan ??
+    appointment?.trial?.mentorshipPlan ??
     null
   );
 }

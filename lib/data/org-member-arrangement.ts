@@ -124,6 +124,8 @@ export async function getMyArrangementData(params: {
                 },
                 {
                   ownerContract: { organizationId: orgId, status: "ACTIVE" },
+                  // Settlement never sees a mentorship's contract (`resolveSettlementContractId`).
+                  OR: [{ planType: null }, { planType: { not: "MENTORSHIP" } }],
                 },
               ],
             },
