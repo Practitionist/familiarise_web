@@ -103,6 +103,7 @@ export function DemoForm({
 }: Readonly<{ initialUseCase: DemoUseCase | "" }>) {
   const [values, setValues] = useState({ ...EMPTY, useCase: initialUseCase });
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+  const [reference, setReference] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const captcha = useTurnstile();
@@ -162,6 +163,7 @@ export function DemoForm({
       const body = (await res.json().catch(() => null)) as {
         error?: string;
         fieldErrors?: FieldErrors;
+        referenceNumber?: string;
       } | null;
       if (!res.ok) {
         setFieldErrors(body?.fieldErrors ?? {});
@@ -172,6 +174,7 @@ export function DemoForm({
         setStatus("idle");
         return;
       }
+      setReference(body?.referenceNumber ?? null);
       setValues({ ...EMPTY, useCase: initialUseCase });
       setStatus("sent");
     } catch {
@@ -190,6 +193,11 @@ export function DemoForm({
       <div className="flex flex-col items-center gap-3 py-10 text-center">
         <CheckCircle2 className="h-10 w-10 text-emerald-600" aria-hidden />
         <p className="text-lg font-semibold">Request received</p>
+        {reference && (
+          <p className="rounded-md bg-muted px-3 py-1 font-mono text-xs text-foreground">
+            Reference: {reference}
+          </p>
+        )}
         <p className="text-sm text-muted-foreground max-w-sm">
           Thanks. Our team acknowledges and replies {ACK_PROMISE_COPY} to the
           email address you gave us, with a proposed time for the walkthrough.
