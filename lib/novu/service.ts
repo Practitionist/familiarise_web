@@ -95,6 +95,7 @@ import {
   groupRecipientsByTimezone,
   refundReasonLabel,
   resolveRecipientTimezones,
+  releasedEndsText,
 } from "./humanize";
 
 // ============================================================================
@@ -463,6 +464,10 @@ function rescheduledWire(
     input.outcome === "PROPOSED"
       ? formatNotificationDateTime(rawRespondBy, timezone)
       : undefined;
+  const endsText =
+    input.outcome === "RELEASED"
+      ? releasedEndsText(input.appointmentType)
+      : undefined;
   const movesText =
     input.outcome === "MOVED" && moves && moves.length > 1
       ? sessionMovesText(moves, timezone)
@@ -472,6 +477,7 @@ function rescheduledWire(
     outcome: input.outcome,
     ...(oldDateTime ? { oldDateTime, oldDateTimeIso: rawOld } : {}),
     newDateTime: newDateTime ?? RESCHEDULE_AWAITING_TIME[input.outcome],
+    ...(endsText ? { endsText } : {}),
     ...(newDateTime ? { newDateTimeIso } : {}),
     ...(leaveBy ? { leaveBy, leaveByIso: rawLeaveBy } : {}),
     ...(respondBy ? { respondBy, respondByIso: rawRespondBy } : {}),

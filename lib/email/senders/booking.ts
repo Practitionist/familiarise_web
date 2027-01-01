@@ -5,6 +5,7 @@
  */
 
 import { planTypeWord } from "@/lib/labels/plan-labels";
+import { releasedEndsText } from "@/lib/novu/humanize";
 import { refundNoticeText } from "@/lib/notifications/refund-wording";
 import {
   appointmentReminderEntityRef,
@@ -411,6 +412,7 @@ function buildRescheduledEmail(args: AppointmentRescheduledEmailArgs): {
             ? whenText(args.newStartsAt, r.zone)
             : undefined,
           proposedBy: args.proposedBy,
+          endsText: releasedEndsText(args.appointmentType),
           respondByText:
             args.outcome === "PROPOSED" && args.respondBy
               ? whenText(args.respondBy, r.zone)
