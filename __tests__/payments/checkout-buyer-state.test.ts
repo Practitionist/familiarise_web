@@ -77,6 +77,12 @@ describe("the buyer's GST state at checkout", () => {
     expect(calls.some((c) => c.path === "payment.create")).toBe(false);
   });
 
+  it("asks for the state without promising a GST invoice, which an unregistered platform never mints", () => {
+    expect(BUYER_STATE_REQUIRED_MESSAGE).toBe(
+      "Select your billing state. It is needed for your invoice or receipt.",
+    );
+  });
+
   it("stores the state the buyer declared", async () => {
     await handleCheckout(webinarInput({ consumerStateCode: "27" }), "buyer");
     expect(storedStateCode()).toBe("27");
