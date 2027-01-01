@@ -98,6 +98,8 @@ The buyer's own held seat counts as taken, so an event can read full to the pers
 
 A mentorship order is made, and handed back to a new tab or a second press of Pay, only at a start and a count that stand now: a start whose first week is full answers 409 `PLAN_START_MOVED`, or `EXPERT_NO_FREE_TIME` when no start has any time, and sessions with no time yet must be accepted (409 `ROOM_UNCONFIRMED`, [plans](./16-recurring-events-journey.md#what-is-frozen-at-purchase)). The accepted number is part of the attempt's fingerprint (`lib/payments/operations/checkout-replay.ts`), so a request with a new number is a new attempt, never a replay of the old one. A refusal leaves the open order as it is, and a retry with the same key never makes a second one. Another start or payer, or new terms of the plan, replaces the buyer's open order of it, as a newer checkout does above.
 
+The page also sends the terms it shows (`planTermsShown`: sessions a week, their length, the plan's length). When the expert changed the plan meanwhile, every payer is refused with 409 `PLAN_TERMS_CHANGED` before an order exists. The page then loads the plan again, keeps the picked start, clears the tick and says so. A client that sends no terms is sold the plan as it is today.
+
 ## 5. Notices for a booking no capture will announce
 
 A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
@@ -138,6 +140,7 @@ A refused discount code is shown in its field, a changed price waits for its own
 ## Where in code
 
 - `app/checkout/` (the pages), `components/booking/CancellationPolicyNote.tsx`
+- `lib/payments/checkout/mentorship-demand.ts`, `lib/booking/plan-start.ts`
 - `lib/payments/checkout/handlers/`, `commit/`, `orchestrate.ts`, `booked-notice.ts`, `seats.ts`
 - `lib/payments/webhooks/handlers.ts`, `capture-time.ts`, `lib/booking/pending-payment-expiry.ts`, `abandon.ts`
 - `utils/scheduling-engine/occupancyPolicy.ts`, `lib/payments/constants.ts`

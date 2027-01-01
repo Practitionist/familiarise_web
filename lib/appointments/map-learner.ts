@@ -43,6 +43,7 @@ import {
 import { payablePaymentId } from "@/lib/payments/pay-link-href";
 import { classSessionCount } from "./class-progress";
 import { planProgressOf } from "./mentorship-progress";
+import { planStandingOf } from "./presentation-input";
 import { trialMeta } from "./trial-labels";
 import {
   toDate,
@@ -173,7 +174,18 @@ function mapMentorship(
         status,
         occurrences,
         ...bucketFactsOf(
-          { kind: "MENTORSHIP", source: s.bookingSource },
+          {
+            kind: "MENTORSHIP",
+            source: s.bookingSource,
+            plan: planStandingOf(
+              {
+                appointmentType: "MENTORSHIP",
+                mentorship: s,
+                occurrences: target?.occurrences ?? [],
+              },
+              now,
+            ),
+          },
           facts,
           now,
         ),

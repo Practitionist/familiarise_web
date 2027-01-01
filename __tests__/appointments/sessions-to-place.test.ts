@@ -62,9 +62,9 @@ describe.each([
     ).toBe(0);
   });
 
-  it("stays set on a row filed under Past because every placed session is over", () => {
+  it("keeps the plan under Needs action once every placed session is over", () => {
     const vm = rowOf([HELD_YESTERDAY]);
-    expect(vm.bucket).toBe("past");
+    expect(vm.bucket).toBe("needsAction");
     expect(vm.sessionsToPlace).toBe(1);
   });
 
