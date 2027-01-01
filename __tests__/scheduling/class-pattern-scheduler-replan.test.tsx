@@ -206,6 +206,8 @@ it("plans only what the sessions already given or starting within a day leave, a
     screen.getByText("First session Mon, 22 Feb · last session Mon, 22 Mar"),
   ).toBeVisible();
 
+  // Both times are read and inside the hours, so Save asks nothing.
+  await waitFor(() => expect(screen.getAllByText("Open")).toHaveLength(2));
   fireEvent.click(screen.getByRole("button", { name: "Schedule 2 sessions" }));
   await waitFor(() =>
     expect(
