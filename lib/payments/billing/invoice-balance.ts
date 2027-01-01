@@ -4,9 +4,11 @@
  */
 import type { Prisma } from "@prisma/client";
 
+import { istCalendarDay } from "@/lib/compliance/ist-period";
 import { readGoLive } from "@/lib/payments/go-live";
 import { INVOICED_FUNDING_SOURCES } from "@/lib/payments/org-funded";
 import { sumPaise } from "@/lib/payments/utils/money";
+import { storedCaptureTime } from "@/lib/payments/webhooks/capture-time";
 import type { PrismaLike } from "@/lib/prisma";
 
 /**
@@ -92,24 +94,62 @@ export async function invoiceOutstandingPaise(
 }
 
 /**
+ * Whether the gateway took this invoice payment after the go-live moment. The India day it was received on decides;
+ * on the day of the moment only a later invoice or a stored signed event does, and without either it counts as before.
+ */
+async function takenAfterGoLive(
+  db: Pick<PrismaLike, "webhookEvent">,
+  receipt: {
+    reference: string;
+    receivedOn: Date;
+    createdAt: Date;
+    invoice: { createdAt: Date };
+  },
+  goLiveAt: Date,
+): Promise<boolean> {
+  if (receipt.createdAt < goLiveAt) return false;
+  if (receipt.invoice.createdAt >= goLiveAt) return true;
+  const goLiveDay = istCalendarDay(goLiveAt).getTime();
+  const receivedDay = receipt.receivedOn.getTime();
+  if (receivedDay !== goLiveDay) return receivedDay > goLiveDay;
+  const signedAt = await storedCaptureTime(db, {
+    orderId: null,
+    gatewayPaymentId: receipt.reference,
+    receivedSince: receipt.invoice.createdAt,
+  });
+  return signedAt !== undefined && signedAt >= goLiveAt;
+}
+
+/**
  * Whether real money has settled an invoice of the organisation and stayed, which is what its experts' held pay waits
  * for. One that its credit notes settled brought none; one that earlier credit paid rests on the money of that one.
- * A receipt from before the go-live moment is practice money, so it does not count.
+ * A card payment from before the go-live moment is practice money; a bank transfer, which staff record, is always real.
  */
 export async function hasPaidAnInvoice(
-  db: Pick<PrismaLike, "organizationInvoiceReceipt">,
+  db: Pick<PrismaLike, "organizationInvoiceReceipt" | "webhookEvent">,
   organizationId: string,
 ): Promise<boolean> {
-  const goLive = readGoLive();
   const receipts = await db.organizationInvoiceReceipt.findMany({
-    where: {
-      organizationId,
-      invoice: { status: "PAID" },
-      ...(goLive.state === "set" && { createdAt: { gte: goLive.at } }),
+    where: { organizationId, invoice: { status: "PAID" } },
+    select: {
+      amountPaise: true,
+      returnedPaise: true,
+      method: true,
+      reference: true,
+      receivedOn: true,
+      createdAt: true,
+      invoice: { select: { createdAt: true } },
     },
-    select: { amountPaise: true, returnedPaise: true },
   });
-  return receipts.some((r) => r.amountPaise > r.returnedPaise);
+  const kept = receipts.filter((r) => r.amountPaise > r.returnedPaise);
+  const goLive = readGoLive();
+  if (goLive.state !== "set" || kept.some((r) => r.method !== "GATEWAY")) {
+    return kept.length > 0;
+  }
+  for (const receipt of kept) {
+    if (await takenAfterGoLive(db, receipt, goLive.at)) return true;
+  }
+  return false;
 }
 
 export interface CreditedSettlement {
@@ -166,7 +206,10 @@ export interface UnusedCredit {
   creditPaise: number;
 }
 
-/** What each of the organisation's invoices has left as credit, the oldest credit note first. */
+/**
+ * The organisation's unused credit, one part per credit note, the oldest note first. An invoice uses its own oldest
+ * credit first, so what it has left is from its newest notes.
+ */
 export async function readUnusedCredits(
   db: PrismaLike,
   organizationId: string,
@@ -175,21 +218,26 @@ export async function readUnusedCredits(
     where: { organizationId, status: "ISSUED", invoiceId: { not: null } },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     select: {
+      totalPaise: true,
       invoice: { select: { id: true, invoiceNumber: true, totalPaise: true } },
     },
   });
-  const credited = [
-    ...new Map(
-      notes.flatMap(({ invoice }) => (invoice ? [[invoice.id, invoice]] : [])),
-    ).values(),
-  ];
-  const balances = await readInvoiceBalances(db, credited);
-  return credited.flatMap(({ id, invoiceNumber }) => {
-    const creditPaise = -(balances.get(id) ?? 0);
-    return creditPaise > 0
-      ? [{ invoiceId: id, invoiceNumber, creditPaise }]
-      : [];
-  });
+  const credited = notes.flatMap(({ totalPaise, invoice }) =>
+    invoice ? [{ notePaise: totalPaise, invoice }] : [],
+  );
+  const left = await readInvoiceBalances(
+    db,
+    credited.map(({ invoice }) => invoice),
+  );
+  return credited
+    .reverse()
+    .flatMap(({ notePaise, invoice: { id, invoiceNumber } }) => {
+      const creditPaise = Math.min(notePaise, -(left.get(id) ?? 0));
+      if (creditPaise <= 0) return [];
+      left.set(id, (left.get(id) ?? 0) + creditPaise);
+      return [{ invoiceId: id, invoiceNumber, creditPaise }];
+    })
+    .reverse();
 }
 
 /** What the organisation has to take off its next invoice. */
