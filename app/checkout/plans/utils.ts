@@ -6,6 +6,11 @@ import { ToastAction } from "@/components/ui/toast";
 import { useToast } from "@/hooks/use-toast";
 import { isExpectedRefusal } from "@/lib/errors/client-refusal";
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+  type GatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import {
   ApiResponseError,
@@ -62,7 +67,7 @@ export interface CheckoutApiError {
 }
 
 /** What `RazorpayCheckout` hands its `onPaymentError`. */
-export interface CheckoutPaymentError {
+export interface CheckoutPaymentError extends GatewayFailure {
   /** "unknown": the checkout call got no answer and may have committed. */
   outcome?: "unknown";
   description?: string;
@@ -546,27 +551,22 @@ export function createRazorpayCheckoutHandlers(
         toast({ title, description, variant: "destructive" });
         return;
       }
-      const errorDescription =
-        error.description || error.reason || "An unexpected error occurred";
-      const userFriendlyMessage =
-        errorDescription.includes("payment failed") ||
-        errorDescription.includes("declined")
-          ? "Your payment was declined by the bank. Please check your payment details or try a different payment method."
-          : errorDescription.includes("cancelled") ||
-              errorDescription.includes("canceled")
-            ? "Payment was cancelled. You can try again when you're ready."
-            : errorDescription.includes("insufficient")
-              ? "Insufficient funds in your account. Please use a different payment method."
-              : errorDescription.includes("timeout") ||
-                  errorDescription.includes("network")
-                ? "Payment timed out due to a connection issue. Please check your internet and try again."
-                : errorDescription.includes("invalid")
-                  ? "Invalid payment details. Please check your information and try again."
-                  : `${errorDescription.replace(/\.$/, "")}. Please try again or contact your bank for assistance.`;
-
+      // Only Razorpay's payment.failed carries a reason; a refusal from our own routes keeps its message.
+      if (!error.reason) {
+        toast({
+          title: "Your payment didn't go through",
+          description:
+            error.description ??
+            error.message ??
+            gatewayFailureMessage(error).description,
+          variant: "destructive",
+        });
+        return;
+      }
+      reportUnmappedGatewayFailure(error, "checkout");
       toast({
-        title: "Payment Failed",
-        description: userFriendlyMessage,
+        title: "Your payment didn't go through",
+        description: gatewayFailureMessage(error).description,
         variant: "destructive",
       });
     },

@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
-import * as Sentry from "@sentry/nextjs";
 import { z } from "zod";
 
 import { OUTLINE, PRIMARY } from "@/components/explore/details/styles";
@@ -18,6 +17,10 @@ import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { apiErrorSchema, errorMessageFromBody } from "@/lib/fetch-helpers";
 import { ErrorTypes } from "@/lib/errors/classification/payment-error-classification";
 import { getErrorToast } from "@/lib/errors/mapping/payment-error-toast-map";
+import {
+  gatewayFailureMessage,
+  reportUnmappedGatewayFailure,
+} from "@/lib/payments/gateway-failure-message";
 import { useSession } from "@/lib/auth-client";
 import { BuyerFiles } from "@/components/digital-products/reviews/BuyerFilesWithReview";
 import type {
@@ -310,26 +313,15 @@ export function ProductPurchasePanel({
       );
       let reported = false;
       rzp.on("payment.failed", ({ error }) => {
-        // Razorpay's own sentence already says what to try next.
         toast({
           title: "The payment didn't go through",
-          description:
-            error.description?.trim() ||
-            "You can try again or choose another payment method.",
+          description: gatewayFailureMessage(error).description,
           variant: "destructive",
         });
-        // One event per checkout, grouped by the gateway's code.
+        // At most one event per checkout, and only for a reason the message map lacks.
         if (reported) return;
         reported = true;
-        Sentry.captureMessage("digital product payment failed", {
-          level: "warning",
-          tags: { subsystem: "payments", gatewayCode: error.code },
-          fingerprint: [
-            "digital-product-payment-failed",
-            error.code ?? "unknown",
-          ],
-          extra: { reason: error.reason },
-        });
+        reportUnmappedGatewayFailure(error, "digital-product");
       });
       rzp.open();
       opened = true;
