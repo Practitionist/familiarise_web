@@ -189,8 +189,8 @@ async function generateSubscriptionInvoices(
 
   let generated = 0;
   let skipped = 0;
-  const heldForPo: { organizationId: string; invoiceNumber: string }[] = [];
-  const heldForAddress: { organizationId: string; invoiceNumber: string }[] =
+  const heldForPo: { organizationId: string; invoiceId: string }[] = [];
+  const heldForAddress: { organizationId: string; invoiceId: string }[] =
     [];
   let failed = 0;
   let attempted = 0;
@@ -321,7 +321,7 @@ async function generateSubscriptionInvoices(
         generated++;
         (result.heldFor === "po" ? heldForPo : heldForAddress).push({
           organizationId: sub.contract.organization.id,
-          invoiceNumber: result.invoiceNumber,
+          invoiceId: result.invoiceId,
         });
       } else if (result.claimed && result.credit) {
         generated++;

@@ -849,6 +849,72 @@ describe("a place that ends partway through a period", () => {
   });
 });
 
+describe("a person who joins partway through a period", () => {
+  runAsRegisteredPlatform();
+
+  /** ₹600.00 a person a month. */
+  const MONTH = 60_000;
+  beforeEach(async () => {
+    at("2027-01-01");
+    await licensedOrg({ model: "PER_SEAT" });
+    await prisma.billingSubscription.update({
+      where: { billingAccountId: org.billingAccountId },
+      data: { ratePerSeatPaise: MONTH },
+    });
+  });
+  const join = async (on: string, until = "2027-04-01") => {
+    at(on);
+    const person = await addMember(org.orgId, "MEMBER");
+    const res = await assignAgain(person.membershipId, on, until);
+    expect(res.status).toBeLessThan(300);
+    return placeOf(person.membershipId, on);
+  };
+
+  it("pays for the days from the one they join on, then whole months", async () => {
+    await join("2027-01-16");
+    at("2027-02-01");
+    await bill();
+    at("2027-03-01");
+    await bill();
+    // 16 of January's 31 days.
+    expect(await subtotals()).toEqual([30_968, MONTH]);
+    const [january] = await invoices();
+    expect(january.lineItems[0].description).toContain(
+      "1 person who joined or left partway, 16 seat-days of a 31-day period",
+    );
+  });
+
+  it("is billed beside those there all month, and one who leaves, on one rule", async () => {
+    await join("2027-01-01");
+    const leaver = await join("2027-01-01");
+    await join("2027-01-16");
+    at("2027-01-16");
+    await cancel(leaver.id);
+    at("2027-02-01");
+    await bill();
+    // The leaver's 15 days and the joiner's 16 make one month.
+    expect((await invoices())[0].lineItems).toMatchObject([
+      { quantity: 1, unitPricePaise: MONTH },
+      { quantity: 1, unitPricePaise: MONTH },
+    ]);
+  });
+
+  it("who leaves the same day pays for that day", async () => {
+    const place = await join("2027-01-20");
+    await cancel(place.id);
+    at("2027-02-01");
+    await bill();
+    expect(await subtotals()).toEqual([1_935]);
+  });
+
+  it("is told of the same amount before a contract is ended or renews", async () => {
+    await join("2027-01-16");
+    at("2027-01-21");
+    // Five days, 16 to 20 January; the day it ends is not charged.
+    expect(await shownBill()).toMatchObject({ people: 1, subtotalPaise: 9_677 });
+  });
+});
+
 describe("deleting a place, or moving its dates", () => {
   runAsRegisteredPlatform();
 

@@ -1,5 +1,6 @@
 import type { Tx } from "@/lib/prisma";
 import { PLATFORM_INVOICE_PREFIX } from "@/lib/company";
+import { draftNumber } from "@/lib/payments/billing/draft-number";
 import {
   isTestDocumentAt,
   testDocumentNumber,
@@ -88,6 +89,19 @@ export interface OrgInvoiceNumberInput {
   slug: string;
   invoiceNumberPrefix: string | null;
 }
+
+/** What an invoice is created with: its number once it is issued, and until then a stand-in from no series. */
+export const numberForNewInvoice = (
+  tx: Tx,
+  org: OrgInvoiceNumberInput,
+  args: { issue: boolean; at: Date },
+): Promise<{ invoiceNumber: string; fiscalYear: number }> =>
+  args.issue
+    ? generateOrgInvoiceNumber(tx, org, args.at)
+    : Promise.resolve({
+        invoiceNumber: draftNumber(),
+        fiscalYear: indianFiscalYear(args.at),
+      });
 
 /** The organisation's next number, or one from no series for a test invoice. */
 export async function generateOrgInvoiceNumber(

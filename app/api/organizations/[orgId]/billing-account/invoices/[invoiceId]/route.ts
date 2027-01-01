@@ -16,6 +16,10 @@ import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import { readInvoiceLineGroups } from "@/lib/data/org-invoice-lines";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
+import {
+  invoiceNumberText,
+  isDraftNumber,
+} from "@/lib/payments/billing/draft-number";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { ORG_INVOICE_STATUS_LABEL } from "@/lib/labels/org-labels";
 import {
@@ -188,6 +192,10 @@ export async function PATCH(
           );
         }
 
+        // Only a draft made while drafts took a number drew its purchase order.
+        const drew = isDraftNumber(current.invoiceNumber)
+          ? null
+          : current.purchaseOrderId;
         await transitionOrgInvoice(tx, {
           where: { id: invoiceId, organizationId: orgId },
           to: "CANCELLED",
@@ -198,13 +206,13 @@ export async function PATCH(
             actorOrgMembershipId: access.member.id,
             category: "INVOICE",
             action: AUDIT_ACTIONS.INVOICE.INVOICE_CANCELLED,
-            description: `Invoice ${current.invoiceNumber}: ${ORG_INVOICE_STATUS_LABEL[current.status]} → ${ORG_INVOICE_STATUS_LABEL.CANCELLED}`,
+            description: `Invoice ${invoiceNumberText(current.invoiceNumber)}: ${ORG_INVOICE_STATUS_LABEL[current.status]} → ${ORG_INVOICE_STATUS_LABEL.CANCELLED}`,
             details: {
               invoiceId,
               from: current.status,
               to: "CANCELLED",
-              ...(current.purchaseOrderId !== null && {
-                purchaseOrderId: current.purchaseOrderId,
+              ...(drew && {
+                purchaseOrderId: drew,
                 restoredPaise: current.totalPaise,
               }),
             },
@@ -226,11 +234,10 @@ export async function PATCH(
           );
         }
 
-        // CANCELLED is terminal and the CAS above runs once, so this returns
-        // exactly the PO budget the invoice drew down at creation.
-        if (current.purchaseOrderId) {
+        // CANCELLED is terminal and the CAS above runs once, so this returns exactly what the draft drew.
+        if (drew) {
           await tx.purchaseOrder.update({
-            where: { id: current.purchaseOrderId },
+            where: { id: drew },
             data: {
               remainingAmountPaise: { increment: current.totalPaise },
             },

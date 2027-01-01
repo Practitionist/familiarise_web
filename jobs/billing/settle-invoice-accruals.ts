@@ -30,9 +30,9 @@ export interface SettleInvoiceAccrualsResult {
 }
 
 interface RollupGaps {
-  heldForPo: { organizationId: string; invoiceNumber: string }[];
-  heldForAddress: { organizationId: string; invoiceNumber: string }[];
-  heldForLut: { organizationId: string; invoiceNumber: string }[];
+  heldForPo: { organizationId: string; invoiceId: string }[];
+  heldForAddress: { organizationId: string; invoiceId: string }[];
+  heldForLut: { organizationId: string; invoiceId: string }[];
   noGstState: string[];
 }
 
@@ -43,17 +43,17 @@ function noteRollupResult(
   gaps: RollupGaps,
 ): boolean {
   if (r.skippedNoGstState) gaps.noGstState.push(organizationId);
-  if (r.heldForPo && r.invoiceNumber) {
-    gaps.heldForPo.push({ organizationId, invoiceNumber: r.invoiceNumber });
+  if (r.heldForPo && r.invoiceId) {
+    gaps.heldForPo.push({ organizationId, invoiceId: r.invoiceId });
   }
-  if (r.heldForAddress && r.invoiceNumber) {
+  if (r.heldForAddress && r.invoiceId) {
     gaps.heldForAddress.push({
       organizationId,
-      invoiceNumber: r.invoiceNumber,
+      invoiceId: r.invoiceId,
     });
   }
-  if (r.heldForLut && r.invoiceNumber) {
-    gaps.heldForLut.push({ organizationId, invoiceNumber: r.invoiceNumber });
+  if (r.heldForLut && r.invoiceId) {
+    gaps.heldForLut.push({ organizationId, invoiceId: r.invoiceId });
   }
   if (!r.invoiceId) return false;
   console.log(
@@ -220,6 +220,7 @@ export async function settleInvoiceAccruals(
       const r = await rollupOrgInvoiceAccruals({
         organizationId: row.id,
         issueImmediately: true,
+        before: opts.windowStart,
       });
       if (noteRollupResult(row.id, r, gaps)) invoicesCreated++;
     } catch (error) {

@@ -3,7 +3,7 @@
  * that holds only while the PO is ACTIVE, unexpired, in the invoice's currency,
  * and still covers the invoice total. Shared by the manual invoice route and the rollup.
  * A credit note returns its share of the draw (`restorePurchaseOrderForCredit`);
- * a cancelled DRAFT returns all of it in the invoice PATCH route.
+ * a DRAFT draws nothing until it is issued.
  */
 
 import type { Prisma } from "@prisma/client";

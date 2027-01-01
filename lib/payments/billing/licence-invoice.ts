@@ -17,7 +17,7 @@ import {
   completeInvoiceIssue,
   type InvoiceCreditTaken,
 } from "@/lib/payments/billing/invoice-credit";
-import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
+import { numberForNewInvoice } from "@/lib/payments/billing/invoice-numbering";
 import {
   buyerAddressComplete,
   orgInvoiceGst,
@@ -58,19 +58,11 @@ export function licenceTermsAsRead(
 
 type FeeTerms = Pick<
   LicenceTerms,
-  "model" | "flatFeePaise" | "ratePerSeatPaise" | "activeSeatCount"
+  "model" | "flatFeePaise" | "ratePerSeatPaise"
 >;
 
-/** One whole period's fee before tax: the flat fee, or the rate for each person counted now. */
-export const licenceFeePaise = (sub: FeeTerms): number =>
-  sub.model === "FLAT_FEE"
-    ? (sub.flatFeePaise ?? 0)
-    : (sub.ratePerSeatPaise ?? 0) * sub.activeSeatCount;
-
 /** Whether the licence has a fee, or a rate for each person, at all. */
-export const hasLicencePrice = (
-  sub: Omit<FeeTerms, "activeSeatCount">,
-): boolean =>
+export const hasLicencePrice = (sub: FeeTerms): boolean =>
   ((sub.model === "FLAT_FEE" ? sub.flatFeePaise : sub.ratePerSeatPaise) ?? 0) >
   0;
 
@@ -80,8 +72,8 @@ export interface LicenceLine {
   unitPricePaise: number;
 }
 
-/** The line that bills one whole period. */
-export const wholePeriodLine = (sub: FeeTerms): LicenceLine =>
+/** The line that bills one whole period: the flat fee, or the rate for each of `seats` places. */
+export const wholePeriodLine = (sub: FeeTerms, seats: number): LicenceLine =>
   sub.model === "FLAT_FEE"
     ? {
         description: "Enterprise license flat fee",
@@ -89,8 +81,8 @@ export const wholePeriodLine = (sub: FeeTerms): LicenceLine =>
         unitPricePaise: sub.flatFeePaise ?? 0,
       }
     : {
-        description: `Per-seat license × ${sub.activeSeatCount} seats`,
-        quantity: sub.activeSeatCount,
+        description: `Per-seat license × ${seats} seats`,
+        quantity: seats,
         unitPricePaise: sub.ratePerSeatPaise ?? 0,
       };
 
@@ -134,18 +126,6 @@ export async function mintLicenceInvoice(
   const issuedAt = new Date();
   const dueDate = addIstDays(issuedAt, args.paymentTermsDays);
 
-  // Per-org sequential number — atomic counter reservation.
-  const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
-    tx,
-    {
-      id: org.id,
-      slug: org.slug,
-      invoiceNumberPrefix: org.invoiceNumberPrefix,
-    },
-    issuedAt,
-  );
-  args.onNumber?.(invoiceNumber);
-
   const gst = orgInvoiceGst({
     subtotalPaise: args.lines.reduce(
       (sum, line) => sum + line.quantity * line.unitPricePaise,
@@ -157,17 +137,28 @@ export async function mintLicenceInvoice(
     now: issuedAt,
   });
 
-  // An org that requires a PO gets a DRAFT for an admin to issue with one.
-  const purchaseOrderId = org.requiresPO
-    ? await drawCoveringPurchaseOrder(tx, {
-        organizationId: org.id,
-        amountPaise: gst.totalPaise,
-        now: issuedAt,
-      })
-    : null;
-  const poCovered = !org.requiresPO || purchaseOrderId !== null;
+  // What can't be issued waits as a DRAFT, which draws no purchase order and takes no number.
   const buyerCountry = orgBuyerCountry(org);
-  const issue = poCovered && buyerAddressComplete(parties, buyerCountry);
+  const addressed = buyerAddressComplete(parties, buyerCountry);
+  const purchaseOrderId =
+    org.requiresPO && addressed
+      ? await drawCoveringPurchaseOrder(tx, {
+          organizationId: org.id,
+          amountPaise: gst.totalPaise,
+          now: issuedAt,
+        })
+      : null;
+  const issue = addressed && (!org.requiresPO || purchaseOrderId !== null);
+  const { invoiceNumber, fiscalYear } = await numberForNewInvoice(
+    tx,
+    {
+      id: org.id,
+      slug: org.slug,
+      invoiceNumberPrefix: org.invoiceNumberPrefix,
+    },
+    { issue, at: issuedAt },
+  );
+  args.onNumber?.(invoiceNumber);
 
   const invoice = await tx.organizationInvoice.create({
     data: {
@@ -210,7 +201,7 @@ export async function mintLicenceInvoice(
     dueDate,
   };
   if (!issue) {
-    return { ...minted, heldFor: poCovered ? "address" : "po", credit: null };
+    return { ...minted, heldFor: addressed ? "po" : "address", credit: null };
   }
   // A licence fee is billed once, so its GST is booked here and nowhere else.
   await postInvoiceIssuedJournal(tx, invoice.id);

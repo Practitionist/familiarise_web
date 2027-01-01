@@ -1,8 +1,7 @@
 /**
- * The days of people whose place on a per-person licence ended before the period
- * was billed. The billed count (`activeSeatCount`) charges only the places still
- * held, for the whole period, so these days are read from the place rows, which
- * an ended place keeps.
+ * The days people held places on a per-person licence, which is what it bills.
+ * They are read from the place rows, which an ended place keeps, and not from
+ * the billed count (`activeSeatCount`), which knows no dates.
  */
 import { istDayStart } from "@/lib/compliance/ist-period";
 import {
@@ -20,9 +19,8 @@ export interface LicencePlace {
   orgMembershipId: string;
   programId: string;
   /**
-   * `counted` is in the billed count and charged for the whole period. `lapsed`
-   * is still in that count only until the cycle job closes it, so its held days
-   * are charged instead.
+   * `counted` goes on past its stored end, because the cycle job gives it its
+   * next period. `lapsed` is past its end and waits for that job to close it.
    */
   state: "counted" | "lapsed" | "ended";
   from: Date;
@@ -156,88 +154,86 @@ export async function licencePlaces(
     const next = row.rolledToAssignment?.periodStart;
     // A place given a start in the past was held only since it was given.
     const since = given.get(row.id) ?? row.createdAt;
+    const from = new Date(Math.max(since.getTime(), row.periodStart.getTime()));
+    const to = next && next < row.periodEnd ? next : row.periodEnd;
+    // A place given and taken away on one day is billed for that day.
+    const oneDay =
+      !next && from < to && +istDayStart(from) === +istDayStart(to);
     return {
       orgMembershipId: row.orgMembershipId,
       programId: row.programId,
       state: stateOf(row),
-      from: new Date(Math.max(since.getTime(), row.periodStart.getTime())),
-      to: next && next < row.periodEnd ? next : row.periodEnd,
+      from,
+      to: oneDay ? new Date(istDayStart(from).getTime() + DAY_MS) : to,
     };
   });
 }
 
-/**
- * PURE. Whether anyone held a place on a day from `first` up to `end`. A counted
- * place runs on past its stored end: the cycle job gives it its next period.
- */
-export function anyoneHeld(
-  places: LicencePlace[],
-  first: Date,
-  end: Date,
-): boolean {
-  return places.some((place) => {
-    const from = istDayStart(place.from);
-    if (from >= istDayStart(end)) return false;
-    const to = istDayStart(place.to);
-    return place.state === "counted" || (from < to && to > istDayStart(first));
-  });
+export interface HeldPlaces {
+  /** Places held on every one of the days. */
+  whole: number;
+  /** Days of places held on only some of them, and by how many people. */
+  partDays: number;
+  partPeople: number;
+  /** Everyone who held a place on any of the days. */
+  people: string[];
 }
 
 /**
- * PURE. The days within `spans` that people held places on more programs than
- * the billed count charges them for. So a person who still has a place, or got a
- * new one, never pays for the same days twice, and one program charges a day once.
+ * PURE. The places held on the days within `spans`, a day counted once for each
+ * person and program however many rows cover it. Joining and leaving follow one
+ * rule: the first day counts, the day a place ends does not.
  */
-export function endedPlaceDays(
+export function placesHeld(
   places: LicencePlace[],
   spans: { from: Date; to: Date }[],
-): { days: number; people: string[] } {
+): HeldPlaces {
   const byPerson = new Map<string, LicencePlace[]>();
   for (const place of places) {
-    const held = byPerson.get(place.orgMembershipId);
-    if (held) held.push(place);
+    const own = byPerson.get(place.orgMembershipId);
+    if (own) own.push(place);
     else byPerson.set(place.orgMembershipId, [place]);
   }
-  let days = 0;
-  const people: string[] = [];
-  for (const [person, held] of byPerson) {
-    const counted = held.filter((place) => place.state === "counted").length;
-    if (counted === held.length) continue;
-    const own = spans.reduce(
-      (sum, span) => sum + daysAbove(held, counted, span),
-      0,
-    );
-    if (own > 0) people.push(person);
-    days += own;
+  const held: HeldPlaces = { whole: 0, partDays: 0, partPeople: 0, people: [] };
+  for (const [person, own] of byPerson) {
+    const runs = spans.flatMap((span) => runsOf(own, span));
+    const days = runs.reduce((sum, run) => sum + run.days * run.programs, 0);
+    if (days === 0) continue;
+    const always = Math.min(...runs.map((run) => run.programs));
+    const part =
+      days - always * runs.reduce((sum, run) => sum + run.days, 0);
+    held.people.push(person);
+    held.whole += always;
+    held.partDays += part;
+    if (part > 0) held.partPeople += 1;
   }
-  return { days, people };
+  return held;
 }
 
-function daysAbove(
-  held: LicencePlace[],
-  counted: number,
+/** PURE. One person's span as runs of days on which they held a place on the same number of programs. */
+function runsOf(
+  own: LicencePlace[],
   span: { from: Date; to: Date },
-): number {
-  const ranges = held.map(({ programId, from, to }) => ({
+): { days: number; programs: number }[] {
+  const [first, end] = [span.from.getTime(), span.to.getTime()];
+  const ranges = own.map(({ programId, state, from, to }) => ({
     programId,
     from: istDayStart(from).getTime(),
-    to: istDayStart(to).getTime(),
+    // A counted place runs on past its stored end: the cycle job gives it its next period.
+    to: state === "counted" ? Infinity : istDayStart(to).getTime(),
   }));
-  const [first, end] = [span.from.getTime(), span.to.getTime()];
   const edges = [first, ...ranges.flatMap((r) => [r.from, r.to]), end]
     .filter((at) => at >= first && at <= end)
     .sort((a, b) => a - b);
-  let total = 0;
-  for (let i = 1; i < edges.length; i += 1) {
-    const at = edges[i - 1];
+  return edges.slice(1).flatMap((to, i) => {
+    const at = edges[i];
+    const days = Math.round((to - at) / DAY_MS);
+    if (days === 0) return [];
     const programs = new Set(
       ranges
         .filter((r) => r.from <= at && at < r.to)
         .map(({ programId }) => programId),
-    );
-    total +=
-      Math.max(0, programs.size - counted) *
-      Math.round((edges[i] - at) / DAY_MS);
-  }
-  return total;
+    ).size;
+    return [{ days, programs }];
+  });
 }

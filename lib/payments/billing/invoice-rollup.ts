@@ -37,7 +37,7 @@ import {
 } from "@/lib/email/senders/money";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
-import { generateOrgInvoiceNumber } from "./invoice-numbering";
+import { numberForNewInvoice } from "./invoice-numbering";
 import { supplierStateCode } from "./consumer-invoice";
 import { platformSupplierForJob } from "@/lib/pdf/supplier";
 import { INVOICE_ACCRUAL_SOURCES } from "./invoice-bookings-release";
@@ -102,6 +102,8 @@ export async function rollupOrgInvoiceAccruals(params: {
   issueImmediately?: boolean;
   billingCycleStart?: Date | null;
   billingCycleEnd?: Date | null;
+  /** Bookings from this moment on wait for the next invoice: the run's own cut-off, however late it reaches this organisation. */
+  before?: Date;
 }): Promise<RollupResult> {
   const { organizationId } = params;
 
@@ -186,6 +188,7 @@ export async function rollupOrgInvoiceAccruals(params: {
                 source: { in: ["INVOICE_ACCRUAL", "OVERAGE_INVOICE_ACCRUAL"] },
               },
             },
+            ...(params.before && { createdAt: { lt: params.before } }),
             // Once the moment is set, a practice booking not billed yet is never billed.
             ...realPaymentWhere(),
           },
@@ -291,27 +294,27 @@ export async function rollupOrgInvoiceAccruals(params: {
 
         const dueDate = addIstDays(issuedAt, org.paymentTermsDays ?? 60);
 
-        const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
+        // A draft draws no purchase order and takes no number; its issue does.
+        const mayIssue =
+          (params.issueImmediately ?? true) && !heldForAddress && !heldForLut;
+        const purchaseOrderId = mayIssue
+          ? await drawCoveringPurchaseOrder(tx, {
+              organizationId,
+              amountPaise: gst.totalPaise,
+              now: issuedAt,
+            })
+          : null;
+        const heldForPo = mayIssue && org.requiresPO && !purchaseOrderId;
+        const issueImmediately = mayIssue && !heldForPo;
+        const { invoiceNumber, fiscalYear } = await numberForNewInvoice(
           tx,
           {
             id: org.id,
             slug: org.slug,
             invoiceNumberPrefix: org.invoiceNumberPrefix,
           },
-          issuedAt,
+          { issue: issueImmediately, at: issuedAt },
         );
-
-        const purchaseOrderId = await drawCoveringPurchaseOrder(tx, {
-          organizationId,
-          amountPaise: gst.totalPaise,
-          now: issuedAt,
-        });
-        const heldForPo = org.requiresPO && !purchaseOrderId;
-        const issueImmediately =
-          (params.issueImmediately ?? true) &&
-          !heldForPo &&
-          !heldForAddress &&
-          !heldForLut;
 
         const invoice = await tx.organizationInvoice.create({
           data: {

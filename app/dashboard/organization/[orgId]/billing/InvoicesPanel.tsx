@@ -16,6 +16,7 @@ import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 import {
   fetchInvoices,
   invoicesKey,
@@ -178,7 +179,7 @@ export function InvoicesPanel({
           <LinkRow
             key={inv.id}
             href={`/dashboard/organization/${orgId}/billing/invoices/${inv.id}`}
-            title={inv.invoiceNumber}
+            title={invoiceNumberText(inv.invoiceNumber)}
             detail={<InvoiceDetailLine inv={inv} />}
           >
             <span className="flex items-center justify-between gap-3 sm:justify-end">

@@ -45,6 +45,7 @@ import {
   withAmountCurrency,
 } from "@/lib/payments/settlement-currency";
 import { httpsHref } from "@/schemas/url";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 /** Allowlist: the supplier and buyer address snapshots stay on the server. */
 const CONSUMER_INVOICE_SELECT = {
@@ -164,7 +165,7 @@ function toOrgInvoiceItem(
 ): OrgInvoiceListItem {
   return {
     id: inv.id,
-    invoiceNumber: inv.invoiceNumber,
+    invoiceNumber: invoiceNumberText(inv.invoiceNumber),
     status: inv.status,
     issuedAt: inv.issuedAt?.toISOString() ?? null,
     createdAt: inv.createdAt.toISOString(),

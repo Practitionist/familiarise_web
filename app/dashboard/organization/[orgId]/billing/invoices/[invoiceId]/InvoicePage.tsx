@@ -30,6 +30,7 @@ import {
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 import { useOrgRole, useRequireOrgAccess } from "../../../useOrgRole";
 import {
   billingKey,
@@ -273,7 +274,8 @@ export function InvoicePage({
     staleTime: 60_000,
   }).data?.organization;
   const invoice = page.data;
-  useSetBreadcrumbLabel(invoice?.invoiceNumber ?? null);
+  const number = invoice ? invoiceNumberText(invoice.invoiceNumber) : null;
+  useSetBreadcrumbLabel(number);
 
   if (!allowed) return null;
 
@@ -306,7 +308,7 @@ export function InvoicePage({
   return (
     <>
       <DashboardHeader
-        title={`Invoice ${invoice.invoiceNumber}`}
+        title={invoice.status === "DRAFT" ? "Draft invoice" : `Invoice ${number}`}
         back={back}
         meta={
           <>
@@ -391,9 +393,9 @@ export function InvoicePage({
       </DashboardContent>
       {open === "ask" && (
         <AskUsDialog
-          title={`Ask about ${invoice.invoiceNumber}`}
+          title="Ask about this invoice"
           description="We’ll reply in Help & support."
-          subject={`Question about invoice ${invoice.invoiceNumber} from ${orgName}`}
+          subject={`Question about invoice ${number} from ${orgName}`}
           about={
             can("supportCases.billing.manage")
               ? { organizationId: orgId }
@@ -406,7 +408,7 @@ export function InvoicePage({
       <ConfirmDialog
         open={open === "cancel"}
         onOpenChange={(next) => setOpen(next ? "cancel" : null)}
-        title={`Cancel draft ${invoice.invoiceNumber}?`}
+        title="Cancel this draft?"
         description={
           invoice.contractId
             ? "The licence period it covers is billed again on the next one."

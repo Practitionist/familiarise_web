@@ -30,6 +30,7 @@ import { isId } from "@/schemas/common/id";
 import { normaliseLookupQuery } from "@/lib/backoffice/lookup-query";
 import { readCreditedSettlements } from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 export type {
   EntityTrace,
@@ -1057,7 +1058,7 @@ export async function readEntityTrace(args: {
             "issued",
             inv.issuedAt ?? inv.createdAt,
             {
-              status: `Organisation invoice ${inv.invoiceNumber} (now ${byCreditNote ? "settled by credit note" : enumWords(inv.status)})`,
+              status: `Organisation invoice ${invoiceNumberText(inv.invoiceNumber)} (now ${byCreditNote ? "settled by credit note" : enumWords(inv.status)})`,
               ...money,
               detail: "The payment was billed on this invoice",
             },
