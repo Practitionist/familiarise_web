@@ -1,5 +1,9 @@
 import type { Tx } from "@/lib/prisma";
 import { PLATFORM_INVOICE_PREFIX } from "@/lib/company";
+import {
+  isTestDocumentAt,
+  testDocumentNumber,
+} from "@/lib/payments/billing/test-documents";
 /**
  * Per-org invoice numbering — CGST Rule 46 sequential rule.
  *
@@ -85,12 +89,16 @@ export interface OrgInvoiceNumberInput {
   invoiceNumberPrefix: string | null;
 }
 
+/** The organisation's next number, or one from no series for a test invoice. */
 export async function generateOrgInvoiceNumber(
   tx: Tx,
   org: OrgInvoiceNumberInput,
   issuedAt: Date,
-): Promise<{ invoiceNumber: string; fiscalYear: number; seq: number }> {
+): Promise<{ invoiceNumber: string; fiscalYear: number }> {
   const fiscalYear = indianFiscalYear(issuedAt);
+  if (isTestDocumentAt(issuedAt)) {
+    return { invoiceNumber: testDocumentNumber(), fiscalYear };
+  }
   const seq = await allocateOrgInvoiceSeq(tx, org.id, fiscalYear);
   const padded = seq.toString().padStart(4, "0");
   // `<PREFIX>-<FY>-<SEQ>`: two separators + the fiscal year + the sequence sit
@@ -105,7 +113,6 @@ export async function generateOrgInvoiceNumber(
       ? `${prefix}-${fiscalYear}-${padded}`
       : `${fiscalYear}-${padded}`,
     fiscalYear,
-    seq,
   };
 }
 

@@ -25,6 +25,9 @@ import {
   mintInvoiceRefundCreditNote,
   mintRefundCreditNote,
 } from "@/lib/payments/operations/refund";
+import { runOnRealMoney } from "../fixtures/gst-registered";
+
+runOnRealMoney();
 
 function mockTx(opts: {
   payment: {
@@ -46,7 +49,8 @@ function mockTx(opts: {
     id: "inv1",
     status: opts.invoiceStatus ?? "ISSUED",
     providerPaymentOrderId: "order_old_amount",
-    issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+    invoiceNumber: "ACME-2026-0001",
+    issuedAt: new Date("2027-02-01T00:00:00.000Z"),
     subtotalPaise: 1000,
     totalPaise: 1180,
     igstPaise: 0,
@@ -230,7 +234,8 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         id: "inv1",
         organizationId: "org1",
         status: "ISSUED",
-        issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+        invoiceNumber: "ACME-2026-0001",
+        issuedAt: new Date("2027-02-01T00:00:00.000Z"),
         subtotalPaise: 84_746,
         totalPaise: 100_000,
         igstPaise: 0,
@@ -282,7 +287,8 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         id: "inv1",
         organizationId: "org1",
         status: "ISSUED",
-        issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+        invoiceNumber: "ACME-2026-0001",
+        issuedAt: new Date("2027-02-01T00:00:00.000Z"),
         subtotalPaise: 173,
         totalPaise: 204,
         igstPaise: 31,
@@ -310,7 +316,8 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
         id: "inv1",
         organizationId: "org1",
         status: "ISSUED",
-        issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+        invoiceNumber: "ACME-2026-0001",
+        issuedAt: new Date("2027-02-01T00:00:00.000Z"),
         subtotalPaise: 100_000,
         totalPaise: 118_000,
         igstPaise: 0,
