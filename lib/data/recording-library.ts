@@ -27,6 +27,7 @@ import {
   withParentPlan,
 } from "@/lib/booking/extra-sessions";
 import { paidParticipant } from "@/lib/booking/participants";
+import { visibleRecordingWhere } from "@/lib/booking/payer-attendance";
 import {
   slotHasMedia,
   timelineOf,
@@ -295,12 +296,17 @@ function toSession(stored: SessionRow): LibrarySession {
 
 async function everyoneSummaries(
   appointmentIds: string[],
+  visible: Prisma.AppointmentOccurrenceWhereInput,
 ): Promise<Map<string, { count: number; minutes: number }>> {
   const rows = await prisma.recording.findMany({
     relationLoadStrategy: "join",
     where: {
       status: { notIn: ["FAILED", "EXPIRED"] },
-      meeting: { occurrence: { appointmentId: { in: appointmentIds } } },
+      meeting: {
+        occurrence: {
+          AND: [{ appointmentId: { in: appointmentIds } }, visible],
+        },
+      },
     },
     select: {
       durationInMinutes: true,
@@ -412,12 +418,25 @@ async function withAudiences(
 
 /** The counts-only view: one light read, ordered in memory by each booking's latest session. */
 async function readEveryoneRecordings(
+  orgId: string,
   where: Prisma.AppointmentWhereInput,
   query: LibraryQuery,
 ): Promise<LibraryPage<LibraryRecording>> {
+  // A recording tells that its session was held, so a payer's waits for the verdict.
+  const visible = await visibleRecordingWhere(
+    prisma,
+    orgId,
+    orgOwnedAppointmentWhere(orgId),
+    new Date(),
+  );
   const rows = await prisma.appointment.findMany({
     relationLoadStrategy: "join",
-    where,
+    where: {
+      ...where,
+      occurrences: {
+        some: { AND: [visible, { meeting: { recordings: { some: {} } } }] },
+      },
+    },
     select: sessionSelect,
     orderBy: { createdAt: "desc" },
     take: EVERYONE_CAP,
@@ -437,6 +456,7 @@ async function readEveryoneRecordings(
   const page = sessions.slice(skip, skip + LIBRARY_PAGE_SIZE);
   const summaries = await everyoneSummaries(
     page.map((r) => r.session.appointmentId),
+    visible,
   );
   return {
     groups: page.map(({ session }) => ({
@@ -468,7 +488,7 @@ export async function readRecordingLibrary(args: {
       : args.query;
   const where = sessionsWhere(userId, owner, query);
   if (owner.kind === "org" && owner.everyone) {
-    return readEveryoneRecordings(where, query);
+    return readEveryoneRecordings(owner.orgId, where, query);
   }
 
   const candidates = await prisma.appointment.findMany({

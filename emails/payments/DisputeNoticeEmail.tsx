@@ -17,7 +17,7 @@ export interface DisputeNoticeEmailProps {
   disputeId: string;
   paymentId?: string | null;
   reason?: string | null;
-  outcome?: "WON" | "LOST" | string | null;
+  outcome?: string | null;
   respondByText?: string | null;
   dashboardUrl: string;
 }
@@ -36,7 +36,7 @@ export const DisputeNoticeEmail = ({
   const title =
     kind === "OPENED"
       ? `Payment dispute opened (${amountText})`
-      : `Payment dispute resolved (${amountText})`;
+      : `Your bank's decision on the dispute of ${amountText}`;
 
   return (
     <EmailLayout preview={title} requiredNotice showSupport>
@@ -50,16 +50,12 @@ export const DisputeNoticeEmail = ({
           payment provider.
         </Text>
       ) : (
-        <Text style={paragraph}>
-          Dispute <strong>{disputeId}</strong> ({amountText}) has been resolved
-          {outcome ? (
-            <>
-              {" "}
-              with outcome: <strong>{outcome}</strong>
-            </>
-          ) : null}
-          .
-        </Text>
+        <>
+          <Text style={paragraph}>{outcome}</Text>
+          <Text style={paragraph}>
+            Dispute reference: <strong>{disputeId}</strong>
+          </Text>
+        </>
       )}
       {reason ? (
         <Text style={paragraph}>

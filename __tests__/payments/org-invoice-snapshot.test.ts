@@ -23,6 +23,8 @@ vi.mock("@/lib/cron/with-cron-lock", () => ({
   ) => fn({ signal: new AbortController().signal }),
 }));
 vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  // The draft fixtures carry this year, so issuing one keeps its number.
+  indianFiscalYear: () => 2026,
   generateOrgInvoiceNumber: vi.fn(async function () {
     return {
       invoiceNumber: "WIPRO-2026-001",
@@ -199,6 +201,7 @@ it("holds a DRAFT and reports it once while the address is missing", async () =>
 
   expect(invoiceCreate.mock.calls[0][0].data).toMatchObject({
     status: "DRAFT",
+    fiscalYear: 2026,
     issuedAt: null,
     buyerLegalName: "Wipro",
   });

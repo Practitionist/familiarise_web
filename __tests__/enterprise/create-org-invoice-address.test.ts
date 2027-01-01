@@ -24,6 +24,8 @@ vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
 }));
 vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  // The draft fixtures carry this year, so issuing one keeps its number.
+  indianFiscalYear: () => 2026,
   generateOrgInvoiceNumber: vi.fn(async function () {
     return {
       invoiceNumber: "WIPRO-2026-001",
@@ -300,6 +302,7 @@ describe("issueDraftOrgInvoice", () => {
   const draft = {
     id: "inv-1",
     status: "DRAFT",
+    fiscalYear: 2026,
     invoiceNumber: "WIPRO-2026-001",
     totalPaise: 11_800_000,
     purchaseOrderId: null,

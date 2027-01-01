@@ -3,29 +3,18 @@
  */
 
 /**
- * A scoped rate card only settles money when the flag says so.
+ * A scoped rate card settles the bookings it covers.
  *
- * `resolveEffectiveRateCard` has always ranked contract- and plan-scoped cards
- * above the org default, but settlement handed it the org alone, so those tiers
- * were unreachable: an org could create a plan-scoped card through the POST
- * route and watch every booking settle on the org default instead. #1335
- * forwards the booking's scope behind `RATE_CARD_SCOPED_RESOLUTION`, off by
- * default, because the flip changes which card pays live money.
+ * Settlement forwards the booking's contract and plan to `resolveEffectiveRateCard`,
+ * so a plan-scoped card outranks the org default, and the org default settles a
+ * booking no scoped card covers.
  *
  * The resolver is deliberately NOT mocked here — the point of the pin is the
  * whole chain from `createEarningsFromPayment` down to the bps that land on the
  * earnings rows.
  */
 
-import {
-  afterEach,
-  beforeEach,
-  describe,
-  expect,
-  it,
-  vi,
-  type Mock,
-} from "vitest";
+import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 const EXPERT = "expert-expert";
 const ORG = "org-host";
 const OTHER_ORG = "org-someone-else";
@@ -186,7 +175,6 @@ async function settle() {
 beforeEach(() => {
   capturedExpertEarnings.length = 0;
   capturedOrgEarnings.length = 0;
-  delete process.env.RATE_CARD_SCOPED_RESOLUTION;
   tx.bookingUtilization.findUnique.mockResolvedValue(null);
   tx.orgMembership.findFirst.mockResolvedValue({
     id: "mem-1",
@@ -207,14 +195,8 @@ beforeEach(() => {
   );
 });
 
-afterEach(() => {
-  delete process.env.RATE_CARD_SCOPED_RESOLUTION;
-});
-
-describe("#1335 — scoped rate cards reach settlement only behind the flag", () => {
-  it("settles on the plan-scoped card when the flag is on", async () => {
-    process.env.RATE_CARD_SCOPED_RESOLUTION = "on";
-
+describe("scoped rate cards at settlement", () => {
+  it("settles on the plan-scoped card", async () => {
     await settle();
 
     expect(capturedOrgEarnings).toHaveLength(1);
@@ -232,7 +214,17 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
     });
   });
 
-  it("settles on the org default card when the flag is off", async () => {
+  it("settles on the org default card when no scoped card covers the plan", async () => {
+    tx.webinarPlan.findUnique.mockResolvedValue({ organizationId: ORG });
+    tx.rateCard.findFirst.mockImplementation(
+      async ({ where }: { where: CardWhere }) =>
+        where.ownerOrgId === ORG &&
+        where.planType === null &&
+        where.planId === null
+          ? ORG_DEFAULT_CARD
+          : null,
+    );
+
     await settle();
 
     expect(capturedOrgEarnings).toHaveLength(1);
@@ -248,11 +240,11 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       platformFeePaise: 10_000,
       expertSharePaise: 80_000,
     });
-    // The scoped tiers must not even be queried while the flag is off.
+    // The plan tier was asked first and had nothing.
     const wheres = (
       tx.rateCard.findFirst.mock.calls as [{ where: CardWhere }][]
     ).map(([args]: [{ where: CardWhere }]) => args.where);
-    expect(wheres.every((w: CardWhere) => w.planId === null)).toBe(true);
+    expect(wheres.some((w: CardWhere) => w.planId === PLAN_ID)).toBe(true);
   });
 
   it("an ORGANIZATION-recipient snapshot carries bps that sum to 10000 (#1584 P1-EC01)", async () => {
@@ -274,18 +266,17 @@ describe("#1335 — scoped rate cards reach settlement only behind the flag", ()
       expertBpsApplied: number;
     };
     expect(snap.expertBpsApplied).toBe(0);
-    expect(snap.orgBpsApplied).toBe(9000);
+    expect(snap.orgBpsApplied).toBe(8000);
     expect(
       snap.platformBpsApplied + snap.orgBpsApplied + snap.expertBpsApplied,
     ).toBe(10_000);
     expect(capturedOrgEarnings[0]).toMatchObject({
       expertSharePaise: 0,
-      orgSharePaise: 90_000,
+      orgSharePaise: 80_000,
     });
   });
 
   it("never forwards a contract owned by another org", async () => {
-    process.env.RATE_CARD_SCOPED_RESOLUTION = "on";
     // The booking is program-funded, but the sponsoring contract belongs to a
     // different tenant. resolveEffectiveRateCard matches ownerContractId without
     // re-checking the org, so forwarding it would settle ORG's booking on

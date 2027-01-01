@@ -144,7 +144,11 @@ export async function buildSupportContext(
       participants: {
         where: { ...liveLearnerSeat(), userId },
         orderBy: { id: "asc" },
-        select: { ...SEAT_HELD_SESSION_SELECT, paymentId: true },
+        select: {
+          ...SEAT_HELD_SESSION_SELECT,
+          paymentId: true,
+          cancellationPolicy: POLICY_TERMS_INCLUDE,
+        },
       },
       consultation: {
         select: {
@@ -323,7 +327,10 @@ export async function buildSupportContext(
     const hoursUntilStart =
       (cancellableFrom.getTime() - Date.now()) / 3_600_000;
     refundPctIfCancelledNow = computeRefundPct(
-      termsFromPolicyRow(appt.cancellationPolicy),
+      // A class seat keeps the ladder it was sold under; every other booking's is on the booking.
+      termsFromPolicyRow(
+        learnerSeat?.cancellationPolicy ?? appt.cancellationPolicy,
+      ),
       hoursUntilStart,
       false,
     );

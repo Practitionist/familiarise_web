@@ -469,6 +469,7 @@ function seedPayment(id: string, amount: number): void {
     billingAccountId: null,
     appointmentId: `appt_${id}`,
     createdAt: new Date(),
+    disputes: [],
   });
 }
 
