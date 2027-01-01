@@ -88,7 +88,6 @@ import {
   cancelledByLabel,
   DEFAULT_NOTIFICATION_TIMEZONE,
   disputeReasonLabel,
-  disputeStatusLabel,
   failureReasonLabel,
   formatNotificationAmountBare,
   formatNotificationDateTime,
@@ -615,15 +614,13 @@ function payoutWire(payload: PayoutInput): PayoutPayload {
 }
 
 function disputeWire(payload: DisputeInput): DisputePayload {
-  const { reason: rawReason, status: rawStatus, ...rest } = payload;
+  const { reason: rawReason, ...rest } = payload;
   const reason = disputeReasonLabel(rawReason);
-  const status = disputeStatusLabel(rawStatus);
   return {
     ...rest,
     amount: formatNotificationMoney(payload.amount, payload.currency),
     amountPaise: payload.amount,
     ...(reason ? { reason } : {}),
-    ...(status ? { status } : {}),
   };
 }
 
