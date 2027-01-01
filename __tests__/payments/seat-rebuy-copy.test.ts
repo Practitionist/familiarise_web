@@ -31,6 +31,7 @@ const prior = (
   taxAmountPaise: 0,
   gstRegime: null,
   paymentGateway: "RAZORPAY",
+  paymentMethod: over.amountPaise > 0 ? "CARD" : "NONE",
   paymentStatus: "SUCCEEDED",
   refunds: [],
   // The latest SEAT row of a left price-free seat; the finder reads it only for such a seat.

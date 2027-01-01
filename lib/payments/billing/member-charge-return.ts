@@ -420,6 +420,7 @@ async function lowerUnpaidCharge(
       originalAmountPaise: true,
       taxAmountPaise: true,
       paymentGateway: true,
+      paymentMethod: true,
       gstRegime: true,
     },
   });
