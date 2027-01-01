@@ -334,15 +334,20 @@ export function EventRoster({
       queryClient.invalidateQueries({
         queryKey,
       });
+      if (!result.removed) {
+        toast({
+          title: "Already removed",
+          description: "They were already off the roster, so nothing changed.",
+        });
+        return;
+      }
+      const whose = organisation ? "the" : "your";
+      const held = result.earningsHeld
+        ? `, and ${whose} earnings from this seat are held until it decides`
+        : "";
       toast({
-        title: result.removed ? "Participant removed" : "Already removed",
-        description: result.removed
-          ? `They were told why. Support case ${result.caseReference ?? ""} reviews the removal and decides within 72 hours${
-              result.earningsHeld
-                ? `, and ${organisation ? "the" : "your"} earnings from this seat are held until it decides`
-                : ""
-            }.`
-          : "They were already off the roster, so nothing changed.",
+        title: "Participant removed",
+        description: `They were told why. Support case ${result.caseReference ?? ""} reviews the removal and decides within 72 hours${held}.`,
       });
     },
   });
@@ -454,15 +459,15 @@ export function EventRoster({
       header: "Seat",
       // The seat, not the money: a held seat has not been paid for yet.
       cell: (p) =>
-        p.participantStatus === null ? (
-          <span className="text-xs text-muted-foreground">No seat</span>
-        ) : p.participantStatus ? (
+        p.participantStatus ? (
           <StatusBadge
             {...participantStatusBadge(p.participantStatus)}
             size="sm"
           />
         ) : (
-          <span className="text-xs text-muted-foreground">Unknown</span>
+          <span className="text-xs text-muted-foreground">
+            {p.participantStatus === null ? "No seat" : "Unknown"}
+          </span>
         ),
     },
   ];

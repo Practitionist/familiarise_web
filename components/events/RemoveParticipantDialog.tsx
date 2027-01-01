@@ -56,6 +56,12 @@ export interface RemoveParticipantDialogProps {
 
 const RemovalMode = z.enum(["NO_FAULT", "CONDUCT"]);
 
+/** A manager is never told what a seat cost, so only the expert reads that it was free. */
+const NOTHING_TO_REFUND = {
+  manager: "There is nothing to refund on this seat.",
+  expert: "Their seat was free, so there is nothing to refund.",
+};
+
 const GENERIC_FAILURE = "That didn't go through. Please try again.";
 
 /**
@@ -169,10 +175,13 @@ export function RemoveParticipantDialog({
                 />
                 <Label htmlFor="remove-no-fault" className="space-y-0.5">
                   <span className="block font-medium">
-                    Remove with a refund
+                    {freeSeat
+                      ? "Remove from the event"
+                      : "Remove with a refund"}
                   </span>
                   <span className="block text-xs font-normal text-muted-foreground">
-                    For a mistaken enrolment. Refunded now; nothing is held.
+                    For a mistaken enrolment.
+                    {!freeSeat && " Refunded now; nothing is held."}
                   </span>
                 </Label>
               </div>
@@ -230,12 +239,18 @@ export function RemoveParticipantDialog({
               <p className="text-xs text-muted-foreground">
                 {attendeeName ?? "The attendee"} will see this reason and note,
                 and is blocked from this event&apos;s calls.{" "}
-                {manager ? "The" : "Your"} earnings from this seat are held
-                while support reviews it; support decides within 72 hours. If
-                support overturns the removal, whatever is still unrefunded on
-                their seat goes back to them. If support doesn&apos;t decide in
-                time, they are refunded the sessions that had not been delivered
-                when you removed them.
+                {freeSeat ? (
+                  "Support reviews it and decides within 72 hours."
+                ) : (
+                  <>
+                    {manager ? "The" : "Your"} earnings from this seat are held
+                    while support reviews it; support decides within 72 hours.
+                    If support overturns the removal, whatever is still
+                    unrefunded on their seat goes back to them. If support
+                    doesn&apos;t decide in time, they are refunded the sessions
+                    that had not been delivered when you removed them.
+                  </>
+                )}
               </p>
             </div>
           )}
@@ -273,9 +288,7 @@ export function RemoveParticipantDialog({
           {mode === "NO_FAULT" && (
             <p className="text-xs text-muted-foreground">
               {freeSeat
-                ? manager
-                  ? "There is nothing to refund on this seat."
-                  : "Their seat was free, so there is nothing to refund."
+                ? NOTHING_TO_REFUND[manager ? "manager" : "expert"]
                 : "Every session they have not had is refunded in full at any notice, a session under way included; a seat with nothing delivered yet is refunded in full. Our support team works out the refund instead when an earlier refund on this seat does not record what it paid for, or when the seat was paid with credits and some sessions have been delivered."}
             </p>
           )}
