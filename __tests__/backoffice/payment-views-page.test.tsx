@@ -39,7 +39,9 @@ it("a refetch is the same open, a second visit is a new one, and the case goes w
     "href",
     expect.stringContaining(`/payments/${PAYMENT.id}?case=${CASE}`),
   );
-  await act(() => first.client.refetchQueries());
+  // Coming back to the browser tab reads again by itself.
+  act(() => void window.dispatchEvent(new Event("visibilitychange")));
+  await waitFor(() => expect(reads(SECTION)).toHaveLength(2));
   first.unmount();
   renderConsole(panel, { path });
   await waitFor(() => expect(reads(SECTION)).toHaveLength(3));
