@@ -51,6 +51,16 @@ export const refundMetadataSchema = z
     reservationId: z.string(),
     /** The `receipt` its gateway request carries, so a resend is the same request. */
     gatewayReceipt: z.string(),
+    /** The speed its gateway request asks for, when not normal; the gateway's own event writes it too. */
+    speedRequested: z.enum(["normal", "optimum"]).nullable(),
+    /** No later try can work, so the first failure goes to a person. */
+    refusedForGood: z.boolean(),
+    /** The gateway's own word for a pending refund, while it is a status nobody has mapped. */
+    unknownStatus: z.string().nullable(),
+    /** The bank's own reference (ARN, RRN or UTR), as the gateway gave it or as staff recorded their transfer. */
+    bankReference: z.string(),
+    /** The day staff made the transfer a `bank_` refund records. */
+    sentOn: z.string(),
     seatIntent: seatIntentSchema,
     settledOwed: handSettledOwedSchema,
     settledOwedRestored: z.boolean(),

@@ -23,7 +23,7 @@ import { LAUNCH_TIMEZONE } from "@/lib/scheduling/weeklyUtcOffset";
 import { formatDateLabel } from "@/lib/time/display";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import type { FundingRail } from "@/lib/payments/funding-rail";
-import { GATEWAY_NOT_FOUND } from "@/lib/payments/core/types";
+import { GATEWAY_NOT_FOUND, REFUND_TOO_OLD } from "@/lib/payments/core/types";
 import {
   AWAITING_FIGURE_DISPUTE_WHERE,
   REFUNDABLE_BALANCE_SELECT,
@@ -1186,7 +1186,8 @@ export async function driveRefundOwed(
     // The gateway has no such payment, or more would go out than was cleared: no retry can succeed.
     const permanent =
       (error instanceof RefundGatewayError &&
-        error.gatewayCode === GATEWAY_NOT_FOUND) ||
+        (error.gatewayCode === GATEWAY_NOT_FOUND ||
+          error.gatewayCode === REFUND_TOO_OLD)) ||
       (error instanceof RefundValidationError &&
         error.code === MEMBER_PAID_SINCE_CLEARED);
     // The transaction that failed the drive's own refund may have counted it.

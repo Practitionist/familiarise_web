@@ -1,4 +1,9 @@
-import { EarningsHoldReason, type AppointmentStatus } from "@prisma/client";
+import {
+  EarningsHoldReason,
+  type AppointmentStatus,
+  type DisputeStatus,
+  type RefundStatus,
+} from "@prisma/client";
 import { z } from "zod";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -37,7 +42,11 @@ import {
   MAX_REFUND_OWED_ATTEMPTS,
   owedKeyBase,
   SESSION_REFUND_FAILED_PREFIX,
+  wasLastTry,
 } from "@/lib/payments/operations/owed-refund-failure";
+import { bankRefundDue } from "@/lib/payments/operations/bank-refund";
+import { refundMetadataObject } from "@/schemas/refund-metadata";
+import { readSlowRefundItems } from "./slow-refunds";
 import {
   CARRIER_SELECT,
   paidSessionPart,
@@ -198,7 +207,19 @@ export async function readStuckOwedRefunds() {
       refundOwedPaise: true,
       refundOwedAt: true,
       refundOwedAttempts: true,
-      disputes: { where: LIVE_DISPUTE, select: { id: true }, take: 1 },
+      paymentStatus: true,
+      disputes: {
+        select: {
+          id: true,
+          amountPaise: true,
+          status: true,
+          deductedAmountPaise: true,
+        },
+      },
+      refunds: {
+        orderBy: { createdAt: "desc" },
+        select: { amountPaise: true, status: true, metadata: true },
+      },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
     },
@@ -228,13 +249,48 @@ export async function readStuckOwedRefunds() {
         message: `${who} no longer owes all of their extra charge for ${booking}, and lowering it failed ${row.refundOwedAttempts} times. They have not paid, so nothing can be refunded by hand yet.`,
       };
     }
-    const message = `${
-      row.disputes.length > 0
-        ? `${who} is owed a refund of ${owed} on ${booking} that a live dispute holds. Settle the dispute, then refund it by hand.`
-        : `${who} is owed a refund of ${owed} on ${booking} that failed ${row.refundOwedAttempts} times. Refund it by hand.`
-    } Its earnings stay held until this is settled.`;
-    return { ...item(row), message };
+    const due = bankRefundDue(row);
+    const byBank =
+      "paise" in due
+        ? { paymentId: row.id, name: who, amountPaise: due.paise }
+        : null;
+    return {
+      ...item(row),
+      message: `${who} is owed a refund of ${owed} on ${booking} ${stuckRefundStep(row, byBank !== null)} Its earnings stay held until this is settled.`,
+      byBank,
+    };
   });
+}
+
+const PAY_BY_BANK =
+  "sk them for a bank account or UPI ID in their own name, pay it within 5 working days, then press I sent it.";
+
+/** Why an owed refund waits for a person, and what they do next. */
+function stuckRefundStep(
+  row: {
+    refundOwedAttempts: number;
+    disputes: { status: DisputeStatus }[];
+    refunds: { status: RefundStatus; metadata: unknown }[];
+  },
+  canPayByBank: boolean,
+): string {
+  if (
+    row.disputes.some((d) => !DISPUTE_INACTIVE_FOR_GATING.includes(d.status))
+  ) {
+    return "that a live dispute holds. Settle the dispute, then refund it by hand.";
+  }
+  const lastFailed = row.refunds.find((r) => r.status === "FAILED");
+  if (lastFailed && wasLastTry(refundMetadataObject(lastFailed.metadata))) {
+    return `that Razorpay can’t send, because the payment is over six months old. ${
+      canPayByBank
+        ? `A${PAY_BY_BANK}`
+        : "Another refund of this payment is still on its way, so wait for it before you pay this one."
+    }`;
+  }
+  const failed = `that failed ${row.refundOwedAttempts} times. Refund it by hand.`;
+  return canPayByBank
+    ? `${failed} If Razorpay refuses it again, a${PAY_BY_BANK}`
+    : failed;
 }
 
 /**
@@ -1102,6 +1158,7 @@ export async function readRefundNeedsHuman() {
   const feeCredits = await readFeeCreditItems(prisma);
   const orgCredits = await readUnusedOrgCreditItems(prisma);
   const unsent = await readUnsentSupportRefunds();
+  const slow = await readSlowRefundItems();
   const items = [
     ...credit,
     ...held,
@@ -1128,6 +1185,7 @@ export async function readRefundNeedsHuman() {
     ...feeCredits,
     ...orgCredits,
     ...unsent,
+    ...slow,
   ].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   return items;
 }

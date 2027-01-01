@@ -1,40 +1,27 @@
-/**
- * The single gateway-refund-status mapping.
- *
- * This existed in three places — `mapRazorpayRefundStatus` in
- * lib/payments/core/razorpay.ts, `mapRefundStatus` in
- * app/api/webhooks/utils.ts, and `mapGatewayRefundStatus` in
- * scripts/refunds/reconcile-pending-refunds.ts — and the copies had already
- * drifted: two lowercased the incoming status and one did not, so a gateway
- * returning `"Processed"` instead of `"processed"` was read as SUCCEEDED by the
- * webhook and the reconcile cron but fell through to PENDING in the core
- * client. A refund can be marked settled by one reader and left un-settled by
- * another, which is the kind of divergence that ends in a customer being
- * refunded twice or not at all.
- *
- * Defaulting to PENDING is deliberate: an unrecognised status means "we do not
- * know yet", and PENDING keeps the reconcile cron polling. Mapping an unknown
- * to SUCCEEDED would settle money on a guess, and mapping it to FAILED would
- * strand a refund the gateway may still be processing.
- */
+/** The one reading of a refund's status at Razorpay, shared by the client, the webhook and the jobs. */
 import { RefundStatus } from "@prisma/client";
 
+/** Every status Razorpay documents for a refund, in any letter case. */
+const KNOWN: Readonly<Record<string, RefundStatus>> = {
+  processed: RefundStatus.SUCCEEDED,
+  succeeded: RefundStatus.SUCCEEDED,
+  failed: RefundStatus.FAILED,
+  cancelled: RefundStatus.CANCELLED,
+  canceled: RefundStatus.CANCELLED,
+  pending: RefundStatus.PENDING,
+};
+
+/** A status nobody has mapped settles nothing, so it reads as pending; {@link unknownRefundStatus} sends it to a person. */
 export function mapGatewayRefundStatus(
   status: string | null | undefined,
 ): RefundStatus {
-  switch (status?.toLowerCase()) {
-    case "processed":
-    case "succeeded":
-      return RefundStatus.SUCCEEDED;
-    case "failed":
-      return RefundStatus.FAILED;
-    // Razorpay and Stripe disagree on the spelling; accept both.
-    case "cancelled":
-    case "canceled":
-      return RefundStatus.CANCELLED;
-    case "pending":
-      return RefundStatus.PENDING;
-    default:
-      return RefundStatus.PENDING;
-  }
+  return KNOWN[status?.trim().toLowerCase() ?? ""] ?? RefundStatus.PENDING;
+}
+
+/** The gateway's own word when it is none we know, else null. */
+export function unknownRefundStatus(
+  status: string | null | undefined,
+): string | null {
+  const word = status?.trim().toLowerCase();
+  return word && !(word in KNOWN) ? word : null;
 }

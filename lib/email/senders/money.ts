@@ -120,6 +120,8 @@ export interface RefundProcessedEmailArgs {
   reason?: string | null;
   /** The refund ended the booking it paid for. */
   bookingOver?: boolean;
+  /** Said instead of what the reason would: where a refund staff paid by bank went. */
+  note?: string;
 }
 
 function refundProcessedSpec(
@@ -143,11 +145,9 @@ function refundProcessedSpec(
         returnedTo,
         planTitle: args.planTitle,
         creditNoteNumber: args.creditNoteNumber,
-        note: refundNote(
-          args.reason,
-          Number(args.amountPaise),
-          args.bookingOver,
-        ),
+        note:
+          args.note ??
+          refundNote(args.reason, Number(args.amountPaise), args.bookingOver),
         refundPolicyUrl: absolute(`${appUrl}/refund`),
         dashboardUrl: absolute(goHref("client", "payments")),
         unsubscribeUrl: r.unsubscribeUrl,

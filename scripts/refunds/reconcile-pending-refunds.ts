@@ -21,6 +21,11 @@ import {
   resettleOwedOnLateSuccess,
 } from "@/lib/payments/operations/refund-owed";
 import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
+import { BANK_REFUND_PREFIX } from "@/lib/payments/refund-window";
+import {
+  SLOW_REFUND_WORKING_DAYS,
+  slowRefundWhere,
+} from "@/lib/backoffice/slow-refunds";
 import { PaymentGateway, Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
 import { getRefund, listRefunds } from "../../lib/payments";
@@ -57,6 +62,7 @@ import { goHref } from "@/lib/dashboard/go";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { applyRefundCascade } from "../../lib/payments/operations/refund";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { resendReservedRefund } from "../../lib/payments/operations/refund-resend";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
 import {
@@ -116,7 +122,12 @@ export interface RefundReconciliationResult {
   timestamp: string;
 }
 
-const SYNTHETIC_PREFIXES = ["pending_", "internal_", "credits_"];
+const SYNTHETIC_PREFIXES = [
+  "pending_",
+  "internal_",
+  "credits_",
+  BANK_REFUND_PREFIX,
+];
 
 /** Pass 1 placeholders. */
 function placeholderRefundWhere(createdBefore: Date): Prisma.RefundWhereInput {
@@ -657,8 +668,9 @@ async function reconcilePendingRefundsUnlocked(
         );
         failedCount++;
       } else {
-        // Still settling at the gateway (normal refunds take 5–7 business
-        // days) — the webhook or a later poll completes it. Never age out.
+        // Still settling at the gateway: the webhook or a later poll completes it. Never aged out; a slow one is a
+        // person's (`slowRefundWhere`).
+        await noteGatewayFacts(refund, gatewayRefund);
         skippedCount++;
       }
     } catch (error) {
@@ -763,6 +775,14 @@ async function reconcilePendingRefundsUnlocked(
     );
   }
 
+  try {
+    await reportSlowRefunds();
+  } catch (error) {
+    errors.push(
+      `Slow refunds: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
   if (ambiguousPlaceholders.length > 0) {
     const message = `Ambiguous placeholder refund(s) skipped in reconcile-pending-refunds (${ambiguousPlaceholders.length}): a same-amount gateway refund carries no reservation id`;
     await reportStandingFinding(
@@ -804,6 +824,61 @@ async function reconcilePendingRefundsUnlocked(
     errors,
     timestamp: new Date().toISOString(),
   };
+}
+
+/** Keeps what a ticket about a pending refund needs: the bank's reference, and a status we don't know in the gateway's word. */
+async function noteGatewayFacts(
+  refund: { id: string; metadata: Prisma.JsonValue },
+  gateway: RefundResult,
+): Promise<void> {
+  const stored = refundMetadataObject(refund.metadata);
+  const unknownStatus = gateway.unknownStatus ?? null;
+  const bankReference = gateway.bankReference ?? stored.bankReference;
+  if (
+    (stored.unknownStatus ?? null) === unknownStatus &&
+    stored.bankReference === bankReference
+  ) {
+    return;
+  }
+  await prisma.refund.updateMany({
+    where: { id: refund.id, status: RefundStatus.PENDING },
+    data: {
+      metadata: {
+        ...stored,
+        unknownStatus,
+        ...(bankReference ? { bankReference } : {}),
+      } as Prisma.InputJsonValue,
+    },
+  });
+}
+
+/** A slow refund is reported once, however long it stays; the list shows it until it is finished. */
+const SLOW_REFUND_REPORT_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
+
+async function reportSlowRefunds(): Promise<void> {
+  const slow = await prisma.refund.findMany({
+    where: slowRefundWhere(new Date()),
+    select: { id: true },
+  });
+  if (slow.length === 0) return;
+  const ids = slow.map((r) => r.id);
+  const message = `reconcile-pending-refunds: ${ids.length} refund(s) Razorpay has not finished after ${SLOW_REFUND_WORKING_DAYS} working days, or holds in a status we don't know; open a ticket for each from Refunds`;
+  await reportStandingFinding(
+    {
+      key: "reconcile-pending-refunds:slow",
+      ids,
+      message,
+      windowMs: SLOW_REFUND_REPORT_WINDOW_MS,
+    },
+    () =>
+      reportSentryMessage(message, {
+        subsystem: "payments",
+        op: "refund-reconcile.slow",
+        level: "warning",
+        tags: { provider: "razorpay" },
+        extra: { refundIds: ids },
+      }),
+  );
 }
 
 /**
@@ -1195,6 +1270,13 @@ async function notifyFailedRefundsUnlocked(
             organizationId: true,
             refundOwedKey: true,
             refundOwedAt: true,
+            refundOwedAttempts: true,
+            refunds: {
+              where: { status: RefundStatus.FAILED },
+              orderBy: { createdAt: "desc" },
+              take: 1,
+              select: { id: true },
+            },
           },
         },
       },
@@ -1207,13 +1289,15 @@ async function notifyFailedRefundsUnlocked(
   for (const refund of failed) {
     if (pastDeadline()) break;
     try {
-      // An attempt of the refund the payment still owes is retried by the owed
-      // sweep, so it is claimed silently; a spent marker pages ops instead.
+      // An attempt of the refund the payment still owes is retried by the owed sweep, so it is claimed silently; once
+      // no try is left a person has it, and the payer is told once, on the last one, what happens next.
       const owedAt = refund.payment.refundOwedAt;
       if (
         refund.payment.refundOwedKey &&
         owedAt &&
-        refund.createdAt >= owedAt
+        refund.createdAt >= owedAt &&
+        (refund.payment.refundOwedAttempts < MAX_REFUND_OWED_ATTEMPTS ||
+          refund.payment.refunds[0]?.id !== refund.id)
       ) {
         await prisma.refund.updateMany({
           where: { id: refund.id, failedNotifiedAt: null },

@@ -98,8 +98,10 @@ import type { createRefund as createGatewayRefund } from "@/lib/payments";
 import {
   GATEWAY_NOT_FOUND,
   isDefinitiveRefundRefusal,
+  REFUND_TOO_OLD,
   RefundError,
 } from "@/lib/payments/core/types";
+import { isBankRefund, isPastRefundWindow } from "@/lib/payments/refund-window";
 import { walletCredit } from "@/lib/api/organizations/wallet";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import {
@@ -540,6 +542,8 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       paymentGateway: true,
       paymentIntent: true,
       gatewayPaymentId: true,
+      capturedAt: true,
+      createdAt: true,
       organizationId: true,
       refunds: { select: { amountPaise: true, status: true } },
     },
@@ -668,9 +672,15 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
   let paysTopUps = null as PaidTopUp[] | null;
   let paysSession = null as PaidSessionPart | null;
   // A booking-seat refund stores its request's seat intent, which its settle decides from.
+  const speedRequested = isPastRefundWindow(
+    payment.capturedAt ?? payment.createdAt,
+  )
+    ? ("optimum" as const)
+    : undefined;
   const appMetadata = () => ({
     initiatedByUserId: input.initiatedByUserId ?? null,
     source: "app",
+    ...(speedRequested ? { speedRequested } : {}),
     ...(input.gatewayReceipt ? { gatewayReceipt: input.gatewayReceipt } : {}),
     ...(input.bookingSeat ? { seatIntent: seatIntentOf(input) } : {}),
     ...(settledOwed ? { settledOwed } : {}),
@@ -895,6 +905,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
         amountPaise: requested,
         reason: input.reason,
         gatewayReceipt: input.gatewayReceipt,
+        speedRequested,
       }),
       ...(input.failureReportedByCaller
         ? { failureReportedByCaller: true }
@@ -915,6 +926,9 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
     const metadata = {
       ...appMetadata(),
       gateway_error: gatewayError,
+      ...(err instanceof RefundError && err.code === REFUND_TOO_OLD
+        ? { refusedForGood: true }
+        : {}),
     } as Prisma.InputJsonValue;
     // A definitive refusal created no gateway refund, so the reservation is
     // FAILED now and frees the balance and the key for a retry. Anything
@@ -1560,6 +1574,7 @@ async function reverseSettledRefund(
       paymentId: payment.id,
       refundId: input.refundId,
       amountPaise: input.amountPaise,
+      byBank: isBankRefund(refundRow?.refundId),
     });
     if (payment.bookingUtilization) {
       await reverseWholeUtilization(tx, payment.id, input);
@@ -2065,7 +2080,10 @@ async function reverseSettledRefund(
       let organizationId: string | null = null;
       switch (leg.source) {
         case "CARD":
-          kind = gatewayCashAccount().kind;
+          // A refund staff made by bank transfer left our own account, not the gateway's balance.
+          kind = isBankRefund(refundRow?.refundId)
+            ? "CASH"
+            : gatewayCashAccount().kind;
           break;
         case "WALLET":
           kind = "WALLET";

@@ -36,6 +36,11 @@ import {
   MAX_REMINDERS,
   REMINDER_INTERVAL_MS,
 } from "@/lib/payments/billing/dunning-policy";
+import {
+  refundTicketDetails,
+  slowRefundReason,
+  slowRefundWhere,
+} from "@/lib/backoffice/slow-refunds";
 import { capturedAmountText } from "@/lib/payments/captured-amount";
 import {
   consoleRefundStep,
@@ -50,6 +55,7 @@ const LAST_ERROR_MAX_CHARS = 200;
 /** Queues listed with no Better Stack gauge: nothing clears them but an operator, so each is due at once. */
 const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
+  slowRefunds: 0,
   stuckAutoRefunds: 0,
   unappliedCaptures: 0,
   uncreditedTopUps: 0,
@@ -617,6 +623,47 @@ const SOURCES: readonly AttentionSource[] = [
         links: [
           { label: "Payment", path: `payments/${encodeURIComponent(p.id)}` },
           tracePayment(p.id),
+          { label: "Refunds", path: "money/refunds" },
+        ],
+      }),
+    }),
+  },
+  {
+    key: "slowRefunds",
+    label: "Refunds Razorpay hasn’t finished",
+    todo: "Open a ticket with Razorpay. Don’t pay by bank meanwhile.",
+    runbook: "3-a-refund-is-not-landing",
+    ...tableQueue({
+      where: (now) => slowRefundWhere(now),
+      count: (where) => prisma.refund.count({ where }),
+      find: (where, skip, take) =>
+        prisma.refund.findMany({
+          where,
+          orderBy: [{ createdAt: "asc" }, { id: "asc" }],
+          skip,
+          take,
+          select: {
+            refundId: true,
+            paymentId: true,
+            createdAt: true,
+            metadata: true,
+            payment: {
+              select: { gatewayPaymentId: true, paymentIntent: true },
+            },
+          },
+        }),
+      item: (r, now) => ({
+        id: r.refundId,
+        state: `The refund ${slowRefundReason(r)}`,
+        ageMs: now.getTime() - r.createdAt.getTime(),
+        attempts: null,
+        lastError: refundTicketDetails(r),
+        links: [
+          {
+            label: "Payment",
+            path: `payments/${encodeURIComponent(r.paymentId)}`,
+          },
+          tracePayment(r.paymentId),
           { label: "Refunds", path: "money/refunds" },
         ],
       }),

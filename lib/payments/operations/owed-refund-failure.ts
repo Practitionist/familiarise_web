@@ -313,6 +313,23 @@ const COUNTED_FAILURE = z
   .object({ owedDriveFailureCounted: z.boolean().optional() })
   .passthrough();
 
+const LAST_TRY = refundMetadataSchema.pick({
+  refusedForGood: true,
+  speedRequested: true,
+});
+
+/**
+ * Whether this failed refund was the last that could work: the gateway said so, or it took the one instant try a
+ * payment over six months old gets and then failed it. A refused request names its error and may be retried.
+ */
+export function wasLastTry(metadata: Record<string, unknown>): boolean {
+  const facts = LAST_TRY.safeParse(metadata).data;
+  return (
+    facts?.refusedForGood === true ||
+    (facts?.speedRequested === "optimum" && !("gateway_error" in metadata))
+  );
+}
+
 /**
  * A marker's own refund confirmed FAILED (a refusal, or reconcile failing an
  * ambiguous answer) is one failed drive: counted by CAS in the failing
@@ -356,13 +373,15 @@ export async function countOwedDriveFailure(
     paymentId: refund.paymentId,
     key: refund.dedupeKey,
     attempts,
-    permanent: false,
+    permanent: wasLastTry(meta.data),
   });
   if (!bumped.counted || !bumped.stuck) return;
   await recordSystemError({
     organizationId: null,
     category: "PAYMENT",
-    summary: `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
+    summary: wasLastTry(meta.data)
+      ? `Refund owed on payment ${refund.paymentId} can't be sent by the gateway — pay it by bank`
+      : `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
     err: new Error("OWED_REFUND_ATTEMPTS_SPENT"),
     context: {
       paymentId: refund.paymentId,
