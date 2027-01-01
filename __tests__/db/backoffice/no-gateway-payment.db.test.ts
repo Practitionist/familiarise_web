@@ -68,6 +68,8 @@ it.each([
     ),
   );
   const [header, line] = (await file.text()).split("\r\n");
-  const column = header.split(",").findIndex((name) => name.includes("Gateway"));
+  const column = header
+    .split(",")
+    .findIndex((name) => name.includes("Gateway"));
   expect(line.split(",")[column]).toContain(words);
 });
