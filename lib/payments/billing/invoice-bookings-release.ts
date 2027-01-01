@@ -112,6 +112,8 @@ export function licenceEnd(
   return end && end <= now ? end : null;
 }
 
+type LicenceReleaseTx = Pick<Tx, "billingSubscription" | "organizationInvoice">;
+
 interface LicenceDraft {
   billingAccountId: string;
   contractId: string | null;
@@ -128,7 +130,7 @@ interface LicenceDraft {
  * open on a contract in force and on one that has ended.
  */
 export async function releaseLicenceDays(
-  tx: Pick<Tx, "billingSubscription">,
+  tx: LicenceReleaseTx,
   invoice: LicenceDraft,
   now: Date,
 ): Promise<boolean> {
@@ -159,7 +161,7 @@ export async function releaseLicenceDays(
  * replaced, so the job would never bill this period again.
  */
 async function releaseLicencePeriod(
-  tx: Pick<Tx, "billingSubscription">,
+  tx: LicenceReleaseTx,
   invoice: LicenceDraft,
   now: Date,
 ): Promise<boolean> {
@@ -171,10 +173,12 @@ async function releaseLicencePeriod(
     select: { cycle: true, startsAt: true, ...LICENCE_END_SELECT },
   });
   if (!sub) return false;
-  // The draft of an ended licence can cover part of a period, whose whole length prices its days.
-  const period = licenceEnd(sub, now)
-    ? periodHolding(sub, billingCycleStart)
-    : { start: billingCycleStart, end: billingCycleEnd };
+  const end = licenceEnd(sub, now);
+  // A licence can end partway through a period, and the whole period prices its days.
+  const period =
+    end && sameDay(end, billingCycleEnd)
+      ? await lastPeriod(tx, sub, invoice, billingCycleStart)
+      : { start: billingCycleStart, end: billingCycleEnd };
   const returned = await tx.billingSubscription.updateMany({
     where: { contractId, currentCycleStart: billingCycleEnd },
     data: {
@@ -186,17 +190,40 @@ async function releaseLicencePeriod(
   return returned.count === 1;
 }
 
-/** PURE. The licence period that holds `at`, counted from the day the licence started. */
-function periodHolding(
+const sameDay = (a: Date, b: Date): boolean =>
+  istDayStart(a).getTime() === istDayStart(b).getTime();
+
+/**
+ * The period a draft that starts at `at` bills from. It starts there, unless an
+ * invoice raised by hand took the period's first days.
+ */
+async function lastPeriod(
+  tx: LicenceReleaseTx,
   { startsAt, cycle }: { startsAt: Date; cycle: BillingCycle },
+  { billingAccountId }: LicenceDraft,
   at: Date,
-): { start: Date; end: Date } {
+): Promise<{ start: Date; end: Date }> {
   const anchorDay = istDayOfMonth(startsAt);
-  let start = startsAt;
-  let end = nextPeriodEnd(start, cycle, anchorDay);
-  while (istDayStart(end) <= istDayStart(at)) {
-    start = end;
-    end = nextPeriodEnd(end, cycle, anchorDay);
+  const from = (start: Date) => ({
+    start,
+    end: nextPeriodEnd(start, cycle, anchorDay),
+  });
+  let whole = from(startsAt);
+  while (istDayStart(whole.end) <= istDayStart(at)) whole = from(whole.end);
+  const before = await tx.organizationInvoice.findMany({
+    where: {
+      billingAccountId,
+      contractId: { not: null },
+      status: { notIn: ["VOID", "CANCELLED"] },
+      billingCycleStart: { lt: at },
+      billingCycleEnd: { gt: whole.start },
+    },
+    orderBy: { billingCycleStart: "desc" },
+    select: { billingCycleStart: true, billingCycleEnd: true },
+  });
+  let taken = at;
+  for (const { billingCycleStart: start, billingCycleEnd: end } of before) {
+    if (start && end && sameDay(end, taken)) taken = start;
   }
-  return { start, end };
+  return istDayStart(taken) <= istDayStart(whole.start) ? whole : from(at);
 }

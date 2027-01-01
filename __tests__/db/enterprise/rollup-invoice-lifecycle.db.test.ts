@@ -29,6 +29,7 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "../../../lib/payments/operations/refund";
 import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
+import { addIstMonths } from "../../../lib/compliance/ist-period";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -408,23 +409,6 @@ describe("a draft whose booking changed after it was drafted", () => {
     expect(issued.invoiceNumber).toBe(row.invoiceNumber);
   });
 
-  it("drafted and issued in the same financial year, keeps its number", async () => {
-    const { userId } = await seedLearner();
-    const orgId = await seedOrg("IN", { gstStateCode: "29" });
-    await seedBooking(orgId, userId, 1_800, [
-      { source: "INVOICE_ACCRUAL", amountPaise: 11_800 },
-    ]);
-    const held = await rollupOrgInvoiceAccruals({ organizationId: orgId });
-    const before = await prisma.organizationInvoice.findUniqueOrThrow({
-      where: { id: held.invoiceId! },
-      select: { invoiceNumber: true },
-    });
-    await addBengaluru(orgId);
-    expect(await issueDraft(orgId, held.invoiceId!)).toMatchObject({
-      invoiceNumber: before.invoiceNumber,
-    });
-  });
-
   it("is issued while its bookings still equal it", async () => {
     const { userId } = await seedLearner();
     const orgId = await seedOrg("IN", { gstStateCode: "29" });
@@ -611,6 +595,7 @@ describe("a licence renewal held as a draft", () => {
       },
     });
     const cycleEnd = new Date(Date.now() - DAY_MS);
+    const cycleStart = addIstMonths(cycleEnd, -1);
     const subscription = await prisma.billingSubscription.create({
       data: {
         contractId: contract.id,
@@ -618,10 +603,10 @@ describe("a licence renewal held as a draft", () => {
         model: "FLAT_FEE",
         cycle: "MONTHLY",
         flatFeePaise: 100_000,
-        currentCycleStart: new Date(Date.now() - 31 * DAY_MS),
+        currentCycleStart: cycleStart,
         currentCycleEnd: cycleEnd,
         nextInvoiceAt: cycleEnd,
-        startsAt: new Date(Date.now() - 90 * DAY_MS),
+        startsAt: cycleStart,
       },
     });
     const invoices = () =>
@@ -716,34 +701,43 @@ describe("a licence renewal held as a draft", () => {
   });
 
   it.each([
-    ["terminated", { status: "TERMINATED" as const }],
-    ["past its term", { effectiveTo: new Date(Date.now() - 60_000) }],
+    [
+      "was ended by hand",
+      (end: Date) => ({ status: "TERMINATED" as const, endsAt: end }),
+    ],
+    ["ran out", (end: Date) => ({ effectiveTo: end })],
+    [
+      "ran out and was closed by the job",
+      (end: Date) => ({ status: "EXPIRED" as const, effectiveTo: end }),
+    ],
   ])(
-    "is not cancelled once its contract is %s, and the period stays billed",
-    async (_label, ended) => {
-      const { orgId, contract, subscriptionId, invoices } = await seedRenewal();
+    "is billed again for its days, once, after its contract %s",
+    async (_label, ending) => {
+      const { orgId, contract, subscriptionId, cycleEnd, invoices } =
+        await seedRenewal();
       await runGenerateSubscriptionInvoices({});
       const [draft] = await invoices();
-      const advanced = await prisma.billingSubscription.findUniqueOrThrow({
-        where: { id: subscriptionId },
-      });
+      const { endsAt, ...ended } = { endsAt: undefined, ...ending(cycleEnd) };
       await prisma.contract.update({ where: { id: contract.id }, data: ended });
-
-      const refused = await cancelDraft(orgId, draft.id);
-
-      expect(refused.status).toBe(409);
-      expect((await refused.json()).error).toMatch(/has ended/);
-      expect(
-        await prisma.billingSubscription.findUniqueOrThrow({
-          where: { id: subscriptionId },
-        }),
-      ).toMatchObject({
-        currentCycleStart: advanced.currentCycleStart,
-        nextInvoiceAt: advanced.nextInvoiceAt,
+      await prisma.billingSubscription.update({
+        where: { id: subscriptionId },
+        data: { endsAt },
       });
-      expect(await invoices()).toEqual([
-        expect.objectContaining({ id: draft.id, status: "DRAFT" }),
-      ]);
+      await addBengaluru(orgId);
+
+      expect((await cancelDraft(orgId, draft.id)).status).toBe(200);
+      await runGenerateSubscriptionInvoices({});
+      await runGenerateSubscriptionInvoices({});
+
+      const live = await prisma.organizationInvoice.findMany({
+        where: { organizationId: orgId, status: { not: "CANCELLED" } },
+      });
+      expect(live).toHaveLength(1);
+      expect(live[0]).toMatchObject({
+        status: "ISSUED",
+        subtotalPaise: 100_000,
+        billingCycleEnd: cycleEnd,
+      });
     },
   );
 });
