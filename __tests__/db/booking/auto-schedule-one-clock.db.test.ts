@@ -7,7 +7,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
-import { futureAt, HOUR_MS, seedHost, seedLearner } from "./harness";
+import { futureAt, seedHost, seedLearner } from "./harness";
 import { halfHourStarts, publishOnly, seedRequest } from "./harness-host";
 
 vi.mock("../../../lib/payments/index", () => ({
