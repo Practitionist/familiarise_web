@@ -64,6 +64,7 @@ it("names the item's own open order and the credit it holds", async () => {
   expect(await res.json()).toEqual({
     paymentId: "pay_own",
     heldCreditsPaise: 20_000,
+    currency: "INR",
   });
 });
 
