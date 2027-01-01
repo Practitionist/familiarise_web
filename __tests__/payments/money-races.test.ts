@@ -285,7 +285,7 @@ describe("a dispute opening against a payout batching the same earning", () => {
         id: { in: ["ce-1"] },
         status: "READY",
         payoutId: null,
-        payment: NO_MONEY_OWED_PAYMENT,
+        payment: { ...NO_MONEY_OWED_PAYMENT, AND: [{}] },
       },
       data: { payoutId: "po-1", status: "BATCHED" },
     });

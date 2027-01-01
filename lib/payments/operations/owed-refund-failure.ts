@@ -23,6 +23,11 @@ import {
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
 
+import {
+  GOODWILL_OWED_KEY_PREFIX,
+  isGoodwillOwedKey,
+} from "@/lib/payments/billing/member-paid-record";
+
 /** Rupees with two decimals, for operator copy. */
 export const rupees = (paise: number) => `₹${(paise / 100).toFixed(2)}`;
 
@@ -51,12 +56,9 @@ export function restoredOwedKeyOwner(owedKey: string): string | null {
 /** The door's own key under any give-backs. */
 export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 
-/** Money a close owed that a goodwill refund stood in for, owed again because that refund failed; sent as goodwill, so no share moves twice. */
-const GOODWILL_OWED_KEY_PREFIX = "goodwill-owed:";
-
-/** Whether an owed key is a failed goodwill refund's own. */
-export const isGoodwillOwedKey = (owedKey: string): boolean =>
-  owedKey.startsWith(GOODWILL_OWED_KEY_PREFIX);
+/** The key of goodwill a member is owed on their own payment, by the booking's refund row that gave it. */
+export const goodwillOwedKey = (refundRowId: string) =>
+  `${GOODWILL_OWED_KEY_PREFIX}${refundRowId}`;
 
 /** The refusal of a hand refund that would send that money together with more. */
 export const GOODWILL_OWED_FIRST = "GOODWILL_OWED_FIRST";

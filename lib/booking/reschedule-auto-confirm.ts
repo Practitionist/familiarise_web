@@ -116,6 +116,7 @@ export async function tryAutoConfirmProposal(
         // as DECLINED, because placing times supersedes them. THIS proposal is the
         // one being confirmed, not superseded, so it is excluded.
         excludeRescheduleRequestId: request.id,
+        automatic: true,
         actorUserId: request.initiatedById,
         // AUTO_ACCEPTED commits with the move or not at all.
         inTx: async (tx, moved) => {

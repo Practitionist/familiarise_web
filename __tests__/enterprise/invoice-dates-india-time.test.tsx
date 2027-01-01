@@ -98,6 +98,7 @@ vi.mock("@/lib/pdf/supplier", () => {
   };
 });
 vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
   invoiceOutstandingPaise: async () => 118_000,
@@ -509,6 +510,7 @@ describe("an invoice issued at 23:33 UTC on 19 Oct reads 20 Oct 2026 (IST)", () 
           pendingCharges: null,
           walletLeftPaise: 0,
           walletHeldPaise: 0,
+          walletPracticePaise: 0,
           disputePause: null,
           memberPaid: false,
           invoiceAddressProblem: null,

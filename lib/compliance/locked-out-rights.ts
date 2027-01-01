@@ -1,6 +1,6 @@
 /** Privacy requests staff open for a person who cannot sign in: docs/compliance/08-requests-from-locked-out-people.md. */
 import { createHmac, randomBytes, randomInt } from "node:crypto";
-import { storedVerificationIdentifier } from "@/lib/auth/account-lifecycle";
+import { storedVerificationIdentifier } from "@/lib/auth/verification-rows";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";

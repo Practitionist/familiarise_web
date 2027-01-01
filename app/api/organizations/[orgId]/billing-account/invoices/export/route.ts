@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
+import { readCreditedSettlements } from "@/lib/payments/billing/invoice-balance";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { keysetCsvStream, keysetWhere } from "@/lib/csv/keyset-export";
 import { formatInvoiceDate } from "@/lib/time/invoice-date";
@@ -95,8 +96,17 @@ export async function GET(
       // Short page ⇒ exhausted: null closes the stream after this page is
       // emitted (see keyset-export contract).
       const last = rows.at(-1);
+      const credited = await readCreditedSettlements(
+        prisma,
+        rows.map((row) => row.id),
+      );
       return {
-        rows,
+        rows: rows.map((row) => ({
+          ...row,
+          status: credited.get(row.id)?.byCreditNote
+            ? "SETTLED_BY_CREDIT_NOTE"
+            : row.status,
+        })),
         nextCursor:
           rows.length === take && last
             ? { createdAt: last.createdAt, id: last.id }

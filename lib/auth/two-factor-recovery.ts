@@ -10,7 +10,7 @@ import { stampedClientIp } from "@/lib/request-ip";
 import {
   singleUseTokensOf,
   storedVerificationIdentifier,
-} from "@/lib/auth/account-lifecycle";
+} from "@/lib/auth/verification-rows";
 import { sendSecurityEventEmail } from "@/lib/auth/security-email";
 import { EMAIL_BUDGET_MS } from "@/lib/email/config";
 import {

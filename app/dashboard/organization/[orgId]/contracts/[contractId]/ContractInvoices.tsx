@@ -6,7 +6,10 @@ import { LinkRow } from "@/components/dashboard/LinkRow";
 import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { longDay, rupees } from "@/lib/dashboard/org-commerce/days";
-import { ORG_INVOICE_STATUS_LABEL } from "@/lib/labels/org-labels";
+import {
+  ORG_INVOICE_STATUS_LABEL,
+  SETTLED_BY_CREDIT_NOTE_LABEL,
+} from "@/lib/labels/org-labels";
 import type { Tone } from "@/lib/ui/tone";
 import type { ContractPage } from "../contract-api";
 
@@ -61,7 +64,11 @@ export function ContractInvoices({
                   {rupees(i.totalPaise)}
                 </span>
                 <StatusBadge
-                  label={ORG_INVOICE_STATUS_LABEL[i.status]}
+                  label={
+                    i.settledByCreditNote
+                      ? SETTLED_BY_CREDIT_NOTE_LABEL
+                      : ORG_INVOICE_STATUS_LABEL[i.status]
+                  }
                   tone={TONE[i.status]}
                   size="sm"
                 />

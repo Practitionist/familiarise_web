@@ -15,6 +15,7 @@ import {
   getIndianFYQuarter,
 } from "@/lib/payments/tax/tds-service";
 import { MONEY_OWED_PAYMENT } from "@/scripts/earnings/release-earnings";
+import { BEFORE_GO_LIVE_CODE } from "@/lib/dashboard/payout-failure-words";
 import { PAYOUT_CONSTANTS } from "./constants";
 import type { PayoutLookup } from "./payout-gateway-lookup";
 import type { GatewayFailure } from "./payout-failure-class";
@@ -326,11 +327,16 @@ export type PayoutDestinationCheck =
   /** Written since the first submission: the body a retry would send may differ from the one staged. */
   | { kind: "changed"; reason: string };
 
+/** The stored reason of a payout holding practice money; the pages read its first word. */
+const BEFORE_GO_LIVE_REASON = `${BEFORE_GO_LIVE_CODE}: an earning's payment is from before the go-live moment`;
+
 /** The facts a send is decided on, read by the rail inside the transaction that records the attempt. */
 export interface PayoutSendChecks {
   livePayoutsEnabled: boolean;
   platformHeld: () => Promise<boolean>;
   destination: () => Promise<PayoutDestinationCheck>;
+  /** An earning's payment is from before the go-live moment (`lib/payments/go-live.ts`). */
+  practiceMoney: () => Promise<boolean>;
   activeDispute: () => Promise<boolean>;
   /** A refund in flight, owed by a marker, or left to a person who has not answered. */
   refundInFlightOrOwed: () => Promise<boolean>;
@@ -354,7 +360,7 @@ export type PayoutSendVerdict =
   /** The payout cannot be paid as built: fail it and return its earnings. */
   | {
       kind: "fail";
-      cause: "DESTINATION_REFUSED" | "SHORTFALL";
+      cause: "DESTINATION_REFUSED" | "BEFORE_GO_LIVE" | "SHORTFALL";
       reason: string;
       owedPaise?: number;
       expectedPaise?: number;
@@ -388,6 +394,14 @@ export async function decidePayoutSend(
   }
   if (destination.kind === "changed") {
     return hold("DESTINATION_CHANGED", destination.reason);
+  }
+  // Practice money never becomes payable, so the payout fails and its real earnings go to the next batch.
+  if (await checks.practiceMoney()) {
+    return {
+      kind: "fail",
+      cause: "BEFORE_GO_LIVE",
+      reason: BEFORE_GO_LIVE_REASON,
+    };
   }
   if (await checks.activeDispute()) {
     return hold("DISPUTE", "an earning's payment has a live dispute");
@@ -427,6 +441,7 @@ export type PayoutParkCause =
   | "DESTINATION_CHANGED"
   | "DESTINATION_REFUSED"
   | "SHORTFALL"
+  | "BEFORE_GO_LIVE"
   /** The row carries a gateway payout id the gateway says it does not know. */
   | "UNKNOWN_GATEWAY_ID"
   /** The RazorpayX debit account changed after the payout was first sent, so a lookup or a retry now asks the wrong account. */

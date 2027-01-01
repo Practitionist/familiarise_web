@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  */
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { crc32, deflateRawSync } from "node:zlib";
 import { inspectZip } from "@/lib/digital-products/zip-inspect";
 import { checkFileSignature } from "@/lib/digital-products/file-signature";
@@ -549,7 +549,10 @@ it("inflates bit-3 DEFLATE entries and requires each stream to end at its centra
 });
 
 it("refuses macros and embedded OLE or ActiveX objects in a document container only", async () => {
-  const doc = [{ name: "[Content_Types].xml" }, { name: "word/document.xml" }];
+  const doc = [
+    { name: "[Content_Types].xml", ...deflated("<Types/>") },
+    { name: "word/document.xml" },
+  ];
   await expect(inspect(buildZip(doc), false)).resolves.toMatchObject({
     ok: true,
   });
@@ -592,4 +595,163 @@ it("refuses macros and embedded OLE or ActiveX objects in a document container o
   expect(
     describeRejectReason("ZIP_EMBEDDED_OBJECT:oleObject1.bin"),
   ).toMatchObject({ code: "ZIP_EMBEDDED_OBJECT" });
+});
+
+describe("what a document's own part lists declare", () => {
+  const TYPES = "[Content_Types].xml";
+  const RELS = "word/_rels/document.xml.rels";
+  const types = (contentType: string) =>
+    `<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/data7.xml" ContentType="${contentType}"/></Types>`;
+  const relates = (type: string) =>
+    `<Relationships><Relationship Id="rId1" Type='${type}' Target="data7.xml"/></Relationships>`;
+  const REL =
+    "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+  const MS_REL = "http://schemas.microsoft.com/office/2006/relationships";
+  const document = (list: string, body: string) =>
+    inspect(
+      buildZip([
+        { name: list, ...deflated(body) },
+        { name: "word/data7.xml", ...deflated("<x/>") },
+      ]),
+      false,
+    );
+
+  it.each([
+    [TYPES, types("application/vnd.ms-office.vbaProject"), "OFFICE_MACRO"],
+    [TYPES, types("application/vnd.ms-office.vba&#80;roject"), "OFFICE_MACRO"],
+    [
+      TYPES,
+      types("application/vnd.ms-word.document.macroEnabled.main+xml"),
+      "OFFICE_MACRO",
+    ],
+    [
+      TYPES,
+      types("application/vnd.openxmlformats-officedocument.oleObject"),
+      "EMBEDDED_OBJECT",
+    ],
+    [TYPES, types("application/vnd.ms-office.activeX+xml"), "EMBEDDED_OBJECT"],
+    [RELS, relates(`${MS_REL}/vbaProject`), "OFFICE_MACRO"],
+    [
+      TYPES,
+      `<!-- Type=" -->${types("application/vnd.ms-office.vbaProject")}`,
+      "OFFICE_MACRO",
+    ],
+    [
+      TYPES,
+      `<Types><Override PartName="/a Type='" ContentType="application/vnd.ms-office.vbaProject"/></Types>`,
+      "OFFICE_MACRO",
+    ],
+    [
+      TYPES,
+      `<Types><Override ContentType="text/xml</Types>`,
+      "PART_LIST_UNREADABLE",
+    ],
+    [RELS, relates(`${REL}/oleObject`), "EMBEDDED_OBJECT"],
+    [RELS, relates(`${REL}/control`), "EMBEDDED_OBJECT"],
+    [
+      TYPES,
+      `<!DOCTYPE t [<!ENTITY e "x">]>${types("text/xml")}`,
+      "PART_LIST_UNREADABLE",
+    ],
+  ])(
+    "refuses a renamed part declared in %s: %s",
+    async (list, body, problem) => {
+      await expect(document(list, body)).resolves.toMatchObject({
+        ok: false,
+        problem,
+        detail: list,
+      });
+    },
+  );
+
+  it("passes a workbook with a link in each of 12,000 rows", async () => {
+    const links = Array.from(
+      { length: 12_000 },
+      (_, row) =>
+        `<Relationship Id="rId${row}" Type="${REL}/hyperlink" Target="https://example.com/catalog/items/${row}" TargetMode="External"/>`,
+    ).join("");
+    await expect(
+      document(
+        "xl/worksheets/_rels/sheet1.xml.rels",
+        `<Relationships>${links}</Relationships>`,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("reads a list known only by its Unicode Path name", async () => {
+    const zip = buildZip([
+      {
+        name: "metadata.dat",
+        flags: 0,
+        extra: unicodePath("metadata.dat", TYPES),
+        ...deflated(types("application/vnd.ms-office.vbaProject")),
+      },
+    ]);
+    await expect(inspect(zip, false)).resolves.toMatchObject({
+      problem: "OFFICE_MACRO",
+    });
+  });
+
+  it("reads a list written in UTF-16", async () => {
+    const data = Buffer.concat([
+      Buffer.from([0xff, 0xfe]),
+      Buffer.from(types("application/vnd.ms-office.vbaProject"), "utf16le"),
+    ]);
+    await expect(
+      inspect(
+        buildZip([
+          {
+            name: TYPES,
+            method: 8,
+            data: deflateRawSync(data),
+            uncompressed: data.length,
+            crc: crc32(data),
+          },
+        ]),
+        false,
+      ),
+    ).resolves.toMatchObject({ problem: "OFFICE_MACRO" });
+  });
+
+  it("refuses a list whose data is not what the archive records", async () => {
+    await expect(
+      inspect(
+        buildZip([{ name: TYPES, ...deflated(types("text/xml")), crc: 1 }]),
+        false,
+      ),
+    ).resolves.toMatchObject({ problem: "PART_LIST_UNREADABLE" });
+  });
+
+  it("ignores what a comment only mentions", async () => {
+    await expect(
+      document(TYPES, `<!-- ContentType="vbaProject" -->${types("text/xml")}`),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it("passes a clean document, a chart's workbook and form controls included", async () => {
+    await expect(
+      inspect(
+        buildZip([
+          {
+            name: TYPES,
+            ...deflated(
+              types(
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml",
+              ),
+            ),
+          },
+          { name: RELS, ...deflated(relates(`${REL}/package`)) },
+          {
+            name: "xl/worksheets/_rels/sheet1.xml.rels",
+            ...deflated(relates(`${REL}/ctrlProp`)),
+          },
+          {
+            name: "word/embeddings/Microsoft_Excel_Sheet1.xlsx",
+            ...deflated("x"),
+          },
+        ]),
+        false,
+      ),
+    ).resolves.toMatchObject({ ok: true });
+  });
 });

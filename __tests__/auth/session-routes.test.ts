@@ -24,6 +24,7 @@ const sessionDeleteMany = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
+    $queryRaw: async () => [],
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       count: (...a: unknown[]) => sessionCount(...a),

@@ -210,12 +210,12 @@ A later rank replaces an earlier one, and within rank 5 only `failed` becomes `r
 
 ## Live-key guards and the balance check
 
-| Guard               | What happens                                                                                                                                                                 |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Test key, live on   | The client refuses to start (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`): no bank account would be debited while the ledger said COMPLETED                                           |
-| No static egress    | Live RazorpayX answers only allowlisted IPs and the host has none, so a live key without `RAZORPAYX_EGRESS_PROXY_URL` refuses every call (`RAZORPAYX_EGRESS_NOT_CONFIGURED`) |
-| Incomplete settings | While live payouts are on, nothing is borrowed from the checkout settings; a missing RazorpayX setting holds every payout (`RAZORPAYX_LIVE_SETTINGS_MISSING`)                |
-| Own webhook secret  | While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret, which must differ from the checkout one                       |
+| Guard               | What happens                                                                                                                                                                                                                               |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Test key, live on   | The client refuses to start (`RAZORPAYX_TEST_KEYS_IN_LIVE_MODE`): no bank account would be debited while the ledger said COMPLETED                                                                                                         |
+| No static egress    | Live RazorpayX answers only allowlisted IPs and the host has none, so a live key without `RAZORPAYX_EGRESS_PROXY_URL` refuses every call (`RAZORPAYX_EGRESS_NOT_CONFIGURED`)                                                               |
+| Incomplete settings | While live payouts are on, nothing is borrowed from the checkout settings; a missing RazorpayX setting, or no usable [go-live moment](11-practice-money-and-the-go-live-moment.md), holds every payout (`RAZORPAYX_LIVE_SETTINGS_MISSING`) |
+| Own webhook secret  | While live payouts are on, a `payout.*` or `fund_account.*` event is accepted only under the RazorpayX secret, which must differ from the checkout one                                                                                     |
 
 Before a run, `assertPayoutBalance` reads the balance once, from [`GET /v1/banking_balances`](https://razorpay.com/docs/api/x/account-validation/balance-fetch-api/), waiting at most 10 seconds. It takes `available_amount` for `RAZORPAYX_ACCOUNT_NUMBER`. A short or unread balance holds the run: approved payouts stay APPROVED, one page goes out and the next run tries again. For example, with ₹4,000 available and two approved payouts of ₹3,000 and ₹2,000, neither is sent (`RAZORPAYX_BALANCE_INSUFFICIENT`). A 401 on the read holds them too (`RAZORPAYX_BALANCE_UNKNOWN`), since a payout would use the same keys and fail. RazorpayX's own `queue_if_low_balance` covers a balance that drops after the read.
 

@@ -207,7 +207,10 @@ function makeWorld(rail: "CARD" | "WALLET") {
         };
       }),
     },
-    organizationInvoice: { findUnique: vi.fn(async () => null) },
+    organizationInvoice: {
+      findUnique: vi.fn(async () => null),
+      findMany: vi.fn(async () => []),
+    },
     creditNote: { findUnique: vi.fn(async () => null) },
     overageEvent: {
       findMany: vi.fn(async () => []),

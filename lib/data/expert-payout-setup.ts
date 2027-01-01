@@ -20,6 +20,7 @@ import {
 } from "@/lib/payments/payouts/payout-requirements";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { isValidationReservation } from "@/lib/payments/payouts/validation-reservation";
+import { realPaymentWhere } from "@/lib/payments/go-live";
 import { sumPaise } from "@/lib/payments/utils/money";
 import { EarningStatus, type Prisma } from "@prisma/client";
 
@@ -173,6 +174,7 @@ export async function readExpertPayoutSetup(expertProfileId: string) {
       expertProfileId,
       status: EarningStatus.READY,
       payoutId: null,
+      payment: realPaymentWhere(),
     },
     _sum: { expertSharePaise: true, refundedSharePaise: true },
   });

@@ -21,6 +21,7 @@ import { z } from "zod";
 import { OrgAuditCategory, Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import { requireFreshSession } from "@/lib/auth/step-up";
 // #1861 — the shared escaper neutralises spreadsheet formula triggers (= + - @),
 // which matter here: emails, descriptions and details are user-influenced.
 import { escapeCsvField } from "@/lib/csv/keyset-export";
@@ -95,6 +96,8 @@ export async function GET(
     permission: "dataExports.people",
   });
   if (access.error) return access.error;
+  const stale = requireFreshSession(access.session);
+  if (stale) return stale;
   // Same category split as the viewer (#1527 P0-6).
   const rowScope = auditRowScope(access.member.role);
   if (!rowScope) {

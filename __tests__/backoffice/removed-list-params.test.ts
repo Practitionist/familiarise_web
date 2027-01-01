@@ -37,6 +37,7 @@ vi.mock("../../lib/auth-helpers", () => ({
 }));
 vi.mock("../../lib/payments/payouts", () => ({}));
 vi.mock("../../lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   outstandingPaiseByInvoice: async () => new Map(),
 }));

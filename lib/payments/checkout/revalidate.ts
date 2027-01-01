@@ -21,6 +21,7 @@ import {
   assertLearnerHasNoOverlappingSession,
   validateSlotAvailability,
 } from "@/lib/payments/checkout/occupancy-validate";
+import { tellingSponsorOfLimit } from "@/lib/payments/checkout/limit-refused-notice";
 import { assertMentorshipFitsLimit } from "@/lib/payments/checkout/mentorship-limit";
 import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
 import { seatSessionsToClear } from "@/lib/payments/checkout/seat-sessions";
@@ -62,7 +63,7 @@ export interface OrgFundingRead {
   creditEffectiveLimit: number | null;
 }
 
-export async function revalidateInsideLock(
+async function revalidateTx(
   data: CheckoutInput,
   userId: string,
   // Program funding this org-sponsored booking; null for
@@ -539,3 +540,11 @@ export async function revalidateInsideLock(
     return freshOrgFunding;
   }, txOptions);
 }
+
+/** The checks again under the lock; a mentorship that no longer fits its sponsor's limit is told to the sponsor. */
+export const revalidateInsideLock = (
+  ...args: Parameters<typeof revalidateTx>
+): Promise<OrgFundingRead | null> =>
+  tellingSponsorOfLimit(args[3]?.programAssignmentId, () =>
+    revalidateTx(...args),
+  );

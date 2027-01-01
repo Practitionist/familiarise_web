@@ -3,6 +3,7 @@
  * Shared helpers for recording-related operations
  */
 
+import { atSessionPrice } from "@/lib/payments/billing/paid-by-member";
 import prisma from "@/lib/prisma";
 import {
   liveParticipant,
@@ -280,7 +281,7 @@ export async function getEventAttendeeIds(
   if (seats.length === 0) return [];
 
   const userIds = Array.from(new Set(seats.map((seat) => seat.userId)));
-  const payments = await prisma.payment.findMany({
+  const orders = await prisma.payment.findMany({
     where: {
       ...scope,
       userId: { in: userIds },
@@ -297,6 +298,7 @@ export async function getEventAttendeeIds(
       refunds: { select: { amountPaise: true, status: true, metadata: true } },
     },
   });
+  const payments = await atSessionPrice(prisma, orders);
   const isGroup = Boolean(appointment.webinar ?? appointment.class);
   const admitted = new Set(
     isGroup
