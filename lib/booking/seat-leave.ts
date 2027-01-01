@@ -17,7 +17,10 @@
  * `seat-leave:<participantId>` so a repeat never refunds twice.
  */
 
-import { unpaidChargeLine } from "@/lib/appointments/payment-display";
+import {
+  unpaidChargeLine,
+  type UnpaidCharge,
+} from "@/lib/appointments/payment-display";
 import {
   oneAtSessionPrice,
   unpaidChargeAfter,
@@ -766,39 +769,52 @@ export async function leaveEventSeat(args: {
     [args.userId],
     released.seatRevocation,
   );
-  const byMember = released.payment?.paidByMember;
-  const unpaidCharge =
-    byMember && released.owed
-      ? unpaidChargeAfter(
-          byMember,
-          released.owed.amountPaise ?? byMember.leftPaise,
-        )
-      : null;
-  const isUnpaid = !!unpaidCharge && unpaidCharge.cancelledPaise > 0;
+  const money = moneyOfLeave(released, refund);
   // A free removal, one not paid for, or a refund still settling, has no refund notice yet: tell the attendee here.
-  const pendingRefund =
-    refund?.pending === true && refund.amountRefundedPaise > 0;
-  let moneyText: string | undefined;
-  if (isUnpaid) moneyText = unpaidChargeLine(unpaidCharge);
-  else if (pendingRefund) {
-    moneyText = refundStartedText(refund.amountRefundedPaise, "INR");
-  }
-  if (!args.isSelfLeave && ((!released.owed && !refund?.rail) || moneyText)) {
+  if (!args.isSelfLeave && ((!released.owed && !refund?.rail) || money.text)) {
     await scheduleAfter(
       () =>
         notifySeatRemoved({
           appointmentId: eventAppointment.id,
           attendeeUserId: args.userId,
-          ...(moneyText && { refundText: moneyText }),
+          ...(money.text && { refundText: money.text }),
         }),
       "seat-leave.removed-notice",
     );
   }
   return {
-    refund: refund && isUnpaid ? { ...refund, unpaidCharge } : refund,
+    refund: money.refund,
     supportReason: released.supportReason,
   };
 }
+
+/** The refund as it is answered, with a charge the learner no longer owes, and the line their notice says of the money. */
+function moneyOfLeave(
+  released: { payment: SeatPayment | null; owed: RefundOwedMarker | null },
+  refund: SeatRefundAnswer,
+): { refund: SeatRefundAnswer; text?: string } {
+  const by = released.payment?.paidByMember;
+  if (by && refund && released.owed) {
+    const unpaidCharge = unpaidChargeAfter(
+      by,
+      released.owed.amountPaise ?? by.leftPaise,
+    );
+    if (unpaidCharge.cancelledPaise > 0) {
+      return {
+        refund: { ...refund, unpaidCharge },
+        text: unpaidChargeLine(unpaidCharge),
+      };
+    }
+  }
+  return refund?.pending && refund.amountRefundedPaise > 0
+    ? { refund, text: refundStartedText(refund.amountRefundedPaise, "INR") }
+    : { refund };
+}
+type SeatRefundSummary = NonNullable<
+  Awaited<ReturnType<typeof refundRemovedAttendeeSeat>>
+>;
+type SeatRefundAnswer =
+  (SeatRefundSummary & { unpaidCharge?: UnpaidCharge }) | null;
 
 /** The refund summary for a seat that owes nothing: nothing was paid, or every held session was delivered. */
 function settledRefund(

@@ -141,6 +141,22 @@ const shownShare = <S extends { share: SizedShare | null }>(session: S) => {
   return { ...session, share };
 };
 
+/** A member's own refund is on its way after the booking's row says it was made. */
+const memberRefundWaits = async (
+  db: Pick<PrismaLike, "payment">,
+  payment: NonNullable<SeatOrder["payment"]>,
+): Promise<boolean> =>
+  !!payment.paidByMember &&
+  (await db.payment.count({
+    where: {
+      parentPaymentId: payment.id,
+      OR: [
+        { refundOwedKey: { not: null } },
+        { refunds: { some: { status: "PENDING" } } },
+      ],
+    },
+  })) > 0;
+
 /** The share of each of these sessions this seat may take now or already took; one absent has none. `offered` is the door's own rule. */
 async function seatShares<
   T extends { id: string; ordinal: number; startsAt: Date },
@@ -193,18 +209,7 @@ async function seatShares<
       ...(part.cancelledPaise > 0 && { cancelledPaise: part.cancelledPaise }),
     };
   };
-  // Their own payment's refund is on its way after the seat's row says it was made.
-  const isWaiting =
-    !!byMember &&
-    (await db.payment.count({
-      where: {
-        parentPaymentId: payment.id,
-        OR: [
-          { refundOwedKey: { not: null } },
-          { refunds: { some: { status: "PENDING" } } },
-        ],
-      },
-    })) > 0;
+  const isWaiting = await memberRefundWaits(db, payment);
   const prices = sessionPrices(payment.amountPaise, sessionsSold);
   // What was really sent; an owed refund not sent yet reads as the session's price.
   const returned = (ordinal: number, ids: readonly string[]) => {
