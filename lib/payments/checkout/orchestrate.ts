@@ -224,7 +224,7 @@ export async function handleCheckout(
     callerMembershipId,
     referralCreditsDropped,
   } = orgFunding;
-  let { billingAccountId, fundingSource, creditEffectiveLimit } = orgFunding;
+  let { billingAccountId, fundingSource } = orgFunding;
 
   // The rail cannot change under the lock (revalidateInsideLock refuses), so this gate holds.
   if (fundingSource && fundingSource !== "PERSONAL") {
@@ -402,7 +402,6 @@ export async function handleCheckout(
       }
       fundingSource = freshOrgFunding.fundingSource;
       billingAccountId = freshOrgFunding.billingAccountId;
-      creditEffectiveLimit = freshOrgFunding.creditEffectiveLimit;
     }
 
     console.log(
@@ -778,7 +777,6 @@ export async function handleCheckout(
         fundingSource,
         programAssignmentId,
         callerMembershipId,
-        creditEffectiveLimit,
         isOrgWalletPayment,
         isOrgInvoicedPayment,
         isOrgLicensedPayment,

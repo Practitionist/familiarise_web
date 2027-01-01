@@ -81,6 +81,14 @@ import {
   assertExpertStandsInTx,
   holdOrgPlanHostInTx,
 } from "@/lib/booking/expert-standing";
+import {
+  SEAT_CLASH_CONFIRMED_REASON,
+  SEAT_CLASH_UNCONFIRMED_MESSAGE,
+} from "@/lib/booking/seat-clash";
+import {
+  findLearnerClashes,
+  learnerOverlapError,
+} from "@/lib/payments/checkout/occupancy-validate";
 import { lockRequestParentsInTx } from "@/lib/booking/request-parents";
 import { assertAccountTakesBookingsInTx } from "@/lib/booking/account-closing";
 import { apiError } from "@/lib/errors/api-error";
@@ -191,6 +199,34 @@ class RequestRefusal extends Error {
   }
 }
 
+/** The requester's own calendar: a session stops the request, a class or webinar seat of theirs asks them first. True when they said yes to one. */
+async function assertRequesterFree(
+  tx: Tx,
+  asked: { userId: string; startsAt: Date; endsAt: Date },
+  acceptSeatClash: boolean,
+): Promise<boolean> {
+  const [clash] = await findLearnerClashes(tx, {
+    userId: asked.userId,
+    windows: [asked],
+    selfHoldAppointmentIds: [],
+  });
+  if (!clash) return false;
+  if (clash.own.isSeat && acceptSeatClash) return true;
+  const event = clash.own.seatIn;
+  if (!event) {
+    throw new RequestRefusal(409, {
+      error: learnerOverlapError().message,
+      code: "SLOT_TAKEN",
+      conflicts: 1,
+    });
+  }
+  throw new RequestRefusal(409, {
+    error: SEAT_CLASH_UNCONFIRMED_MESSAGE,
+    code: "SEAT_CLASH_UNCONFIRMED",
+    seat: { event, startsAt: clash.own.startsAt.toISOString() },
+  });
+}
+
 /**
  * Why `organizationId` cannot sponsor `userId`'s request, or null. The
  * organisation must sponsor and be ACTIVE or PENDING_VERIFICATION (the gate
@@ -286,6 +322,7 @@ export async function POST(req: NextRequest) {
       endsAt,
       consultationPlanId,
       organizationId,
+      acceptSeatClash,
     } = parseResult.data;
     const asked = {
       consultationPlanId,
@@ -685,7 +722,6 @@ export async function POST(req: NextRequest) {
               slotChunkStarts,
               consultationPlan.expertProfile.user.id,
               expertProfileId,
-              session.user.id,
             );
             if (!validation.isValid) {
               console.log(
@@ -698,19 +734,18 @@ export async function POST(req: NextRequest) {
                   timestamp: new Date().toISOString(),
                 }),
               );
-              // A clash off the expert's calendar is the requester's own.
-              const ownOverlap = validation.conflicts?.some(
-                (c) => !c.onExpertCalendar,
-              );
               throw new RequestRefusal(409, {
-                error: ownOverlap
-                  ? "You already have a session booked during this time."
-                  : "Slot no longer available",
+                error: "Slot no longer available",
                 code: "SLOT_TAKEN",
                 conflicts:
                   validation.conflicts?.length ?? validation.errors.length,
               });
             }
+            const overOwnSeat = await assertRequesterFree(
+              tx,
+              { userId: session.user.id, startsAt: startTime, endsAt: endTime },
+              acceptSeatClash === true,
+            );
             const created = await tx.consultation.create({
               data: {
                 consultationPlanId: consultationPlanId,
@@ -760,6 +795,7 @@ export async function POST(req: NextRequest) {
                 appointmentId: created.appointment?.id ?? null,
                 actorUserId: session.user.id,
                 organizationId: created.appointment?.organizationId ?? null,
+                reason: overOwnSeat ? SEAT_CLASH_CONFIRMED_REASON : null,
               },
             );
             // The notices commit with the request, keyed by it.

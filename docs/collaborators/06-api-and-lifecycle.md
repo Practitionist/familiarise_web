@@ -143,7 +143,7 @@ sequenceDiagram
 Why each step is there:
 
 - **The calendar hold** (`withHostSlotBatch` in `lib/booking/host-slot-batch.ts`) takes the same short-lived locks on the invitee's time that checkout and the allocator take, so nobody can book the invitee at a session while the accept is deciding. It is taken before the transaction and renewed at the top of each attempt.
-- **The invitee's account and profile come first** (`lockAccountInTx`), so an erasure, a ban or a profile deletion is seen by the standing check, or waits and then ends the place. An invitation takes them too.
+- **The invitee's account and profile come first** (`lockAccountInTx`), so an erasure, a ban or a profile deletion is seen by the standing check, or waits and then acts on the place the accept wrote: an erasure can be refused while that session is live. An invitation takes them too.
 - **Then the plan lock**, so the accept reads what any team or schedule change committed.
 - **The schedule is read twice.** The hold was taken for the sessions read before the transaction. If the host re-timed or added a session in between, the held set no longer covers the plan, and the accept answers `SCHEDULE_CHANGED` instead of joining a team at times it never checked.
 - **The update names the terms.** Its `WHERE` carries the status, the role and the share the invitee saw, so one statement both decides the race with a concurrent edit and binds the accept to those terms.

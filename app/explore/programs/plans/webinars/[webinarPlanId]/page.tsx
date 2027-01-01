@@ -91,6 +91,7 @@ export default async function WebinarDetailsPage({
         instanceMaxParticipants={run?.maxParticipants ?? null}
         isRegistered={seats.registered.length > 0}
         unfinishedSeat={seats.unfinished[0] ?? null}
+        seatRefusal={seats.refused[0]?.reason ?? null}
         isWaiting={waiting.length > 0}
         viewerUserId={viewerUserId}
         reviews={

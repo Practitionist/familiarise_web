@@ -185,8 +185,10 @@ export function listStatusFacts(
       ? {
           by: moveSide(proposal.initiatorRole),
           mine,
+          // The client answers the expert's move; the expert answers any other.
           toAnswer: viewer
-            ? moveSide(proposal.initiatorRole) !== viewer.side
+            ? (viewer.side === "EXPERT") !==
+              (proposal.initiatorRole === "EXPERT")
             : undefined,
           proposedStartsAt: proposal.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: original?.startsAt ?? null,

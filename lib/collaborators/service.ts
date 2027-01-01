@@ -273,8 +273,8 @@ async function readStanding(
 
 /**
  * Shares the expert's account and profile rows until the transaction ends, ahead of `readStanding`: an erasure, a ban or
- * a profile deletion that reached them first is waited for and then seen, and one that comes later waits, then ends the
- * place. Taken before the plan's row, as those writers take theirs, so the two never deadlock.
+ * a profile deletion that reached them first is waited for and then seen, and one that comes later waits, then acts on
+ * the place written here: an erasure can be refused while its session is live. Taken before the plan's row, as those writers take theirs, so the two never deadlock.
  */
 async function lockAccountInTx(tx: Tx, expertProfileId: string): Promise<void> {
   await tx.$queryRaw`

@@ -17,6 +17,9 @@ export const openRooms = new Map<string, OpenRoom>();
 /** Runs once inside the next membership grant or room create, after the gate admitted the person. */
 export const duringGrant = { run: null as null | (() => Promise<unknown>) };
 
+/** Runs at the start of each members read; a throw is Stream's refusal. */
+export const onMembersRead = { run: null as null | (() => void) };
+
 /** Who calls the room routes. */
 export const caller = { id: "" };
 
@@ -59,6 +62,7 @@ export async function openRoomsClient(): Promise<object> {
     }: {
       filter_conditions: { user_id: string | { $in: string[] } };
     }) => {
+      onMembersRead.run?.();
       const asked = filter_conditions.user_id;
       const ids = typeof asked === "string" ? [asked] : asked.$in;
       const { members } = roomOf(id);

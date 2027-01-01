@@ -17,6 +17,9 @@ vi.mock("../../lib/auth-client", () => ({
     isPending: false,
   }),
 }));
+vi.mock("@/app/checkout/plans/components/BuyerBusyHint", () => ({
+  BuyerBusyHint: () => null,
+}));
 vi.mock("../../components/booking/GroupSessionDisclosure", () => ({
   GroupSessionDisclosure: () => null,
 }));

@@ -4,6 +4,7 @@ import {
 } from "@/lib/booking/active-appointments";
 import { LIVE_SLOT_WHERE } from "@/lib/booking/cancellation-scope";
 import type { PrismaLike } from "@/lib/prisma";
+import { NOT_DRAFT_EVENT } from "@/utils/scheduling-engine/occupancyPolicy";
 
 /** The removal rule's open bookings, plus the sessions under way that rule stops counting at their start. */
 export type HostedBookings = ActiveAppointmentsResult & {
@@ -18,10 +19,10 @@ export type HostedBookings = ActiveAppointmentsResult & {
 };
 
 /** "1 session under way", "2 sessions under way"; null for none. */
-const sessionPhrase = (count: number, state: string) =>
-  count > 0
-    ? `${count} ${count === 1 ? "session" : "sessions"} ${state}`
-    : null;
+function sessionPhrase(count: number, state: string, kind = "session") {
+  if (count === 0) return null;
+  return `${count} ${count === 1 ? kind : `${kind}s`} ${state}`;
+}
 
 /**
  * Bookings the user still hosts or co-hosts as an expert; null with no expert
@@ -61,6 +62,7 @@ export async function hostedBookingsForUser(
               startsAt: { lt: now },
               appointment: {
                 deletedAt: null,
+                ...NOT_DRAFT_EVENT,
                 webinar: { webinarPlan: { expertProfileId: profile.id } },
               },
             },
@@ -68,6 +70,7 @@ export async function hostedBookingsForUser(
               startsAt: { lte: now },
               appointment: {
                 deletedAt: null,
+                ...NOT_DRAFT_EVENT,
                 OR: [
                   { webinar: { webinarPlan: acceptedCoHost } },
                   { class: { classPlan: acceptedCoHost } },
@@ -87,6 +90,7 @@ export async function hostedBookingsForUser(
           endsAt: { lte: now },
           appointment: {
             deletedAt: null,
+            ...NOT_DRAFT_EVENT,
             OR: [
               { webinar: { webinarPlan: hostsOrCoHosts } },
               { class: { classPlan: hostsOrCoHosts } },
@@ -125,9 +129,7 @@ export async function hostedBookingsForUser(
       sessionsAwaitingOutcome,
       "ended and awaiting the attendance check",
     ),
-    extraSessions > 0
-      ? `${extraSessions} extra ${extraSessions === 1 ? "session" : "sessions"} not finished`
-      : null,
+    sessionPhrase(extraSessions, "not finished", "extra session"),
   ];
   return {
     hasActive: open.hasActive || held > 0,

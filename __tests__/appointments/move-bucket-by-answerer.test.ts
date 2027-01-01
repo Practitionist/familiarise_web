@@ -16,14 +16,14 @@ const DAY = 86_400_000;
 const EXPERT = "u-expert";
 const LEARNER = "u-learner";
 
-const proposal = (initiatorRole: "EXPERT" | "LEARNER") => ({
+const proposal = (initiatorRole: Opener) => ({
   id: "rr-1",
   status: "PENDING_REVIEW",
   reason: null,
   expiresAt: new Date(NOW.getTime() + 2 * DAY),
   releasedOccurrenceIds: ["occ-1"],
   initiatorRole,
-  initiatedById: initiatorRole === "EXPERT" ? EXPERT : LEARNER,
+  initiatedById: { EXPERT, LEARNER, OPERATOR: "u-staff" }[initiatorRole],
   proposedTimes: [
     {
       startsAt: new Date(NOW.getTime() + 3 * DAY),
@@ -31,6 +31,7 @@ const proposal = (initiatorRole: "EXPERT" | "LEARNER") => ({
     },
   ],
 });
+type Opener = "EXPERT" | "LEARNER" | "OPERATOR";
 type Build = "this build" | "an older build";
 const session = (build: Build) => ({
   id: "occ-1",
@@ -57,7 +58,7 @@ const consultation = (build: Build) => ({
   consultationPlan: plan,
   requestedBy: { user: { id: LEARNER, name: "Charlotte", image: null } },
 });
-const appointment = (initiatorRole: "EXPERT" | "LEARNER", build: Build) => ({
+const appointment = (initiatorRole: Opener, build: Build) => ({
   id: "appt-1",
   organizationId: null,
   occurrences: [session(build)],
@@ -74,7 +75,7 @@ const appointment = (initiatorRole: "EXPERT" | "LEARNER", build: Build) => ({
 });
 
 const learnerRow = (
-  by: "EXPERT" | "LEARNER",
+  by: Opener,
   viewerId?: string,
   build: Build = "this build",
 ) =>
@@ -90,7 +91,7 @@ const learnerRow = (
   )[0];
 
 const expertRow = (
-  by: "EXPERT" | "LEARNER",
+  by: Opener,
   viewerUserId?: string,
   build: Build = "this build",
 ) =>
@@ -128,6 +129,13 @@ describe("an open move is filed by who answers it", () => {
       expect(expertRow("LEARNER", EXPERT, build)).toMatchObject(ANSWER);
     },
   );
+
+  it("the expert answers support's request, and the client waits", () => {
+    expect(expertRow("OPERATOR", EXPERT)).toMatchObject(ANSWER);
+    expect(learnerRow("OPERATOR", LEARNER)).toMatchObject({
+      bucket: "upcoming",
+    });
+  });
 
   it("before the session loads, the list's own side decides", () => {
     expect(learnerRow("EXPERT")).toMatchObject(ANSWER);

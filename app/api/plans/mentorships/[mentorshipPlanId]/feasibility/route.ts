@@ -9,6 +9,7 @@ import { canViewPlanDetail } from "@/lib/data/plan-viewable";
 import { publicProfileFacts } from "@/lib/profiles/public-profile";
 import { planBuyBlockedFor } from "@/lib/booking/plan-demand";
 import { judgePlanStart } from "@/lib/booking/plan-start";
+import { tellExpertNoFreeTime } from "@/lib/booking/no-free-time-notice";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
 import {
   isLiveRenewal,
@@ -166,6 +167,18 @@ export async function GET(
       },
       new Date(now),
     );
+    // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
+    const fullyBooked = await planBuyBlockedFor(
+      prisma,
+      plan.expertProfileId,
+      session.user.id,
+    );
+    if (noFreeTime === "AT_ALL" && !fullyBooked && !own.alreadyHeld) {
+      await tellExpertNoFreeTime(mentorshipPlanId, {
+        id: session.user.id,
+        role: session.user.role,
+      });
+    }
     return NextResponse.json(
       {
         ...room,
@@ -180,12 +193,7 @@ export async function GET(
                 isRenewal: renewalStartsAt !== null,
               })
             : null,
-        // The checkout's own PLAN_CLIENTS_FULL answer, shown before the buyer pays.
-        fullyBooked: await planBuyBlockedFor(
-          prisma,
-          plan.expertProfileId,
-          session.user.id,
-        ),
+        fullyBooked,
         // The checkout's own MENTORSHIP_ALREADY_ACTIVE sentence for a plan they paid for.
         alreadyHeld: own.alreadyHeld,
         // The zone checkout cuts the first cycle in, so the buyer sees the same dates.

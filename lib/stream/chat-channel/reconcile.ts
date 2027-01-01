@@ -965,16 +965,10 @@ async function runReconcile(
 /** The job's look at the open webinar and class rooms, once the chats are done and Stream still answers. */
 async function checkOpenRooms(ctx: RunContext): Promise<void> {
   if (ctx.result.stopped) return;
-  try {
-    const rooms = await oweEndedSeatsInOpenRooms(ctx);
-    ctx.result.roomMembersOwed = rooms.owed;
-    ctx.result.roomsFailed = rooms.failed;
-  } catch (error) {
-    if (isRateLimitError(error)) ctx.result.stopped = "rate_limited";
-    else if (error instanceof StreamUnavailableError) {
-      ctx.result.stopped = "stream_unavailable";
-    } else throw error;
-  }
+  const rooms = await oweEndedSeatsInOpenRooms(ctx);
+  ctx.result.roomMembersOwed = rooms.owed;
+  ctx.result.roomsFailed = rooms.failed;
+  if (rooms.stopped) ctx.result.stopped = rooms.stopped;
 }
 
 /**
