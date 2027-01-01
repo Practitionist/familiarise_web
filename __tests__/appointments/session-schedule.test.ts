@@ -102,3 +102,37 @@ describe("labels", () => {
     expect(lengthLabel(90)).toBe("1 h 30 min");
   });
 });
+
+describe("a mentorship's plan weeks", () => {
+  // A plan bought on Tue 22 Dec in India; its first session is on the 23rd.
+  const planWeeks = {
+    startsAt: new Date("2026-12-22T06:00:00Z"),
+    zone: "Asia/Kolkata",
+  };
+  const sessions = ["23", "24", "25", "29", "31"].map((d) =>
+    at(`2026-12-${d}T12:30:00Z`),
+  );
+
+  it("counts weeks from the plan's start, not the first session", () => {
+    const { weeks } = buildScheduleModel(sessions, "Asia/Kolkata", {
+      sessionsPerWeek: 3,
+      planWeeks,
+    });
+    expect(weeks.map((w) => [w.firstDay, w.lastDay, w.counted])).toEqual([
+      ["2026-12-22", "2026-12-28", 3],
+      ["2026-12-29", "2027-01-04", 2],
+    ]);
+    expect(weeks.map((w) => w.short)).toEqual([false, true]);
+  });
+
+  it("keeps the plan's weeks for a viewer in another zone, on their dates", () => {
+    // 29 Dec 05:00 in India is still 28 Dec in New York.
+    const { weeks } = buildScheduleModel(
+      [sessions[0], at("2026-12-28T23:30:00Z")],
+      "America/New_York",
+      { planWeeks },
+    );
+    expect(weeks.map((w) => w.sessions.length)).toEqual([1, 1]);
+    expect(weeks[1].firstDay).toBe("2026-12-28");
+  });
+});

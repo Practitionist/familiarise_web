@@ -8,10 +8,8 @@ import { Prisma, RefundStatus, type RefundPurpose } from "@prisma/client";
 import { reverseBookingUtilization } from "@/lib/api/organizations/program-helpers";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { usesKept } from "@/lib/payments/billing/kept-sessions";
-import {
-  CREDIT_BACK_PREFIX,
-  returnWholeCharges,
-} from "@/lib/payments/billing/member-charge-return";
+import { returnWholeCharges } from "@/lib/payments/billing/member-charge-return";
+import { CREDIT_BACK_PREFIX } from "@/lib/payments/billing/member-paid-record";
 import {
   memberPartOfPrice,
   priceOfMemberPaise,
@@ -40,6 +38,7 @@ import {
 } from "./refund";
 import { goodwillOwedKey } from "./owed-refund-failure";
 import {
+  awaitsDisputeFigure,
   claimOwedMarker,
   clearOwedMarkerSettledBy,
   type OwedMarkerInput,
@@ -289,9 +288,15 @@ function shareOf(input: MemberPaidRefundInput, by: PaidByMember): PriceShare {
 const memberMoney = (by: PaidByMember) =>
   by.charges.find((charge) => charge.paid)?.paid;
 
-/** Another part joins one still on its way; a refund of another kind, as goodwill is, has to go out first. */
+/** Another part joins one still on its way; a refund of another kind, as goodwill is, has to go out first. No amount is sent by hand while the bank has not said what it took. */
 async function assertNothingWaits(tx: Tx, by: PaidByMember): Promise<void> {
   const paymentId = memberMoney(by)?.paymentId;
+  if (paymentId && (await awaitsDisputeFigure(tx, paymentId))) {
+    throw new RefundValidationError(
+      "The bank has not said yet how much it took back of this payment. Try again once it has.",
+      "REFUND_IN_PROGRESS",
+    );
+  }
   const waiting =
     paymentId &&
     (await tx.payment.count({

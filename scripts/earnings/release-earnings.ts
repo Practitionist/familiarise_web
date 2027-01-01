@@ -28,8 +28,9 @@ import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import {
   MEMBER_OVERAGE_UNPAID_PAYMENT,
-  NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
+  UNPAID_MEMBER_CHARGE,
 } from "@/lib/payments/billing/overage-base-carve";
+import { disputedPay, undisputedPay } from "@/lib/payments/payouts/pay-behind";
 import { readJobCheckpoint, withCronLock } from "@/lib/cron/with-cron-lock";
 import { ENABLE_LIVE_PAYOUTS } from "@/lib/feature-flags";
 import { isPracticePayment } from "@/lib/payments/go-live";
@@ -104,7 +105,7 @@ const ACTIVE_DISPUTE = {
  */
 export const MONEY_OWED_PAYMENT = {
   refundInFlight: { refunds: { some: REFUND_IN_FLIGHT } },
-  activeDispute: { disputes: { some: ACTIVE_DISPUTE } },
+  activeDispute: disputedPay(ACTIVE_DISPUTE),
   refundOwed: { refundOwedKey: { not: null } },
   memberOverageUnpaid: MEMBER_OVERAGE_UNPAID_PAYMENT,
 } satisfies Record<string, Prisma.PaymentWhereInput>;
@@ -112,9 +113,8 @@ export const MONEY_OWED_PAYMENT = {
 /** The same clauses negated: nothing is owed on the payment. */
 export const NO_MONEY_OWED_PAYMENT = {
   refunds: { none: REFUND_IN_FLIGHT },
-  disputes: { none: ACTIVE_DISPUTE },
   refundOwedKey: null,
-  ...NO_MEMBER_OVERAGE_UNPAID_PAYMENT,
+  ...undisputedPay(ACTIVE_DISPUTE, UNPAID_MEMBER_CHARGE),
 } satisfies Prisma.PaymentWhereInput;
 
 /** Every live session of the booking has been delivered. */

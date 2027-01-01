@@ -25,6 +25,8 @@ import {
   MAX_REMEDY_ATTEMPTS,
   isRebookableParent,
 } from "./incident-keys";
+import { isLiveRenewal } from "@/lib/payments/checkout/renewal";
+import type { RenewalShift } from "./renewal-window";
 import { planIsExtendable } from "./platform-incidents";
 
 const DIGEST_LEARNERS_PER_RUN = 500;
@@ -62,6 +64,14 @@ const DIGEST_SELECT = {
               planEndsAt: true,
               schedulingPeriodStartsAt: true,
               schedulingTimezone: true,
+              renewal: {
+                select: {
+                  status: true,
+                  deletedAt: true,
+                  planEndsAt: true,
+                  schedulingPeriodStartsAt: true,
+                },
+              },
               mentorshipPlan: {
                 select: { title: true, durationInMonths: true },
               },
@@ -81,6 +91,21 @@ const DIGEST_SELECT = {
 type DigestRow = Prisma.IncidentRemedyGetPayload<{
   select: typeof DIGEST_SELECT;
 }>;
+
+/** The renewal as the plan's later end left it: starting at that end, or overlapping it and ending later itself. */
+function renewalAfter(
+  renewal: NonNullable<
+    DigestRow["occurrence"]["appointment"]["mentorship"]
+  >["renewal"],
+  planEnd: Date | null,
+): RenewalShift | null {
+  if (!renewal?.planEndsAt || !planEnd || !isLiveRenewal(renewal)) return null;
+  const startsAt = renewal.schedulingPeriodStartsAt;
+  if (startsAt > planEnd) return null;
+  return startsAt < planEnd
+    ? { kind: "extended", endsAt: renewal.planEndsAt }
+    : { kind: "moved", startsAt };
+}
 
 function digestItem(row: DigestRow): IncidentDigestItem {
   const appt = row.occurrence.appointment;
@@ -112,6 +137,7 @@ function digestItem(row: DigestRow): IncidentDigestItem {
     dueAt: row.dueAt,
     planEndsAt:
       sub && planEnd && planIsExtendable(sub, new Date()) ? planEnd : null,
+    renewal: renewalAfter(sub?.renewal ?? null, planEnd),
     oneSession: !!sub || !!appt.class,
   };
 }

@@ -495,6 +495,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
     // than promising a card nobody charged (defect 1).
     expect(body.refund).toEqual({
       amountRefundedPaise: GROSS,
+      currency: "INR",
       refundPct: 100,
       status: "REFUNDED",
       rail: "GATEWAY",
@@ -536,6 +537,7 @@ describe("a learner cancelling a paid consultation gets their money back", () =>
 
     expect(body.refund).toEqual({
       amountRefundedPaise: 0,
+      currency: "INR",
       refundPct: 0,
       status: "POLICY_ZERO",
     });
@@ -1165,6 +1167,7 @@ describe("failure modes leave the cancellation standing", () => {
     // route says it is pending rather than inferring failure from a zero.
     expect(body.refund).toEqual({
       amountRefundedPaise: 0,
+      currency: "INR",
       refundPct: 100,
       status: "PENDING",
     });
@@ -1197,6 +1200,7 @@ describe("failure modes leave the cancellation standing", () => {
       expect(body.success).toBe(true);
       expect(body.refund).toEqual({
         amountRefundedPaise: 0,
+        currency: "INR",
         refundPct: 100,
         status: "PENDING",
       });
@@ -1359,6 +1363,7 @@ describe("the refund is bound to the click", () => {
         outageRefundPaise: 0,
         memberRefundPaise: 0,
         memberCancelledPaise: 0,
+        currency: "INR",
       });
       expect(txStub.consultation.updateMany).not.toHaveBeenCalled();
       expect(txStub.payment.updateMany).not.toHaveBeenCalled();

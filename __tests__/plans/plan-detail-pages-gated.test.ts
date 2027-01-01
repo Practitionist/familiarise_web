@@ -49,15 +49,17 @@ vi.mock("../../lib/data/plan-details", () => ({
   getClassPlanDetail: (...a: unknown[]) => mockGetClassPlanDetail(...a),
 }));
 
-const mockViewerSeatAppointmentIds = vi.hoisted(() =>
-  vi.fn(async () => [] as string[]),
+const mockViewerSeats = vi.hoisted(() =>
+  vi.fn(async () => ({
+    registered: [] as string[],
+    unfinished: [] as { appointmentId: string }[],
+  })),
 );
 const mockViewerWaitlistAppointmentIds = vi.hoisted(() =>
   vi.fn(async () => [] as string[]),
 );
 vi.mock("../../lib/data/viewer-seats", () => ({
-  viewerSeatAppointmentIds: (...a: unknown[]) =>
-    mockViewerSeatAppointmentIds(...(a as [])),
+  viewerSeats: (...a: unknown[]) => mockViewerSeats(...(a as [])),
   viewerWaitlistAppointmentIds: (...a: unknown[]) =>
     mockViewerWaitlistAppointmentIds(...(a as [])),
 }));
@@ -211,7 +213,10 @@ describe("event detail pages hand down only the viewer's own seat", () => {
         },
       ],
     });
-    mockViewerSeatAppointmentIds.mockResolvedValue(["appt-1"]);
+    mockViewerSeats.mockResolvedValue({
+      registered: ["appt-1"],
+      unfinished: [],
+    });
     mockViewerWaitlistAppointmentIds.mockResolvedValue(["appt-1"]);
     const Page = (
       await import("../../app/explore/programs/plans/webinars/[webinarPlanId]/page")
@@ -221,9 +226,7 @@ describe("event detail pages hand down only the viewer's own seat", () => {
       params: Promise.resolve({ webinarPlanId: "plan-1" }),
     });
 
-    expect(mockViewerSeatAppointmentIds).toHaveBeenCalledWith("user-1", [
-      "appt-1",
-    ]);
+    expect(mockViewerSeats).toHaveBeenCalledWith("user-1", ["appt-1"]);
     expect(propOf(element, "isRegistered")).toBe(true);
     expect(propOf(element, "isWaiting")).toBe(true);
     expect(propOf(element, "viewerUserId")).toBe("user-1");
@@ -238,7 +241,10 @@ describe("event detail pages hand down only the viewer's own seat", () => {
         { id: "c3", appointment: { id: "appt-9" } },
       ],
     });
-    mockViewerSeatAppointmentIds.mockResolvedValue(["appt-9"]);
+    mockViewerSeats.mockResolvedValue({
+      registered: ["appt-9"],
+      unfinished: [{ appointmentId: "appt-8" }],
+    });
     const Page = (
       await import("../../app/explore/programs/plans/classes/[classPlanId]/page")
     ).default;
@@ -247,11 +253,14 @@ describe("event detail pages hand down only the viewer's own seat", () => {
       params: Promise.resolve({ classPlanId: "plan-1" }),
     });
 
-    expect(mockViewerSeatAppointmentIds).toHaveBeenCalledWith("user-1", [
+    expect(mockViewerSeats).toHaveBeenCalledWith("user-1", [
       "appt-8",
       "appt-9",
     ]);
     expect(propOf(element, "enrolledAppointmentIds")).toEqual(["appt-9"]);
+    expect(propOf(element, "unfinishedSeats")).toEqual([
+      { appointmentId: "appt-8" },
+    ]);
   });
 
   it.each([
@@ -277,7 +286,7 @@ describe("event detail pages hand down only the viewer's own seat", () => {
       await expect(Page({ params: Promise.resolve(params) })).rejects.toThrow(
         "NEXT_NOT_FOUND",
       );
-      expect(mockViewerSeatAppointmentIds).not.toHaveBeenCalled();
+      expect(mockViewerSeats).not.toHaveBeenCalled();
     },
   );
 });

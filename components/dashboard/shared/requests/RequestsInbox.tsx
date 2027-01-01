@@ -41,6 +41,7 @@ import {
   INBOX_TYPES,
   inboxQueryKey,
   inboxQueryString,
+  invalidateRequestReads,
   isCursorSort,
   isInboxChip,
   nextInboxSearch,
@@ -245,17 +246,7 @@ export function RequestsInbox({
   const rows = useMemo(() => data?.rows ?? [], [data]);
 
   const invalidate = useCallback(() => {
-    void queryClient.invalidateQueries({
-      queryKey: ["requests-inbox", expertProfileId],
-    });
-    // Home's strips count the same cohort (#1775 A-6).
-    void queryClient.invalidateQueries({
-      queryKey: ["expert-dashboard", expertProfileId],
-    });
-    // The demand banner and the Settings counts read the same open requests.
-    void queryClient.invalidateQueries({
-      queryKey: ["expert-demand", expertProfileId],
-    });
+    invalidateRequestReads(queryClient, expertProfileId);
   }, [expertProfileId, queryClient]);
 
   // "N new · Refresh": a return to the tab (throttled to a stale cache) reads

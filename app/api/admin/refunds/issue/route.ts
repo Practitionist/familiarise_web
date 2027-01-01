@@ -4,6 +4,7 @@ import { z } from "zod";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { quoteBesideRefund } from "@/lib/backoffice/session-refund-charges";
 import prisma from "@/lib/prisma";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 import {
   withOpsAction,
@@ -98,10 +99,12 @@ export async function GET(req: NextRequest) {
   try {
     const paise = await refundPaiseOf(query.data);
     return NextResponse.json(
-      await quoteBesideRefund(prisma, paymentId, {
-        paise,
-        isGoodwill: purpose === "GOODWILL",
-      }),
+      withAmountCurrency(
+        await quoteBesideRefund(prisma, paymentId, {
+          paise,
+          isGoodwill: purpose === "GOODWILL",
+        }),
+      ),
     );
   } catch (error) {
     if (error instanceof OpsRefusal) {
