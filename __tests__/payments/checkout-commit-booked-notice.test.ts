@@ -117,6 +117,7 @@ vi.mock("../../lib/payments/checkout/handlers/webinar", () => ({
   }),
 }));
 vi.mock("../../lib/payments/checkout/org-funding", () => ({
+  readCreditLimitPaise: vi.fn(async () => null),
   readInvoiceExposurePaise: vi.fn(async () => 0),
   assertWithinInvoiceCreditLimit: vi.fn(),
 }));

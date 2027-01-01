@@ -365,7 +365,6 @@ type TransactionFn = (
 
 import { DeferSignal, handleRefundCreated } from "../../app/api/webhooks/utils";
 import { notifyRefundProcessed } from "../../lib/novu";
-import { walletCredit } from "../../lib/api/organizations/wallet";
 import { postLedgerTxn } from "../../lib/payments/ledger/post";
 
 beforeEach(() => {
@@ -957,9 +956,6 @@ describe("a refund event that says its payment was never captured books nothing 
   });
 });
 
-// #1128 (owner decision Q7) — the invoice-refund block used to swallow a
-// failed journal / wallet credit, committing the credit note with no money
-// truth behind it and nothing for a sweep to find.
 describe("an invoice paid directly at the gateway", () => {
   test("keys its credit note on the gateway refund id, since no local Refund row exists", async () => {
     const tx = txStub();
@@ -996,8 +992,8 @@ describe("an invoice paid directly at the gateway", () => {
   });
 });
 
-describe("an invoice refund whose wallet credit fails aborts the transaction", () => {
-  test("a throwing walletCredit propagates so the tx rolls back — no committed CN", async () => {
+describe("an invoice refund whose journal fails aborts the transaction", () => {
+  test("a throwing journal propagates so the tx rolls back — no committed CN", async () => {
     const tx = txStub();
     tx.organizationInvoice.findUnique.mockResolvedValue({
       id: "inv_1",
@@ -1006,12 +1002,8 @@ describe("an invoice refund whose wallet credit fails aborts the transaction", (
       totalPaise: 100_000,
       status: "PAID",
     } as never);
-    tx.billingAccount.findFirst.mockResolvedValue({
-      id: "ba_1",
-      fundingSource: "WALLET",
-    } as never);
-    (walletCredit as Mock).mockRejectedValueOnce(
-      new Error("wallet cache write failed"),
+    (postLedgerTxn as Mock).mockRejectedValueOnce(
+      new Error("journal write failed"),
     );
     let committed = false;
     (prisma as unknown as { $transaction: TransactionFn }).$transaction =
@@ -1030,7 +1022,7 @@ describe("an invoice refund whose wallet credit fails aborts the transaction", (
         "processed",
         "pay_inv_1",
       ),
-    ).rejects.toThrow("wallet cache write failed");
+    ).rejects.toThrow("journal write failed");
 
     // The callback threw before the transaction could commit the CN.
     expect(committed).toBe(false);
