@@ -22,6 +22,9 @@ export const MAX_BOOKING_HORIZON_DAYS = 90;
 export const MAX_BOOKING_HORIZON_MS =
   MAX_BOOKING_HORIZON_DAYS * 24 * 60 * 60_000;
 
+/** A mentorship may start at most this many days ahead. */
+export const PLAN_START_HORIZON_DAYS = 90;
+
 /** A start later than now + the booking horizon; a start exactly on it is inside. */
 export function isBeyondBookingHorizon(
   startMs: number,

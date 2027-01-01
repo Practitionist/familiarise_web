@@ -160,6 +160,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
+  owedBalancePaise,
   RETURNED_DISPUTE_WHERE,
 } from "@/lib/payments/refundable-balance";
 import {
@@ -1936,8 +1937,12 @@ async function reverseSettledRefund(
         overageBehavior: true,
         paymentId: true,
         invoiceLineItemId: true,
+        payment: {
+          select: { amountPaise: true, ...REFUNDABLE_BALANCE_SELECT },
+        },
       },
       orderBy: { createdAt: "asc" },
+      relationLoadStrategy: "join",
     });
     for (const charged of chargedEvents) {
       // The wallet rail collected a CHARGE_ORG marginal inside this payment's
@@ -1963,6 +1968,18 @@ async function reverseSettledRefund(
         charged.overageBehavior === "CHARGE_MEMBER" &&
         charged.paymentId
       ) {
+        // The bank already took all of it back, so no refund is left to flip it.
+        const own = charged.payment;
+        if (own && owedBalancePaise(own.amountPaise, own) <= 0) {
+          await transitionOverage(
+            tx,
+            { id: charged.id },
+            "REVERSED",
+            { reversedAt: new Date() },
+            { fromIn: ["CHARGED"] },
+          );
+          continue;
+        }
         await oweCreditBack(
           tx,
           overageCreditBackOwed(

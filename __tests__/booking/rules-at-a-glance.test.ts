@@ -27,6 +27,7 @@ import { BACKUP_INTEREST_CAP } from "@/lib/booking/interest/backup-interest-list
 import {
   leadMsFor,
   MAX_BOOKING_HORIZON_DAYS,
+  PLAN_START_HORIZON_DAYS,
   RESCHEDULE_MIN_LEAD_HOURS,
   UNPAID_APPROVAL_LEAD_TIME_MS,
 } from "@/lib/booking/lead-time";
@@ -55,7 +56,6 @@ import {
 import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
 import { WEEK_NUDGE_DAYS } from "@/lib/booking/week-nudge";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
-import { PLAN_START_HORIZON_DAYS } from "@/lib/payments/checkout/renewal";
 import {
   APPROVAL_PAYMENT_EXPIRATION_HOURS,
   APPROVAL_PAYMENT_REMINDER_MS,
@@ -173,6 +173,7 @@ const NUMBERS: Record<string, string> = {
   M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
+  M18: `Up to ${PLAN_START_HORIZON_DAYS} days ahead`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
   W2: hours(sittingDurationInHoursSchema),
   W3: spoken(EVENT_SCHEDULE_LEAD_MS),

@@ -11,6 +11,7 @@ import { AppointmentsType, Prisma, AppointmentStatus } from "@prisma/client";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import type { MentorshipCheckoutResult } from "@/lib/payments/checkout/schema";
 import {
+  acceptedRoomReason,
   assertPlanNotHeldWithSessionsLeft,
   assertMentorshipDemandRoom,
   resolveMentorshipPurchase,
@@ -27,6 +28,10 @@ export async function handleMentorshipCheckout(
   cancellationPolicyId: string,
   precomputedSchedulingPeriod?: { startsAt: Date; endsAt: Date } | null,
 ): Promise<MentorshipCheckoutResult> {
+  // The plan being renewed keeps its end until this commits; one that moved it first restarts this transaction.
+  if (data.renewsMentorshipId) {
+    await tx.$queryRaw`SELECT id FROM "Mentorship" WHERE id = ${data.renewsMentorshipId}::uuid FOR SHARE`;
+  }
   const purchase = await resolveMentorshipPurchase(
     tx,
     data,
@@ -50,7 +55,7 @@ export async function handleMentorshipCheckout(
   // Authoritative: orchestrate pre-checks both before the gateway mint, and
   // these re-checks under the same lock see any sale committed since.
   await assertPlanNotHeldWithSessionsLeft(tx, purchase, learnerProfileId);
-  await assertMentorshipDemandRoom(tx, purchase, learnerProfileId);
+  const room = await assertMentorshipDemandRoom(tx, purchase, learnerProfileId);
 
   // Create mentorship - expert will allocate slots via Requests tab
   let mentorship: Prisma.MentorshipGetPayload<Record<string, never>>;
@@ -132,6 +137,7 @@ export async function handleMentorshipCheckout(
       appointmentId: appointment.id,
       actorUserId: learnerUser?.userId ?? null,
       organizationId,
+      reason: acceptedRoomReason(room, purchase.acceptedUnplacedSessions),
     },
   );
 

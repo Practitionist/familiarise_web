@@ -493,8 +493,10 @@ function reasonOf(
         return f.weekHeld ? `Week done. ${wait}` : wait;
       }
       if (isExpert) {
-        return by
-          ? `Paid. Set times for the first sessions by ${dayTime(by)}.`
+        if (by)
+          return `Paid. Set times for the first sessions by ${dayTime(by)}.`;
+        return f.planWait === "CYCLE_1"
+          ? "Paid. Set times for the first sessions within 48 hours of the payment."
           : "Set times for the sessions.";
       }
       if (f.planWait === "CYCLE_1" && by && by.getTime() <= now.getTime()) {
