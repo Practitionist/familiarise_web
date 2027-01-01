@@ -135,6 +135,7 @@ it.each([
       paid: true,
       creditRestoresInFull: false,
       supportDecides: false,
+      leaveRule: null,
     });
     if (!preview.seated) throw new Error("not seated");
     const { container } = render(<SeatRefundLine preview={preview} />);
