@@ -11,7 +11,7 @@ import {
 import type { CheckoutInput } from "@/schemas/checkout";
 import { ensureLearnerProfile } from "@/lib/profiles/ensure-learner-profile";
 import { getClassCapacity, getWebinarCapacity } from "@/lib/events/capacity";
-import { getInvoiceCreditLimitPaise } from "@/lib/enterprise/governance";
+import { invoiceCreditLimitPaise } from "@/lib/payments/checkout/org-funding";
 import { checkConsent } from "@/lib/compliance/dpdp";
 import { PURPOSE_CODES } from "@/lib/compliance/purpose-codes";
 import { ENABLE_DUNNING_SUSPEND } from "@/lib/feature-flags";
@@ -59,7 +59,7 @@ export interface OrgFundingRead {
   fundingSource: "PERSONAL" | "WALLET" | "INVOICE" | "LICENSE";
   /** The account actually read — null once the org has none. */
   billingAccountId: string | null;
-  /** INVOICE credit ceiling folded with the unverified-org governance cap. */
+  /** The INVOICE credit limit at this read; the booking transaction reads and checks its own. */
   creditEffectiveLimit: number | null;
 }
 
@@ -167,23 +167,13 @@ async function revalidateTx(
           { httpStatus: 403, code: "ORG_CANNOT_SPONSOR" },
         );
       }
-      // Same fold as the pre-lock gate (#687): the explicit ceiling, capped by
-      // the governance ceiling while the org is unverified. Recomputed rather
-      // than carried, because `creditLimitPaise` is editable at any moment too — and
-      // the in-transaction re-check compares the org's accrual against exactly
-      // this number, so a stale one is a credit-limit hole, not a cosmetic one.
-      const freshGovernanceLimit =
-        org.status === "ACTIVE" ? null : getInvoiceCreditLimitPaise();
-      const freshExplicitLimit = billingAccount?.creditLimitPaise ?? null;
       freshOrgFunding = {
         fundingSource: billingAccount?.fundingSource ?? "PERSONAL",
         billingAccountId: billingAccount?.id ?? null,
-        creditEffectiveLimit:
-          freshExplicitLimit === null
-            ? freshGovernanceLimit
-            : freshGovernanceLimit === null
-              ? freshExplicitLimit
-              : Math.min(freshExplicitLimit, freshGovernanceLimit),
+        creditEffectiveLimit: invoiceCreditLimitPaise(
+          billingAccount?.creditLimitPaise ?? null,
+          org.status,
+        ),
       };
       const membership = await tx.orgMembership.findUnique({
         where: { id: orgContext.callerMembershipId },

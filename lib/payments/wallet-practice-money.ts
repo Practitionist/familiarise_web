@@ -28,8 +28,7 @@ export interface WalletReserve {
  * never goes below zero.
  *
  * - All of the balance at the moment is practice money.
- * - Added later: the refund of a practice booking or of an invoice from before the moment, and a top-up opened
- *   before it.
+ * - Added later: the refund of a practice booking, and a top-up opened before the moment.
  * - An administrator's debit takes practice money first; the rest of it is real money and carries nothing forward.
  * - A refund or a lost dispute of a top-up leaves no more practice money than the wallet still holds.
  * - No booking takes any, because the debit guard refuses to spend it.
@@ -46,7 +45,7 @@ export async function readWalletReserve(
   const at = goLive.at;
   const rows = await db.$queryRaw<unknown[]>`
     WITH moved AS (
-      SELECT lt."id", lt."kind"::text AS "txn", lt."paymentId", lt."invoiceId", lt."idempotencyKey",
+      SELECT lt."id", lt."kind"::text AS "txn", lt."paymentId", lt."idempotencyKey",
              MIN(le."createdAt") AS "at",
              SUM(CASE WHEN le."direction" = 'CREDIT' THEN le."amountPaise"
                       ELSE -le."amountPaise" END)::bigint AS "net"
@@ -64,13 +63,11 @@ export async function readWalletReserve(
                WHEN m."txn" = 'WALLET_ADJUSTMENT' THEN 'ADJUSTMENT'
                WHEN m."net" > 0
                 AND (COALESCE(p."capturedAt", p."createdAt") < ${at}::timestamptz
-                     OR i."createdAt" < ${at}::timestamptz
                      OR t."createdAt" < ${at}::timestamptz) THEN 'PRACTICE_IN'
                WHEN m."net" < 0 AND m."txn" IN ('TOPUP_REFUND', 'REFUND') THEN 'TAKEN'
              END AS "kind"
       FROM moved m
       LEFT JOIN "Payment" p     ON p."id" = m."paymentId"
-      LEFT JOIN "OrganizationInvoice" i ON i."id" = m."invoiceId"
       LEFT JOIN "WalletTopUp" t ON m."txn" = 'TOPUP'
                                AND t."clientIdempotencyKey" = substr(m."idempotencyKey", length('topup:') + 1)
     )
