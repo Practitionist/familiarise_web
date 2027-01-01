@@ -189,6 +189,8 @@ interface PaymentRow {
   amountPaise: number;
   organizationId: string | null;
   billingAccountId: string | null;
+  /** No dispute row is read back through the payment here. */
+  disputes: never[];
 }
 
 interface DisputeRow {
@@ -430,6 +432,7 @@ function seedPayment(amountPaise: number): void {
     amountPaise: amountPaise,
     organizationId: null,
     billingAccountId: null,
+    disputes: [],
   });
 }
 

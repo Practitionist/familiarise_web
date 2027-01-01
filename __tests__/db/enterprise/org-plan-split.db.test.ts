@@ -10,6 +10,7 @@ import {
   planEarningsForPayment,
   resolvePaymentForEarnings,
 } from "../../../lib/payments/payouts/earnings-service";
+import { getMyArrangementData } from "../../../lib/data/org-member-arrangement";
 import prisma from "../../../lib/prisma";
 import { seedHost } from "../booking/harness";
 import {
@@ -100,6 +101,46 @@ describe.each(["consultation", "mentorship"] as const)("a %s", (kind) => {
     });
   });
 
+  it("on a plan with a card of its own pays by that card", async () => {
+    const hosts = await seedTwoHosts();
+    const booking = await seedBookedOneToOne(hosts.host, hosts.newer, {
+      kind,
+    });
+    const payment = await prisma.payment.findFirstOrThrow({
+      where: { appointmentId: booking.appointmentId },
+      select: {
+        id: true,
+        appointment: {
+          select: {
+            consultation: { select: { consultationPlanId: true } },
+            mentorship: { select: { mentorshipPlanId: true } },
+          },
+        },
+      },
+    });
+    const type = kind === "consultation" ? "CONSULTATION" : "MENTORSHIP";
+    // 10/2/88 on this plan alone.
+    await prisma.rateCard.create({
+      data: {
+        ownerOrgId: hosts.newer,
+        planType: type,
+        planId:
+          payment.appointment?.consultation?.consultationPlanId ??
+          payment.appointment?.mentorship?.mentorshipPlanId,
+        platformBps: 1_000,
+        orgBps: 200,
+        expertBps: 8_800,
+        effectiveFrom: new Date(Date.now() - 60_000),
+      },
+    });
+
+    expect(await settle(payment.id, type)).toMatchObject({
+      organizations: [hosts.newer],
+      orgSharePaise: 2_000,
+      expertSharePaise: 88_000,
+    });
+  });
+
   it("on a personal plan pays the oldest host membership", async () => {
     const { older, split } = await sell(kind, "personal");
 
@@ -122,4 +163,47 @@ it("a paid trial on an organisation's plan pays that organisation", async () => 
     plannedOrg: newer,
     organizations: [newer],
   });
+});
+
+it("My pay never lists a contract's card for mentorships, which no mentorship is settled by", async () => {
+  const { older, host } = await seedTwoHosts();
+  const account = await prisma.billingAccount.upsert({
+    where: { ownerOrgId: older },
+    create: {
+      ownerOrgId: older,
+      billingEmail: "billing@acme.test",
+      fundingSource: "INVOICE",
+    },
+    update: {},
+  });
+  const contract = await prisma.contract.create({
+    data: {
+      organizationId: older,
+      billingAccountId: account.id,
+      status: "ACTIVE",
+      effectiveFrom: new Date(Date.now() - 60_000),
+    },
+  });
+  await prisma.rateCard.createMany({
+    data: (["CONSULTATION", "MENTORSHIP", null] as const).map((planType) => ({
+      ownerContractId: contract.id,
+      planType,
+      platformBps: 1_000,
+      orgBps: 1_000,
+      expertBps: 8_000,
+      effectiveFrom: new Date(Date.now() - 60_000),
+    })),
+  });
+
+  const { scopedRateCards } = await getMyArrangementData({
+    orgId: older,
+    payoutRecipient: "SELF",
+    expertProfileId: host.expertProfileId,
+    rateCardOverrideId: null,
+  });
+
+  expect(scopedRateCards.map((card) => card.planType).sort()).toEqual([
+    "CONSULTATION",
+    null,
+  ]);
 });
