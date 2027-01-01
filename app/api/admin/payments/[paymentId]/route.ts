@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { malformedIdResponse } from "@/lib/api/parse";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { readPaymentDetail } from "@/lib/backoffice/payment-detail-read";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 interface RouteParams {
   params: Promise<{
@@ -23,7 +24,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     if (!payment) {
       return NextResponse.json({ error: "Payment not found" }, { status: 404 });
     }
-    return NextResponse.json(payment);
+    return NextResponse.json(withAmountCurrency(payment));
   } catch (error) {
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),

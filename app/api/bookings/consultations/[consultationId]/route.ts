@@ -1,4 +1,7 @@
-import { withPlanCurrency } from "@/lib/payments/settlement-currency";
+import {
+  withPlanCurrency,
+  withAmountCurrency,
+} from "@/lib/payments/settlement-currency";
 import { readJsonBody } from "@/lib/api/parse";
 import * as Sentry from "@sentry/nextjs";
 import { BookingRuleError } from "@/lib/booking/booking-rule-error";
@@ -140,7 +143,10 @@ export async function GET(
           requestedBy: publicRequester(consultationData.requestedBy),
         }
       : consultationData;
-    return NextResponse.json({ data: withPlanCurrency(data) }, { status: 200 });
+    return NextResponse.json(
+      withAmountCurrency({ data: withPlanCurrency(data) }),
+      { status: 200 },
+    );
   } catch (error) {
     if (
       error instanceof Prisma.PrismaClientKnownRequestError &&
@@ -662,10 +668,12 @@ export async function PATCH(
         result.data.status === AppointmentStatus.APPROVED_PENDING_PAYMENT &&
         !result.data.pendingPaymentUrl;
       if (result.duplicate && !needsLinkRetry) {
-        return NextResponse.json({
-          data: withPlanCurrency(result.data),
-          message: result.message,
-        });
+        return NextResponse.json(
+          withAmountCurrency({
+            data: withPlanCurrency(result.data),
+            message: result.message,
+          }),
+        );
       }
 
       // #1004 — a rejected request that was already paid for has to give the
@@ -708,12 +716,12 @@ export async function PATCH(
         // the dead intent's request has already been swept.
         if (mint.status === "lapsed") {
           return NextResponse.json(
-            {
+            withAmountCurrency({
               data: withPlanCurrency(result.data),
               error: mint.message,
               requiresPayment: true,
               paymentUrl: null,
-            },
+            }),
             { status: 409 },
           );
         }
@@ -724,24 +732,24 @@ export async function PATCH(
             : null;
         if (conflict) {
           return NextResponse.json(
-            {
+            withAmountCurrency({
               data: withPlanCurrency(result.data),
               error: conflict.message,
               code: conflict.code,
-            },
+            }),
             { status: 409 },
           );
         }
         // The 502 invites a retry; the retry reuses the same PENDING payment.
         if (mint.status === "mint_failed") {
           return NextResponse.json(
-            {
+            withAmountCurrency({
               data: withPlanCurrency(result.data),
               error:
                 "The approval was recorded, but generating the payment link failed. Approve again to retry generating the link.",
               requiresPayment: true,
               paymentUrl: null,
-            },
+            }),
             { status: 502 },
           );
         }
@@ -766,17 +774,19 @@ export async function PATCH(
       }
 
       // Named fields only: the result also carries the staged bells and rendered emails.
-      return NextResponse.json({
-        data: withPlanCurrency(result.data),
-        duplicate: result.duplicate,
-        message: "message" in result ? result.message : undefined,
-        requiresPayment:
-          "requiresPayment" in result ? result.requiresPayment : undefined,
-        needsPaymentLink:
-          "needsPaymentLink" in result ? result.needsPaymentLink : undefined,
-        ...mintedLink,
-        refund: rejectionRefund,
-      });
+      return NextResponse.json(
+        withAmountCurrency({
+          data: withPlanCurrency(result.data),
+          duplicate: result.duplicate,
+          message: "message" in result ? result.message : undefined,
+          requiresPayment:
+            "requiresPayment" in result ? result.requiresPayment : undefined,
+          needsPaymentLink:
+            "needsPaymentLink" in result ? result.needsPaymentLink : undefined,
+          ...mintedLink,
+          refund: rejectionRefund,
+        }),
+      );
     } catch (error) {
       if (!isTypedRefusal(error)) {
         console.error(

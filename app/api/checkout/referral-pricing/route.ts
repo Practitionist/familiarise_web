@@ -12,6 +12,7 @@ import {
 } from "@/lib/referrals/attribution-token-shape";
 import type { ReferralPricing } from "@/lib/referrals/promo-math";
 import { idSchema } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const querySchema = z.object({
   expertProfileId: idSchema,
@@ -55,7 +56,7 @@ export async function GET(req: NextRequest) {
       creditCapBps: attribution.creditCapBps,
       promoFeeBps: attribution.promoFeeBps,
     };
-    return NextResponse.json(body);
+    return NextResponse.json(withAmountCurrency(body));
   } catch (error) {
     reportSentryError(error, { subsystem: "checkout", op: "referral-pricing" });
     return NextResponse.json(
