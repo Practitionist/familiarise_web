@@ -49,6 +49,8 @@ function makeDb(opts: {
         opts.userEmail === undefined ? null : { email: opts.userEmail },
       ),
     },
+    $queryRaw: vi.fn(async () => []),
+    $executeRaw: vi.fn(async () => 0),
     session: {
       deleteMany: vi.fn(async function () {
         return { count: 2 };

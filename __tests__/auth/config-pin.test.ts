@@ -7,6 +7,7 @@
  * refactor or an upstream default cannot loosen them unnoticed.
  */
 
+import { runWithRequestState } from "@better-auth/core/context";
 import { describe, expect, it, vi } from "vitest";
 const mockFindUser = vi.hoisted(() => vi.fn());
 const mockDeletePasskey = vi.hoisted(() => vi.fn());
@@ -66,10 +67,13 @@ describe("lib/auth.ts config pin", () => {
     if (!after) throw new Error("lib/auth.ts has no after hook");
     const saved = { id: "pk1", userId: "u1" };
     await expect(
-      after({
-        path: "/passkey/verify-registration",
-        context: { returned: saved, session: null },
-      } as unknown as Parameters<typeof after>[0]),
+      // As the library runs it: inside the state of one request.
+      runWithRequestState(new WeakMap(), async () =>
+        after({
+          path: "/passkey/verify-registration",
+          context: { returned: saved, session: null },
+        } as unknown as Parameters<typeof after>[0]),
+      ),
     ).rejects.toMatchObject({ body: { code: "SESSION_EXPIRED" } });
     expect(mockDeletePasskey).toHaveBeenCalledWith({ where: saved });
   });
@@ -141,18 +145,21 @@ describe("lib/auth.ts config pin", () => {
       options: { sendVerificationOTP: (data: object) => Promise<void> };
     };
 
-    await options.emailAndPassword?.sendResetPassword?.({
-      user: { id: "u-1", email: "a@example.com", name: "A" } as never,
-      url: `https://app.test/api/auth/reset-password/reset-token?callbackURL=${encodeURIComponent("/auth/reset-password?callbackUrl=%2Fcheckout%2Fp-1")}`,
-      token: "reset-token",
-    });
-    await options.emailAndPassword?.onExistingUserSignUp?.({
-      user: { id: "u-2", email: "c@example.com" } as never,
-    });
-    await otp.options.sendVerificationOTP({
-      email: "b@example.com",
-      otp: "123456",
-      type: "email-verification",
+    // As the library runs them: inside the state of one request.
+    await runWithRequestState(new WeakMap(), async () => {
+      await options.emailAndPassword?.sendResetPassword?.({
+        user: { id: "u-1", email: "a@example.com", name: "A" } as never,
+        url: `https://app.test/api/auth/reset-password/reset-token?callbackURL=${encodeURIComponent("/auth/reset-password?callbackUrl=%2Fcheckout%2Fp-1")}`,
+        token: "reset-token",
+      });
+      await options.emailAndPassword?.onExistingUserSignUp?.({
+        user: { id: "u-2", email: "c@example.com" } as never,
+      });
+      await otp.options.sendVerificationOTP({
+        email: "b@example.com",
+        otp: "123456",
+        type: "email-verification",
+      });
     });
 
     expect(mockSendReset).not.toHaveBeenCalled();
@@ -206,6 +213,13 @@ describe("lib/auth.ts config pin", () => {
     ]) {
       expect(plugin(id)).toBeDefined();
     }
+  });
+
+  it("checks what a request wrote after every other plugin, before the cookies leave", () => {
+    expect(options.plugins?.slice(-2).map(({ id }) => id)).toEqual([
+      "sign-in-gate",
+      "next-cookies",
+    ]);
   });
 
   it("registers no social provider without credentials", () => {
