@@ -28,6 +28,7 @@ import { refusalResponse } from "./ops-refusal";
 import { OpsRefusal, refusalCode } from "./ops-refusal-error";
 import { NO_REASON_GIVEN, opsReasonSchema } from "./ops-reason";
 import { newId } from "@/lib/ids/new-id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export interface OpsActionInput {
   id?: string;
@@ -357,7 +358,10 @@ export function withOpsAction<S extends z.ZodRawShape>(
       }
       const result = await execute(ctx, action);
       return NextResponse.json(
-        { ...result.response, opsActionId: ctx.opsActionId },
+        {
+          ...withAmountCurrency(result.response),
+          opsActionId: ctx.opsActionId,
+        },
         { status: result.status ?? 200 },
       );
     } catch (err) {

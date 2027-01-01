@@ -72,7 +72,7 @@ A dead-lettered event is never retried by the sweep. The guards exist because an
 
 **Decided** 9 December 2026 by the owner. **Enforced by** the guards above and `SETTLEMENT_CURRENCY` (`lib/payments/settlement-currency.ts`).
 
-Every money column is `BigInt` paise and named `…Paise`, so a per-row currency held no information. The exception is `ParkedCapture.currency`, kept exactly as Razorpay sent it. Outgoing JSON, webhooks, emails and gateway calls still carry `currency: "INR"`, because a receiver such as an integrator's ledger should not have to assume the unit. A row returned whole has lost the key silently, so pass it through `withSettlementCurrency` or `withPlanCurrency`.
+Every money column is `BigInt` paise and named `…Paise`, so a per-row currency held no information. The exception is `ParkedCapture.currency`, kept exactly as Razorpay sent it. Outgoing JSON, webhooks, emails and gateway calls still carry `currency: "INR"`, because a receiver such as an integrator's ledger should not have to assume the unit. A row returned whole has lost the key silently, so pass it through `withSettlementCurrency` or `withPlanCurrency`, or pass the whole answer through `withAmountCurrency`, which adds `currency` to every object in it that holds a `…Paise` amount, nested rows included. `withOpsAction` does that for every back-office door. `scripts/ci/check-amount-currency.ts`, run in CI's Type check job, reads the type of every `NextResponse.json` body under `app/` and fails on an object with an amount and no `currency`; a body typed `unknown` is not seen, and the files still waiting are listed in the script.
 
 | Considered                         | Why not                                            |
 | ---------------------------------- | -------------------------------------------------- |
@@ -124,7 +124,8 @@ Every price shown is the INR amount charged. There is no currency selector or ex
 ## Where in code
 
 - `lib/payments/core/razorpay.ts`, `lib/payments/validation/`, `lib/payments/webhooks/unapplied-capture.ts`, `lib/payments/tax/tax-engine.ts`.
-- Tests: `__tests__/payments/currency-and-tax-gates.test.ts`, `gateway-money-entry-points.test.ts`, `razorpay-test-key-guard.test.ts`, `__tests__/db/booking/non-inr-gateway-events.db.test.ts`.
+- `lib/payments/settlement-currency.ts` and `scripts/ci/check-amount-currency.ts`.
+- Tests: `__tests__/payments/amount-currency.test.ts`, `__tests__/payments/currency-and-tax-gates.test.ts`, `gateway-money-entry-points.test.ts`, `razorpay-test-key-guard.test.ts`, `__tests__/db/booking/non-inr-gateway-events.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

@@ -3,6 +3,7 @@ import { z } from "zod";
 
 import { classSessionRoute } from "@/lib/booking/class-session-route";
 import { giveUpMovedSession } from "@/lib/booking/moved-session-share";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 /** The share the learner's dialog showed; a different one now is refused, never sent. */
 const BodySchema = z.object({
@@ -35,12 +36,14 @@ export async function POST(
         );
       }
       return NextResponse.json(
-        await giveUpMovedSession({
-          appointmentId,
-          occurrenceId,
-          userId: actor.userId,
-          shown: shown.data,
-        }),
+        withAmountCurrency(
+          await giveUpMovedSession({
+            appointmentId,
+            occurrenceId,
+            userId: actor.userId,
+            shown: shown.data,
+          }),
+        ),
       );
     },
   );

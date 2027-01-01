@@ -54,6 +54,7 @@ import {
   orgPlanEditRefusal,
 } from "@/lib/enterprise/membership-guards";
 import { NO_ROW_ID } from "@/schemas/common/id";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export type GroupEventKind = "webinar" | "class";
 
@@ -769,7 +770,9 @@ export async function handleGroupParticipantDelete(
     }
     // The terms changed, or none were confirmed: nothing was released.
     if (left instanceof SeatRefundQuoteError) {
-      return NextResponse.json(left.toBody(), { status: left.httpStatus });
+      return NextResponse.json(withAmountCurrency(left.toBody()), {
+        status: left.httpStatus,
+      });
     }
     // Another door's refund still owed on the seat: nothing was released.
     if (isRefusal(left)) {
@@ -784,12 +787,14 @@ export async function handleGroupParticipantDelete(
       return NextResponse.json({ removed: false, refund: null });
     }
 
-    return NextResponse.json({
-      removed: true,
-      refund: left.refund,
-      // A person sizes this seat's refund: nothing was sent automatically.
-      ...(left.supportReason ? { supportReason: left.supportReason } : {}),
-    });
+    return NextResponse.json(
+      withAmountCurrency({
+        removed: true,
+        refund: left.refund,
+        // A person sizes this seat's refund: nothing was sent automatically.
+        ...(left.supportReason ? { supportReason: left.supportReason } : {}),
+      }),
+    );
   } catch (error) {
     reportSentryError(error, {
       subsystem: "bookings",

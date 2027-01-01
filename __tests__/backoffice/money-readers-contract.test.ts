@@ -375,6 +375,7 @@ it("earnings name the buyer and booking and clamp the page", async () => {
   const raw = await get(earningsGet, "/api/admin/earnings");
   expect(Object.keys(raw.earnings[0]).sort()).toEqual(
     [
+      "currency",
       "expertProfile",
       "expertProfileId",
       "expertSharePaise",
