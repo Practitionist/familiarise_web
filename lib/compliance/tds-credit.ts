@@ -209,7 +209,8 @@ export function runningTotalsBefore(
   const totals = new Map<string, number>();
   for (const record of yearRecords) {
     const deductee = deducteeOf(record);
-    if (!deductee || record.quarter >= quarter) continue;
+    // A reversal copies its original's running total, which can be an earlier year's, so only a credit sets it.
+    if (!deductee || record.quarter >= quarter || record.isReversal) continue;
     const key = tdsDeducteeKey(deductee.type, deductee.id);
     const total = Number(record.cumulativeAmountCreditedPaise);
     totals.set(key, Math.max(totals.get(key) ?? 0, total));

@@ -17,7 +17,11 @@ import {
   tdsDeducteeKey,
   type TdsReturnSourceRow,
 } from "@/lib/compliance/tds-return";
-import { accumulateByDeductee } from "@/lib/compliance/tds-credit";
+import {
+  accumulateByDeductee,
+  quarterCredits,
+  runningTotalsBefore,
+} from "@/lib/compliance/tds-credit";
 import {
   buildSourceRows,
   loadPaymentCodesBySection,
@@ -511,6 +515,39 @@ describe("buildTdsReturnDraft", () => {
         reversalsPaise: -1_000,
       }),
     ]);
+  });
+
+  it("measures a later quarter's credit from the year's own running total, not from the earlier year's total a reversal copied", () => {
+    // Q1: ₹10 given back on a payout of last year, whose running total was ₹8,00,000.
+    // Q2: a new ₹50,000 credit brings this year's running total to ₹50,000.
+    const record = (
+      quarter: number,
+      cumulativePaise: number,
+      tdsPaise: number,
+      isReversal: boolean,
+    ) => ({
+      id: `r${quarter}`,
+      quarter,
+      expertProfileId: "c1",
+      organizationId: null,
+      tdsSection: "194O",
+      tdsRateBps: 10,
+      cumulativeAmountCreditedPaise: cumulativePaise,
+      tdsAmountPaise: tdsPaise,
+      isReversal,
+      isReportedInForm26Q: false,
+      payout: null,
+      orgPayout: null,
+    });
+    const yearRecords = [
+      record(1, 80_000_000, -1_000, true),
+      record(2, 5_000_000, 5_000, false),
+    ] as unknown as Parameters<typeof quarterCredits>[0];
+
+    expect(runningTotalsBefore(yearRecords, 2)).toEqual(new Map());
+    expect(quarterCredits(yearRecords, 2)).toEqual(
+      new Map([["EXPERT:c1", 5_000_000]]),
+    );
   });
 
   it("leaves a filed credit out of a later export of the quarter, linked to a payout or not", () => {
