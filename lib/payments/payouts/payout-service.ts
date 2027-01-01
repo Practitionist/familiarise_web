@@ -1502,11 +1502,17 @@ async function practicePayoutIds(
   return new Set(rows.map((r) => r.id));
 }
 
+/** How many more disbursements a run with this `limit` may start; undefined when it has none. */
+const startsLeft = (limit: number | undefined, results: PayoutResult[]) =>
+  limit === undefined
+    ? undefined
+    : Math.max(limit - results.filter((r) => !r.skipped).length, 0);
+
 export async function processApprovedPayouts(
   opts: {
     budgetMs?: number;
     lockTtlMs?: number;
-    /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within the total the balance preflight summed. */
+    /** Caps the disbursements one run starts; skipped rows do not count, and what it starts stays within a total the balance read covers. */
     limit?: number;
     /** The run's lease; once it aborts no further disbursement starts. */
     signal?: AbortSignal;
@@ -1607,7 +1613,7 @@ export async function processApprovedPayouts(
       return failedPractice;
     }
 
-    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the total the preflight summed.
+    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass a total the balance read covers.
     let startedPaise = 0;
     const capWaits: Array<{ payoutId: string; amountPaise: number }> = [];
     const capsBiting = new Set<DailyPayoutCap>();
@@ -1640,7 +1646,20 @@ export async function processApprovedPayouts(
       ) {
         break;
       }
-      if (startedPaise + payout.amountPaise > batchTotalPaise) continue;
+      if (startedPaise + payout.amountPaise > batchTotalPaise) {
+        // A row the check summed that did not start (a dispute or refund hold) gives its share back: what the
+        // run can still send is summed again and checked against the balance already read, with no new call.
+        const wantedPaise =
+          startedPaise +
+          goingPaise(disbursable.slice(index), startsLeft(opts.limit, results));
+        if (
+          typeof preflight.balancePaise !== "number" ||
+          wantedPaise > preflight.balancePaise
+        ) {
+          continue;
+        }
+        batchTotalPaise = wantedPaise;
+      }
       const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
       if (!result.skipped) startedPaise += payout.amountPaise;
@@ -1653,14 +1672,8 @@ export async function processApprovedPayouts(
       const rest = disbursable.slice(index + 1);
       if (!result.success && rest.some((p) => plannedCapWaits.has(p.id))) {
         plannedCapWaits = await planCapWaits(rest);
-        const starts =
-          opts.limit === undefined
-            ? undefined
-            : Math.max(
-                opts.limit - results.filter((r) => !r.skipped).length,
-                0,
-              );
-        const wantedPaise = startedPaise + goingPaise(rest, starts);
+        const wantedPaise =
+          startedPaise + goingPaise(rest, startsLeft(opts.limit, results));
         if (
           wantedPaise > batchTotalPaise &&
           (await assertPayoutBalance(wantedPaise)).ok
