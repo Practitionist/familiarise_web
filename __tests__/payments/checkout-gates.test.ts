@@ -42,6 +42,7 @@ vi.mock("../../lib/payments/operations/cancellation-policy-store", () => ({
 }));
 
 import { handleCheckout } from "../../lib/payments/checkout";
+import { CHECKOUT_LOCK_RACE } from "../../lib/payments/checkout/orchestrate";
 import {
   learnerClashRefusal,
   validateSlotAvailability,
@@ -489,6 +490,55 @@ describe("modelled refusals answer as refusals", () => {
       expect(context).toMatchObject({ expected: true });
     }
   });
+
+  it.each([
+    [
+      "a lock wait that timed out",
+      Object.assign(new Error("canceling statement due to lock timeout"), {
+        meta: { code: "55P03" },
+      }),
+    ],
+    [
+      "a hold that lapsed to another buyer",
+      new Error(
+        "Checkout took too long and its hold expired — another checkout for this slot may be already in progress. Please try again.",
+      ),
+    ],
+  ])(
+    "%s inside the commit is one warning, grouped as a lock race, and the buyer's answer is unchanged",
+    async (_name, raced) => {
+      mockReportSentryError.mockClear();
+      resetDouble({
+        "user.findUnique": () => buyerRow(),
+        "consultationPlan.findUnique": () => publishedPlan,
+        "payment.create": vi
+          .fn(() => ({ id: "aborted" }))
+          .mockImplementationOnce(() => {
+            throw raced;
+          }),
+      });
+      const error = await refusal(
+        buildCheckoutInput({
+          appointmentType: "CONSULTATION",
+          startsAt: at(0).toISOString(),
+          endsAt: at(1).toISOString(),
+        }),
+      );
+      expect(error).toMatchObject({
+        message: "Failed to record payment information. Please try again.",
+        cause: raced,
+      });
+      const reports = mockReportSentryError.mock.calls.filter(
+        ([reported]) => reported === raced,
+      );
+      expect(reports).toHaveLength(1);
+      expect(reports[0][1]).toMatchObject({
+        expected: false,
+        level: "warning",
+        fingerprint: [CHECKOUT_LOCK_RACE],
+      });
+    },
+  );
 
   it("a class whose sessions changed before the commit is reported as expected, never as a fault", async () => {
     mockReportSentryError.mockClear();

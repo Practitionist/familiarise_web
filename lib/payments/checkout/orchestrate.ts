@@ -47,6 +47,7 @@ import {
 } from "@/lib/payments/constants";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
+  isLockTimeout,
   isQueryReadTimeout,
   isRolledBackTransaction,
 } from "@/lib/db/pg-errors";
@@ -167,6 +168,17 @@ export const IN_TX_MODELLED_REFUSAL_CODES: ReadonlySet<BusinessErrorCode> =
  * 4. Return payment intent for client to complete
  * 5. Appointment will be created via webhook after payment success
  */
+/** Sentry grouping key for a lock race inside the checkout commit. */
+export const CHECKOUT_LOCK_RACE = "checkout-lock-race";
+
+/** A lock wait that timed out, or a checkout hold that lapsed to another buyer mid-commit. */
+function isCheckoutLockRace(error: unknown): boolean {
+  return (
+    isLockTimeout(error) ||
+    (error instanceof Error && error.message.includes("already in progress"))
+  );
+}
+
 export async function handleCheckout(
   validatedData: CheckoutRequest,
   userId: string,
@@ -1027,9 +1039,14 @@ export async function handleCheckout(
         dbError,
       );
       if (!rolledBack) {
+        // Two checkouts racing for a lock keep one event, at warning level and grouped as one issue.
+        const isLockRace = !isModelledOutcome && isCheckoutLockRace(dbError);
         reportSentryError(dbError, {
           subsystem: "payments",
           expected: isModelledOutcome,
+          ...(isLockRace
+            ? { level: "warning" as const, fingerprint: [CHECKOUT_LOCK_RACE] }
+            : {}),
         });
       }
 
