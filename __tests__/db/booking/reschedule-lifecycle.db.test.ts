@@ -41,6 +41,14 @@ vi.mock("../../../lib/novu/service", async () =>
   ).noopModule(),
 );
 
+const releasedNotice = vi.hoisted(() => vi.fn());
+vi.mock("../../../lib/booking/reschedule-outcome-notice", async () => ({
+  ...(await vi.importActual<
+    typeof import("../../../lib/booking/reschedule-outcome-notice")
+  >("../../../lib/booking/reschedule-outcome-notice")),
+  notifyLapsedProposalReleased: (...a: unknown[]) => releasedNotice(...a),
+}));
+
 const poison = vi.hoisted(() => new Set<string>());
 vi.mock("../../../lib/booking/reschedule-restore", async () => {
   const actual: typeof import("../../../lib/booking/reschedule-restore") =
@@ -189,6 +197,48 @@ describe("1:1 reschedule lifecycle on the database", () => {
       select: { restoredAt: true },
     });
     expect(expired.restoredAt).not.toBeNull();
+  });
+
+  it("a lapse whose original time was taken keeps the session released, and both parties are told", async () => {
+    const { host, booking, startsAt } = await paidConsultation();
+    expect(
+      (await post(reschedule, "/reschedule", booking.appointmentId)).status,
+    ).toBe(200);
+    // Another buyer takes the expert's original time while the proposal is open.
+    const other = await seedLearner();
+    await seedOneToOne(
+      "consultation",
+      host,
+      other,
+      { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: { status: "SUCCEEDED", expiresAt: null },
+      },
+    );
+    await prisma.rescheduleRequest.updateMany({
+      where: { appointmentId: booking.appointmentId },
+      data: { expiresAt: new Date(Date.now() - 60_000) },
+    });
+    releasedNotice.mockClear();
+
+    const run = await expireRescheduleProposals({ maxPerRun: 25 });
+
+    expect(run.proposalsExpiredUnrestored).toBe(1);
+    const after = await bookingState(
+      booking.appointmentId,
+      booking.consultationId!,
+    );
+    expect(after.occurrences).toEqual([
+      { completionStatus: "RESCHEDULED", isTentative: true },
+    ]);
+    const request = await prisma.rescheduleRequest.findFirstOrThrow({
+      where: { appointmentId: booking.appointmentId },
+      select: { id: true, status: true },
+    });
+    expect(request.status).toBe("EXPIRED");
+    expect(releasedNotice).toHaveBeenCalledWith(request.id, expect.any(Number));
   });
 
   it("a staff release opens one request on nobody's limit, and the expiry puts the original time back", async () => {

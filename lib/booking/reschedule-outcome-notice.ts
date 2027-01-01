@@ -119,6 +119,26 @@ export async function notifyRescheduleRestored(
   outcome: "WITHDRAWN" | "EXPIRED",
   emailBudgetMs: number,
 ): Promise<void> {
+  await notifyRescheduleEnded(rescheduleRequestId, outcome, emailBudgetMs);
+}
+
+/**
+ * Tell both parties that a proposal lapsed but the original time was taken
+ * meanwhile, so the sessions stay released and the expert sets new times.
+ * Never throws, like {@link notifyRescheduleRestored}.
+ */
+export async function notifyLapsedProposalReleased(
+  rescheduleRequestId: string,
+  emailBudgetMs: number,
+): Promise<void> {
+  await notifyRescheduleEnded(rescheduleRequestId, "RELEASED", emailBudgetMs);
+}
+
+async function notifyRescheduleEnded(
+  rescheduleRequestId: string,
+  outcome: "WITHDRAWN" | "EXPIRED" | "RELEASED",
+  emailBudgetMs: number,
+): Promise<void> {
   try {
     const detail = await prisma.rescheduleRequest.findUnique({
       where: { id: rescheduleRequestId },
@@ -143,10 +163,11 @@ export async function notifyRescheduleRestored(
     const { planTitle, expertUser, learnerUser } = parties;
     const userIds = rescheduleNoticeUserIds(detail, parties);
 
+    // The earliest session that stands again, or on a released lapse the earliest one still needing a time.
     const restored = await prisma.appointmentOccurrence.findFirst({
       where: {
         id: { in: detail.releasedOccurrenceIds },
-        completionStatus: "SCHEDULED",
+        completionStatus: outcome === "RELEASED" ? "RESCHEDULED" : "SCHEDULED",
         deletedAt: null,
       },
       orderBy: { startsAt: "asc" },
@@ -155,7 +176,7 @@ export async function notifyRescheduleRestored(
     const dashboardUrl = appointmentItemHref(appt.id);
     // A lapse reaches every party; a withdrawal reaches everyone but the proposer who withdrew.
     const required =
-      outcome === "EXPIRED"
+      outcome !== "WITHDRAWN"
         ? { kind: "PROPOSAL_LAPSED" as const, recipients: userIds }
         : {
             kind: "PROPOSAL_WITHDRAWN" as const,
@@ -197,9 +218,9 @@ export async function notifyRescheduleRestored(
       {
         subsystem: "bookings",
         op:
-          outcome === "EXPIRED"
-            ? "reschedule-expiry-notify"
-            : "reschedule-withdraw-notify",
+          outcome === "WITHDRAWN"
+            ? "reschedule-withdraw-notify"
+            : "reschedule-expiry-notify",
         expected: true,
       },
     );

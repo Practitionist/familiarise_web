@@ -73,7 +73,10 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
 }));
 
 import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
-import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
+import {
+  notifyLapsedProposalReleased,
+  notifyRescheduleRestored,
+} from "@/lib/booking/reschedule-outcome-notice";
 import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
 // Loaded up front so that transforming its module graph does not count against a test's timeout.
 import "@/lib/booking/conduct-removal";
@@ -184,6 +187,46 @@ it.each([
     expect(email.requiredFor).toEqual(required?.recipients);
   },
 );
+
+it("a lapsed proposal whose original time was taken: both parties hear the session was released, required", async () => {
+  mockRescheduleFind.mockResolvedValue({
+    initiatedById: "c",
+    releasedOccurrenceIds: ["o1"],
+    appointment: {
+      id: "a1",
+      organizationId: null,
+      appointmentType: "CONSULTATION",
+      consultation: {
+        requestedBy: party("c"),
+        consultationPlan: { title: "Plan", expertProfile: party("e") },
+      },
+      mentorship: null,
+      trial: null,
+    },
+  });
+  mockOccurrenceFind.mockResolvedValue({
+    startsAt: new Date("2026-12-01T04:30:00Z"),
+  });
+
+  await notifyLapsedProposalReleased("r1", 1);
+
+  expect(mockOccurrenceFind.mock.calls.at(-1)?.[0]).toMatchObject({
+    where: { completionStatus: "RESCHEDULED" },
+  });
+  const [userIds, payload, options] = mockRescheduledBell.mock.calls.at(-1)!;
+  expect(userIds).toEqual(["c", "e"]);
+  expect(payload).toMatchObject({
+    outcome: "RELEASED",
+    oldDateTime: "2026-12-01T04:30:00.000Z",
+  });
+  expect(options).toEqual({
+    required: { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] },
+  });
+  expect(mockRescheduledEmail.mock.calls.at(-1)?.[0]).toMatchObject({
+    outcome: "RELEASED",
+    requiredFor: ["c", "e"],
+  });
+});
 
 // The trial's session was held.
 const completingTx = {
