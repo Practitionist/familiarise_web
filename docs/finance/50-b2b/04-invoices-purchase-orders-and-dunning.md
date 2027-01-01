@@ -57,7 +57,7 @@ A wallet top-up raises no invoice, because the bookings it funds book their own 
 
 `settle-invoice-accruals` runs on the 1st of each month from 04:00 to 20:00 UTC, in slices of 10 organisations ([scheduled jobs](../70-operations/01-scheduled-jobs.md)). For each, `rollupOrgInvoiceAccruals` (`lib/payments/billing/invoice-rollup.ts`):
 
-- takes the unbilled `SUCCEEDED` payments made before the 1st and priced while registered that carry `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` legs, netting any reversal legs a refund appended;
+- takes the unbilled `SUCCEEDED` payments made before the run's window opened (the 1st, 09:30 IST) and priced while registered that carry `INVOICE_ACCRUAL` or `OVERAGE_INVOICE_ACCRUAL` legs, netting any reversal legs a refund appended;
 - writes one line per booking with that booking's own tax, and one for [a member overage base left unpaid](06-unpaid-member-charges.md#the-booking-was-already-invoiced-when-the-charge-failed) once its booking was invoiced or partly refunded, and stamps `Payment.billableToOrgInvoiceId`;
 - sets the due date to issue plus the organisation's `paymentTermsDays` (60 when unset);
 - draws the oldest covering purchase order when it issues.
@@ -119,7 +119,7 @@ flowchart TD
 | 2 reminder     | `OVERDUE`, fewer than 3 reminders, last notice more than 7 days before the window              | Count plus one, notice again                                                                                     |
 | 3 suspend      | Only with `ENABLE_DUNNING_SUSPEND`: 3 reminders, the last more than 7 days before, unsuspended | Stamp `dunningSuspendedAt`; checkout refuses new sponsored bookings (402 `BILLING_SUSPENDED_DUNNING`) until paid |
 
-Because the window starts at 23:30 and the stamp lands just after midnight, the 7-day gap means a reminder **every 8 days** in practice. Only `ACTIVE`, `PENDING_VERIFICATION` and `SUSPENDED` organisations are dunned. Stage 3 suspends at most 20 invoices a window, oldest final reminder first, so turning the flag on cannot suspend a whole backlog at once.
+Because the window starts at 23:30 and the stamp lands just after midnight, the 7-day gap means a reminder **every 8 days** in practice. Only `ACTIVE`, `PENDING_VERIFICATION` and `SUSPENDED` organisations are dunned. Stage 3 suspends at most 20 invoices a window, oldest final reminder first.
 
 A notice names what is still unpaid, and an invoice with nothing left to pay sends none. The first notice and the reminders do not check the gateway order. Before stage 3 the job reads it. A captured payment is applied, which clears the debt. A live, unavailable or unapplied one holds suspension and counts as a failure. New suspension work is admitted for ten seconds, with each gateway call capped at five. The claim rechecks what is owed and the order reference inside its transaction. This cannot find a capture whose reference was lost.
 
