@@ -56,6 +56,7 @@ const payable = (summary: Partial<PayPageSummary> = {}): PayPageState => ({
     credits: 0,
     currency: "INR",
     title: "Career planning",
+    planStart: null,
     isSeat: true,
     payBy: new Date("2026-12-28T18:17:00Z"),
     ...summary,
@@ -103,6 +104,20 @@ it("shows each discount and the credits that make up the total", async () => {
   expect(row("Welcome discount")).toHaveTextContent("-₹20.00");
   expect(row("GST")).toHaveTextContent("₹77.40");
   expect(row("Referral credits")).toHaveTextContent("-₹100.00");
+});
+
+it("a mentorship shows the day it starts, in its own zone", async () => {
+  await open(
+    payable({
+      planStart: {
+        at: new Date("2027-02-07T18:30:00Z"),
+        zone: "Asia/Kolkata",
+      },
+    }),
+  );
+  expect(screen.getByText("Starts").parentElement).toHaveTextContent(
+    "8 February 2027",
+  );
 });
 
 it("an order that cannot be paid says why, opens nothing and leads to the event", async () => {
