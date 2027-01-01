@@ -37,6 +37,11 @@
 import { NextResponse, type NextRequest } from "next/server";
 import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
+import {
+  hostedAmong,
+  openIn,
+  readOpenVerdicts,
+} from "@/lib/booking/payer-attendance";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 
 export async function GET(
@@ -81,6 +86,7 @@ export async function GET(
         endedReason: true,
         createdAt: true,
         updatedAt: true,
+        occurrence: { select: { id: true, endsAt: true, appointmentId: true } },
         recordings: withRecordings
           ? {
               // #1270 — an explicit allowlist, not an `include`, and it names
@@ -120,8 +126,31 @@ export async function GET(
     },
   });
 
+  const ids = sessions.map((s) => s.occurrence.appointmentId);
+  const now = new Date();
+  const [hosted, open] = await Promise.all([
+    hostedAmong(prisma, orgId, ids),
+    readOpenVerdicts(prisma, { id: { in: ids } }, now),
+  ]);
+
   return NextResponse.json({
-    data: sessions,
+    data: sessions.map(({ occurrence, ...call }) => {
+      const waits =
+        !hosted.has(occurrence.appointmentId) &&
+        (occurrence.endsAt > now ||
+          openIn(open, occurrence.appointmentId).has(occurrence.id));
+      if (!waits) return call;
+      // How and when a call ended, and what it recorded, tell a payer whether it was held.
+      return {
+        ...call,
+        isRecording: false,
+        recordingStartedAt: null,
+        endedAt: null,
+        endedReason: null,
+        updatedAt: call.createdAt,
+        ...(call.recordings && { recordings: [] }),
+      };
+    }),
     meta: { totalResults, page, perPage },
   });
 }

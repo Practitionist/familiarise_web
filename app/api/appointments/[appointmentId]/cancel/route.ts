@@ -94,6 +94,7 @@ import {
   recordActForOrg,
 } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isSuspendedInFundingOrg,
   membershipSuspendedResponse,
@@ -911,6 +912,14 @@ export async function POST(
           code: "FORBIDDEN",
         },
         { status: 403 },
+      );
+    }
+
+    if (orgActor) {
+      await refusePayerBeforeVerdict(
+        prisma,
+        { appointmentId, userId: session.user.id },
+        new Date(),
       );
     }
 

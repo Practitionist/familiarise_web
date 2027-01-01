@@ -13,6 +13,8 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     appointmentParticipant: { count: vi.fn(), findMany: vi.fn() },
     meetingPresence: { findMany: vi.fn() },
+    // No session's verdict is open; the waiting states are in payer-final-attendance.db.test.ts.
+    appointmentOccurrence: { findMany: vi.fn(async () => []) },
     $transaction: vi.fn((ops: Promise<unknown>[]) => Promise.all(ops)),
   },
 }));
@@ -50,12 +52,19 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
       appointment: {
         webinar: { webinarPlan: { title: "Negotiation 101" } },
         class: null,
-        occurrences: [{ startsAt: new Date("2026-10-01T10:00:00Z") }],
+        occurrences: [
+          {
+            id: "occ-1",
+            startsAt: new Date("2026-10-01T10:00:00Z"),
+            endsAt: new Date("2026-10-01T11:00:00Z"),
+            completionStatus: "COMPLETED",
+          },
+        ],
       },
     },
   ]);
   m.meetingPresence.findMany.mockResolvedValue([
-    { userId: "u-1", occurrence: { appointmentId: "appt-1" } },
+    { userId: "u-1", appointmentOccurrenceId: "occ-1" },
   ]);
 
   const { items } = await getOrgSponsoredGroupSeats("sponsor-org");
@@ -78,7 +87,7 @@ it("lists only the sponsor's own funded seats, with member, title, date and atte
       member: { name: "Asha", email: "asha@sponsor.test" },
       sessionTitle: "Negotiation 101",
       startsAt: "2026-10-01T10:00:00.000Z",
-      attended: true,
+      attendance: "ATTENDED",
     },
   ]);
 });

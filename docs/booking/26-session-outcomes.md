@@ -119,6 +119,8 @@ A dispute beats any number of agreements. A report can speed up or block a verdi
 
 The window-close pass (`confirmClosedOutcomes`) runs first in each `auto-complete-appointments` run, newest verdict first, and resumes from a stored cursor, so a backlog of weak verdicts cannot hide older ones.
 
+**Who is told when.** The learner and the expert read a result as soon as it is written. An organisation that pays for the session and does not host it reads it only once it is final: a held session when its 48 hours are over, a negative one when it is confirmed, and any result staff set at once ([when a payer learns the attendance](../enterprise/20-iam-and-security/05-what-organisations-see.md#when-a-paying-organisation-learns-the-attendance)).
+
 ### What operators do
 
 | Action on the needs-human list                           | What it does                                                                     |

@@ -16,6 +16,15 @@ import {
   mayCancelForOrg,
 } from "@/lib/booking/org-actor";
 import { onOrgPlanWhere } from "@/lib/enterprise/hosted-sessions";
+import {
+  bookingAttendance,
+  hostedAmong,
+  maskStatus,
+  maskVerdict,
+  openIn,
+  readOpenVerdicts,
+  sessionAttendance,
+} from "@/lib/booking/payer-attendance";
 import { RESCHEDULABLE_FROM } from "@/lib/booking/transitions";
 import {
   appointmentViewerSides,
@@ -56,8 +65,24 @@ function allocateSessionMinutes(appointment: Appointment): number | null {
   return null;
 }
 
+/** An organisation that pays for the booking and does not host it: the sessions whose verdict is not final. */
+type PayerReading = { open: ReadonlySet<string>; now: Date };
+
+/** A session of these has one learner, so how it went says whether they came. */
+const ONE_LEARNER = new Set<string>(["CONSULTATION", "MENTORSHIP"]);
+
 /** ADR 20 metadata only: what the Everyone list already shows, no content. */
-function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
+function toMetadata(
+  stored: Appointment,
+  payer: PayerReading | null,
+): OrgActorDetailProps["meta"] {
+  const appointment = payer
+    ? {
+        ...stored,
+        parkedSessions: 0,
+        occurrences: stored.occurrences.map((o) => maskVerdict(o, payer.open)),
+      }
+    : stored;
   const booking = appointment.consultation ?? appointment.mentorship;
   const plan =
     appointment.consultation?.consultationPlan ??
@@ -66,17 +91,32 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
     appointment.class?.classPlan ??
     appointment.trial?.mentorshipPlan ??
     null;
-  const status = (appointment.consultation?.status ??
+  const written =
+    appointment.consultation?.status ??
     appointment.mentorship?.status ??
     appointment.webinar?.status ??
     appointment.class?.status ??
     appointment.trial?.status ??
-    null) as OrgActorDetailProps["meta"]["status"];
+    null;
+  const status = (
+    payer && written
+      ? maskStatus(written, appointment.appointmentType, payer.open)
+      : written
+  ) as OrgActorDetailProps["meta"]["status"];
   const open = appointment.rescheduleRequests[0];
+  const live = stored.occurrences.filter((o) => !isDeadOccurrence(o));
   return {
     title: plan?.title ?? "Session",
     kind: appointment.appointmentType,
     status,
+    ...(payer && {
+      attendance: bookingAttendance(
+        appointment.appointmentType,
+        live,
+        payer.open,
+        payer.now,
+      ),
+    }),
     source: booking?.bookingSource ?? null,
     ...orgActorStatusFacts(appointment, new Date()),
     // The live proposal, so the badge reads "Being moved" here as on every page.
@@ -109,6 +149,10 @@ function toMetadata(appointment: Appointment): OrgActorDetailProps["meta"] {
           o.completionStatus === "VOIDED"
             ? voidedSessionLabel(o.outcome)
             : null,
+        ...(payer &&
+          ONE_LEARNER.has(appointment.appointmentType) && {
+            attendance: sessionAttendance(o, payer.open),
+          }),
       })),
   };
 }
@@ -258,7 +302,22 @@ export default async function OrgAppointmentDetailPage({
     fundedByOrg &&
     booking !== null &&
     !hasConfirmedLiveSession;
-  const meta = toMetadata(appointment);
+  const now = new Date();
+  const hosted = await hostedAmong(prisma, orgId, [appointmentId]);
+  const payer = hosted.has(appointmentId)
+    ? null
+    : {
+        open: openIn(
+          await readOpenVerdicts(prisma, { id: appointmentId }, now),
+          appointmentId,
+        ),
+        now,
+      };
+  const meta = toMetadata(appointment, payer);
+  // Nothing is left to move or cancel, which a button that comes or goes with the verdict would tell.
+  const over =
+    Boolean(meta.attendance) &&
+    (booking === null || appointment.consultation !== null || meta.planEnded);
   const expertLeft =
     awaitsTime &&
     meta.expertProfileId !== null &&
@@ -271,7 +330,7 @@ export default async function OrgAppointmentDetailPage({
       ? readBookingProgram(orgId, appointmentId)
       : null,
     hasOrgPermission({ role }, "operations.read") && ownedByOrg
-      ? countBookingContent(appointmentId)
+      ? countBookingContent(orgId, appointmentId)
       : null,
   ]);
 
@@ -284,14 +343,19 @@ export default async function OrgAppointmentDetailPage({
       orgName={access.org.name}
       appointmentId={appointmentId}
       meta={meta}
-      canCancel={mayCancelForOrg(access.member, {
-        status,
-        eventStatus: (appointment.webinar ?? appointment.class)?.status ?? null,
-        trialStatus: appointment.trial?.status ?? null,
-        fundedByOrg,
-        onOrgPlan,
-      })}
+      canCancel={
+        !over &&
+        mayCancelForOrg(access.member, {
+          status,
+          eventStatus:
+            (appointment.webinar ?? appointment.class)?.status ?? null,
+          trialStatus: appointment.trial?.status ?? null,
+          fundedByOrg,
+          onOrgPlan,
+        })
+      }
       reschedule={
+        !over &&
         mayReschedule &&
         status !== null &&
         fundedByOrg &&

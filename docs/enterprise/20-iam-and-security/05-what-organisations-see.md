@@ -14,15 +14,15 @@ A person sees content because they took part, never because of their role. An ow
 
 ## Metadata and content
 
-| About a member's session  | An organisation can see                                                                                                        | It never gets                                                                                   |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------- |
-| The booking               | Names and email addresses, type, plan title, times, status, an open reschedule, when booked                                    | Request notes, cancellation reason, the plan's long description                                 |
-| Feedback and rating       | Only the aggregate below                                                                                                       | Anyone's rating or comment                                                                      |
-| Recording                 | That it exists: title, status, length, date                                                                                    | Anything that plays it: no URL, storage path, thumbnail, preview or Stream recording id         |
-| Session documents         | How many threads there are, open and done                                                                                      | The file, its name, the review note, a link to it, its storage path, the uploader's description |
-| Chat                      | With `messaging.read`: channel names, member counts, last activity, and a log of calls with each recording's status and length | A message. The Messages page shows only the channels the viewer belongs to                      |
-| Support case              | Type of problem, status, channel, times, the member's name, the plan title                                                     | The transcript, or a preview of it                                                              |
-| Calendar, when allocating | Which times of the expert are taken                                                                                            | What the taken blocks are                                                                       |
+| About a member's session  | An organisation can see                                                                                                                                                             | It never gets                                                                                   |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| The booking               | Names and email addresses, type, plan title, times, status (a payer waits for [the attendance](#when-a-paying-organisation-learns-the-attendance)), an open reschedule, when booked | Request notes, cancellation reason, the plan's long description                                 |
+| Feedback and rating       | Only the aggregate below                                                                                                                                                            | Anyone's rating or comment                                                                      |
+| Recording                 | That it exists: title, status, length, date                                                                                                                                         | Anything that plays it: no URL, storage path, thumbnail, preview or Stream recording id         |
+| Session documents         | How many threads there are, open and done                                                                                                                                           | The file, its name, the review note, a link to it, its storage path, the uploader's description |
+| Chat                      | With `messaging.read`: channel names, member counts, last activity, and a log of calls with each recording's status and length                                                      | A message. The Messages page shows only the channels the viewer belongs to                      |
+| Support case              | Type of problem, status, channel, times, the member's name, the plan title                                                                                                          | The transcript, or a preview of it                                                              |
+| Calendar, when allocating | Which times of the expert are taken                                                                                                                                                 | What the taken blocks are                                                                       |
 
 - **Money is not on the session.** Lists and the session page carry no price; only the person about to cancel is shown the refund estimate. Money is on Billing, invoices and reimbursements, behind keys that `SUPPORT` does not hold.
 - **The plan title crosses.** It is free text by the expert and could reveal a topic. A roster with no session names is not usable, and the title is already public listing copy.
@@ -83,7 +83,41 @@ A trial on a mentorship plan the organisation owns shows on the Everyone list an
 
 One webinar or class can seat people from several organisations and people buying for themselves. Each seat records a payer organisation only when that organisation's money paid (`seatPayerOrganizationId`), and feedback and support use the seat's organisation, not the host's. So a rating from someone who bought their own seat never reaches the host's quality figures.
 
-For its own members' seats in sessions hosted elsewhere, Appointments › Everyone shows the member, the session title, the date and whether they attended. It names no other attendee and says nothing else about the host. Every checkout and registration page for a webinar or class says: "This is a group session; other participants may attend from other organisations or independently." No consent record rides on that line.
+For its own members' seats in sessions hosted elsewhere, Appointments › Everyone shows the member, the session title, the date and, once it is final, whether they attended. It names no other attendee and says nothing else about the host. Every checkout and registration page for a webinar or class says: "This is a group session; other participants may attend from other organisations or independently." No consent record rides on that line.
+
+## When a paying organisation learns the attendance
+
+An organisation that **pays for a session and does not host it** learns whether its member came only when nobody can report the result any more: 48 hours after it is recorded, or as soon as a report is settled. Until then it reads "Waiting for confirmation". The host of the session keeps its own view, also when it pays as well.
+
+```mermaid
+flowchart TD
+  accTitle: What an organisation reads of a past session
+  accDescr: A host reads the verdict as written. A payer waits until the verdict is final, then reads attended or missed.
+  S["Session ended"] --> H{"Is it on this<br/>organisation's plan?"}
+  H -->|"yes, the host"| V["The verdict<br/>as written"]
+  H -->|"no, only pays"| F{"Verdict final?"}
+  F -->|"not yet"| W["Waiting for<br/>confirmation"]
+  F -->|"yes"| A["Attended, or Missed<br/>and why"]
+```
+
+| The result                               | Final when                                                   |
+| ---------------------------------------- | ------------------------------------------------------------ |
+| Held                                     | The report window closes, 48 hours after `outcomeAt`         |
+| Learner absent, expert absent, cut short | It is confirmed (`outcomeConfirmedAt`), early or late        |
+| Parked for a person, or not judged       | A person decides                                             |
+| Any result staff set                     | At once                                                      |
+| A platform outage                        | At once: it blames nobody, and says nothing about the member |
+
+**Example.** A sponsor pays ₹800 of a ₹1,000 session, Monday 10:00 to 11:00. At 17:30 it is recorded as held. The sponsor reads "Waiting for confirmation" until Wednesday 17:30, then "Attended".
+
+`lib/booking/payer-attendance.ts` holds the one rule, and the server applies it before an answer leaves. While a result is open, every answer is the same whatever was recorded:
+
+- **The Everyone list and the session page:** the status, each session, the calls and the last-changed time. The status filter lists the booking under Confirmed.
+- **Recordings**, which exist only when a session was held: the Library, the recordings list, the count on the page and the call log.
+- **Cancel, its quote and a move** of an ended one-to-one (`SESSION_AWAITS_CONFIRMATION`).
+- **Seats paid for elsewhere** read "waiting for confirmation", then "attended", "missed" or "not held".
+
+Money is not held back: an invoice line, a programme's use and a refund say what was charged or returned.
 
 ## Who joined, for the host organisation
 
@@ -160,6 +194,10 @@ A response must already fit the caller's role before it leaves the server. Hidin
 
 The rejected alternative is to send every field and let the page choose what to draw.
 
+### Why a payer waits for the attendance
+
+**Decided** January 2027 by the owner. **Enforced by** `readOpenVerdicts()`. A first result can be wrong, and a learner has 48 hours to say so. An employer that reads "missed" on the first evening acts on it before the correction. The delay costs the payer two days and no money. Hiding attendance from payers for good was rejected: it is part of what they pay for.
+
 ## Tests that hold this
 
 | Test                                                          | Holds                                                                    |
@@ -168,6 +206,7 @@ The rejected alternative is to send every field and let the page choose what to 
 | `__tests__/dashboard/org-library-everyone-scope.test.ts`      | Library Everyone: ownership rule and ignored filters                     |
 | `__tests__/security/org-appointment-detail-ownership.test.ts` | The session page checks the booking and the viewer                       |
 | `__tests__/security/org-sponsor-event-visibility.test.ts`     | Only the sponsor's own seats                                             |
+| `__tests__/db/enterprise/payer-final-attendance.db.test.ts`   | A payer's answers do not change with an open result; the host's do       |
 | `__tests__/db/enterprise/org-host-roster.db.test.ts`          | Who joined: the host's roles, masked addresses, nothing for anyone else  |
 | `__tests__/security/org-support-threads-sensitive.test.ts`    | Sensitive complaints are counted, not listed                             |
 | `__tests__/security/novu-payload-allowlist.test.ts`           | Roster notifications carry no content                                    |
@@ -182,6 +221,7 @@ A new field on an organisation-facing list is a change to this rule. Add it to a
 - `lib/data/document-library.ts`, `recording-library.ts`, `org-sponsored-seats.ts`
 - `app/dashboard/organization/[orgId]/appointments/`, `app/dashboard/organization/[orgId]/messages/page.tsx`
 - `app/api/organizations/[orgId]/support-threads/route.ts`, `app/api/organizations/[orgId]/feedback-summary/route.ts`, `app/api/organizations/[orgId]/stream/`
+- `lib/booking/payer-attendance.ts`, `lib/booking/misses.ts`
 - `lib/enterprise/host-roster.ts`, `lib/booking/org-seat-removal.ts`, `lib/api/participants/group-participants-route.ts`
 - `lib/enterprise/quality-thresholds.ts`, `lib/booking/participants.ts`, `lib/booking/org-actor.ts`
 

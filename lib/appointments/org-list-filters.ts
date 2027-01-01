@@ -72,7 +72,24 @@ const EVENT_STATUS = {
   cancelled: "CANCELLED",
 } as const;
 
+/**
+ * `open` names the bookings this organisation only pays for whose attendance is not final: they
+ * are listed as confirmed, so neither filter tells how the session went.
+ */
 export function orgAppointmentStatusWhere(
+  status: OrgAppointmentStatus,
+  open: readonly string[] = [],
+): Prisma.AppointmentWhereInput {
+  const stored = storedStatusWhere(status);
+  if (open.length === 0) return stored;
+  const ids = { in: [...open] };
+  if (status === "completed") return { AND: [stored, { NOT: { id: ids } }] };
+  return status === "confirmed"
+    ? { OR: [stored, { AND: [storedStatusWhere("completed"), { id: ids }] }] }
+    : stored;
+}
+
+function storedStatusWhere(
   status: OrgAppointmentStatus,
 ): Prisma.AppointmentWhereInput {
   const request = { status: { in: [...REQUEST_STATUSES[status]] } };

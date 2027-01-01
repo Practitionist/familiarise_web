@@ -9,6 +9,7 @@ import {
   resolveBookingRefundContext,
 } from "@/lib/booking/cancellation-scope";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import { cancelWindowRefusal } from "@/lib/booking/session-window";
 import { isRefusal, Refusal } from "@/lib/errors/refusal";
 import {
@@ -366,6 +367,14 @@ export async function GET(
           code: "FORBIDDEN",
         },
         { status: 403 },
+      );
+    }
+
+    if (actor.orgActor) {
+      await refusePayerBeforeVerdict(
+        prisma,
+        { appointmentId, userId: session.user.id },
+        new Date(),
       );
     }
 

@@ -39,6 +39,7 @@ import {
   type OpenRescheduleInput,
 } from "@/lib/appointments/booking-status";
 import { moveSide } from "@/lib/appointments/move-side";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 
 interface AppointmentSlot {
   id: string;
@@ -113,6 +114,8 @@ export interface AppointmentRow {
   }[];
   /** Delivered by one of this org's owners (shown so finance can review it). */
   relatedParty?: boolean;
+  /** Set on a booking this organisation pays for and does not host. */
+  attendance?: PayerAttendance;
   /** The row's own member is suspended here. */
   suspendedMember?: boolean;
 }
@@ -254,6 +257,7 @@ export function rowStatus(stored: AppointmentRow): {
       parkedSessions: row.parkedSessions,
       planEnded: row.planEnded,
       missed: missedSessionOf(row.appointmentType, live),
+      attendance: row.attendance,
       sessions: {
         live: live.length,
         allTentative: live.length > 0 && live.every((o) => o.isTentative),

@@ -1,8 +1,9 @@
 /**
- * The one status a booking or seat shows to every viewer: one of ten words
+ * The one status a booking or seat shows to every viewer: one of these words
  * (Requested, Awaiting payment, Confirmed or Registered, Being moved, Waiting
  * on a decision, Completed, Missed, Cancelled, Refunded, Partly refunded) with
- * one plain reason line. A host's own webinar or class keeps its event words, except Waiting on
+ * one plain reason line. An organisation that only pays for a one-to-one reads
+ * Waiting for confirmation, then Attended or Missed. A host's own webinar or class keeps its event words, except Waiting on
  * a decision and Missed. Prisma-free: lists, the detail page
  * and the back office all call it. It names what the rows say; legality lives
  * in `lib/booking/transitions.ts`.
@@ -14,6 +15,7 @@ import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
+import type { PayerAttendance } from "@/lib/booking/payer-attendance";
 import { REQUESTED_AGAIN_REASON } from "@/lib/booking/request-again-rules";
 
 /** Where the booking is in its life; several stages share one word. */
@@ -31,7 +33,7 @@ export const BOOKING_STAGES = [
 ] as const;
 export type BookingStage = (typeof BOOKING_STAGES)[number];
 
-/** The ten words; "Registered" is how a seat says Confirmed. */
+/** Every word; "Registered" is how a seat says Confirmed, and two are only a paying organisation's. */
 export const BOOKING_WORDS = [
   "Requested",
   "Awaiting payment",
@@ -40,6 +42,8 @@ export const BOOKING_WORDS = [
   "Being moved",
   "Waiting on a decision",
   "Completed",
+  "Waiting for confirmation",
+  "Attended",
   "Missed",
   "Cancelled",
   "Refunded",
@@ -109,6 +113,8 @@ export interface BookingStatusFacts {
   };
   /** Sessions parked for ops (`AWAITING_HUMAN`); the booking settles only once they decide. */
   parkedSessions?: number;
+  /** Set only for an organisation that pays and does not host: what it may read of the attendance. */
+  attendance?: PayerAttendance;
   /** From `missedSessionOf`: a one-session booking whose session was voided. */
   missed?: { outcome: string | null };
   /** A plan's end has passed; until then held sessions never complete the plan. */
@@ -147,6 +153,8 @@ const WORD_TONE: Record<BookingWord, Tone> = {
   "Being moved": "info",
   "Waiting on a decision": "caution",
   Completed: "success",
+  "Waiting for confirmation": "neutral",
+  Attended: "success",
   Missed: "warning",
   Cancelled: "neutral",
   Refunded: "neutral",
@@ -223,6 +231,19 @@ function missedLine(outcome: string | null, viewer: StatusViewer): string {
     ? "The session ended early, so it does not count."
     : "The session does not count.";
 }
+
+/** What a paying organisation reads once the session's time has passed. */
+const PAYER_WORD: Record<
+  NonNullable<PayerAttendance>,
+  { label: BookingWord; line: string }
+> = {
+  WAITING: {
+    label: "Waiting for confirmation",
+    line: "You can see whether it took place once nobody can report a mistake any more: 48 hours after we record it, or when a report is settled.",
+  },
+  ATTENDED: { label: "Attended", line: "" },
+  ABSENT: { label: "Missed", line: "Your member did not join." },
+};
 
 /** Is this a host looking at their own webinar or class? */
 function isHostEvent(f: BookingStatusFacts, viewer: StatusViewer): boolean {
@@ -615,6 +636,10 @@ export function bookingStatus(
   const zone = zoneOf(options.zone);
   const { stage, cause } = stageOf(f, now);
   const status = upper(f.status);
+  if (f.attendance && (stage === "COMPLETED" || stage === "CONFIRMED")) {
+    const { label, line } = PAYER_WORD[f.attendance];
+    return { stage, label, tone: WORD_TONE[label], line };
+  }
   // A voided session reads Missed to every viewer, whatever status is stored.
   if (f.missed && (stage === "COMPLETED" || stage === "CONFIRMED")) {
     return {

@@ -8,9 +8,9 @@ last-reviewed: 2026-12-29
 
 # Booking rules at a glance
 
-What are the rules, with their numbers, for each kind of booking? One table per product. The rules every booking shares come first.
+What are the rules, with their numbers, for each kind of booking? One table per product.
 
-**Who can change it:** **Code** means only a code change. **Expert** means the expert sets it, on the plan or in settings. **Admin** and **Organisation** mean they set it in their own pages. A test compares the numbers here with the code, so a changed number fails until this page is updated.
+**Who can change it:** **Code** means only a code change. **Expert** means the expert sets it, on the plan or in settings. **Admin** and **Organisation** mean they set it in their own pages.
 
 A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not deliver.
 
@@ -185,6 +185,7 @@ Free sessions a host adds to a sold class or mentorship.
 | O16 | A member's place or contract starts later                                                 | Refused until that day                                                                                                          | Organisation      | `coverStartsAt`                                                                                             | [Organisations](./17-org-funded-checkout.md)                                                                      |
 | O17 | Its limit refuses a member                                                                | It is told once a period                                                                                                        | Code              | `tellSponsorLimitRefused`                                                                                   | [Refusals](../finance/50-b2b/01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal)                 |
 | O18 | An unpaid invoice credited to ₹0                                                          | Closes by itself                                                                                                                | Code              | `settleCreditedInvoices`                                                                                    | [Invoices](../finance/50-b2b/07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full)                   |
+| O19 | It only pays: when it sees if its member came                                             | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
 
 Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
 

@@ -201,6 +201,7 @@ const NUMBERS: Record<string, string> = {
   E2: `${RESCHEDULE_MIN_LEAD_HOURS} hours`,
   E3: `${EXTRA_SESSION_WINDOW_DAYS} days`,
   O3: `Up to ${MAX_POLICY_TIERS} steps`,
+  O19: `After ${OUTCOME_REPORT_WINDOW_HOURS} hours, or once a report is settled`,
 };
 
 const page = readFileSync(
