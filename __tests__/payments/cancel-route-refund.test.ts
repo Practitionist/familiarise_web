@@ -165,6 +165,10 @@ vi.mock("../../lib/prisma", () => ({
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
     },
+    // The paying organisation its cancel notices name.
+    organization: {
+      findUnique: vi.fn(async () => ({ name: "Acme Learning" })),
+    },
   },
 }));
 
@@ -1028,7 +1032,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     return { ...consultationAppointment(), organizationId: "org-1" };
   }
 
-  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+  /** The funding org's OWNER cancels a session one hour out. */
+  async function cancelAsFundingOwner() {
     mockGetSession.mockResolvedValue({
       user: {
         id: "org-owner-1",
@@ -1050,11 +1055,14 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
     );
-
-    const res = await cancelHandler(
+    return cancelHandler(
       makeRequest({ expectedRefundPaise: 0 }),
       makeParams(APPT),
     );
+  }
+
+  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+    const res = await cancelAsFundingOwner();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1067,6 +1075,29 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         action: "APPOINTMENT_CANCELLED_FOR_ORG",
       }),
     });
+  });
+
+  it("the funding org's cancel names the organisation, and the learner hears it whatever their switches say", async () => {
+    const res = await cancelAsFundingOwner();
+
+    expect(res.status).toBe(200);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.arrayContaining([LEARNER_USER]),
+      expect.objectContaining({
+        cancelledBy: "system",
+        organizationName: "Acme Learning",
+      }),
+      expect.objectContaining({
+        required: {
+          kind: "CANCELLED_BY_ORGANISATION",
+          recipients: [LEARNER_USER],
+        },
+      }),
+    );
+    expect(mockStageCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cancelledBy: "Acme Learning" }),
+    );
   });
 
   it("refuses an EXPERT of the same org", async () => {

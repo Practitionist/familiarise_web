@@ -55,6 +55,8 @@ export type CancelActor = {
   isExpertSideCancel: boolean;
   /** Acts for the plan's or the paying organisation, not as a side of the booking. */
   forOrganisation: boolean;
+  /** The paying organisation an actor cancels for through its grant, which the notices name. */
+  sponsorOrganizationId: string | null;
 };
 
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
@@ -151,5 +153,7 @@ export async function resolveCancelActor(
     isExpertSideCancel: isNamedOnPlan && isPlanExpert,
     forOrganisation:
       !isBuyer && !isPlanExpert && (isHostOrgOperator || orgActor !== null),
+    sponsorOrganizationId:
+      isBuyer || isPlanExpert ? null : (orgActor?.organizationId ?? null),
   };
 }

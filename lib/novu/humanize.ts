@@ -143,7 +143,11 @@ export function formatNotificationAmountBare(
  */
 export function cancelledByLabel(
   cancelledBy: "expert" | "learner" | "system",
-  names: { expertName?: string | null; learnerName?: string | null },
+  names: {
+    expertName?: string | null;
+    learnerName?: string | null;
+    organizationName?: string | null;
+  },
 ): string {
   if (cancelledBy === "expert") {
     return names.expertName?.trim() || "Your expert";
@@ -151,7 +155,7 @@ export function cancelledByLabel(
   if (cancelledBy === "learner") {
     return names.learnerName?.trim() || "The participant";
   }
-  return "The platform";
+  return names.organizationName?.trim() || "The platform";
 }
 
 /**

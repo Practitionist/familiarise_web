@@ -9,6 +9,7 @@ import { NOVU_WORKFLOWS } from "@/lib/novu/workflows";
 export const REQUIRED_NOTICE_KINDS = [
   "CANCELLED_BY_HOST",
   "CANCELLED_BY_STAFF",
+  "CANCELLED_BY_ORGANISATION",
   "REFUND_FROM_HOST_CANCEL",
   "REFUND_FROM_STAFF_CANCEL",
   "REQUEST_DECLINED",
@@ -32,6 +33,8 @@ export type RequiredNoticeKind = z.infer<typeof RequiredNoticeKindSchema>;
 export const REQUIRED_NOTICE_LABEL: Record<RequiredNoticeKind, string> = {
   CANCELLED_BY_HOST: "cancellations by your expert, host or our staff",
   CANCELLED_BY_STAFF: "cancellations by your expert, host or our staff",
+  CANCELLED_BY_ORGANISATION:
+    "cancellations by the organisation that runs or pays for your booking",
   REFUND_FROM_HOST_CANCEL: "the refunds those cause",
   REFUND_FROM_STAFF_CANCEL: "the refunds those cause",
   REQUEST_DECLINED: "declined requests",
@@ -60,6 +63,7 @@ export const REQUIRED_NOTICE_AUDIENCE: Record<
 > = {
   CANCELLED_BY_HOST: "booker",
   CANCELLED_BY_STAFF: "booker",
+  CANCELLED_BY_ORGANISATION: "booker",
   REFUND_FROM_HOST_CANCEL: "booker",
   REFUND_FROM_STAFF_CANCEL: "booker",
   REQUEST_DECLINED: "booker",
