@@ -174,6 +174,7 @@ A member can pay for a session past their sponsor's limit, or for a whole bookin
 
 - Pay is held by whole rows, as for a charge not paid yet, so the sponsor's sessions wait too. Nothing of the sponsor's money moves, and the plan is not paused.
 - What went back once counts once. If we refund the session later, or refunded it before, its pay is not taken twice (`memberLossOf`).
+- A refund we owe them while the bank has not said what it took waits for the figure, then sends what is left: all of it when the bank took nothing.
 
 ### The booking follows the money
 
@@ -245,4 +246,4 @@ A dispute closed with a deduction settles like a loss, but its row stays `CLOSED
 
 ## Deprecated & Superseded Approaches
 
-Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won. A figure once netted only refunds recorded during the figure wait, and a released seat's share was once measured without a session's still-owed marker, so a ban during an open dispute could return too much; one share function and the netting of every held top-up replaced both.
+Delete any code that writes `Dispute.status` without a compare-and-swap, treats a `closed` event as live, documents a response by a `comments` field Razorpay does not send, books a loss with no figure at the whole disputed amount, or treats a closure with no figure as won.

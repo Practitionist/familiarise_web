@@ -8,20 +8,29 @@ import {
   endPlan,
   held,
   type Live,
+  parked,
   rowsOf,
+  rule,
   schedule,
   scheduled,
   standing,
   takeOffPlan,
 } from "./harness-extra-session";
+import { PLAN_CANCEL_QUOTE_PREFIX } from "../../../lib/booking/plan-cancel-quote";
+import {
+  givenBackAtClose,
+  readMeteredBooking,
+} from "../../../lib/payments/billing/kept-sessions";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { allFindingsOf, checkOf } from "./harness-member-charge";
 import { ofOrg } from "./harness-mentorship-limit";
+import { seedCase, seedUser } from "../seed";
 
 runAsRegisteredPlatform();
 
-const DAY_MS = 86_400_000;
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
 
 /** Closes the member's period and opens the next one on the same programme. */
 async function nextPeriod({ orgId }: Pick<Live, "orgId">) {
@@ -73,6 +82,76 @@ const periods = ({ orgId }: Pick<Live, "orgId">) =>
 const used = async (plan: Live) =>
   (await periods(plan)).map((p) => p.engagementsUsed);
 
+/** Puts the plan's sessions, in the order they were set, so many hours from now. */
+async function startIn(plan: Live, hours: readonly number[]) {
+  const { appointmentIds } = await prisma.bookingUtilization.findFirstOrThrow({
+    where: { paymentId: plan.parentId },
+    select: { appointmentIds: true },
+  });
+  // All go far away first, so none lands on another's old hour.
+  const far = hours.map((_, i) => (60 + i) * 24);
+  const moves = [...far, ...hours].map((at, i) => ({
+    id: appointmentIds[i % hours.length],
+    startsAt: new Date(Date.now() + at * HOUR_MS + 60_000),
+  }));
+  for (const { id, startsAt } of moves) {
+    await prisma.appointmentOccurrence.update({
+      where: { id },
+      data: { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+    });
+  }
+}
+
+/** Support's approved refund that takes this session off the plan. */
+async function refundedByName(plan: Live, occurrenceId: string) {
+  const { id: caseId } = await seedCase(plan.userId);
+  const { userId } = await seedUser("STAFF");
+  await prisma.supportFinancialRecommendation.create({
+    data: {
+      caseId,
+      paymentId: plan.parentId,
+      amountPaise: 300_000,
+      reason: "The call dropped",
+      proposedById: userId,
+      clientActionId: `named-${occurrenceId}`,
+      isApproved: true,
+      decidedAt: new Date(),
+      decidedById: (await seedUser("ADMIN")).userId,
+      decisionReason: "The logs show it",
+      sessionsRemoved: 1,
+      coveredOccurrenceIds: [occurrenceId],
+    },
+  });
+}
+
+/** The learner had moved the plan's last counted session `hoursBefore` it started. */
+async function movedByLearner(plan: Live, hoursBefore: number) {
+  const { appointmentIds } = await prisma.bookingUtilization.findFirstOrThrow({
+    where: { paymentId: plan.parentId },
+    select: { appointmentIds: true },
+  });
+  const { ordinal } = await prisma.appointmentOccurrence.findUniqueOrThrow({
+    where: { id: appointmentIds.at(-1)! },
+    select: { ordinal: true },
+  });
+  await prisma.rescheduleRequest.create({
+    data: {
+      appointmentId: plan.appointmentId,
+      status: "ACCEPTED",
+      initiatedById: plan.userId,
+      initiatorRole: "LEARNER",
+      expiresAt: new Date(),
+      releasedOccurrenceIds: [],
+      releasedSessions: [
+        {
+          ordinal,
+          startsAt: new Date(Date.now() + hoursBefore * HOUR_MS).toISOString(),
+        },
+      ],
+    },
+  });
+}
+
 describe("a mentorship set in two periods", () => {
   it("two held in the first, the one of the second dropped and never replaced: the second gets its use back", async () => {
     const plan = await twoPeriods();
@@ -111,6 +190,20 @@ describe("a mentorship set in two periods", () => {
     expect(await used(plan)).toEqual([0, 0]);
     expect(await allFindingsOf(plan)).toEqual([]);
   });
+  it("our team refunds the first period's lost session by name, and another dropped one is set again: each period keeps its own", async () => {
+    const plan = await twoPeriods();
+    const lost = await parked(plan);
+    await rule(plan, lost, "PLATFORM_OUTAGE");
+    await drop(plan);
+    await refundedByName(plan, lost);
+    await takeOffPlan(plan);
+    expect(await used(plan)).toEqual([1, 1]);
+    await schedule(plan);
+    expect(await used(plan)).toEqual([1, 1]);
+    await cancelPlan(plan, "expert");
+    expect(await used(plan)).toEqual([0, 0]);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
   it("one of the first period is dropped and set again in the second: it keeps the use it had", async () => {
     const plan = await twoPeriods();
     await drop(plan, 2);
@@ -129,6 +222,40 @@ describe("a mentorship set in two periods", () => {
     await endPlan(plan);
     expect(await used(plan)).toEqual([2, 0]);
     expect(await spent()).toEqual([600_000, 0]);
+    expect(await allFindingsOf(plan)).toEqual([]);
+  });
+  it("the learner cancels, and one they had moved to next week keeps its 10 hours' notice: it is the one that still counts", async () => {
+    const plan = await twoPeriods();
+    await startIn(plan, [30, 50, 7 * 24]);
+    await movedByLearner(plan, 10);
+    await cancelPlan(plan, "learner");
+    expect(await used(plan)).toEqual([0, 1]);
+    expect(await allFindingsOf(plan)).toEqual([]);
+
+    // A cancel priced before the sessions' ids were kept with it is read by their starts.
+    const kept = async () =>
+      (
+        await givenBackAtClose(
+          prisma,
+          (await readMeteredBooking(prisma, { id: plan.parentId }))!,
+        )
+      ).kept.sessions;
+    const byId = await kept();
+    expect([...byId!.values()]).toEqual([0.5]);
+    await prisma.$executeRaw`
+      UPDATE "SystemEvent" SET context = jsonb_set(context, '{quote,scheduledStarts}',
+        (SELECT jsonb_agg(start - 'sessionId') FROM jsonb_array_elements(context->'quote'->'scheduledStarts') start))
+      WHERE "correlationId" = ${`${PLAN_CANCEL_QUOTE_PREFIX}${plan.appointmentId}`}`;
+    expect(await kept()).toEqual(byId);
+  });
+  it("a budget in rupees, one cancelled for half and one for nothing: each period keeps what its own session cost", async () => {
+    const plan = await twoPeriods({ pool: { creditBudgetPaise: 5_000_000 } });
+    await startIn(plan, [10, 48, 1]);
+    await cancelPlan(plan, "learner");
+    expect(await used(plan)).toEqual([1, 1]);
+    expect((await periods(plan)).map((p) => p.consumedPaise)).toEqual([
+      150_000, 300_000,
+    ]);
     expect(await allFindingsOf(plan)).toEqual([]);
   });
   it("an extra session past each period's limit: each count of extra ones falls in its own period", async () => {

@@ -154,7 +154,7 @@ import {
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import {
   REFUNDABLE_BALANCE_SELECT,
-  refundableBalancePaise,
+  owedBalancePaise,
   RETURNED_DISPUTE_WHERE,
 } from "@/lib/payments/refundable-balance";
 import {
@@ -1963,7 +1963,7 @@ async function reverseSettledRefund(
       ) {
         // The bank already took all of it back, so no refund is left to flip it.
         const own = charged.payment;
-        if (own && refundableBalancePaise(own.amountPaise, own) <= 0) {
+        if (own && owedBalancePaise(own.amountPaise, own) <= 0) {
           await transitionOverage(
             tx,
             { id: charged.id },
