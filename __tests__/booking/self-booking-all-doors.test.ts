@@ -102,6 +102,7 @@ vi.mock("../../lib/booking/transitions", () => ({
 }));
 vi.mock("../../lib/booking/participants", () => ({
   PAID_PARTICIPANT_STATUSES: undefined,
+  liveParticipant: () => ({}),
   recordParticipants: vi.fn(async () => undefined),
 }));
 // The expiry sweep the route's module imports ends Stream access; no door here reaches it.

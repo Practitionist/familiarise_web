@@ -40,6 +40,13 @@ import { appointmentItemHref, notificationHref } from "@/lib/novu/resolve-href";
 import { notificationScope } from "@/lib/novu/workflows";
 import { reportSentryError } from "@/lib/observability/report";
 import { getAppUrl } from "@/lib/url";
+import { PAID_UNALLOCATED_HOURS } from "@/lib/booking/lead-time";
+import { readSoldPlanRoom } from "@/lib/booking/plan-start";
+import {
+  planShortfallOf,
+  type PlanRoom,
+  type PlanShortfall,
+} from "@/schemas/plan-feasibility";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 export type MoneyAsNumber<T> = T extends bigint
@@ -292,6 +299,8 @@ export async function stagePaymentSuccessEmail(
 export type Booker = Pick<PaymentWithUser, "userId"> & {
   user: Pick<PaymentWithUser["user"], "name">;
   paidBy?: string | null;
+  /** A sold mentorship's first sessions that do not all fit; its expert alone reads it. */
+  shortfall?: PlanShortfall | null;
 };
 
 /** The session a booked notice names: the next one, so a late joiner is not given a past date. */
@@ -313,6 +322,42 @@ function isPlanPurchase(
     appointmentType === AppointmentsType.MENTORSHIP &&
     !appointment.occurrences?.[0]?.startsAt
   );
+}
+
+/** The refund time of a plan paid at `paidAt` with no session set. */
+const unsetRefundAt = (paidAt: Date) =>
+  new Date(paidAt.getTime() + PAID_UNALLOCATED_HOURS * 3_600_000);
+
+/** What the sale notice adds for a plan whose first sessions, counted at the sale, do not all fit. */
+export const saleShortfall = (
+  room: PlanRoom | null,
+  paidAt: Date,
+  free: boolean,
+): PlanShortfall | null =>
+  room && planShortfallOf(room, { refundAt: unsetRefundAt(paidAt), free });
+
+/** The same for a captured order, counted from the sold plan now. A failed read leaves the notice without it. */
+export async function readCaptureShortfall(
+  appointment: AppointmentForEmails,
+  appointmentType: string,
+): Promise<PlanShortfall | null> {
+  const { mentorship } = appointment;
+  if (!mentorship || !isPlanPurchase(appointment, appointmentType)) return null;
+  const now = new Date();
+  try {
+    return saleShortfall(
+      await readSoldPlanRoom(prisma, mentorship.id, now),
+      now,
+      mentorship.mentorshipPlan.pricePaise === 0,
+    );
+  } catch (error) {
+    reportSentryError(error, {
+      subsystem: "payments",
+      op: "capture.plan-shortfall",
+      level: "warning",
+    });
+    return null;
+  }
 }
 
 /** One purchase, one expert notice, whichever rail confirms the payment. */
@@ -343,7 +388,7 @@ function bookedEmailArgs(
     planTitle,
     appointmentType,
     startsAt,
-    ...(subscribed ? { subscribed } : {}),
+    ...(subscribed ? { subscribed, shortfall: payment.shortfall } : {}),
     ...(payment.paidBy ? { paidBy: payment.paidBy } : {}),
     calendarSession: nextSessionAhead(appointment.occurrences),
     dashboardUrl: appointmentItemHref(appointment.id),
@@ -473,7 +518,7 @@ export async function stagePaymentFailedEmail(
 
 export async function stagePaymentSuccessBells(
   tx: Tx,
-  payment: PaymentWithUser,
+  payment: PaymentWithUser & Pick<Booker, "shortfall">,
   appointment: AppointmentForEmails,
   appointmentType: string,
 ): Promise<StagedTrigger[]> {
@@ -582,7 +627,11 @@ export async function stageBookedBells(
   const firstSlot = sessionToName(appointment);
   const hostIds = notifUserIds.filter((id) => id !== payment.userId);
   if (isPlanPurchase(appointment, appointmentType)) {
-    await ring(hostIds, { ...booked, subscribed: true });
+    await ring(hostIds, {
+      ...booked,
+      subscribed: true,
+      shortfall: payment.shortfall,
+    });
   } else if (!firstSlot?.startsAt) {
     console.log(
       JSON.stringify({

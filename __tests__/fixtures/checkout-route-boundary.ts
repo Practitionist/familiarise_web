@@ -33,7 +33,6 @@ vi.mock("../../lib/payments/checkout/org-funding", () => ({
       referralCreditsDropped: false,
       billingAccountId: null,
       fundingSource: null,
-      creditEffectiveLimit: null,
     };
   }),
   readInvoiceExposurePaise: vi.fn(),

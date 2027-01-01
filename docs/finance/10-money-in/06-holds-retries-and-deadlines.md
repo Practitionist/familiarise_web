@@ -146,6 +146,8 @@ A trial is never matched. A live order for another 1:1 time is another booking a
 
 The request is priced afresh under a new key instead of being refused. If the new total is higher than the one the buyer last saw, checkout answers 409 `DISCOUNT_PRICE_CHANGED` with both totals, the page shows "The price changed from ₹1,800.00 to ₹2,000.00." and nothing is charged until they confirm. If it is the same or lower, the order goes through and the payment window shows the amount. "Last saw" is `shownTotalPaise`, or, when the body names none, what the key's own payment charged.
 
+Every checkout answered 409 or 503 writes one `checkout_refused` log line with its code, the plan, the event and the time asked for, and never the buyer.
+
 Our page never needs this branch: `useCheckoutAttemptKey` makes a new key when a priced input or the shown total changes. So each time it runs the route logs one `checkout_key_reused_for_new_attempt` line, which counts faulty clients, and sends nothing to Sentry. Refusing the reused key was considered, but it would only stop an honest buyer whose client was wrong.
 
 ### What a reload or second tab counts

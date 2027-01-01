@@ -103,7 +103,6 @@ vi.mock("@/lib/payments/checkout/org-funding", () => ({
       referralCreditsDropped: false,
       billingAccountId: "ba_1",
       fundingSource: mockFundingSource(),
-      creditEffectiveLimit: null,
     };
   }),
   readInvoiceExposurePaise: (...a: unknown[]) => mockWrite(...a),

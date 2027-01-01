@@ -811,7 +811,7 @@ function deriveNext(
   const move = input.reschedule;
   if (booking === "BEING_MOVED" && move) {
     const counterparty =
-      (move.by === "REQUESTER" && viewer === "EXPERT") ||
+      (move.by !== "EXPERT" && viewer === "EXPERT") ||
       (move.by === "EXPERT" && viewer === "LEARNER");
     return counterparty
       ? {

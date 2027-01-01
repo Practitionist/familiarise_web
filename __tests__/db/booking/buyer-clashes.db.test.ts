@@ -52,6 +52,7 @@ it("a consultation: an overlap is named with the buyer's own time, an adjacent o
         startsAt,
         endsAt: new Date(at(60)),
         isSeat: false,
+        seatIn: null,
       },
     },
   ]);

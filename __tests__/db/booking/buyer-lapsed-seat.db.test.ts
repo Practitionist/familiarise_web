@@ -18,9 +18,11 @@ vi.mock("../../../lib/novu", () => {
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedDualRole, seedHost, seedOneToOne } from "./harness";
 import { seedWebinar } from "./harness-seats";
-import { learnerClashRefusal } from "../../../lib/payments/checkout/occupancy-validate";
+import {
+  findLearnerClashes,
+  learnerClashRefusal,
+} from "../../../lib/payments/checkout/occupancy-validate";
 import { randomUUID } from "node:crypto";
-import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
 import { findAvailableSlots } from "../../../lib/booking/allocation/search/find-available-slots";
 import { SlotShortageError } from "../../../utils/scheduling-engine/errors";
@@ -160,25 +162,24 @@ async function learnerWithSeat(shape: SeatShape) {
   return { webinar, learner };
 }
 
-describe("seat liveness in the production validator", () => {
+describe("seat liveness at the request door", () => {
   it.each(SEATS)(
     "%s: held against the learner's time only while it is live",
     async (_label, shape, blocks) => {
       const { webinar, learner } = await learnerWithSeat(shape());
-      const expert = await seedHost();
-      const slots = [
-        webinar.startsAt,
-        new Date(webinar.startsAt.getTime() + 30 * 60_000),
-      ];
-      const result = await new ScheduleValidationService(
-        prisma,
-      ).checkSlotAvailability(
-        slots,
-        expert.userId,
-        expert.expertProfileId,
-        learner.userId,
+      const clashes = await prisma.$transaction((tx) =>
+        findLearnerClashes(tx, {
+          userId: learner.userId,
+          windows: [
+            {
+              startsAt: webinar.startsAt,
+              endsAt: new Date(webinar.startsAt.getTime() + 60 * 60_000),
+            },
+          ],
+          selfHoldAppointmentIds: [],
+        }),
       );
-      expect(result.isValid).toBe(!blocks);
+      expect(clashes.length > 0).toBe(blocks);
     },
   );
 });
