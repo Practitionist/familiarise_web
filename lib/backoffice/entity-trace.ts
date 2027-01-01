@@ -4,7 +4,10 @@ import {
   getBookingTimeline,
   type BookingTimelineEntry,
 } from "@/lib/data/booking-history";
-import { gatewayLabel, ledgerAccountLabel } from "@/lib/labels/money-labels";
+import {
+  ledgerAccountLabel,
+  paymentGatewayLabel,
+} from "@/lib/labels/money-labels";
 import {
   cancellationReasonLabel,
   refundReasonLabel,
@@ -256,6 +259,7 @@ const PAYMENT_SELECT = {
   amountPaise: true,
   paymentStatus: true,
   paymentGateway: true,
+  paymentMethod: true,
   paymentIntent: true,
   gatewayPaymentId: true,
   userId: true,
@@ -376,7 +380,7 @@ function paymentRows(p: RootPayment): TraceRow[] {
       ...money,
       actor: p.user.name,
       detail: join([
-        gatewayLabel(p.paymentGateway),
+        paymentGatewayLabel(p),
         `order ${p.paymentIntent}`,
         p.parentPaymentId && `side charge of ${p.parentPaymentId}`,
       ]),

@@ -10,6 +10,7 @@ import type {
   LedgerTransactionKind,
   PaymentGateway,
   PaymentLegSource,
+  PaymentMethod,
   PayoutMethod,
 } from "@prisma/client";
 
@@ -188,6 +189,12 @@ function label(map: Record<string, string>, value: string | null | undefined) {
 
 export const gatewayLabel = (v: string | null | undefined) =>
   label(PAYMENT_GATEWAY_LABEL, v);
+/** The gateway that took a payment; the row of one no gateway took (free, credits, an organisation) still names a gateway. */
+export const paymentGatewayLabel = (p: {
+  paymentGateway: string | null;
+  paymentMethod: PaymentMethod;
+}) =>
+  p.paymentMethod === "NONE" ? "No gateway" : gatewayLabel(p.paymentGateway);
 export const paymentLegLabel = (v: string | null | undefined) =>
   label(PAYMENT_LEG_LABEL, v);
 export const ledgerAccountLabel = (v: string | null | undefined) =>

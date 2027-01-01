@@ -132,6 +132,23 @@ describe("a booking its member paid whole", () => {
     expect(await payOf(c)).toMatchObject({ left: 0, held: false });
     expect(await allFindingsOf(c)).toEqual([]);
   });
+  it("lost on a sale supplied too long ago: its GST stays with the government, whenever the order was made", async () => {
+    const c = await KINDS.consultation(true);
+    await prisma.payment.update({
+      where: { id: c.parentId },
+      data: { capturedAt: new Date(Date.now() - 3 * 365 * 86_400_000) },
+    });
+    const dispute = await disputed(c.sideId, CHARGE);
+    await dispute.lose();
+    const entries = await prisma.ledgerEntry.findMany({
+      where: {
+        transaction: { idempotencyKey: `chargeback:${dispute.id}:booking` },
+      },
+      select: { account: { select: { kind: true } } },
+    });
+    expect(entries.length).toBeGreaterThan(0);
+    expect(entries.map((e) => e.account.kind)).not.toContain("GST_PAYABLE");
+  });
   it("first seen lost: the same, in one event", async () => {
     const c = await KINDS.webinar(true);
     const { answer } = await disputed(c.sideId, CHARGE, "lost", CHARGE);
@@ -309,6 +326,7 @@ describe("a booking its member paid whole", () => {
         applyCaseHoldsToNewEarnings(tx, {
           id: c.parentId,
           appointmentId: c.appointmentId,
+          organizationId: c.orgId,
         }),
       );
       expect(await payOf(c)).toMatchObject({ statuses: ["HELD"] });

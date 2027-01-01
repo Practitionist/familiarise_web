@@ -157,6 +157,16 @@ const SECTIONS: Record<string, unknown> = {
         currency: "INR",
         paymentStatus: "SUCCEEDED",
         paymentGateway: "RAZORPAY",
+        paymentMethod: "UPI",
+        createdAt: "2026-12-01T04:00:00.000Z",
+      },
+      {
+        id: "pay-row-free",
+        amountPaise: 0,
+        currency: "INR",
+        paymentStatus: "SUCCEEDED",
+        paymentGateway: "RAZORPAY",
+        paymentMethod: "NONE",
         createdAt: "2026-12-01T04:00:00.000Z",
       },
     ],
@@ -575,6 +585,13 @@ describe("the Overview", () => {
 });
 
 describe("the lists on Everything", () => {
+  it("names the gateway a payment went through, or that none was used", async () => {
+    renderPage(person());
+    await screen.findByText("₹0.00");
+    expect(screen.getAllByText(/· No gateway$/)).toHaveLength(1);
+    expect(screen.getAllByText(/· Razorpay$/)).toHaveLength(1);
+  });
+
   it.each([
     [
       "All bookings",

@@ -405,6 +405,7 @@ function makeTx(): Tx {
       }),
     },
     paymentLeg: { count: vi.fn(async () => 0) },
+    webhookEvent: { findMany: vi.fn(async () => []) },
     refund: {
       aggregate: vi.fn(async function () {
         return { _sum: { amountPaise: 0 } };

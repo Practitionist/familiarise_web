@@ -94,7 +94,6 @@ function world() {
         id: where.id,
         parentPaymentId: null,
       }),
-      findMany: async () => [],
     },
     supportCase: { findMany: vi.fn(async () => openCases) },
     supportCaseEvent: {

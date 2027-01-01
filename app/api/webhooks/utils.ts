@@ -125,7 +125,10 @@ import {
   takeInvoiceRefundTx,
 } from "@/lib/payments/billing/org-invoice-settlement";
 import type { CaptureTimeEvidence } from "@/lib/payments/webhooks/capture-time";
-import { isPastGstCreditNoteCutoff } from "@/lib/compliance/gst-credit-note-cutoff";
+import {
+  GST_CUTOFF_SELECT,
+  isPastConsumerGstCutoff,
+} from "@/lib/payments/billing/supply-date";
 import { paymentsBehindPay } from "@/lib/payments/payouts/pay-behind";
 import { takePayOfMemberLoss } from "@/lib/payments/operations/member-loss-shares";
 import { cancelOpenPayoutsForPayments } from "@/lib/payments/payouts/cancel-open-payouts";
@@ -3341,9 +3344,9 @@ export async function applyB2cChargebackReversal(
   // Past the s.34(2) cutoff the GST stays with the government; PLATFORM_FEE absorbs it below.
   const supply = await tx.payment.findUnique({
     where: { id: paymentId },
-    select: { createdAt: true, taxAmountPaise: true },
+    select: { ...GST_CUTOFF_SELECT, taxAmountPaise: true },
   });
-  const gstStays = !!supply && isPastGstCreditNoteCutoff(supply.createdAt);
+  const gstStays = !!supply && (await isPastConsumerGstCutoff(tx, supply));
 
   // Proportional inverse: flip each leg and take its floored share of the sale
   // reversed after this loss less its share before it, so split losses round as one.
@@ -3376,10 +3379,9 @@ export async function applyB2cChargebackReversal(
       amountPaise: await goodwillCostPaise(
         tx,
         {
+          ...supply,
           id: paymentId,
           amountPaise: paymentAmountPaise,
-          taxAmountPaise: supply.taxAmountPaise,
-          createdAt: supply.createdAt,
         },
         coveredPaise,
       ),
