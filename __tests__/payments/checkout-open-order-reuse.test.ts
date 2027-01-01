@@ -760,6 +760,7 @@ describe("readInvoiceExposurePaise nets accrual reversals", () => {
 // ---------------------------------------------------------------------------
 import { findReusablePendingOrderPayment } from "../../lib/payments/checkout/order-reuse";
 import { purchaseTermsOf } from "@/lib/booking/entitlement";
+import { NOT_INR_CAPTURE_MARKER } from "@/lib/payments/webhooks/unapplied-capture";
 
 const SLOT = {
   startsAt: new Date("2026-09-01T10:00:00Z"),
@@ -838,6 +839,29 @@ describe("#1220-triage — reuse gates", () => {
     expect(recoded.supersede).toEqual([
       { id: "pay-open", reason: "discount-mismatch" },
     ]);
+  });
+
+  test("an order whose capture was parked as not INR is superseded, not resumed", async () => {
+    const row = openSibling({
+      appointment: { consultationId: "cons_1", occurrences: [SLOT] },
+      description: `${NOT_INR_CAPTURE_MARKER}; capture pay_X was taken in USD, not INR; parked for an operator, booking not confirmed.`,
+    });
+    const { reusable, supersede } = await findReusablePendingOrderPayment(
+      gateDb([row]) as never,
+      {
+        userId: "user-1",
+        appointmentType: "CONSULTATION",
+        planId: "plan-1",
+        organizationId: null,
+        paymentGateway: "RAZORPAY" as never,
+        expectedAmountPaise: 100_000,
+        expectedDiscountCodeId: null,
+        slotWindow: SLOT,
+      },
+    );
+    // The gateway keeps that order paid, so the buyer could never pay on it again.
+    expect(reusable).toBeNull();
+    expect(supersede).toEqual([{ id: "pay-open", reason: "capture-parked" }]);
   });
 
   test("a group order whose seat was released is superseded, not resumed", async () => {

@@ -3,6 +3,7 @@
 
 import { heldOnCurrentTerms } from "@/lib/booking/entitlement";
 import { isPreMintIntent } from "@/lib/payments/pre-mint-intent";
+import { isParkedNotInrCapture } from "@/lib/payments/webhooks/unapplied-capture";
 import {
   flushBackupInterestNotices,
   stageNoticesForAppointmentHolds,
@@ -402,6 +403,7 @@ async function classifyOpenOrders(
       expiresAt: true,
       discountCodeId: true,
       organizationId: true,
+      description: true,
       appointment: {
         select: {
           occurrences: {
@@ -458,6 +460,17 @@ async function classifyOpenOrders(
         order: candidate,
         verdict: "superseded",
         reason: "hold-expired",
+        mentorshipId,
+      });
+      continue;
+    }
+    // The gateway took this order's money in another currency and it is parked: the order can take no second
+    // payment, so the buyer gets a fresh one now rather than when the hold lapses.
+    if (isParkedNotInrCapture(candidate.description)) {
+      entries.push({
+        order: candidate,
+        verdict: "superseded",
+        reason: "capture-parked",
         mentorshipId,
       });
       continue;
