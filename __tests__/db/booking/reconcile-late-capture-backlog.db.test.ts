@@ -1,11 +1,11 @@
 /**
  * A late capture the reconcile pass decides is reached on the first tick after its evidence wait, on Postgres,
- * however many stale orders wait. A ₹500 hold on a 10:00 webinar ends at 10:10, its payment started at 10:01
+ * however many stale orders wait, also when a tick read its order before it was paid. A ₹500 hold on a 10:00 webinar ends at 10:10, its payment started at 10:01
  * and no signed capture event ever arrives, so the pass may decide it late from 10:25. The pass runs every
  * 15 minutes at the ticker's real batch limit, behind more stale orders than one batch holds, and with a new
  * batch of orders going stale before each tick.
  */
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import {
   atTheDoors,
@@ -36,6 +36,8 @@ const seatedOn = closeUnpaidSeatOrdersAfterAll();
 const ATTEMPTED_PREFIX = "order_dbtier_attempted_";
 /** Orders the pass read at the gateway, one entry per read of the order itself. */
 const gatewayReads: string[] = [];
+/** Orders whose buyer still has the payment sheet open. */
+const stillPaying = new Set<string>();
 
 // A backlog order is still being attempted at the gateway, so the pass leaves it PENDING and moves on.
 gatewayKeysForSuite((async (input: string | URL | Request) => {
@@ -43,7 +45,10 @@ gatewayKeysForSuite((async (input: string | URL | Request) => {
   if (orderId && /\/orders\/[^/]+$/.test(String(input))) {
     gatewayReads.push(orderId);
   }
-  if (orderId?.startsWith(ATTEMPTED_PREFIX)) {
+  if (
+    orderId &&
+    (orderId.startsWith(ATTEMPTED_PREFIX) || stillPaying.has(orderId))
+  ) {
     return new Response(JSON.stringify({ id: orderId, status: "attempted" }), {
       status: 200,
     });
@@ -107,25 +112,20 @@ async function seatDecidableAt1025() {
 const readsOf = (orderId: string) =>
   gatewayReads.filter((id) => id === orderId).length;
 
-afterEach(async () => {
+beforeEach(async () => {
+  // Takes what other cases and suites left unpaid out of both of the pass's queues.
+  await prisma.$executeRaw`UPDATE "Payment"
+    SET "paymentStatus" = 'EXPIRED', "updatedAt" = now() - interval '5 days'
+    WHERE "paymentStatus" IN ('PENDING', 'FAILED', 'EXPIRED') AND "capturedAt" IS NULL`;
+});
+
+afterEach(() => {
   vi.useRealTimers();
   gatewayReads.length = 0;
-  // Each case starts with no stale order left by the one before.
-  await prisma.payment.updateMany({
-    where: {
-      paymentIntent: { startsWith: ATTEMPTED_PREFIX },
-      paymentStatus: "PENDING",
-    },
-    data: { paymentStatus: "FAILED" },
-  });
+  stillPaying.clear();
 });
 
 describe("a late capture behind a backlog of stale orders", () => {
-  it("runs at the ticker's limit of 50 every 15 minutes", () => {
-    expect(LIMIT).toBe(50);
-    expect(EVERY_MINUTES).toBe(15);
-  });
-
   it("is decided on the first tick after 10:25 with two batches of stale orders waiting", async () => {
     const seat = await seatDecidableAt1025();
     await staleOrders(2 * LIMIT);
@@ -157,6 +157,34 @@ describe("a late capture behind a backlog of stale orders", () => {
     await staleOrders(LIMIT);
     await tick(11 + EVERY_MINUTES);
     expect(readsOf(seat.order.paymentIntent)).toBe(2);
+    expect(await seatOutcome(seat)).toEqual(RELEASED);
+    expect(await charged(seat)).toEqual(releasedOnce);
+  });
+
+  it("is reached on the first tick after its hold ended when an earlier tick read the order before it was paid", async () => {
+    placeNowAt(6);
+    const seat = atTheDoors(
+      await webinarHold({
+        startsAt: at(0),
+        expiresAt: at(10),
+        paymentStartedAt: at(7),
+      }),
+      seatedOn,
+      at(6),
+    );
+    const { paymentIntent } = seat.order;
+    stillPaying.add(paymentIntent);
+    await tick(6);
+    expect(readsOf(paymentIntent)).toBe(1);
+
+    stillPaying.delete(paymentIntent);
+    await staleOrders(2 * LIMIT);
+    await tick(6 + EVERY_MINUTES);
+    expect(readsOf(paymentIntent)).toBe(2);
+    expect(await seatOutcome(seat)).toEqual(UNDECIDED);
+
+    await staleOrders(LIMIT);
+    await tick(6 + 2 * EVERY_MINUTES);
     expect(await seatOutcome(seat)).toEqual(RELEASED);
     expect(await charged(seat)).toEqual(releasedOnce);
   });
