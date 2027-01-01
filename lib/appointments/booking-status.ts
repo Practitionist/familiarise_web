@@ -10,6 +10,7 @@
 
 import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { SUPPORT_NAME } from "@/lib/appointments/move-side";
 import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
@@ -60,7 +61,7 @@ export type HistoryEdgeInput = {
 
 /** An open reschedule: who proposed it, the first proposed and the original start. */
 export interface OpenRescheduleInput {
-  by: "EXPERT" | "REQUESTER";
+  by: "EXPERT" | "REQUESTER" | "OPERATOR";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
   proposedStartsAt: Date | string | null;
@@ -496,7 +497,9 @@ function reasonOf(
         r.mine ??
         ((r.by === "EXPERT" && isExpert) ||
           (r.by === "REQUESTER" && isLearner));
-      const who = cap(mine ? "you" : r.by === "EXPERT" ? expert : payer);
+      const opener =
+        r.by === "OPERATOR" ? SUPPORT_NAME : r.by === "EXPERT" ? expert : payer;
+      const who = cap(mine ? "you" : opener);
       const proposed = asDate(r.proposedStartsAt);
       const original = asDate(r.originalStartsAt);
       const asked = proposed
@@ -508,7 +511,8 @@ function reasonOf(
       const by = asDate(r.expiresAt);
       if (!by) return line;
       const answerer = r.by === "EXPERT" ? payer : expert;
-      const answersHere = !mine && (isExpert || isLearner);
+      const answersHere =
+        !mine && (isExpert || (isLearner && r.by !== "OPERATOR"));
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;
