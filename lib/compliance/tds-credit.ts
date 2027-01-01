@@ -21,6 +21,8 @@ type QuarterRecord = {
   payout?: {
     id: string;
     amountPaise: number;
+    /** Tax withheld too much earlier that this payout gave back. */
+    tdsCreditPaise: number;
     status: string;
   } | null;
   orgPayout?: {
@@ -85,18 +87,45 @@ function createEmptyDeducteeAcc(
   };
 }
 
+/** The payout a record cites, whichever rail it is on, as the line counts it: once, and only when it completed. */
+function linkedPayoutOf(r: QuarterRecord) {
+  if (r.payout) {
+    const { id, status, amountPaise } = r.payout;
+    return { key: `c:${id}`, status, paise: amountPaise };
+  }
+  if (r.orgPayout) {
+    const { id, status, netPayoutPaise } = r.orgPayout;
+    return { key: `o:${id}`, status, paise: netPayoutPaise };
+  }
+  return null;
+}
+
+/** Credits the payout a record cites; false when it cites none. */
+function creditLinkedPayout(acc: QuarterCredit, r: QuarterRecord): boolean {
+  const payout = linkedPayoutOf(r);
+  if (!payout) return false;
+  acc.hasLinkedPayouts = true;
+  if (payout.status === "COMPLETED" && !acc.seenPayoutIds.has(payout.key)) {
+    acc.seenPayoutIds.add(payout.key);
+    acc.linkedCompletedBasePaise += payout.paise;
+  }
+  return true;
+}
+
 function accumulateReversalRecord(acc: QuarterCredit, r: QuarterRecord): void {
   acc.reversalPaise += Number(r.tdsAmountPaise);
-  if (!r.tdsRateBps || r.tdsRateBps <= 0) {
+  // Tax withheld too much earlier, given back on this payout: the payout is a credit of its own and undoes none.
+  if (r.payout && r.payout.tdsCreditPaise > 0) {
+    creditLinkedPayout(acc, r);
     return;
   }
-  const baseReduction = Math.round(
-    (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
-  );
-  const payout = r.payout ?? r.orgPayout;
+  if (!r.tdsRateBps || r.tdsRateBps <= 0) return;
+  const payout = linkedPayoutOf(r);
   // The reversal of a payout that never completed takes nothing off: its credit was never counted.
   if (!payout || payout.status === "COMPLETED") {
-    acc.reversalBaseReductionPaise += baseReduction;
+    acc.reversalBaseReductionPaise += Math.round(
+      (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
+    );
   }
 }
 
@@ -106,37 +135,37 @@ function accumulatePositiveRecord(
   cum: number,
 ): void {
   acc.tdsNetPaise += Number(r.tdsAmountPaise);
-  if (r.payout) {
-    acc.hasLinkedPayouts = true;
-    if (
-      r.payout.status === "COMPLETED" &&
-      !acc.seenPayoutIds.has(`c:${r.payout.id}`)
-    ) {
-      acc.seenPayoutIds.add(`c:${r.payout.id}`);
-      acc.linkedCompletedBasePaise += r.payout.amountPaise;
-    }
-    return;
-  }
-  if (r.orgPayout) {
-    acc.hasLinkedPayouts = true;
-    if (
-      r.orgPayout.status === "COMPLETED" &&
-      !acc.seenPayoutIds.has(`o:${r.orgPayout.id}`)
-    ) {
-      acc.seenPayoutIds.add(`o:${r.orgPayout.id}`);
-      acc.linkedCompletedBasePaise += r.orgPayout.netPayoutPaise;
-    }
-    return;
-  }
+  if (creditLinkedPayout(acc, r)) return;
   if (acc.prevCumulativePaise > 0) {
     acc.unlinkedPositiveBasePaise += Math.max(0, cum - acc.prevCumulativePaise);
   } else if (r.tdsRateBps && r.tdsRateBps > 0 && Number(r.tdsAmountPaise) > 0) {
     acc.unlinkedPositiveBasePaise += Math.round(
       (Math.max(0, Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
     );
-  } else if (acc.firstUnlinkedCumPaise === null) {
-    acc.firstUnlinkedCumPaise = cum;
+  } else {
+    acc.firstUnlinkedCumPaise ??= cum;
   }
+}
+
+/** One record on its line; `prevCumulativePaise` is the deductee's running total before it. */
+function addRecord(
+  acc: QuarterCredit,
+  r: QuarterRecord,
+  prevCumulativePaise: number,
+): void {
+  acc.prevCumulativePaise = prevCumulativePaise;
+  const cum = Number(r.cumulativeAmountCreditedPaise);
+  // A reversal repeats its original's running total, which can be an earlier year's.
+  if (!r.isReversal) {
+    acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
+  }
+  if (r.isReportedInForm26Q) {
+    acc.hasFiledRecords = true;
+    return;
+  }
+  acc.hasDueRecords = true;
+  if (r.isReversal) accumulateReversalRecord(acc, r);
+  else accumulatePositiveRecord(acc, r, cum);
 }
 
 /**
@@ -157,32 +186,17 @@ export function accumulateByDeductee(
     const deducteeKey = tdsDeducteeKey(deductee.type, deductee.id);
     // One line per deductee and section: a record keeps the section it was withheld under.
     const key = `${deducteeKey}:${r.tdsSection ?? ""}`;
-    let acc = byDeductee.get(key);
-    if (!acc) {
-      acc = createEmptyDeducteeAcc(deductee, r.tdsSection);
-      byDeductee.set(key, acc);
-    }
-    acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
-    const cum = Number(r.cumulativeAmountCreditedPaise);
-    // A reversal repeats its original's running total, which can be an earlier year's.
+    const acc =
+      byDeductee.get(key) ?? createEmptyDeducteeAcc(deductee, r.tdsSection);
+    byDeductee.set(key, acc);
+    addRecord(acc, r, prevCumulativeByDeductee.get(deducteeKey) ?? 0);
+    // A reversal carries its original's cumulative, so only a credit moves the cursor.
     if (!r.isReversal) {
-      acc.windowMaxCumulativePaise = Math.max(
-        acc.windowMaxCumulativePaise,
-        cum,
+      prevCumulativeByDeductee.set(
+        deducteeKey,
+        Number(r.cumulativeAmountCreditedPaise),
       );
     }
-    if (r.isReportedInForm26Q) {
-      acc.hasFiledRecords = true;
-    } else {
-      acc.hasDueRecords = true;
-      if (r.isReversal) {
-        accumulateReversalRecord(acc, r);
-      } else {
-        accumulatePositiveRecord(acc, r, cum);
-      }
-    }
-    // A reversal carries its original's cumulative, so only a credit moves the cursor.
-    if (!r.isReversal) prevCumulativeByDeductee.set(deducteeKey, cum);
   }
   return byDeductee;
 }
@@ -248,7 +262,9 @@ const YEAR_RECORD_SELECT = {
   tdsAmountPaise: true,
   isReversal: true,
   isReportedInForm26Q: true,
-  payout: { select: { id: true, amountPaise: true, status: true } },
+  payout: {
+    select: { id: true, amountPaise: true, tdsCreditPaise: true, status: true },
+  },
   orgPayout: { select: { id: true, netPayoutPaise: true, status: true } },
 } satisfies Prisma.TDSRecordSelect;
 type YearRecord = Awaited<ReturnType<typeof readYearRecords>>[number];

@@ -98,11 +98,11 @@ const idsOf = (ids: readonly (string | null)[]): string[] => [
 ];
 
 /** The year's records of these deductees up to the end of `throughQuarter`. */
-export async function readDeducteeRecords(
+export function readDeducteeRecords(
   financialYear: string,
   throughQuarter: number,
   deductees: readonly DeducteeRef[],
-) {
+): ReturnType<typeof readYearRecords> | [] {
   if (deductees.length === 0) return [];
   return readYearRecords(financialYear, throughQuarter, {
     OR: [

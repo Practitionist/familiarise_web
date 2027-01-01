@@ -238,7 +238,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -250,7 +255,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -500,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -262,7 +272,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 400,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_2", amountPaise: 400_000, status: "COMPLETED" },
+        payout: {
+          id: "po_2",
+          amountPaise: 400_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -290,7 +305,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -461,7 +481,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -1_000,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -497,7 +522,12 @@ describe("buildTdsReturnDraft", () => {
       isReversal: false,
       isReportedInForm26Q: over.filed,
       payout: over.payoutId
-        ? { id: over.payoutId, amountPaise: 1_000_000, status: "COMPLETED" }
+        ? {
+            id: over.payoutId,
+            amountPaise: 1_000_000,
+            tdsCreditPaise: 0,
+            status: "COMPLETED",
+          }
         : null,
       orgPayout: null,
     });
@@ -527,7 +557,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: 500,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 500_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
       {
@@ -539,7 +574,12 @@ describe("buildTdsReturnDraft", () => {
         tdsAmountPaise: -800,
         isReversal: true,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 500_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 500_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
@@ -567,7 +607,12 @@ describe("loadPaymentCodesBySection", () => {
         tdsAmountPaise: 1_000,
         isReversal: false,
         isReportedInForm26Q: false,
-        payout: { id: "po_1", amountPaise: 1_000_000, status: "COMPLETED" },
+        payout: {
+          id: "po_1",
+          amountPaise: 1_000_000,
+          tdsCreditPaise: 0,
+          status: "COMPLETED",
+        },
         orgPayout: null,
       },
     ]);
