@@ -13,7 +13,7 @@ import { randomUUID } from "node:crypto";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { seedSeatBuyer } from "./harness-seats";
-import { declareOver } from "./harness-incident";
+import { declareOver, freeShortWindow } from "./harness-incident";
 import { refundOnRows, refundedPaise } from "./harness-refunds";
 
 vi.mock("../../../lib/novu", () => {
@@ -43,18 +43,6 @@ beforeEach(() => {
 });
 
 const DAY_MS = 24 * HOUR_MS;
-
-/** A short session `daysAgo` back at a random early-hours instant, so no other row or run overlaps it. */
-function pastWindow(daysAgo: number) {
-  const startsAt = new Date(Date.now() - daysAgo * DAY_MS);
-  startsAt.setUTCHours(
-    2,
-    Math.floor(Math.random() * 55),
-    Math.floor(Math.random() * 60),
-    Math.floor(Math.random() * 1000),
-  );
-  return { startsAt, endsAt: new Date(startsAt.getTime() + 3 * 60_000) };
-}
 
 /** A 1:1 plan of four sessions whose one session in `window` was delivered. */
 async function seedDeliveredPlanSession(
@@ -105,7 +93,7 @@ const markerOf = async (paymentId: string) => {
 
 describe("an incident after the plan was settled", () => {
   it("voids a cancelled plan's delivered session and refunds its unit exactly once", async () => {
-    const window = pastWindow(6);
+    const window = await freeShortWindow(6);
     const { host, buyer, booking, paymentId } = await seedDeliveredPlanSession(
       "CANCELLED",
       window,
@@ -145,7 +133,7 @@ describe("an incident after the plan was settled", () => {
   });
 
   it("gives a live plan its extension and stamps no cash", async () => {
-    const window = pastWindow(5);
+    const window = await freeShortWindow(5);
     const { host, booking, paymentId } = await seedDeliveredPlanSession(
       "APPROVED",
       window,
@@ -160,7 +148,7 @@ describe("an incident after the plan was settled", () => {
   });
 
   it("pays each seat of a cancelled class that held the session one unit, and none that left before it", async () => {
-    const window = pastWindow(4);
+    const window = await freeShortWindow(4);
     const host = await seedHost();
     const plan = await prisma.classPlan.create({
       data: {

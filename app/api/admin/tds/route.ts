@@ -16,6 +16,7 @@ import {
   getTDSSummary,
   getIndianFinancialYear,
 } from "@/lib/payments/tax/tds-service";
+import { quarterCredits, readYearRecords } from "@/lib/compliance/tds-credit";
 import { istFilingDate } from "@/lib/compliance/ist-period";
 import {
   CSV_EXPORT_TRUNCATED_HEADER,
@@ -29,12 +30,16 @@ import {
 import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { TDS_QUARTER_CSV_COLUMNS } from "@/lib/backoffice/tds-display";
 import {
+  creditOf,
+  readDeducteeRecords,
   readDueQuarters,
   readTdsQuarter,
   readTdsReturnCoverage,
 } from "@/lib/backoffice/tds-quarter";
 import { tdsFilingShape, tdsQuarterSchema } from "@/lib/backoffice/tds-schemas";
 import { searchId } from "@/schemas/common/id";
+
+const QUARTERS = [1, 2, 3, 4] as const;
 
 function notFoundIfGated() {
   if (!ENABLE_TDS_ADMIN_VIEW) {
@@ -79,7 +84,6 @@ async function readExpertsPage(
       by: ["expertProfileId", "organizationId"],
       where: { financialYear: fy },
       _sum: { tdsAmountPaise: true },
-      _max: { cumulativeAmountCreditedPaise: true },
       _count: true,
     }),
     prisma.tDSRecord.groupBy({
@@ -160,7 +164,12 @@ async function readExpertsPage(
   const orgIds = pageRows.flatMap(({ g }) =>
     g.organizationId ? [g.organizationId] : [],
   );
-  const [profiles, orgs] = await Promise.all([
+  const [yearRecords, profiles, orgs] = await Promise.all([
+    readDeducteeRecords(
+      fy,
+      4,
+      pageRows.map(({ g }) => g),
+    ),
     profileIds.length > 0
       ? prisma.expertProfile.findMany({
           relationLoadStrategy: "join",
@@ -185,6 +194,7 @@ async function readExpertsPage(
         })
       : [],
   ]);
+  const creditsByQuarter = QUARTERS.map((q) => quarterCredits(yearRecords, q));
   const profileById = new Map(profiles.map((p) => [p.id, p]));
   const orgById = new Map(orgs.map((o) => [o.id, o]));
 
@@ -206,7 +216,10 @@ async function readExpertsPage(
         expertEmail: showPii ? (profile?.user.email ?? null) : null,
         panLast4: profile?.taxInfo?.panLast4 ?? null,
         isPanVerified: profile?.taxInfo?.isPanVerified ?? false,
-        totalCredited: Number(g._max.cumulativeAmountCreditedPaise ?? 0),
+        totalCredited: creditsByQuarter.reduce(
+          (sum, credits) => sum + creditOf(credits, g),
+          0,
+        ),
         totalTDS: Number(g._sum.tdsAmountPaise ?? 0),
         recordCount: g._count,
         allFiled: (unfiledByKey.get(key) ?? 0) === 0,
@@ -419,14 +432,14 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ financialYear: fy, records: form26qData });
     }
 
-    const [summary, deducteeQuarterGroups, unfiledQuarterGroups] =
+    const [summary, yearRecords, deducteeQuarterGroups, unfiledQuarterGroups] =
       await Promise.all([
         getTDSSummary(fy),
+        readYearRecords(fy, 4),
         prisma.tDSRecord.groupBy({
           by: ["quarter", "expertProfileId", "organizationId"],
           where: { financialYear: fy },
           _sum: { tdsAmountPaise: true },
-          _max: { cumulativeAmountCreditedPaise: true },
           _count: true,
         }),
         prisma.tDSRecord.groupBy({
@@ -440,25 +453,15 @@ export async function GET(req: NextRequest) {
       unfiledQuarterGroups.map((g) => [g.quarter, g._count]),
     );
 
-    const maxPrevByDeductee = new Map<string, number>();
-    const quarters = [1, 2, 3, 4].map((q) => {
+    const quarters = QUARTERS.map((q) => {
       const groupsForQ = deducteeQuarterGroups.filter((g) => g.quarter === q);
-      let quarterCredited = 0;
-      for (const g of groupsForQ) {
-        const key = g.expertProfileId ?? g.organizationId ?? "platform";
-        const prevMax = maxPrevByDeductee.get(key) ?? 0;
-        const currMax = Number(g._max.cumulativeAmountCreditedPaise ?? 0);
-        const delta = Math.max(0, currMax - prevMax);
-        quarterCredited += delta;
-        if (currMax > prevMax) {
-          maxPrevByDeductee.set(key, currMax);
-        }
-      }
       return {
         financialYear: fy,
         quarter: q,
         totalExperts: groupsForQ.length,
-        totalAmountCredited: quarterCredited,
+        totalAmountCredited: [
+          ...quarterCredits(yearRecords, q).values(),
+        ].reduce((sum, paise) => sum + paise, 0),
         totalTDSDeducted: groupsForQ.reduce(
           (sum, g) => sum + Number(g._sum.tdsAmountPaise ?? 0),
           0,

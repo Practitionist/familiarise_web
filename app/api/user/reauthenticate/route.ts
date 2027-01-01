@@ -19,6 +19,8 @@ import {
 } from "@/lib/auth/two-factor-lockout";
 import { TWO_FACTOR_SECRET_UNREADABLE } from "@/lib/auth/two-factor-policy";
 
+const CODE_NEEDED = "Enter the 6-digit code from your authenticator app.";
+
 const bodySchema = z.object({
   password: z.string().min(1).max(128),
   totpCode: z
@@ -74,7 +76,12 @@ export async function POST(req: NextRequest) {
 
   const parsed = bodySchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) {
-    return refuse(400, "INVALID_BODY", "Enter your password.");
+    const onlyTheCode = parsed.error.issues.every(
+      (issue) => issue.path[0] === "totpCode",
+    );
+    return onlyTheCode
+      ? refuse(400, "TOTP_REQUIRED", CODE_NEEDED)
+      : refuse(400, "INVALID_BODY", "Enter your password.");
   }
   const { password, totpCode } = parsed.data;
 
@@ -88,11 +95,7 @@ export async function POST(req: NextRequest) {
 
   const operator = isBackofficeRole(user.role);
   if (operator && !totpCode) {
-    return refuse(
-      400,
-      "TOTP_REQUIRED",
-      "Enter the code from your authenticator app.",
-    );
+    return refuse(400, "TOTP_REQUIRED", CODE_NEEDED);
   }
 
   const requestHeaders = await headers();
