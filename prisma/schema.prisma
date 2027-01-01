@@ -3700,7 +3700,8 @@ model OpsActionLog {
 /// so a row outlives the account and the case it names.
 model PaymentViewLog {
   id             String   @id @default(uuid(7)) @db.Uuid
-  /// One open of a screen: a refetch by the same open screen carries the same one and writes nothing.
+  /// One open of a screen: a refetch by it carries the same one and writes nothing that day
+  /// (unique `payment_view_log_one_per_open_and_day`, in the migration).
   viewId         String   @db.Uuid
   actorUserId    String   @db.Uuid
   customerUserId String   @db.Uuid
@@ -3708,7 +3709,6 @@ model PaymentViewLog {
   screen         String // a PaymentViewScreen (lib/backoffice/payment-views.ts)
   viewedAt       DateTime @default(now()) @db.Timestamptz(3)
 
-  @@unique([actorUserId, customerUserId, viewId])
   @@index([customerUserId, viewedAt])
   @@index([actorUserId, viewedAt])
   // The one-year prune, and the whole list newest first.

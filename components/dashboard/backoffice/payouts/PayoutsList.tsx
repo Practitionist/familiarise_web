@@ -39,10 +39,7 @@ import {
   PAYOUT_STATUS_GROUPS,
   type PayoutStatusGroup,
 } from "@/lib/backoffice/payout-status-groups";
-import {
-  forCase,
-  paymentViewHeaders,
-} from "@/lib/backoffice/payment-view-request";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { holdGatesLine, payoutPlace } from "@/lib/backoffice/payout-words";
 import { OperatorTime } from "@/lib/time/operator-time";
 
@@ -271,7 +268,7 @@ export function PayoutsList() {
     rowsOf: (page) => page.payouts,
     totalOf: (page) => page.pagination.total,
     rowHref: payoutHref,
-    headers: paymentViewHeaders(view),
+    view,
   });
   const { list, day } = payouts;
   const status = statusOf(list.filters.status ?? null);

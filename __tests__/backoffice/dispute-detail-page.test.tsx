@@ -10,6 +10,7 @@ import {
   dialog,
   press,
   reads,
+  readsEachOpen,
   refusal,
   renderConsole,
   reply,
@@ -74,6 +75,9 @@ async function open(
   renderConsole(<DisputeDetailPage disputeId="d1" />, { role });
   await screen.findByRole("heading", { level: 1, name: /Priya Anderson/ });
 }
+
+it("each opening reads the dispute, so that it is logged", () =>
+  readsEachOpen(<DisputeDetailPage disputeId="d1" />, PATH, detail()));
 
 describe("what it says", () => {
   it("names who and how much, the deadline once, the payment in words, and what losing costs", async () => {

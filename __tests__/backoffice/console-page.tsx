@@ -3,7 +3,7 @@
  * a table, and keeps what the screen sent. Import it before the screen: its
  * module mocks have to be in place first.
  */
-import { afterEach, beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -41,6 +41,9 @@ vi.mock("@/lib/auth/reauth-client", () => ({
 }));
 
 import { BackofficeCapabilityProvider } from "@/components/dashboard/backoffice/BackofficeCapabilityProvider";
+
+import { VIEW_ID_HEADER } from "@/lib/backoffice/payment-view-request";
+import { makeQueryClient } from "@/providers/ReactQueryProvider";
 
 export const { toast, push, refresh } = shared;
 
@@ -113,8 +116,11 @@ export function renderConsole(
     path = "",
     role = "ADMIN",
     tree = role === "ADMIN" ? "admin" : "staff",
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   }: {
     path?: string;
+    /** One client for several visits, as one browser tab keeps it. */
+    client?: QueryClient;
     role?: "ADMIN" | "STAFF";
     tree?: "admin" | "staff";
   } = {},
@@ -122,11 +128,7 @@ export function renderConsole(
   const basePath = `/dashboard/${tree}` as const;
   window.history.replaceState(null, "", `${basePath}${path}`);
   return render(
-    <QueryClientProvider
-      client={
-        new QueryClient({ defaultOptions: { queries: { retry: false } } })
-      }
-    >
+    <QueryClientProvider client={client}>
       <BackofficeCapabilityProvider
         value={{
           tree,
@@ -140,6 +142,34 @@ export function renderConsole(
       </BackofficeCapabilityProvider>
     </QueryClientProvider>,
   );
+}
+
+/** Opens a screen three times with the app's own cache between the visits: each open must read `path`, as one of its own. */
+export async function readsEachOpen(
+  ui: ReactElement,
+  path: string,
+  answer: unknown,
+) {
+  serve({ [path]: answer });
+  const client = makeQueryClient();
+  const opens = () =>
+    vi.mocked(fetch).mock.calls.flatMap(([url, init]) => {
+      const id = new Headers(init?.headers).get(VIEW_ID_HEADER);
+      return id && String(url).split("?")[0] === path ? [id] : [];
+    });
+  for (const visit of [1, 2, 3]) {
+    const open = renderConsole(ui, { client, path: "/x?q=r%40x.test" });
+    await waitFor(() => expect(new Set(opens()).size).toBe(visit));
+    // The answer is in the cache, as it is when somebody comes back.
+    await waitFor(() =>
+      expect(
+        client.getQueryCache().findAll({ predicate: (q) => !!q.state.data }),
+      ).not.toHaveLength(0),
+    );
+    open.unmount();
+  }
+  expect(opens()).toHaveLength(3);
+  client.clear();
 }
 
 /** The open dialog or drawer. */

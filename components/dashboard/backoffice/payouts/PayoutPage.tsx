@@ -438,7 +438,7 @@ export function PayoutPage({
   const [asking, setAsking] = useState<Asking | null>(null);
   const view = usePaymentView();
   const query = useQuery({
-    queryKey: payoutQueryKey(payoutId),
+    queryKey: [...payoutQueryKey(payoutId), view.viewId],
     queryFn: () => fetchPayout(payoutId, view),
     staleTime: 15_000,
   });

@@ -1,6 +1,6 @@
 # Retention windows
 
-Single source for how long each log-like and audit table is kept. The human-readable copy is in `docs/compliance/02-dpdp-and-privacy.md` (Retention windows) and the decision record is `docs/decisions/2026-11-01-data-retention-windows.md`. Change all three together.
+Single source for how long each log-like and audit table is kept. The human-readable copy is in `docs/compliance/02-dpdp-and-privacy.md` (Retention windows). Change both together. The older reasoning is in `docs/decisions/2026-11-01-data-retention-windows.md`, which takes no new rows.
 
 Rules for agents:
 
@@ -10,7 +10,7 @@ Rules for agents:
 - `prune-system-events` keeps the newest event per `(correlationId, category)` for `STATE_BEARING_EVENT_PREFIXES`. A new feature that reads "the latest event for key X" as state must add its prefix there. It never prunes a `STANDING_FINDING_PENDING` row (`PENDING_ROW_FAILURE_CATEGORY`): a row-failure report Sentry has not accepted stays until a sweep delivers it.
 - A new back-office surface must be classified in `OPS_SURFACE_WINDOW` (the `Record` type makes this a compile error).
 - CERT-In requires 180 days of ICT logs. The logs may be stored outside India if they can be produced to CERT-In in reasonable time (FAQ question 35). Do not write "inside India".
-- Log who looked, not only who changed. A staff screen that shows one person's money (what a customer paid, a payment dispute, what an expert earned or was paid) or sessions writes one row for each open, in the route that reads the data: who, whose, when and for which case, in ids, never what they saw. Keep it a year, let only administrators read it, and never let a failed write hide the page. A list of many people, or an organisation's own total, is nobody's history; a filter that leaves one person is. Here: `docs/compliance/09-who-opened-a-customers-payments.md`.
+- Log who looked, not only who changed. A staff screen that shows one person's money (what a customer paid, a payment dispute, what an expert earned or was paid) writes one row for each open, in the route that reads the data: who, whose, when and for which case, in ids, never what they saw. Keep it a year, let only administrators read it, and never let a failed write hide the page. A browser cache must not answer an open by itself, and an id the browser sends must not stop a later row for ever. A list of many people, or an organisation's own total, is nobody's history; a filter that leaves one person is. The screens that count, and those that don't: `docs/compliance/09-who-opened-a-customers-payments.md`.
 - Year windows (`prune-audit-logs`, `EmailEvent`, `WebhookEvent`) are UTC calendar years through `yearsBefore` in `lib/cron/retention-cutoff.ts`, not N x 365 days.
 - The 8-year money-audit horizon is the owner's choice; confirm with the CA.
 

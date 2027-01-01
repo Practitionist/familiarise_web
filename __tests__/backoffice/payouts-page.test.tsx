@@ -12,6 +12,7 @@ import {
   dialog,
   press,
   reads,
+  readsEachOpen,
   refusal,
   renderConsole,
   reply,
@@ -315,6 +316,13 @@ const FROZEN_ACCOUNT = {
   changedAt: null,
   frozenAt: "2026-12-02T04:30:00.000Z",
 };
+
+it("each opening reads the payout, so that it is logged", () =>
+  readsEachOpen(
+    <PayoutPage payoutId={ID} livePayoutsEnabled />,
+    PAGE,
+    detail(),
+  ));
 
 describe("one payout", () => {
   it("says why it waits, what is in it by booking, and that tax comes later", async () => {

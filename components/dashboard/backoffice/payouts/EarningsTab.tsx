@@ -238,7 +238,7 @@ export function EarningsTab() {
   );
   const filterQuery = earningRequest(list).toString();
   const { data, isPending, isError, isPlaceholderData, refetch } = useQuery({
-    queryKey: [...QUERY_KEY, filterQuery, list.page],
+    queryKey: [...QUERY_KEY, filterQuery, list.page, view.viewId],
     queryFn: () => fetchEarnings(filterQuery, list.page, view),
     placeholderData: keepPreviousData,
     staleTime: 15_000,

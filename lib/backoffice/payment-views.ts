@@ -47,7 +47,8 @@ let failureReported = false;
 
 /**
  * Logs one open, after the answer is sent: a failed write never holds the page back from staff. A refetch by the same
- * open screen finds its row and writes nothing.
+ * open screen finds its row of that day and writes nothing. The day is the server's own, so an id sent again by hand
+ * hides no later day.
  */
 export function logPaymentView(view: PaymentView): void {
   const { viewId, caseId, actorUserId, screen } = view;

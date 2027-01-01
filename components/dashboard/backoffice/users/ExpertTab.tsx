@@ -15,10 +15,7 @@ import { Panel, PanelLink, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { usePaymentView } from "@/hooks/usePaymentView";
-import {
-  forCase,
-  paymentViewHeaders,
-} from "@/lib/backoffice/payment-view-request";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import { formatPerson } from "@/lib/backoffice/person";
 import type { User360Expert } from "@/lib/backoffice/user-360-schemas";
 import { expertVerificationStatus } from "@/lib/labels/backoffice-labels";
@@ -127,9 +124,7 @@ export function ExpertTab({
 }>) {
   const { basePath, can } = useBackofficeCapability();
   const view = usePaymentView();
-  const expert = useUser360Section(userId, "expert", {
-    headers: paymentViewHeaders(view),
-  });
+  const expert = useUser360Section(userId, "expert", { view });
   const retry = () => void expert.refetch();
 
   if (expert.isPending) {

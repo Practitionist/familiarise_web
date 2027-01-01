@@ -348,6 +348,8 @@ export function useCaseData(caseKey: string) {
       if (!res.ok) await throwSupportError(res, "support case load");
       return ((await res.json()) as { data: CaseWorkspace }).data;
     },
+    // Each open reads, so that it is logged, whatever an earlier one left in the cache.
+    refetchOnMount: "always",
     // The customer replies from their side; nothing pushes that here.
     refetchIntervalInBackground: false,
     refetchInterval: (q) =>

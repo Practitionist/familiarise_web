@@ -329,7 +329,8 @@ export function DisputeDetailPage({
     error,
     refetch,
   } = useQuery({
-    queryKey: [queryKeyPrefix, disputeId],
+    // Each open reads for itself, so that it is logged.
+    queryKey: [queryKeyPrefix, disputeId, view.viewId],
     queryFn: () => fetchDisputeDetails(apiEndpoint, disputeId, view),
     staleTime: 30 * 1000,
   });

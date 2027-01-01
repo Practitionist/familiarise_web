@@ -7,7 +7,8 @@ import { readPaymentViews } from "@/lib/backoffice/payment-views-read";
 import { reportSentryError } from "@/lib/observability/report";
 
 const QuerySchema = z.object({
-  customer: z.string().trim().min(1).max(200).optional(),
+  // An account's email may have 320 characters.
+  customer: z.string().trim().min(1).max(320).optional(),
   actorUserId: z.string().trim().min(1).max(64).optional(),
 });
 

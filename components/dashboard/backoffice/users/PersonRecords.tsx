@@ -24,10 +24,7 @@ import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { usePaymentView } from "@/hooks/usePaymentView";
 import { bookingHref } from "@/lib/backoffice/booking-href";
-import {
-  forCase,
-  paymentViewHeaders,
-} from "@/lib/backoffice/payment-view-request";
+import { forCase } from "@/lib/backoffice/payment-view-request";
 import {
   moderationActionBody,
   unbanBody,
@@ -154,9 +151,7 @@ export function BookingsPanel({ userId, person }: Readonly<PanelProps>) {
 export function PaymentsPanel({ userId, person }: Readonly<PanelProps>) {
   const { basePath, can } = useBackofficeCapability();
   const view = usePaymentView();
-  const payments = useUser360Section(userId, "payments", {
-    headers: paymentViewHeaders(view),
-  });
+  const payments = useUser360Section(userId, "payments", { view });
   const canOpen = can("payments.read");
   const rows = payments.data?.rows ?? [];
   return (
