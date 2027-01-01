@@ -9,7 +9,7 @@ import type { Prisma } from "@prisma/client";
 import { tdsDeducteeKey, type TdsDeducteeType } from "./tds-return";
 
 /** One withholding record, in the shape the reading needs. */
-export type QuarterRecord = {
+type QuarterRecord = {
   expertProfileId: string | null;
   organizationId: string | null;
   tdsSection: string | null;
@@ -37,7 +37,6 @@ export type QuarterCredit = {
   windowMaxCumulativePaise: number;
   linkedCompletedBasePaise: number;
   reversalBaseReductionPaise: number;
-  linkedReversalBaseReductionPaise: number;
   unlinkedPositiveBasePaise: number;
   firstUnlinkedCumPaise: number | null;
   prevCumulativePaise: number;
@@ -73,7 +72,6 @@ function createEmptyDeducteeAcc(
     windowMaxCumulativePaise: 0,
     linkedCompletedBasePaise: 0,
     reversalBaseReductionPaise: 0,
-    linkedReversalBaseReductionPaise: 0,
     unlinkedPositiveBasePaise: 0,
     firstUnlinkedCumPaise: null,
     prevCumulativePaise: 0,
@@ -95,14 +93,9 @@ function accumulateReversalRecord(acc: QuarterCredit, r: QuarterRecord): void {
   const baseReduction = Math.round(
     (Math.abs(Number(r.tdsAmountPaise)) * 10_000) / r.tdsRateBps,
   );
-  const hasCompletedLinkedPayout =
-    r.payout?.status === "COMPLETED" || r.orgPayout?.status === "COMPLETED";
-  if (hasCompletedLinkedPayout) {
-    acc.linkedReversalBaseReductionPaise += baseReduction;
-    acc.reversalBaseReductionPaise += baseReduction;
-    return;
-  }
-  if (!r.payout && !r.orgPayout) {
+  const payout = r.payout ?? r.orgPayout;
+  // The reversal of a payout that never completed takes nothing off: its credit was never counted.
+  if (!payout || payout.status === "COMPLETED") {
     acc.reversalBaseReductionPaise += baseReduction;
   }
 }

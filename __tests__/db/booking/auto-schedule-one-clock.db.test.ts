@@ -18,17 +18,13 @@ vi.mock("../../../lib/payments/index", () => ({
   })),
   cancelPaymentIntent: vi.fn(async () => undefined),
 }));
-vi.mock("../../../lib/novu", () => {
-  const noop = vi.fn(async () => []);
-  return new Proxy(
-    {},
-    {
-      has: (_target, prop) => prop !== "then",
-      get: (_target, prop) =>
-        prop === "then" ? undefined : prop === "__esModule" ? true : noop,
-    },
-  );
-});
+vi.mock("../../../lib/novu", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/noop-module")>(
+      "../../fixtures/noop-module",
+    )
+  ).noopModule(),
+);
 
 import { allocate } from "../../../lib/booking/allocation";
 import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
