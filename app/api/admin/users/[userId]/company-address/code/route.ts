@@ -19,6 +19,8 @@ export const POST = withOpsAction(
   {
     email: z.string().trim().toLowerCase().email().max(320),
     ...identityCheckShape,
+    /** Gives up an open request for another address, and with it the time it has waited. */
+    replaceRequest: z.boolean().optional(),
   },
   {
     mode: "tx",
@@ -28,6 +30,7 @@ export const POST = withOpsAction(
         params.userId,
         body.email,
         body.facts ?? [],
+        body.replaceRequest,
       );
       return {
         target: { kind: "User", id: params.userId },

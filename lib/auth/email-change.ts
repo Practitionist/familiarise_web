@@ -209,7 +209,7 @@ export async function moveAccount(
     data: { email: to, emailVerified: true },
   });
   await tx.verification.deleteMany({ where: singleUseTokensOf(account) });
-  await clearMoveRequestTx(tx, account.id);
+  await clearMoveRequestTx(tx, account);
   await moveAccountSubscription(tx, {
     userId: account.id,
     from: account.email,

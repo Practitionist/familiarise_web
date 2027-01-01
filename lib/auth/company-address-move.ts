@@ -216,32 +216,50 @@ const codeHash = (
     [account.id, account.email, to, basis, code].join("|"),
   );
 
-const bindingOf = (account: LockedAccount, to: string, basis: string) =>
-  keyedHash(
+/** Hashes of what a waiting move depends on: the account as it is and the move's basis, and its address. */
+const requestKeys = (account: LockedAccount, to: string, basis: string) => ({
+  // Without the kind, so a move back and a move onward are the same request with another address.
+  basis: keyedHash(
     "company-address-wait",
-    [account.id, account.email, to, basis].join("|"),
-  );
+    [account.id, account.email, basis.slice(basis.indexOf(":"))].join("|"),
+  ),
+  target: keyedHash("company-address-target", `${account.id}|${to}`),
+});
 
-const stillWaiting = (request: MoveRequest) =>
-  new OpsRefusal(
+/** Refuses a move whose 7 days are not over, or whose holder we could not reach. */
+function assertWaited({ wait }: MoveRequest): void {
+  if (wait.state === "ready") return;
+  if (wait.state === "unreachable") {
+    throw new OpsRefusal(
+      "MOVE_HOLDER_UNREACHABLE",
+      "Our mail to the account's current address came back, so its holder can't know about the move. Take it to the owner.",
+    );
+  }
+  throw new OpsRefusal(
     "MOVE_WAITING",
-    `The account already moved once, so it can move again only after ${formatOperatorInstant(request.readyAt)}. Until then the holder of its current address can stop it.`,
+    wait.state === "waiting"
+      ? `The account already moved once, so it can move again only after ${formatOperatorInstant(wait.readyAt)}. Until then the holder of its current address can stop it.`
+      : "Our mail to the account's current address has not left us yet. Ask for the move again to send it once more; the 7 days start then.",
   );
+}
 
-/**
- * The request for exactly this move as things stand now, its wait over or not; null when there is
- * none.
- */
+/** The request for this move as the account stands now; null when it has to be asked for. */
 async function openRequest(
   tx: Tx,
   account: LockedAccount,
   to: string,
   basis: string,
+  replace = false,
 ): Promise<MoveRequest | null> {
   const request = await moveRequestOf(tx, account.id);
-  return request && request.binding === bindingOf(account, to, basis)
-    ? request
-    : null;
+  const keys = requestKeys(account, to, basis);
+  if (request?.basis !== keys.basis) return null;
+  if (request.target === keys.target) return request;
+  if (replace) return null;
+  throw new OpsRefusal(
+    "MOVE_OTHER_ADDRESS",
+    `A move to ${request.to} is already open. Check the address, or choose to replace that request.`,
+  );
 }
 
 /**
@@ -254,17 +272,18 @@ export async function sendMoveCode(
   userId: string,
   to: string,
   facts: readonly IdentityFact[],
+  replaceRequest = false,
 ): Promise<{ kind: MoveKind; readyAt: Date | null; notice: StagedNotice }> {
   const account = await lockCustomer(tx, userId);
   const { kind, basis } = await assertMovable(tx, account, to);
   await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
   if (kind !== "away") {
-    const request = await openRequest(tx, account, to, basis);
-    if (!request) {
-      const binding = bindingOf(account, to, basis);
-      return { kind, ...(await askForMoveTx(tx, account, { to, binding })) };
+    const request = await openRequest(tx, account, to, basis, replaceRequest);
+    if (!request || request.wait.state === "unsent") {
+      const keys = requestKeys(account, to, basis);
+      return { kind, ...(await askForMoveTx(tx, account, { to, ...keys })) };
     }
-    if (request.readyAt > new Date()) throw stillWaiting(request);
+    assertWaited(request);
   }
   const code = String(randomInt(1_000_000)).padStart(6, "0");
   const identifier = moveCodeIdentifier(userId);
@@ -361,9 +380,9 @@ export async function moveCompanyAddress(
   if (kind !== "away") {
     const request = await openRequest(tx, account, to, basis);
     if (!request) throw wrongCode();
-    if (request.readyAt > new Date()) throw stillWaiting(request);
+    assertWaited(request);
   }
-  await clearMoveRequestTx(tx, userId);
+  await clearMoveRequestTx(tx, account);
   await tx.verification.deleteMany({ where: verificationsOf(userId) });
   await tx.account.deleteMany({ where: { userId } });
   await tx.passkey.deleteMany({ where: { userId } });

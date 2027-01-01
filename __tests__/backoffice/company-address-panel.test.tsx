@@ -115,6 +115,7 @@ it("asks for a second move first, and offers no code to enter", async () => {
 
 it.each([
   ["waiting", /can happen from/, "Ask for another move"],
+  ["unsent", /has not left us/, "Ask for another move"],
   ["ready", /7 days are over/, "Send a code"],
 ] as const)("shows a %s request", (state, text, button) => {
   panel({
@@ -124,11 +125,48 @@ it.each([
       to: "p***@right.example",
       readyAt: "2027-02-10T05:50:00.000Z",
       lapsesAt: "2027-02-24T05:50:00.000Z",
-      mail: "sent",
     },
   });
   expect(screen.getByText(text)).toBeTruthy();
   expect(screen.getByRole("button", { name: button })).toBeTruthy();
+});
+
+it("sends a move whose mail came back to the owner", () => {
+  panel({
+    canMove: true,
+    request: {
+      state: "unreachable",
+      to: "p***@right.example",
+      lapsesAt: "2027-02-24T05:50:00.000Z",
+    },
+  });
+  expect(screen.getByText(/Take it to the owner/)).toBeTruthy();
+  expect(screen.queryByRole("button")).toBeNull();
+});
+
+it("replaces an open request only when the admin says so", async () => {
+  panel({
+    canMove: true,
+    request: {
+      state: "ready",
+      to: "p***@right.example",
+      readyAt: "2027-02-10T05:50:00.000Z",
+      lapsesAt: "2027-02-24T05:50:00.000Z",
+    },
+  });
+  press("Send a code");
+  type("New email", "priya@other.example");
+  type(/Why/, "Wrong address before");
+  fireEvent.click(screen.getByLabelText(/last payment/));
+  fireEvent.click(screen.getByLabelText(/Number of an invoice/));
+  fireEvent.click(screen.getByLabelText(/in a video call/));
+  fireEvent.click(screen.getByLabelText(/replace the open request/));
+  press("Send the code");
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(postDoor).toHaveBeenLastCalledWith(
+    "/api/admin/users/u-1/company-address/code",
+    expect.objectContaining({ replaceRequest: true }),
+  );
 });
 
 it("offers no move after the holder stopped one, and sends the admin to the owner", () => {

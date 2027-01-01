@@ -78,10 +78,7 @@ import {
 } from "../../lib/auth/company-address-record";
 import { ownFactsOf } from "../../lib/backoffice/identity-check";
 import { POST as keepAddress } from "../../app/api/privacy/keep-address/route";
-import {
-  moveRequestIdentifier,
-  moveRequestShown,
-} from "../../lib/auth/company-address-wait";
+import { moveRequestShown } from "../../lib/auth/company-address-wait";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
 import { pruneAuditLogs } from "../../scripts/cleanup/prune-audit-logs";
@@ -167,22 +164,31 @@ async function moveTo(to: string) {
   expect((await call(sendCode, userId, { email: to })).status).toBe(200);
   return call(move, userId, { email: to, code: codeSentTo(to) });
 }
-/** Ends the 7 days of the move that waits. */
-async function endWait(readyAt = Date.now() - 1000) {
-  const row = await prisma.verification.findFirstOrThrow({
-    where: { identifier: moveRequestIdentifier(userId) },
+/** The mail about the open move left us `days` ago, or never did. */
+async function warned(days: number | null, status: "SENT" | "FAILED" = "SENT") {
+  const mail = await prisma.emailOutbox.findFirstOrThrow({
+    where: {
+      emailType: "ADDRESS_MOVE_ASKED",
+      recipient: await emailOf(userId),
+      htmlBody: { contains: "#token=" },
+    },
+    orderBy: { createdAt: "desc" },
   });
-  const [id, , ...rest] = row.value.split(":");
-  await prisma.verification.update({
-    where: { id: row.id },
-    data: { value: [id, readyAt, ...rest].join(":") },
+  await prisma.emailOutbox.update({
+    where: { id: mail.id },
+    data: {
+      status,
+      sentAt: days === null ? null : new Date(Date.now() - days * DAY),
+      resendId: days === null ? null : `re_${mail.id}`,
+    },
   });
+  return mail;
 }
 /** Moves an account that already moved once: asks, waits and then moves. */
 async function moveAgainTo(to: string) {
   const asked = await call(sendCode, userId, { email: to });
   expect(await asked.json()).toHaveProperty("waitsUntil");
-  await endWait();
+  await warned(8);
   return moveTo(to);
 }
 const objectionToken = () =>
@@ -616,7 +622,7 @@ describe("moving back", () => {
     await moveTo(next);
     const sendBack = () => call(sendCode, userId, { email: oldEmail });
     await sendBack();
-    await endWait();
+    await warned(8);
     expect((await sendBack()).status).toBe(200);
     const code = codeSentTo(oldEmail);
     const moveBack = () => call(move, userId, { email: oldEmail, code });
@@ -647,7 +653,10 @@ describe("the 7 days before a second move", () => {
 
   it("gives a caller who knows the facts no code, and tells the current address", async () => {
     for (const to of [oldEmail, personal()]) {
-      const res = await call(sendCode, userId, { email: to });
+      const res = await call(sendCode, userId, {
+        email: to,
+        replaceRequest: true,
+      });
       expect(await res.json()).toMatchObject({
         waitsUntil: expect.any(String),
       });
@@ -665,24 +674,88 @@ describe("the 7 days before a second move", () => {
   it("refuses the code and the move before the 7 days are over", async () => {
     const ask = () => call(sendCode, userId, { email: oldEmail });
     await ask();
+    await warned(6);
     expect(await answer(await ask())).toEqual({
       status: 409,
       code: "MOVE_WAITING",
     });
-    await endWait();
+    await warned(8);
     await ask();
     const code = codeSentTo(oldEmail);
-    await endWait(Date.now() + DAY);
+    await warned(6);
     expect(
       await answer(await call(move, userId, { email: oldEmail, code })),
     ).toEqual({ status: 409, code: "MOVE_WAITING" });
     expect(await emailOf(userId)).toBe(next);
   });
 
+  it("does not move while the mail to the current address has not left us, however long ago it was asked for", async () => {
+    const ask = () => call(sendCode, userId, { email: oldEmail });
+    await ask();
+    await warned(8);
+    await ask();
+    const code = codeSentTo(oldEmail);
+    for (const status of ["FAILED", "SENT"] as const) {
+      const mailed = await warned(null, "FAILED");
+      await prisma.emailOutbox.update({
+        where: { id: mailed.id },
+        data: {
+          createdAt: new Date(Date.now() - 8 * DAY),
+          lastError: status === "SENT" ? "suppressed:BOUNCE" : "timeout",
+        },
+      });
+      expect(
+        await answer(await call(move, userId, { email: oldEmail, code })),
+      ).toEqual({
+        status: 409,
+        code: status === "SENT" ? "MOVE_HOLDER_UNREACHABLE" : "MOVE_WAITING",
+      });
+    }
+    // An address that can't be reached stays refused; any other mail is sent once more.
+    expect(await answer(await ask())).toMatchObject({
+      code: "MOVE_HOLDER_UNREACHABLE",
+    });
+    const mailed = await warned(null, "FAILED");
+    await prisma.emailOutbox.update({
+      where: { id: mailed.id },
+      data: { lastError: "timeout" },
+    });
+    mail.length = 0;
+    expect(await (await ask()).json()).toHaveProperty("waitsUntil");
+    expect(mail).toMatchObject([{ to: next }]);
+    await warned(6);
+    expect(await answer(await ask())).toMatchObject({ code: "MOVE_WAITING" });
+    expect(await emailOf(userId)).toBe(next);
+  });
+
+  it("keeps an open request when another address is typed, until it is replaced", async () => {
+    await call(sendCode, userId, { email: oldEmail });
+    await warned(8);
+    const other = { email: personal() };
+    expect(await answer(await call(sendCode, userId, other))).toEqual({
+      status: 409,
+      code: "MOVE_OTHER_ADDRESS",
+    });
+    expect(await moveRequestShown(userId)).toMatchObject({ state: "ready" });
+
+    const firstLink = objectionToken();
+    const replaced = await call(sendCode, userId, {
+      ...other,
+      replaceRequest: true,
+    });
+    expect(await replaced.json()).toHaveProperty("waitsUntil");
+    // The first mail's link stops the second request as well.
+    expect((await object(firstLink)).status).toBe(200);
+    expect(await moveRequestShown(userId)).toBeNull();
+    expect(await answer(await call(sendCode, userId, other))).toMatchObject({
+      code: "MOVE_OBJECTED",
+    });
+  });
+
   it("ends with the link in the mail, once, also after the code went out", async () => {
     await call(sendCode, userId, { email: oldEmail });
     const token = objectionToken();
-    await endWait();
+    await warned(8);
     await call(sendCode, userId, { email: oldEmail });
     const code = codeSentTo(oldEmail);
 
@@ -731,7 +804,7 @@ describe("the 7 days before a second move", () => {
     const ask = async () =>
       (await call(sendCode, userId, { email: oldEmail })).json();
     await ask();
-    await endWait();
+    await warned(8);
     await change();
     expect(await ask()).toHaveProperty("waitsUntil");
     expect(codeSentTo(oldEmail)).toBe("");

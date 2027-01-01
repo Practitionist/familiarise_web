@@ -82,11 +82,17 @@ The address the account leaves is told each time.
 Without a wait, somebody at the company could use our old emails to answer the questions and win back an account that is already safe. So the first step only records the move:
 
 1. The admin does the checks and types the new address. We email the account's **current** address at once: that a move was asked for, when it can happen, and a link to stop it. It shows the new address only in part, as `p***@home.example`.
-2. Whoever reads that mailbox can press **Stop the move** for as long as the request stands, without signing in. Opening the page changes nothing. The link works once, and a code already sent ends with it.
-3. After 7 days the admin does the checks again and sends the code. The server refuses it earlier, and it refuses the move too.
-4. The request lapses 14 days after that. It also ends when the account moves, changes its email or is erased, and it no longer counts when the address, the last move or the membership changes.
+2. Whoever reads that mailbox can press **Stop the move** for as long as the request stands, without signing in. Opening the page changes nothing. The link works once, and a code already sent ends with it. A link from an earlier request works as well, as long as the account still has the address it was sent to.
+3. The 7 days count from the moment this email left us. If it has not, the same button sends it again. If it came back, the move is refused with `MOVE_HOLDER_UNREACHABLE` and the owner decides, because nobody at the current address could object.
+4. After 7 days the admin does the checks again and sends the code. The server refuses it earlier, and it refuses the move too.
+5. The request lapses 21 days after it was asked for. Another address is refused with `MOVE_OTHER_ADDRESS` unless the admin chooses to replace the request, so a typing mistake does not lose the time already waited. The request also ends when the account moves, changes its email or is erased, and it no longer counts when the address, the last move or the membership changes.
 
 **Example.** On 3 February the account went to the wrong person. On 4 February the admin asks for the move to `priya@right.example`. The code can go out from 11 February until 25 February.
+
+**Two limits.**
+
+- Somebody who moved and later joins **another** company starts again. If their new address is on that company's domain and they leave it too, the next move counts as a first one and does not wait.
+- The wrong person can also block a move by proving the domain of their address for an organisation of their own. They then belong to the organisation that owns the address, and the move is refused with `MEMBERSHIP_NOT_ENDED`. That has the same effect as an objection.
 
 **What we cannot do.** During these 7 days the wrong person keeps the account. Suspending it would lock it, but it also cancels and refunds every booking, so it does not fit here. No other control locks an account.
 

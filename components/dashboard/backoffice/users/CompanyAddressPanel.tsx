@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { z } from "zod";
 
 import {
@@ -37,45 +37,36 @@ const MOVED: Record<AddressMoves[number]["kind"], string> = {
 
 /** A move that waits, because the account already moved once. */
 export const addressMoveRequestSchema = z.object({
-  state: z.enum(["waiting", "ready"]),
+  state: z.enum(["waiting", "ready", "unsent", "unreachable"]),
   to: z.string(),
-  readyAt: z.string(),
+  readyAt: z.string().optional(),
   lapsesAt: z.string(),
-  mail: z.enum(["sent", "waiting", "undelivered", "unrecorded"]),
 });
 type MoveRequest = z.infer<typeof addressMoveRequestSchema>;
 
-const MAIL: Record<MoveRequest["mail"], string> = {
-  sent: "We told the current address.",
-  waiting: "The mail to the current address is not sent yet.",
-  undelivered:
-    "The mail to the current address was not delivered, so its holder may not know.",
-  unrecorded:
-    "We no longer have the record of the mail to the current address.",
-};
-
 function RequestRow({ request }: Readonly<{ request: MoveRequest }>) {
-  const { state, to, readyAt, lapsesAt, mail } = request;
+  const { state, to, readyAt, lapsesAt } = request;
+  const detail: Record<MoveRequest["state"], ReactNode> = {
+    waiting: (
+      <>
+        We told the current address. The move can happen from{" "}
+        <OperatorTime value={readyAt ?? lapsesAt} />. Until then whoever holds
+        that address keeps the account.
+      </>
+    ),
+    ready: (
+      <>
+        The 7 days are over. Send the code before{" "}
+        <OperatorTime value={lapsesAt} />.
+      </>
+    ),
+    unsent:
+      "Our mail to the current address has not left us. Ask for the move again to send it once more; the 7 days start when it is sent.",
+    unreachable:
+      "Our mail to the current address came back, so its holder can't know about the move. It can't go through here. Take it to the owner.",
+  };
   return (
-    <ListRow
-      title={`A move to ${to} was asked for`}
-      detail={
-        <>
-          {state === "ready" ? (
-            <>
-              The 7 days are over. Send the code before{" "}
-              <OperatorTime value={lapsesAt} />.
-            </>
-          ) : (
-            <>
-              It can happen from <OperatorTime value={readyAt} />. Until then
-              whoever holds the current address keeps the account.
-            </>
-          )}{" "}
-          {MAIL[mail]}
-        </>
-      }
-    />
+    <ListRow title={`A move to ${to} was asked for`} detail={detail[state]} />
   );
 }
 
@@ -92,6 +83,7 @@ function SendCode({
   name,
   ownFacts,
   asks,
+  openFor,
   onSent,
 }: Readonly<{
   url: string;
@@ -99,10 +91,13 @@ function SendCode({
   ownFacts: IdentityFact[];
   /** The account already moved once, so this only asks for the move. */
   asks: boolean;
+  /** The masked address of an open request. */
+  openFor: string | null;
   /** Null when no code went out, because the move has to wait first. */
   onSent: (c: Checked | null) => Promise<void>;
 }>) {
   const [checked, setChecked] = useState(NOTHING_CHECKED);
+  const [replace, setReplace] = useState(false);
   const { email, facts, videoCallMade } = checked;
 
   return (
@@ -119,19 +114,23 @@ function SendCode({
       }
       description={
         asks
-          ? "We tell the current address now, and its holder can stop the move for 7 days. After that you send the code. Another address starts the 7 days again. If they stop it, no further move is possible here. Nothing locks the account meanwhile without cancelling its bookings."
+          ? "We tell the current address now, and its holder can stop the move for 7 days. After that you send the code. If they stop it, no further move is possible here. Nothing locks the account meanwhile without cancelling its bookings."
           : "Stay on the call: they read the code to you. It works for 30 minutes and replaces an earlier one."
       }
       confirmLabel={asks ? "Ask for the move" : "Send the code"}
       wide
       canConfirm={email.trim().length > 0 && facts.length >= 2 && videoCallMade}
       requireReason={{ label: "Why, without personal details" }}
-      onOpenChange={() => setChecked(NOTHING_CHECKED)}
+      onOpenChange={() => {
+        setChecked(NOTHING_CHECKED);
+        setReplace(false);
+      }}
       onConfirm={async ({ reason }) => {
         const sent = { ...checked, email: email.trim() };
         const { waitsUntil } = await postDoor(`${url}/code`, {
           ...sent,
           reason,
+          ...(replace ? { replaceRequest: true } : {}),
         });
         await onSent(waitsUntil ? null : sent);
       }}
@@ -148,6 +147,14 @@ function SendCode({
               setChecked((held) => ({ ...held, email: e.target.value }))
             }
           />
+          {openFor && (
+            <Check
+              id="move-replace"
+              label={`This is another address: replace the open request to ${openFor}. The 7 days start again.`}
+              checked={replace}
+              onChange={setReplace}
+            />
+          )}
         </div>
         <div className="space-y-3">
           <FactChecks
@@ -236,10 +243,12 @@ export function CompanyAddressPanel({
   const movable =
     canMove &&
     !check.moveObjectedAt &&
+    request?.state !== "unreachable" &&
     (check.onCompanyAddress || moves.length > 0);
   const movedBefore = moves[0]?.kind === "away" || moves[0]?.kind === "onward";
   const nothingToAsk = check.ownFacts.length < 2;
-  if (!movable && moves.length === 0 && !check.moveObjectedAt) return null;
+  if (!movable && moves.length === 0 && !check.moveObjectedAt && !request)
+    return null;
 
   return (
     <ListPanel
@@ -268,6 +277,7 @@ export function CompanyAddressPanel({
                   name={name}
                   ownFacts={check.ownFacts}
                   asks={movedBefore && request?.state !== "ready"}
+                  openFor={request?.to ?? null}
                   onSent={async (checked) => {
                     setSent(checked);
                     await onChanged();

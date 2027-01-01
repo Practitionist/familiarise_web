@@ -19,25 +19,40 @@ import { getAppUrl } from "@/lib/url";
 
 const DAY_MS = 24 * 3_600_000;
 export const MOVE_WAIT_MS = 7 * DAY_MS;
-/** How long after the wait the move can still be made; then it has to be asked for again. */
-const LAPSE_MS = 14 * DAY_MS;
+/** A request lasts this long; then the move has to be asked for again. */
+const REQUEST_TTL_MS = 21 * DAY_MS;
 
 // Every value starts with `<user id>:`, so an erasure and a completed move find the rows.
 export const moveCodeIdentifier = (userId: string) =>
   storedVerificationIdentifier(`company-address-${userId}`);
-export const moveRequestIdentifier = (userId: string) =>
+const requestIdentifier = (userId: string) =>
   storedVerificationIdentifier(`company-address-wait-${userId}`);
 const objectionIdentifier = (token: string) =>
   storedVerificationIdentifier(`company-address-object-${token}`);
 
-/** A move somebody asked for. `binding` covers the account, the address and what allows the move. */
+type Holder = { id: string; email: string };
+/** An objection link belongs to the address it was mailed to, and stops whichever move is open. */
+const linkValue = ({ id, email }: Holder) =>
+  `${id}:${storedVerificationIdentifier(`company-address-holder-${email}`)}`;
+
+/**
+ * Where a request stands. Its wait starts when the mail to the current address left us, because
+ * only then can the holder object: `unsent` can be mailed again, `unreachable` can't.
+ */
+export type MoveWait =
+  | { state: "waiting" | "ready"; readyAt: Date }
+  | { state: "unsent" }
+  | { state: "unreachable" };
+
+/** A move somebody asked for, by hashes of what allows it and of its address. */
 export interface MoveRequest {
   id: string;
-  readyAt: Date;
-  lapsesAt: Date;
-  binding: string;
+  basis: string;
+  target: string;
   /** The new address, masked. */
   to: string;
+  lapsesAt: Date;
+  wait: MoveWait;
 }
 
 /** The account's request that has not lapsed; null when there is none. */
@@ -47,35 +62,47 @@ export async function moveRequestOf(
 ): Promise<MoveRequest | null> {
   const row = await db.verification.findFirst({
     where: {
-      identifier: moveRequestIdentifier(userId),
+      identifier: requestIdentifier(userId),
       expiresAt: { gt: new Date() },
     },
   });
   if (!row) return null;
-  const [, readyAt, binding, ...to] = row.value.split(":");
+  const [, basis, target, ...to] = row.value.split(":");
+  const ref = moveNoticeRef(row.id);
+  const mail = (await readMailStates(db, [ref], MOVE_ASKED_EMAIL)).get(ref);
   return {
     id: row.id,
-    readyAt: new Date(Number(readyAt)),
-    lapsesAt: row.expiresAt,
-    binding,
+    basis,
+    target,
     to: to.join(":"),
+    lapsesAt: row.expiresAt,
+    wait: waitOf(mail),
   };
 }
 
-/** Records the move, in place of an earlier request, and tells the account's current address. */
+function waitOf(mail: OpeningWarning | undefined): MoveWait {
+  if (mail?.state === "sent") {
+    const readyAt = new Date(mail.sentAt.getTime() + MOVE_WAIT_MS);
+    return { state: readyAt <= new Date() ? "ready" : "waiting", readyAt };
+  }
+  return mail?.state === "undelivered" && !mail.ourFault
+    ? { state: "unreachable" }
+    : { state: "unsent" };
+}
+
+/** Records the move, in place of an earlier request, and mails the account's current address. */
 export async function askForMoveTx(
   tx: Tx,
-  account: { id: string; email: string },
-  { to, binding }: { to: string; binding: string },
+  account: Holder,
+  { to, basis, target }: { to: string; basis: string; target: string },
 ): Promise<{ readyAt: Date; notice: StagedNotice }> {
-  await clearMoveRequestTx(tx, account.id);
-  const readyAt = new Date(Date.now() + MOVE_WAIT_MS);
-  const expiresAt = new Date(readyAt.getTime() + LAPSE_MS);
+  await dropRequestTx(tx, account.id);
+  const expiresAt = new Date(Date.now() + REQUEST_TTL_MS);
   const masked = maskAddress(to);
   const request = await tx.verification.create({
     data: {
-      identifier: moveRequestIdentifier(account.id),
-      value: [account.id, readyAt.getTime(), binding, masked].join(":"),
+      identifier: requestIdentifier(account.id),
+      value: [account.id, basis, target, masked].join(":"),
       expiresAt,
     },
     select: { id: true },
@@ -84,10 +111,11 @@ export async function askForMoveTx(
   await tx.verification.create({
     data: {
       identifier: objectionIdentifier(token),
-      value: `${account.id}:${request.id}`,
+      value: linkValue(account),
       expiresAt,
     },
   });
+  const readyAt = new Date(Date.now() + MOVE_WAIT_MS);
   const notice = await stageMoveAskedNoticeTx(
     tx,
     { id: request.id, userId: account.id, email: account.email },
@@ -101,27 +129,31 @@ export async function askForMoveTx(
   return { readyAt, notice };
 }
 
-/** Forgets the account's request, its link and its mail's text, whatever became of it. */
-export async function clearMoveRequestTx(
-  tx: Tx,
-  userId: string,
-): Promise<void> {
-  const identifier = moveRequestIdentifier(userId);
+/** Forgets the request and its mail's text. Links already mailed stay, to stop the next one. */
+async function dropRequestTx(tx: Tx, userId: string): Promise<void> {
   const requests = await tx.verification.findMany({
-    where: { identifier },
+    where: { identifier: requestIdentifier(userId) },
     select: { id: true },
   });
   for (const { id } of requests) {
-    await tx.verification.deleteMany({
-      where: { OR: [{ id }, { value: `${userId}:${id}` }] },
-    });
+    await tx.verification.deleteMany({ where: { id } });
     await clearMoveNoticeTx(tx, id);
   }
 }
 
+/** Forgets the request and every link to stop one, before the account leaves this address. */
+export async function clearMoveRequestTx(
+  tx: Tx,
+  account: Holder,
+): Promise<void> {
+  await dropRequestTx(tx, account.id);
+  await tx.verification.deleteMany({ where: { value: linkValue(account) } });
+}
+
 /**
- * Ends the request the mailed link belongs to, without a sign-in; false when it can no longer be
- * stopped. Two people then claim the account, so its log row blocks every further move.
+ * Ends the account's open request with a link mailed to its current address, without a sign-in;
+ * false when there is nothing to stop. Two people then claim the account, so the log row blocks
+ * every further move.
  */
 export async function objectToMove(token: string): Promise<boolean> {
   // Loaded on use: the ops log reaches the route helpers and with them the auth config.
@@ -133,13 +165,16 @@ export async function objectToMove(token: string): Promise<boolean> {
     };
     const link = await tx.verification.findFirst({ where: live });
     if (!link) return false;
-    const [userId, requestId] = link.value.split(":");
+    const [userId] = link.value.split(":");
     // The person's row first, as the move takes it: one of the two sees what the other did.
-    await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
+    const [account] = await tx.$queryRaw<Holder[]>`
+      SELECT "id", "email" FROM "User" WHERE "id" = ${userId}::uuid FOR NO KEY UPDATE`;
     const { count } = await tx.verification.deleteMany({ where: live });
-    const request = await moveRequestOf(tx, userId);
-    if (count === 0 || request?.id !== requestId) return false;
-    await clearMoveRequestTx(tx, userId);
+    if (count === 0 || !account || link.value !== linkValue(account)) {
+      return false;
+    }
+    if (!(await moveRequestOf(tx, userId))) return false;
+    await clearMoveRequestTx(tx, account);
     // A code already sent for it ends too.
     await tx.verification.deleteMany({
       where: { identifier: moveCodeIdentifier(userId) },
@@ -161,23 +196,11 @@ export async function objectToMove(token: string): Promise<boolean> {
 }
 
 /** What the person's page shows of the request; null when there is none. */
-export async function moveRequestShown(userId: string): Promise<{
-  state: "waiting" | "ready";
-  to: string;
-  readyAt: Date;
-  lapsesAt: Date;
-  mail: OpeningWarning["state"];
-} | null> {
+export async function moveRequestShown(
+  userId: string,
+): Promise<(MoveWait & { to: string; lapsesAt: Date }) | null> {
   const request = await moveRequestOf(prisma, userId);
-  if (!request) return null;
-  const { id, to, readyAt, lapsesAt } = request;
-  const ref = moveNoticeRef(id);
-  const mail = (await readMailStates(prisma, [ref], MOVE_ASKED_EMAIL)).get(ref);
-  return {
-    state: readyAt <= new Date() ? "ready" : "waiting",
-    to,
-    readyAt,
-    lapsesAt,
-    mail: mail?.state ?? "unrecorded",
-  };
+  return (
+    request && { ...request.wait, to: request.to, lapsesAt: request.lapsesAt }
+  );
 }
