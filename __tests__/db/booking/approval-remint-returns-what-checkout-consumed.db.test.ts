@@ -193,6 +193,10 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
   it("returns the credit and the code use at once, and a late capture on the old order returns neither again", async () => {
     const seeded = await seedApprovedCheckoutWithCredit();
     const paymentId = seeded.request.payment!.id;
+    await prisma.payment.update({
+      where: { id: paymentId },
+      data: { paymentMethod: "UPI" },
+    });
 
     const outcome = await mintApprovalPaymentAfterCommit({
       kind: "consultation",
@@ -217,10 +221,16 @@ describe("an approval re-mint returns what the replaced order consumed", () => {
     expect(live.paymentIntent).not.toBe(seeded.oldIntent);
     const tombstone = await prisma.payment.findUniqueOrThrow({
       where: { paymentIntent: seeded.oldIntent },
-      select: { id: true, paymentStatus: true, appointmentId: true },
+      select: {
+        id: true,
+        paymentStatus: true,
+        appointmentId: true,
+        paymentMethod: true,
+      },
     });
     expect(tombstone).toMatchObject({
       paymentStatus: "EXPIRED",
+      paymentMethod: "UPI",
       appointmentId: null,
     });
 
