@@ -356,7 +356,7 @@ export async function stampRecordedSeat(
     userId: string;
     status: "HELD" | "CONFIRMED";
     kind: "WEBINAR" | "CLASS";
-    data: Prisma.AppointmentParticipantUpdateManyMutationInput;
+    data: Prisma.AppointmentParticipantUncheckedUpdateManyInput;
   },
 ): Promise<void> {
   const seat = { appointmentId: args.appointmentId, userId: args.userId };

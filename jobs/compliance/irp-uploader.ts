@@ -26,6 +26,7 @@
  *        spent at most once a day.
  */
 
+import { addIstDays } from "@/lib/compliance/ist-period";
 import type { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
 import { generateIrn } from "@/lib/compliance/irp";
@@ -291,8 +292,7 @@ async function runIrpUploaderUnlocked(opts: {
     return configSkip(`${missingCleartax.join(", ")} not configured`);
   }
 
-  const thirtyDaysAgo = new Date();
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const thirtyDaysAgo = addIstDays(new Date(), -30);
 
   const candidates = await fetchIrpCandidates(thirtyDaysAgo, opts);
 

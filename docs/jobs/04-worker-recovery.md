@@ -167,7 +167,7 @@ The behaviour of each is described with the money rules: [refunds](../finance/30
 | `alert-orphaned-payments`          | Read-only, the same kind of row from the last 7 days                                                         | Any orphan fails the run; one `SystemEvent` per payment                                                                        |
 | `reconcile-refunds`                | Pending refunds, placeholder resends for up to 23 hours, missing cascades, discovery                         | Placeholder failed after 24 hours; cascade dead-lettered after 3 re-drives                                                     |
 | `retry-auto-refunds`               | Auto-refund markers and owed markers, after 15 minutes                                                       | 3 attempts, then an operator refunds by hand                                                                                   |
-| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, 5 minutes to 30 days old                                               | A mismatch is never credited and is named until Razorpay shows it refunded; no retry count                                     |
+| `sweep-orphaned-topup-captures`    | Captured wallet top-ups not credited, over 5 minutes old, at any age                                         | A mismatch is never credited and is named until Razorpay shows it refunded; no retry count                                     |
 
 ### Earnings, payouts, disputes and ledger
 
@@ -205,7 +205,7 @@ See [invoices and dunning](../finance/50-b2b/04-invoices-purchase-orders-and-dun
 | `wallet-low-balance`              | Wallets under their floor, 24-hour cooldown per account                                                       | Notice only                                                                          |
 | `msme-payment-alerts`             | Organisation payouts within 5 days of the deadline                                                            | One email to finance                                                                 |
 | `irp-uploader`                    | Pending e-invoices issued in the last 30 days, oldest first                                                   | `FAILED` after 12 tries; past 30 days it stays `PENDING` and is never selected       |
-| `heal-consumer-invoices`          | Paid payments of the last 90 days with no invoice, 15 minutes after their last update                         | Payments with a credit-note refund are left to people                                |
+| `heal-consumer-invoices`          | Paid payments of any age with no invoice, 15 minutes after their last update                                  | Payments with a credit-note refund are left to people                                |
 | `gst-outward-register-export`     | The monthly window mints missing invoices first; a stamp keeps the first report                               | A rerun or `?period=` rebuilds a month                                               |
 | `tds-return-draft`                | The quarterly window; read-only apart from the uploads                                                        | The filing stamp is set when an admin records it                                     |
 
