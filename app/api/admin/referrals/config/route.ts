@@ -15,11 +15,14 @@ import {
   REFERRAL_CONFIG_ID,
   referralProgramConfigPatchSchema,
 } from "@/lib/referrals/program-config";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 export async function GET() {
   const auth = await requireBackofficeSurface("referrals.read");
   if (auth.error) return auth.error;
-  return NextResponse.json({ config: await readReferralProgramConfig() });
+  return NextResponse.json(
+    withAmountCurrency({ config: await readReferralProgramConfig() }),
+  );
 }
 
 export const PATCH = withOpsAction(
