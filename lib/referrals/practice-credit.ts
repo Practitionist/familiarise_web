@@ -42,6 +42,42 @@ export async function practiceCreditIds(
   return idRows.parse(rows).map((row) => row.id);
 }
 
+/** `Referral.voidReason` of a referral that a practice purchase qualified. */
+export const PRACTICE_VOID_REASON = "PRACTICE_PURCHASE";
+
+/** Starts a referral that a practice purchase ended over, under a new code; its dead rewards leave the new one's place free. */
+export async function restartReferral(
+  tx: Tx,
+  referralId: string,
+  applied: Prisma.ReferralUncheckedUpdateInput,
+  now: Date,
+) {
+  await tx.referralCredit.updateMany({
+    where: { referralId },
+    data: { referralId: null },
+  });
+  await tx.expertFeeWaiver.updateMany({
+    where: { referralId },
+    data: { referralId: null },
+  });
+  return tx.referral.update({
+    where: { id: referralId },
+    data: {
+      ...applied,
+      signedUpAt: now,
+      voidReason: null,
+      vestedAt: null,
+      qualifiedAt: null,
+      qualifyingAction: null,
+      qualifyingPaymentId: null,
+      qualifyingOccurrenceId: null,
+      heldAt: null,
+      heldReason: null,
+      reviewReleasedAt: null,
+    },
+  });
+}
+
 const OPEN_STATUSES = ["QUALIFYING", "HELD", "VESTED"] as const;
 
 /** Referrals a practice purchase qualified that are not closed yet; null while no moment is set. */
@@ -119,7 +155,7 @@ async function closeForReferrer(userId: string, now: Date): Promise<number> {
         for (const { id, status } of referrals) {
           const moved = await tx.referral.updateMany({
             where: { id, status },
-            data: { status: "VOID", voidReason: "PRACTICE_PURCHASE" },
+            data: { status: "VOID", voidReason: PRACTICE_VOID_REASON },
           });
           if (moved.count !== 1) throw new Error(`Referral ${id} changed`);
         }

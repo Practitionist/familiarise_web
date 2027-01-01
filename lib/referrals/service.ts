@@ -13,7 +13,12 @@ import {
   acceptsNewReferees,
   readReferralProgramConfig,
 } from "./program-config";
-import { practiceCreditIds } from "./practice-credit";
+import { realPaymentWhere } from "@/lib/payments/go-live";
+import {
+  PRACTICE_VOID_REASON,
+  practiceCreditIds,
+  restartReferral,
+} from "./practice-credit";
 import { refundInitiatedByBuyer } from "./refund-cause";
 import { isDisposableEmail, normaliseEmail } from "./email-signals";
 import type { ReferralRequestSignals } from "./signal-hash";
@@ -208,27 +213,34 @@ export async function applyReferralCode(
             userId: newUserId,
             paymentStatus: "SUCCEEDED",
             deletedAt: null,
+            ...realPaymentWhere(),
           },
         });
         if (priorPaid > 0) return null;
 
         const existingReferral = await tx.referral.findUnique({
           where: { referredUserId: newUserId },
-          select: { id: true },
+          select: { id: true, status: true, voidReason: true },
         });
-        if (existingReferral) return null;
+        // One referral per person; only one that a practice purchase ended starts over.
+        const startsOver =
+          existingReferral?.status === "VOID" &&
+          existingReferral.voidReason === PRACTICE_VOID_REASON;
+        if (existingReferral && !startsOver) return null;
 
-        const created = await tx.referral.create({
-          data: {
-            referralCodeId: referralCode.id,
-            referredUserId: newUserId,
-            status: "SIGNED_UP",
-            referrerRewardAmountPaise: cfg.referrerRewardPaise,
-            configVersion: cfg.version,
-            ipHash: signals.ipHash,
-            userAgent: signals.userAgent,
-          },
-        });
+        const applied = {
+          referralCodeId: referralCode.id,
+          status: "SIGNED_UP" as const,
+          referrerRewardAmountPaise: cfg.referrerRewardPaise,
+          configVersion: cfg.version,
+          ipHash: signals.ipHash,
+          userAgent: signals.userAgent,
+        };
+        const created = existingReferral
+          ? await restartReferral(tx, existingReferral.id, applied, now)
+          : await tx.referral.create({
+              data: { ...applied, referredUserId: newUserId },
+            });
 
         await tx.referralCode.update({
           where: { id: referralCode.id },

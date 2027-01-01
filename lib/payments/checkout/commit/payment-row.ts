@@ -1,6 +1,7 @@
 // Writes the checkout's Payment row (or re-mints a buyer's dead seat payment
 // in place) and links the participants to it, on the checkout tx.
 
+import { releasePracticeWelcomeDiscount } from "@/lib/referrals/attribution";
 import type { Tx } from "@/lib/prisma";
 import {
   linkParticipantsToPayment,
@@ -148,6 +149,10 @@ export async function writeCheckoutPayment(
       welcomeDiscountPaise > 0 ? welcomeDiscountPaise : null,
     gstRegime,
   };
+
+  if (welcomeDiscountPaise > 0) {
+    await releasePracticeWelcomeDiscount(tx, userId);
+  }
 
   // Group events share one appointment, so a re-buy re-mints the buyer's dead row in place.
   const isEventSeat =

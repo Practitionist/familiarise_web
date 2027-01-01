@@ -2,11 +2,13 @@ import type { PaymentAttributionSource } from "@prisma/client";
 
 import type { PrismaLike } from "@/lib/prisma";
 import { ENABLE_HOST_ORGS } from "@/lib/feature-flags";
+import { practicePaymentWhere, realPaymentWhere } from "@/lib/payments/go-live";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import {
   feeBpsForSource,
   liveFeeWaiverWhere,
   readActiveFeeSchedule,
+  readRelationshipSource,
 } from "@/lib/payments/pricing/platform-fee";
 import { verifyExpertVia } from "./attribution-token";
 import type { WelcomeDiscount } from "./promo-math";
@@ -52,10 +54,29 @@ export async function assertWelcomeDiscountFree(
       referralReleasedAt: null,
       paymentStatus: { in: ["PENDING", "SUCCEEDED"] },
       deletedAt: null,
+      ...realPaymentWhere(),
     },
     select: { id: true },
   });
   if (holder) throw welcomeDiscountInUseError();
+}
+
+/** A practice purchase gives up the one place the partial unique holds, before an order with the offer is written. */
+export async function releasePracticeWelcomeDiscount(
+  db: Pick<PrismaLike, "payment">,
+  buyerUserId: string,
+): Promise<void> {
+  const practice = practicePaymentWhere();
+  if (!practice) return;
+  await db.payment.updateMany({
+    where: {
+      userId: buyerUserId,
+      welcomeDiscountPaise: { not: null },
+      referralReleasedAt: null,
+      ...practice,
+    },
+    data: { referralReleasedAt: new Date() },
+  });
 }
 
 export interface CheckoutAttribution {
@@ -95,16 +116,11 @@ export async function resolveExpertSource(
   },
 ): Promise<PaymentAttributionSource | null> {
   const { buyerUserId, expertProfileId } = input;
-  const owned = await db.expertCustomerRelationship.findUnique({
-    where: {
-      expertProfileId_buyerUserId: {
-        expertProfileId,
-        buyerUserId,
-      },
-    },
-    select: { source: true },
+  const owned = await readRelationshipSource(db, {
+    expertProfileId,
+    buyerUserId,
   });
-  if (owned) return owned.source;
+  if (owned) return owned;
   return verifyExpertVia(input.viaToken) === expertProfileId
     ? "OWN_LINK"
     : null;
@@ -147,6 +163,7 @@ async function resolveSource(
       paymentStatus: "SUCCEEDED",
       deletedAt: null,
       referralReleasedAt: null,
+      ...realPaymentWhere(),
     },
   });
   return priorPaid === 0

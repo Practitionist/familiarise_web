@@ -78,7 +78,7 @@ Do these in order. Several only make sense after an earlier one. Step 16 is the 
 
 ## Practice money
 
-Everything paid before `PAYMENTS_LIVE_FROM` is practice money. The code keeps it from every payout, tax document, turnover figure and referral reward ([the rules](../finance/references/practice-money.md)), and live payouts refuse to run without that setting. Three steps stay by hand: [end practice contracts, void practice invoices and reverse granted credit](../../../docs/finance/40-payouts/11-practice-money-and-the-go-live-moment.md#what-the-setting-does-not-cover), and give the accountant [any real number a practice sale took](../../../docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard).
+Everything paid before `PAYMENTS_LIVE_FROM` is practice money. The code keeps it from every payout, tax document, turnover figure and referral reward ([the rules](../finance/references/practice-money.md)), and live payouts refuse to run without that setting. Still by hand: [end practice contracts and reverse granted credit](../../../docs/finance/40-payouts/11-practice-money-and-the-go-live-moment.md#what-the-setting-does-not-cover), and give the accountant [any real number a practice sale took](../../../docs/finance/70-operations/07-go-live-checklist.md#12-keys-and-the-test-key-guard).
 
 ## Traps
 
