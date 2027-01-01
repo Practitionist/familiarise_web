@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
-import { act, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ExpertDemand } from "@/schemas/expert-demand";
 
@@ -128,6 +128,36 @@ describe("the demand banner's shortage line", () => {
     );
     expect(screen.getByRole("link", { name: "Add more hours" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: /Pause/ })).toBeNull();
+  });
+
+  it("comes back after a dismissal once more sessions are short, not when fewer are", () => {
+    const show = (owedSessions: number, owedSessionsThatFit: number) => {
+      demand.data = { ...short, owedSessions, owedSessionsThatFit };
+      const view = render(
+        <QueryClientProvider client={new QueryClient()}>
+          <DisplayZoneProvider zone="Asia/Kolkata">
+            <DemandBanner expertId="cp-grows" />
+          </DisplayZoneProvider>
+        </QueryClientProvider>,
+      );
+      const shown = screen.queryByRole("region") !== null;
+      return { shown, view };
+    };
+    const first = show(6, 4);
+    expect(first.shown).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: /Dismiss/ }));
+    expect(screen.queryByRole("region")).toBeNull();
+    first.view.unmount();
+    // Two short, then one: still dismissed. Nine short: shown again.
+    for (const [owed, fit, shown] of [
+      [7, 5, false],
+      [7, 6, false],
+      [13, 4, true],
+    ] as const) {
+      const again = show(owed, fit);
+      expect(again.shown).toBe(shown);
+      again.view.unmount();
+    }
   });
 
   it("uses the singular when one session fits", () => {

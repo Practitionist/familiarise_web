@@ -9,6 +9,7 @@ import { useNowTick } from "@/hooks/use-now-tick";
 import {
   demandSignals,
   dismissalHolds,
+  sessionsShortOf,
   type DemandSignal,
 } from "@/lib/booking/demand-signals";
 import { useZonedFormat } from "@/lib/time/zoned-format";
@@ -32,6 +33,8 @@ const dismissalSchema = z.object({
       "LEARNERS_WAITING",
     ]),
   ),
+  // A dismissal stored before this was kept counts as none short, so the notice returns once.
+  sessionsShort: z.number().default(0),
 });
 type Dismissal = z.infer<typeof dismissalSchema>;
 
@@ -89,7 +92,7 @@ function signalLines(
 /**
  * The demand notice's facts and actions, shared by the Requests banner and the
  * Home panel. Null unless a load signal fires; a paused expert gets only the
- * sessions-short line. A dismissal holds for 7 days or until a new kind of signal.
+ * sessions-short line. A dismissal holds for 7 days, or until a new kind of signal or more sessions short.
  */
 export function useDemandNotice(expertId: string) {
   const format = useZonedFormat();
@@ -111,12 +114,16 @@ export function useDemandNotice(expertId: string) {
 
   if (!data || dismissal === undefined) return null;
   const signals = demandSignals(data, now);
-  if (signals.length === 0 || dismissalHolds(dismissal, signals, now)) {
+  const sessionsShort = sessionsShortOf(data);
+  if (
+    signals.length === 0 ||
+    dismissalHolds(dismissal, { signals, sessionsShort }, now)
+  ) {
     return null;
   }
 
   const dismiss = () => {
-    const next: Dismissal = { at: Date.now(), signals };
+    const next: Dismissal = { at: Date.now(), signals, sessionsShort };
     window.localStorage.setItem(dismissKey(expertId), JSON.stringify(next));
     setDismissal(next);
   };

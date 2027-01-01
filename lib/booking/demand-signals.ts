@@ -17,7 +17,7 @@ export const REQUEST_EXPIRY_SOON_HOURS = 12;
 export const PLAN_UNPLACED_HOURS = 24;
 /** The next fortnight's published time at least this booked. */
 export const BOOKED_SHARE_HIGH = 0.8;
-/** How long "Dismiss" hides the banner unless a new kind of signal fires. */
+/** How long "Dismiss" hides the banner unless a new kind of signal fires or more paid sessions lack a time. */
 export const DEMAND_DISMISS_DAYS = 7;
 
 export type DemandSignal =
@@ -36,7 +36,7 @@ const HOUR_MS = 3_600_000;
  */
 export function demandSignals(d: ExpertDemand, now: Date): DemandSignal[] {
   const fired: DemandSignal[] =
-    d.owedSessionsThatFit < d.owedSessions ? ["SESSIONS_SHORT"] : [];
+    sessionsShortOf(d) > 0 ? ["SESSIONS_SHORT"] : [];
   if (!d.isAcceptingRequests) return fired;
   const openLimit =
     d.maxOpenRequests === null
@@ -64,15 +64,30 @@ export function demandSignals(d: ExpertDemand, now: Date): DemandSignal[] {
   return fired;
 }
 
-/** Whether a dismissal still hides these signals: within its days, and no new kind since. */
+/** What the expert dismissed: when, which signals, and how many paid sessions had no time then. */
+export interface DemandDismissal {
+  at: number;
+  signals: readonly DemandSignal[];
+  sessionsShort: number;
+}
+
+/** Paid mentorship sessions that do not fit the open hours. */
+export function sessionsShortOf(
+  d: Pick<ExpertDemand, "owedSessions" | "owedSessionsThatFit">,
+): number {
+  return Math.max(0, d.owedSessions - d.owedSessionsThatFit);
+}
+
+/** Whether a dismissal still hides these signals: within its days, no new kind since, and no more sessions short. */
 export function dismissalHolds(
-  dismissed: { at: number; signals: readonly DemandSignal[] } | null,
-  signals: readonly DemandSignal[],
+  dismissed: DemandDismissal | null,
+  current: Omit<DemandDismissal, "at">,
   now: Date,
 ): boolean {
   if (!dismissed) return false;
+  if (current.sessionsShort > dismissed.sessionsShort) return false;
   if (now.getTime() - dismissed.at > DEMAND_DISMISS_DAYS * 24 * HOUR_MS) {
     return false;
   }
-  return signals.every((s) => dismissed.signals.includes(s));
+  return current.signals.every((s) => dismissed.signals.includes(s));
 }
