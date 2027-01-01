@@ -16,8 +16,9 @@ const GST_STATE_CODES: ReadonlySet<string> = new Set(
   GST_STATE_OPTIONS.map((option) => option.code),
 );
 
+/** Said whether or not the platform is GST-registered, so it never promises an invoice that is not minted. */
 export const BUYER_STATE_REQUIRED_MESSAGE =
-  "Select your billing state. It is needed for your GST invoice.";
+  "Select your billing state. It is needed for your invoice or receipt.";
 
 export const consumerStateCodeSchema = z
   .string({

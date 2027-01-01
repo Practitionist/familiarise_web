@@ -70,6 +70,7 @@ interface RazorpayPaymentError {
   description?: string;
   code?: string;
   reason?: string;
+  metadata?: { payment_id?: string; order_id?: string };
 }
 
 interface RazorpayFailedResponse {
@@ -581,7 +582,7 @@ export default function RazorpayCheckout({
     const rzp = new window.Razorpay(options);
     rzp.on("payment.failed", function (response: RazorpayFailedResponse) {
       setIsProcessing(false);
-      onPaymentError(response.error);
+      onPaymentError({ ...response.error, fromGateway: true });
     });
     rzp.open();
     return true;
