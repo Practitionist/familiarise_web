@@ -3,7 +3,7 @@ title: GST, tax invoices and credit notes
 type: reference
 audience: engineers changing checkout tax, invoices, credit notes or the GST register, and finance staff reading them
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2026-12-31
 ---
 
 # GST, tax invoices and credit notes
@@ -175,14 +175,14 @@ The cascade pins one clock (`cascadeNow`) across the note and the ledger's GST r
 
 `gst-outward-register-export` runs in hourly slices from 04:45 to 22:45 UTC on the 2nd of each month (10:15 IST on the 2nd to 04:15 IST on the 3rd), for the previous India month, ahead of the 11th GSTR-1 deadline. Every slice repeats the whole export:
 
-1. **Heals** up to 25 payments of the period with no invoice, oldest first, and warns if any were minted.
+1. **Heals** up to 25 payments of the period with no invoice, oldest first, and warns if any were minted. The run's summary counts those still without one (`withoutInvoice`); once issued, each is in its issue month's file.
 2. **Reads** every personal invoice, issued organisation invoice (not `DRAFT`, `VOID` or `CANCELLED`) and credit note, leaving out commercial notes (they reverse no tax; their count is warned).
 3. **Uploads** the CSV to the private `org-invoices` bucket at `compliance/gst/<first day>_<last day>.csv`, overwriting.
 4. **Stamps** `gstr1ExportedAt` on exactly the uploaded documents, only after the upload and only where null. A document issued after the read waits for a later file.
 
 The header is fixed for the accountant's import template: `doc_type,doc_number,doc_date,buyer_type,buyer_gstin,place_of_supply,taxable_paise,cgst_paise,sgst_paise,igst_paise,total_paise,sac_code,original_invoice_number,payment_id,supply_date`. No PAN, bank detail or address. It warns on a document with no place of supply, heads that do not reconcile, and a B2C document of ₹50,000 or more without the recipient's address and state.
 
-The lock is fail-closed and the job is financial (`FINANCIAL_JOB_NAMES`), because two runs could both take a number for one payment. A missing register is recoverable; a gap is not. Without the supplier identity the file would understate B2C supplies, so the run decides first (`platformSupplierForJob()`): unset skips, malformed throws.
+The lock is fail-closed and the job is financial (`FINANCIAL_JOB_NAMES`), because two runs could both take a number for one payment. Without the supplier identity the file would understate B2C supplies, so the run decides first (`platformSupplierForJob()`): unset skips, malformed throws.
 
 An administrator downloads a month from `GET /api/admin/compliance/gst-register?period=2026-10` (`compliance.manage` and `lists.export`), a ten-minute signed URL, or 404 if the job has not produced it. To rebuild a month, call `/api/cleanup/gst-outward-register-export?period=YYYY-MM` with the cron secret; a malformed value answers 400 `INVALID_PERIOD`.
 
@@ -196,7 +196,7 @@ The e-invoice follows: `formatDocDate` (`lib/compliance/irp-payload.ts`) files t
 
 **Decided** 20 November 2026 by the owner. **Enforced by** `formatInvoiceDate`, the one formatter every surface uses; numbering, due-date arithmetic and the cutoff are already reckoned in India time.
 
-An Indian GST document is dated in the supplier's calendar. Rendering in each surface's own zone made one invoice print two different days.
+An Indian GST document is dated in the supplier's calendar.
 
 | Considered               | Why not                                                     |
 | ------------------------ | ----------------------------------------------------------- |
@@ -232,7 +232,7 @@ IRN is mandatory from ₹5 crore aggregate turnover (since 1 August 2023), and a
 | A missed invoice is healed                              | `healConsumerInvoices`                  | `__tests__/payments/consumer-invoice-healer.test.ts`                   | Set the GSTIN, or mint one older than 90 days by hand |
 | Credit notes never exceed their invoice                 | Cumulative cap under a row lock         | `__tests__/payments/currency-and-tax-gates.test.ts`                    | Review the `SystemEvent`                              |
 | Past the cutoff a note carries no tax                   | `isPastGstCreditNoteCutoff`             | `__tests__/compliance/gst-credit-note-cutoff.test.ts`                  | None needed                                           |
-| A row is stamped only after the upload                  | Upload-then-stamp order in the export   | `__tests__/compliance/gst-register-upload-then-stamp.test.ts`          | Re-run; the file is overwritten                       |
+| Only an uploaded document is stamped, after the upload  | Upload-then-stamp order, by document id | `__tests__/db/backoffice/statutory-exports.db.test.ts`                 | Re-run; the file is overwritten                       |
 | A document's date is its India date on every surface    | `formatInvoiceDate`                     | `__tests__/enterprise/invoice-dates-india-time.test.tsx`               | None needed; a cached PDF re-renders after 24 hours   |
 
 ## Where in code
