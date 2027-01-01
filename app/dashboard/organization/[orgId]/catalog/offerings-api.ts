@@ -89,8 +89,8 @@ export interface Offering {
   sessions: number | null;
   /** Classes nobody has bought, whose times can still be set. */
   unsoldClassIds: string[];
-  /** Each webinar or class group people can be on, for its list of who joined. */
-  runs: { id: string; startsAt: string | null }[];
+  /** Each webinar or class group people were or can be on, for its list of who joined. */
+  runs: { id: string; startsAt: string | null; cancelled: boolean }[];
   /** A product's files and buyers. */
   product: { files: number; buyers: number } | null;
 }
@@ -132,12 +132,19 @@ function fromPlan(
 const startOf = (r: { startsAt: string | null }) =>
   r.startsAt ? Date.parse(r.startsAt) : Number.MAX_SAFE_INTEGER;
 
-/** Nobody holds a place on a draft or a cancelled one. The earliest comes first, one without a time last. */
+/** Nobody was ever on a draft. The earliest comes first, then one without a time, then the cancelled ones. */
 const runsOf = (runs: z.output<typeof run>[]): Offering["runs"] =>
   runs
-    .filter((r) => r.status !== "DRAFT" && r.status !== "CANCELLED")
-    .map(({ id, startsAt }) => ({ id, startsAt }))
-    .sort((a, b) => startOf(a) - startOf(b));
+    .filter((r) => r.status !== "DRAFT")
+    .map(({ id, startsAt, status }) => ({
+      id,
+      startsAt,
+      cancelled: status === "CANCELLED",
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.cancelled) - Number(b.cancelled) || startOf(a) - startOf(b),
+    );
 
 const oneToOneState = (p: { status: "DRAFT" | "PUBLISHED" }): OfferingState =>
   p.status === "DRAFT" ? "draft" : "on-sale";

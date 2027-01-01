@@ -294,6 +294,29 @@ const withMaskedAddress = <U extends { name: string | null; email: string }>(
   email: maskAddress(user.email),
 });
 
+/** The event carries its own copy of the people on it, so their addresses follow the list's rule there too. */
+function withShownSeats<
+  E extends {
+    appointment: {
+      participants: { user: { name: string | null; email: string } }[];
+    } | null;
+  },
+>(
+  event: E,
+  shown: <U extends { name: string | null; email: string }>(u: U) => U,
+) {
+  return {
+    ...event,
+    appointment: event.appointment && {
+      ...event.appointment,
+      participants: event.appointment.participants.map((seat) => ({
+        ...seat,
+        user: shown(seat.user),
+      })),
+    },
+  };
+}
+
 type RosterCollaborator = NonNullable<
   Awaited<ReturnType<typeof queryGroupEventForRead>>
 >["collaborators"][number];
@@ -431,7 +454,7 @@ export async function handleGroupParticipantsGet(
     const shown = reach.emails ? <U>(user: U) => user : withMaskedAddress;
 
     return NextResponse.json({
-      [loaded.key]: event,
+      [loaded.key]: withShownSeats(event, shown),
       participants: participants.map(({ participantId, ...p }) => ({
         ...shown(p),
         seatTrail: trails.get(participantId) ?? [],
@@ -537,7 +560,7 @@ async function executeGroupSeatLeave(opts: {
   isSelfLeave: boolean;
   exitMode: boolean;
   expected?: SeatLeaveClick;
-  authorizeRefund?: AuthorizeRefund;
+  authorizeRefund?: NonNullable<AuthorizeRefund>;
 }) {
   if (opts.kind === "webinar") {
     return leaveEventSeat({

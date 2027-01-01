@@ -74,19 +74,24 @@ function matches(
   );
 }
 
-/** "Who joined" for one run; its start tells two groups of one class apart. */
+/** "Who joined" for each run; its start tells two groups of one class apart. */
 function whoJoined(
   o: Offering,
   orgId: string,
   format: ReturnType<typeof useZonedFormat>,
 ): MoreItem[] {
   const segment = o.kind === "webinar" ? "webinars" : "classes";
-  return o.runs.map(({ id, startsAt }, i) => ({
-    label:
-      o.runs.length > 1
-        ? `Who joined, group ${i + 1}, ${startsAt ? `from ${format(startsAt, "d MMMM")}` : "no time yet"}`
-        : "Who joined",
-    href: `/dashboard/organization/${orgId}/appointments/participants/${segment}/${id}`,
+  const when = ({ startsAt, cancelled }: Offering["runs"][number]) => {
+    if (cancelled) return "cancelled";
+    return startsAt ? `from ${format(startsAt, "d MMMM")}` : "no time yet";
+  };
+  const labelOf = (run: Offering["runs"][number], i: number) => {
+    if (o.runs.length > 1) return `Who joined, group ${i + 1}, ${when(run)}`;
+    return run.cancelled ? "Who joined, cancelled" : "Who joined";
+  };
+  return o.runs.map((run, i) => ({
+    label: labelOf(run, i),
+    href: `/dashboard/organization/${orgId}/appointments/participants/${segment}/${run.id}`,
   }));
 }
 

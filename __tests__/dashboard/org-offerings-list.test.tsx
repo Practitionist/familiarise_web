@@ -211,6 +211,8 @@ it("opens who joined each webinar and class group, by its start, and nothing for
   expect(await joined("System design")).toEqual([
     ["Who joined, group 1, from 5 November", `${people}/classes/g1`],
     ["Who joined, group 2, no time yet", `${people}/classes/g2`],
+    // Who was removed from a cancelled one stays readable.
+    ["Who joined, group 3, cancelled", `${people}/classes/g3`],
   ]);
   second.unmount();
   show();

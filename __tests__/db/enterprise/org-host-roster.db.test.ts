@@ -199,6 +199,15 @@ const roster = async () =>
     }[];
     refundPlaces?: { userId: string; returnedTo: string | null }[];
   };
+/** Every whole learner address anywhere in the answer, the event's own copy of the list included. */
+const wholeAddressesSent = async () => {
+  const learners = await prisma.user.findMany({
+    where: { id: { in: [w.paid, w.sponsored, w.free].map((s) => s.userId) } },
+    select: { email: true },
+  });
+  const sent = await (await read()).text();
+  return learners.filter(({ email }) => sent.includes(email)).length;
+};
 const seatOf = (userId: string) =>
   prisma.appointmentParticipant.findFirstOrThrow({
     where: { appointmentId: w.appointmentId, userId, role: "LEARNER" },
@@ -226,6 +235,7 @@ it("a manager reads everyone who joined, with addresses hidden, no price, and wh
     expect(p.email).toMatch(/^.\*\*\*@db-tier\.example\.invalid$/);
     expect(p.name).toBe("Database tier learner");
   }
+  expect(await wholeAddressesSent()).toBe(0);
   expect(body).not.toHaveProperty("seatPayments");
   expect(JSON.stringify(body)).not.toContain("Database tier sponsor");
   expect(
@@ -245,6 +255,7 @@ it("whole addresses go to the roles that hold the people data key, and to the we
   const emails = async () => (await roster()).participants.map((p) => p.email);
   signIn(w.owner);
   expect(whole(await emails())).toBe(true);
+  expect(await wholeAddressesSent()).toBe(3);
   signIn(w.expert.userId, w.expert.expertProfileId);
   expect(whole(await emails())).toBe(true);
 
@@ -252,6 +263,7 @@ it("whole addresses go to the roles that hold the people data key, and to the we
   signIn(w.support);
   const body = await roster();
   expect(whole(body.participants.map((p) => p.email))).toBe(false);
+  expect(await wholeAddressesSent()).toBe(0);
   expect(body).not.toHaveProperty("refundPlaces");
 });
 

@@ -129,11 +129,11 @@ it("shows a manager who joined and where a refund goes, never a price or a way t
   ).toBeInTheDocument();
   expect(screen.getByText("1 of 20 places taken")).toBeInTheDocument();
   expect(screen.getAllByText("a***@school.example").length).toBeGreaterThan(0);
-  expect(screen.getAllByText("the organisation that paid").length).toBe(2);
+  expect(screen.getAllByText("the organisation that paid")).toHaveLength(2);
   expect(screen.queryByText("Payment")).toBeNull();
   expect(document.body.textContent).not.toContain("₹");
-  expect(screen.getAllByText("Removal under review").length).toBe(2);
-  expect(screen.getAllByText("Support can let them back in").length).toBe(2);
+  expect(screen.getAllByText("Removal under review")).toHaveLength(2);
+  expect(screen.getAllByText("Support can let them back in")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /back$/ })).toBeNull();
 });
 
@@ -196,7 +196,7 @@ it("a role that only reads gets no control and no refund column", async () => {
 
 it("a manager who joined leaves from their own booking, not from here", async () => {
   show({ ...MANAGER, viewerUserId: "u-asha" });
-  expect((await screen.findAllByText("You")).length).toBe(2);
+  expect(await screen.findAllByText("You")).toHaveLength(2);
   expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
 });
 
