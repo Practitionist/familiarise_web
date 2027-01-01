@@ -67,6 +67,7 @@ import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
 import { useLearnerAppointmentsAdapter } from "@/components/appointments/learner/LearnerAppointmentsAdapter";
+import { useAppointmentDetailQuery } from "@/components/appointments/detail/use-appointment-detail-query";
 import {
   confirmClassExit,
   openClassExit,
@@ -104,11 +105,16 @@ const left = { ok: true, status: 200, json: async () => ({ removed: true }) };
 
 /** GETs answer the preview; DELETEs answer in turn. */
 function serve(preview: unknown, deletes: unknown[]) {
-  const fetchMock = vi.fn((_url: string, init?: RequestInit) =>
+  const fetchMock = vi.fn((url: string, init?: RequestInit) =>
     Promise.resolve(
       init?.method === "DELETE"
         ? deletes.shift()
-        : { ok: true, status: 200, json: async () => preview },
+        : {
+            ok: true,
+            status: 200,
+            json: async () =>
+              url.includes("/cancel/preview") ? preview : { data: null },
+          },
     ),
   );
   globalThis.fetch = fetchMock as unknown as typeof fetch;
@@ -121,7 +127,15 @@ function serve(preview: unknown, deletes: unknown[]) {
       }));
 }
 
-function Harness({ vm }: { vm: AppointmentVM }) {
+function Harness({
+  vm,
+  useRead = () => undefined,
+}: {
+  vm: AppointmentVM;
+  /** A read the screen makes beside the adapter. */
+  useRead?: () => unknown;
+}) {
+  useRead();
   const adapter = useLearnerAppointmentsAdapter();
   const leave = adapter.overflowItems(vm).find((i) => i.key === "leave");
   return (
@@ -181,6 +195,53 @@ it("a re-quoted leave stays open on the new amount and the second click commits 
       body: { expectedRefundPaise: 25_000, ...shown },
     },
   ]);
+});
+
+it("leaving from the booking page never reads that booking again", async () => {
+  learnerRows.webinar = [storedSeat("paid")];
+  const [vm] = mapLearnerEvents(
+    await readLearnerEvents("cee-1", { kind: "personal" }),
+    NOW,
+  );
+  const appointmentId = vm.appointmentId;
+  if (!appointmentId) throw new Error("the seat has no booking");
+  serve(seatQuote(50_000), [left]);
+  const queryClient = new QueryClient();
+  // The page stays mounted, and keeps its read, until the list it goes to has loaded.
+  const useRead = () =>
+    useAppointmentDetailQuery(appointmentId, "learner", "u-l");
+  render(
+    <QueryClientProvider client={queryClient}>
+      <Harness vm={vm} useRead={useRead} />
+    </QueryClientProvider>,
+  );
+  const reads = () =>
+    vi
+      .mocked(globalThis.fetch)
+      .mock.calls.filter(
+        ([url]) => url === `/api/appointments/${appointmentId}`,
+      ).length;
+  await waitFor(() => expect(reads()).toBe(1));
+  fireEvent.click(screen.getByRole("button", { name: "open leave" }));
+  await screen.findByText("₹500.00");
+  fireEvent.click(screen.getByRole("button", { name: "Yes, Leave" }));
+  await waitFor(() =>
+    expect(learnerToast).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Left event" }),
+    ),
+  );
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Yes, Leave" }),
+    ).not.toBeInTheDocument(),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(reads()).toBe(1);
+  // A later visit reads it afresh rather than showing the seat given back.
+  expect(
+    queryClient.getQueryState(["appointment-detail", appointmentId])
+      ?.isInvalidated,
+  ).toBe(true);
 });
 
 it("the class exit shows its refund and sends it on the exit door", async () => {

@@ -723,7 +723,8 @@ export function useLearnerAppointmentsAdapter(options?: {
           invalidateBookings();
           return;
         }
-        // The seat is released, so its detail page no longer answers: go to the list, drop it.
+        // The seat is released, so its detail read is refused now: go to the list
+        // and mark the read old, without repeating it while this page is still up.
         closeDialog();
         if (learnerId) {
           router.push(
@@ -734,9 +735,10 @@ export function useLearnerAppointmentsAdapter(options?: {
           });
         }
         if (activeVm.appointmentId) {
-          queryClient.removeQueries({
+          void queryClient.invalidateQueries({
             queryKey: ["appointment-detail", activeVm.appointmentId],
             exact: true,
+            refetchType: "none",
           });
         }
         return;
