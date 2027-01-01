@@ -29,7 +29,10 @@ import { PaymentStatus, PaymentGateway, Prisma } from "@prisma/client";
 import * as Sentry from "@sentry/nextjs";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { routeCapturedPayment } from "@/app/api/webhooks/razorpay-dispatch";
-import { isCaptureDeferred } from "@/lib/payments/webhooks/capture-time";
+import {
+  CaptureTimeUnknownError,
+  isCaptureDeferred,
+} from "@/lib/payments/webhooks/capture-time";
 import { isParkedOutcome } from "@/lib/payments/webhooks/unapplied-capture";
 import { captureToApply } from "@/lib/payments/webhooks/order-holding";
 import { retireOrphanPendingPayment } from "./cleanup-abandoned-payments";
@@ -653,6 +656,8 @@ async function reconcilePaymentStatusUnlocked(
     totalProcessed++;
     // A closed order another door is confirming keeps its place for the next run.
     let keepPlace = false;
+    // A capture held only for its evidence wait is decidable by the next run, so it rejoins the unread orders at the head.
+    let dueNextRun = false;
     try {
       // #1861 P4b — every key is written each row ("none" when unknown), so a
       // captured error never carries a previous row's ids.
@@ -983,6 +988,7 @@ async function reconcilePaymentStatusUnlocked(
                 `   Skipped: ${payment.id} is not decided yet (${err.message})`,
               );
               skippedCount++;
+              dueNextRun = err instanceof CaptureTimeUnknownError;
               continue;
             }
             const msg = err instanceof Error ? err.message : String(err);
@@ -1056,7 +1062,9 @@ async function reconcilePaymentStatusUnlocked(
     } finally {
       try {
         // Attempted timeouts rotate too; an unstarted candidate never reaches this block.
-        if (!keepPlace) {
+        if (dueNextRun) {
+          await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = NULL WHERE id = ${payment.id}`;
+        } else if (!keepPlace) {
           await prisma.$executeRaw`UPDATE "Payment" SET "lastReconciledAt" = now() WHERE id = ${payment.id}`;
         }
       } catch (error) {
