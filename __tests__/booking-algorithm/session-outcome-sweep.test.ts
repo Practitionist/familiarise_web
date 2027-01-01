@@ -112,6 +112,14 @@ vi.mock("../../lib/novu/client", () => ({
     throw new Error("never sent here");
   },
 }));
+// A voided class session's bells and exit right, recorded as asked.
+const classVoided = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => null));
+vi.mock("../../lib/booking/class-sessions", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/booking/class-sessions")>(
+    "../../lib/booking/class-sessions",
+  )),
+  onClassSessionVoided: (...a: unknown[]) => classVoided(...a),
+}));
 vi.mock("../../lib/booking/mentorship-cycle", () => ({
   lockPlanTranches: (...a: unknown[]) => lockPlan(...a),
   settleMentorshipCycle: (...a: unknown[]) => settleCycle(...a),
@@ -153,6 +161,8 @@ vi.mock("../../lib/prisma", () => {
     },
     appointmentParticipant: {
       updateMany: (...a: unknown[]) => seatUpdate(...a),
+      // No seat is read as owed money for a voided session here.
+      findMany: vi.fn(async () => []),
     },
     // No pay on this booking sits in a payout.
     expertEarnings: { findMany: async () => [] },
@@ -756,4 +766,101 @@ it("a needs-human item older than 72 h records one finding keyed on the queued i
     undefined,
   );
   expect(reportSentryError).not.toHaveBeenCalled();
+});
+
+describe("the same attendance, judged before and after a roster edit, gets the same verdict", () => {
+  const owner = "0190a000-0000-7000-8000-000000000001";
+  const learner = "0190a000-0000-7000-8000-000000000002";
+  const coPresenter = "0190a000-0000-7000-8000-000000000003";
+  type Period = {
+    status: string;
+    acceptedAt: Date;
+    endedAt: Date | null;
+    deletedAt?: Date | null;
+  };
+  /** A class session the owner missed; `present` were in the room for all of it. */
+  const classSlot = (present: string[], period: Period | null): OutcomeSlot => {
+    const base = slot(60);
+    settle.mockResolvedValue({
+      kind: "settled",
+      intervals: present.map((userId) => ({
+        userId,
+        joinedAt: at(0),
+        leftAt: at(60),
+      })),
+    });
+    return {
+      ...base,
+      appointment: {
+        organizationId: null,
+        mentorshipId: null,
+        consultationId: null,
+        classId: "cls-1",
+        webinarId: null,
+        class: {
+          classPlan: {
+            expertProfile: { userId: owner },
+            collaborators: period
+              ? [
+                  {
+                    status: period.status,
+                    acceptedAt: period.acceptedAt,
+                    endedAt: period.endedAt,
+                    expertProfile: {
+                      userId: coPresenter,
+                      deletedAt: period.deletedAt ?? null,
+                    },
+                  },
+                ]
+              : [],
+          },
+        },
+      },
+    } as unknown as OutcomeSlot;
+  };
+  const judge = (s: OutcomeSlot) =>
+    decideSlotOutcome(s, { now: at(8 * 60), outages: [] });
+
+  it("a co-presenter removed and erased after delivering the session still delivered it", async () => {
+    const accepted = {
+      status: "ACCEPTED",
+      acceptedAt: at(-600),
+      endedAt: null,
+    };
+    const before = await judge(classSlot([coPresenter, learner], accepted));
+    const firstWrite = transition.mock.calls.at(-1);
+
+    const after = await judge(
+      classSlot([coPresenter, learner], {
+        status: "REMOVED",
+        acceptedAt: at(-600),
+        endedAt: at(7 * 60),
+        deletedAt: at(7 * 60),
+      }),
+    );
+
+    expect(before).toMatchObject({ kind: "written", to: "COMPLETED" });
+    expect(after).toEqual(before);
+    expect(transition.mock.calls.at(-1)).toEqual(firstWrite);
+  });
+
+  it("someone who joined the team only after the session is not counted as its host", async () => {
+    const before = await judge(classSlot([coPresenter, learner], null));
+    const firstWrite = transition.mock.calls.at(-1);
+
+    const after = await judge(
+      classSlot([coPresenter, learner], {
+        status: "ACCEPTED",
+        acceptedAt: at(7 * 60),
+        endedAt: null,
+      }),
+    );
+
+    expect(before).toMatchObject({ kind: "written", to: "VOIDED" });
+    expect(after).toEqual(before);
+    expect(transition.mock.calls.at(-1)).toEqual(firstWrite);
+    // One class miss each time, judged the same way.
+    expect(classVoided).toHaveBeenCalledTimes(2);
+    expect(classVoided.mock.calls[1]).toEqual(classVoided.mock.calls[0]);
+  });
 });
