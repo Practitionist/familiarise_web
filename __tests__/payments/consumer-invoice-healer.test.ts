@@ -8,6 +8,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const mockSupplier = vi.hoisted(() => vi.fn());
 const mockMint = vi.hoisted(() => vi.fn());
 const mockFindMany = vi.hoisted(() => vi.fn());
+const mockFindFirst = vi.hoisted(() => vi.fn());
 const mockCapture = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/pdf/supplier", async () => ({
@@ -37,16 +38,16 @@ vi.mock("@/lib/observability/report", () => ({
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    payment: { findMany: (...a: unknown[]) => mockFindMany(...a) },
+    payment: {
+      findMany: (...a: unknown[]) => mockFindMany(...a),
+      findFirst: (...a: unknown[]) => mockFindFirst(...a),
+    },
     $transaction: (fn: (tx: unknown) => unknown) => fn({}),
   },
 }));
 
 import { CONSUMER_INVOICEABLE_PAYMENT_WHERE } from "@/lib/payments/billing/consumer-invoice";
-import {
-  CONSUMER_INVOICE_LOOKBACK_DAYS,
-  healConsumerInvoices,
-} from "@/lib/payments/billing/consumer-invoice-healer";
+import { healConsumerInvoices } from "@/lib/payments/billing/consumer-invoice-healer";
 
 const now = new Date("2026-10-26T01:50:00.000Z");
 const ids = (...xs: string[]) => xs.map((id) => ({ id }));
@@ -85,8 +86,9 @@ it("mints from the pivot, wraps around, and treats a lost mint race as done", as
     // A refunded supply is left to ops: an invoice alone would overstate output tax.
     refunds: { none: { status: { in: ["PENDING", "SUCCEEDED"] } } },
     id: { gte: "p-m" },
-    createdAt: { gte: new Date("2026-07-28T01:50:00.000Z") },
   });
+  // No age limit: a payment of any age with no invoice is still owed one.
+  expect(head.where).not.toHaveProperty("createdAt");
   expect(tail.where.id).toEqual({ lt: "p-m" });
   expect(tail.take).toBe(1);
   expect(mockCapture).not.toHaveBeenCalled();
@@ -100,14 +102,25 @@ it("reports failed mints once per run, not once per payment", async () => {
   expect(mockCapture).toHaveBeenCalledTimes(1);
 });
 
-it("starts from a v7 pivot inside the lookback window, so the read lands among the cohort's ids", async () => {
+it("starts from a v7 pivot between the oldest payment to heal and now, so the read lands among the cohort's ids", async () => {
+  // A payment of 200 days ago, past the old 90-day lookback.
+  const oldest = new Date(now.getTime() - 200 * 86_400_000);
+  mockFindFirst.mockResolvedValue({ createdAt: oldest });
   mockFindMany.mockResolvedValue([]);
   await healConsumerInvoices({ limit: 5, now });
+  expect(mockFindFirst.mock.calls[0][0]).toMatchObject({
+    orderBy: { createdAt: "asc" },
+  });
   const pivot: string = mockFindMany.mock.calls[0][0].where.id.gte;
   expect(pivot).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7000-8000-000000000000$/);
   const ms = Number.parseInt(pivot.replaceAll("-", "").slice(0, 12), 16);
-  const windowStart =
-    now.getTime() - CONSUMER_INVOICE_LOOKBACK_DAYS * 86_400_000;
-  expect(ms).toBeGreaterThanOrEqual(windowStart);
+  expect(ms).toBeGreaterThanOrEqual(oldest.getTime());
   expect(ms).toBeLessThanOrEqual(now.getTime());
+});
+
+it("reads nothing more when no payment is owed an invoice", async () => {
+  mockFindFirst.mockResolvedValue(null);
+  const result = await healConsumerInvoices({ limit: 5, now });
+  expect(result).toEqual({ scanned: 0, minted: 0, declined: 0, failed: 0 });
+  expect(mockFindMany).not.toHaveBeenCalled();
 });

@@ -22,7 +22,7 @@ Section 43B(h) of the Income-tax Act lets an expense owed to a micro or small en
 | `MICRO` or `SMALL`  | Yes                       | 45 days                             |
 | `MEDIUM` or `NONE`  | Either                    | 60 days                             |
 
-A longer payment term cannot extend the 15 and 45 days. The agreement flag defaults to false, so a forgotten flag errs toward the shorter deadline. The status comes from the payee (`msmeStatus` and `writtenAgreementWithFamiliarise` on an expert, the organisation's MSME information), never from the buyer. `isValidUdyamNumber` checks the `UDYAM-XX-NN-NNNNNNN` format. Both rails stamp `mustPayByAt` on the payout at creation (`resolvePayoutMsmeDeadline`), and a payee with no status counts as `NONE`, so every payout has one.
+A longer payment term cannot extend the 15 and 45 days. The agreement flag defaults to false, so a forgotten flag errs toward the shorter deadline. The status comes from the payee (`msmeStatus` and `writtenAgreementWithFamiliarise` on an expert, the organisation's MSME information), never from the buyer. `isValidUdyamNumber` checks the `UDYAM-XX-NN-NNNNNNN` format. Both rails stamp `mustPayByAt` on the payout at creation (`resolvePayoutMsmeDeadline`), and a payee with no status counts as `NONE`, so every payout has one. The days are India calendar days (`addIstDays`), whatever the server's time zone.
 
 Two points of law to check with the accountant. A missed deadline carries compound interest under section 16 of the MSMED Act, with monthly rests at three times the RBI bank rate; the platform computes none. From 1 April 2026 the Income-tax Act 2025 renumbers section 43B(h) as section 37(2)(g), while code and alert text keep the old number.
 
