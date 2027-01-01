@@ -184,9 +184,9 @@ The transaction that stages the first send (on the organisation rail, the claim)
 
 A parked payout stays `PROCESSING` with its earnings linked. `needsReconciliationAt` is set by a compare-and-set, so one pass parks it, records an ERROR `PAYOUT_NEEDS_RECONCILIATION` event, reports once to Sentry and tells the payee once that the payout is delayed and being checked. `failureReason` says why, in words for the operator (`NEEDS_RECONCILIATION <cause>`), and nothing reads it as state.
 
-No job sends, fails, completes or re-arms a parked payout. Every write of the platform's own judgement requires `needsReconciliationAt` to be null. Only RazorpayX's terminal answer (completed, failed, cancelled or reversed, by webhook or status read) settles it and clears the mark. A queued or processing event leaves the mark, but still binds its gateway id. So a payout parked while its first send is still in flight stays parked whatever that send answers. The stuck job skips parked rows in its query, while `reconcile-payout-status` still reads one that has a gateway id.
+No job sends, fails, completes or re-arms a parked payout. Every write of the platform's own judgement requires `needsReconciliationAt` to be null. Only RazorpayX's terminal answer (completed, failed, cancelled or reversed, by webhook or status read) settles it and clears the mark. A queued or processing event leaves the mark, but still binds its gateway id. So a payout parked while its first send is still in flight stays parked whatever that send answers. The stuck job skips parked rows in its query, while `reconcile-payout-status` still reads one that has a gateway id. The stuck-work inbox shows it as waiting for a person.
 
-A stop longer than six days parks each payout staged before it whose first answer was lost. For example, a payout staged on Monday with its reply lost, with payouts stopped until the next Tuesday, is parked by the following Sunday.
+A stop longer than six days parks each payout staged before it whose first answer was lost: one staged on Monday, with payouts stopped until the next Tuesday, is parked by Sunday.
 
 **Another example.** An expert's ₹4,000.00 reply is lost on Monday and two retries a day apart meet a RazorpayX 5xx. On Thursday the job finds three sends used and parks it; the money stays with that payout until a person settles it.
 
