@@ -27,6 +27,7 @@ import {
   type TraceSourceReport,
 } from "./entity-trace-types";
 import { isId } from "@/schemas/common/id";
+import { normaliseLookupQuery } from "@/lib/backoffice/lookup-query";
 import { readCreditedSettlements } from "@/lib/payments/billing/invoice-balance";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -280,9 +281,9 @@ const PAYMENT_SELECT = {
 } as const;
 
 /** A payment with the side charges hanging off it, as a trace opened by a payment reads them. */
-function findPaymentRoot(id: string) {
+function findPaymentRoot(where: Prisma.PaymentWhereUniqueInput) {
   return prisma.payment.findUnique({
-    where: { id },
+    where,
     select: {
       ...PAYMENT_SELECT,
       childPayments: {
@@ -301,6 +302,8 @@ type RootPayment = Omit<
 >;
 
 interface RootPayments {
+  /** The id the trace names: the payment's own id for a payment opened by its order id. */
+  id: string;
   appointmentId: string | null;
   payments: RootPayment[];
   cap: number;
@@ -308,12 +311,14 @@ interface RootPayments {
   parkedGatewayPaymentId: string | null;
 }
 
-async function readPaymentRoot(id: string): Promise<RootPayments | null> {
-  if (!isId(id)) return null;
-  const payment = await findPaymentRoot(id);
+async function readPaymentRoot(
+  where: Prisma.PaymentWhereUniqueInput,
+): Promise<RootPayments | null> {
+  const payment = await findPaymentRoot(where);
   if (!payment) return null;
   const { childPayments, ...root } = payment;
   return {
+    id: root.id,
     appointmentId: root.appointmentId,
     payments: [root, ...childPayments],
     cap: TRACE_PAYMENT_CAP + 1,
@@ -332,9 +337,10 @@ async function readParkedCaptureRoot(
   });
   if (!parked) return null;
   const order = parked.paymentId
-    ? await readPaymentRoot(parked.paymentId)
+    ? await readPaymentRoot({ id: parked.paymentId })
     : null;
   return {
+    id: gatewayPaymentId,
     appointmentId: order?.appointmentId ?? null,
     payments: order?.payments ?? [],
     cap: order?.cap ?? TRACE_PAYMENT_CAP + 1,
@@ -342,13 +348,18 @@ async function readParkedCaptureRoot(
   };
 }
 
-/** The payments a trace starts from; a payment id that names no Payment may be a parked capture's gateway payment id. */
+/** The payments a trace starts from: a payment by its own id or its gateway order id, a parked capture by its gateway payment id. */
 async function readRootPayments(
   kind: EntityTrace["kind"],
   id: string,
 ): Promise<RootPayments | null> {
   if (kind === "payment") {
-    return (await readPaymentRoot(id)) ?? readParkedCaptureRoot(id);
+    if (isId(id)) return readPaymentRoot({ id });
+    const gatewayId = normaliseLookupQuery(id);
+    if (gatewayId.startsWith("order_")) {
+      return readPaymentRoot({ paymentIntent: gatewayId });
+    }
+    return readParkedCaptureRoot(gatewayId);
   }
   if (!isId(id)) return null;
   const appointment = await prisma.appointment.findUnique({
@@ -365,6 +376,7 @@ async function readRootPayments(
   });
   if (!appointment) return null;
   return {
+    id: appointment.id,
     appointmentId: appointment.id,
     payments: appointment.payments,
     cap: TRACE_PAYMENT_CAP,
@@ -1348,12 +1360,12 @@ export async function readEntityTrace(args: {
   const userId = payments[0]?.userId ?? null;
   return {
     kind: args.kind,
-    id: args.id,
+    id: root.id,
     paymentIds: P,
     appointmentId: A,
     userId,
     customer: payments[0]?.user ?? null,
-    sentryHref: sentrySearchHref(args.id),
+    sentryHref: sentrySearchHref(root.id),
     rows: mergeTimeline(t.rows),
     sources: t.sourceReports(),
   };
