@@ -25,6 +25,7 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     account: { findMany: async () => [] },
     $queryRaw: async () => [],
+    verification: { findFirst: async () => null },
     user: { findUnique: async () => null },
     appointmentParticipant: { findFirst: async () => null },
     payment: { findFirst: async () => null },
@@ -110,7 +111,12 @@ describe("GET /api/admin/users/[userId]/sessions (#1856)", () => {
       sessions: [],
       companySignIn: null,
       addressMoves: [],
-      addressCheck: { onCompanyAddress: false, ownFacts: [] },
+      addressCheck: {
+        onCompanyAddress: false,
+        needsOwnFacts: false,
+        ownFacts: [],
+      },
+      addressMoveRequest: null,
     });
   });
 

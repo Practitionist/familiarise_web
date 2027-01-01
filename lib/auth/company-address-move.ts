@@ -1,9 +1,13 @@
 /** Moves the account of somebody who left an organisation off its address: docs/authentication/leaving-a-company-address.md. */
 import { createHmac, randomInt } from "node:crypto";
+import { verificationsOf } from "@/lib/auth/verification-rows";
 import {
-  storedVerificationIdentifier,
-  verificationsOf,
-} from "@/lib/auth/verification-rows";
+  askForMoveTx,
+  clearMoveRequestTx,
+  moveCodeIdentifier,
+  moveRequestOf,
+  type MoveRequest,
+} from "@/lib/auth/company-address-wait";
 import {
   companyOf,
   movesOf,
@@ -30,15 +34,13 @@ import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import { prepareEmailReplacedNotice } from "@/lib/email/senders/security";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import prisma, { type Tx } from "@/lib/prisma";
+import { formatOperatorInstant } from "@/lib/time/operator-zone";
 import { isId } from "@/schemas/common/id";
 
 const CODE_TTL_MS = 30 * 60_000;
 const MAX_TRIES = 5;
 const NOTHING_TO_CARRY =
   "There is nothing of their own to carry over, so they start a new account.";
-
-const identifierOf = (userId: string) =>
-  storedVerificationIdentifier(`company-address-${userId}`);
 
 function keyedHash(purpose: string, text: string): string {
   const key = deriveAuthKey(`familiarise/${purpose}/v1`);
@@ -83,7 +85,8 @@ const taken = (back: boolean) =>
 /**
  * Away from an organisation's proven domain to an address no organisation has proven. After that,
  * back to exactly that address, or on to another personal one when the first was the wrong
- * person's. All three only while the membership there has ended.
+ * person's. All three only while the membership there has ended. An organisation the person never
+ * belonged to has no say over an account that already moved, even when it proves that domain.
  */
 async function assertMovable(
   tx: Tx,
@@ -137,7 +140,13 @@ async function assertMovable(
     };
   }
 
-  const claim = await companyOf(tx, account.email);
+  let claim = await companyOf(tx, account.email);
+  if (claim && moved) {
+    const member = await tx.orgMembership.count({
+      where: { userId: account.id, organizationId: claim.organizationId },
+    });
+    if (member === 0) claim = null;
+  }
   const from = claim ?? moved;
   if (!from) {
     throw new OpsRefusal(
@@ -200,18 +209,60 @@ const codeHash = (
     [account.id, account.email, to, basis, code].join("|"),
   );
 
-/** Mails a code to the new address, which the person reads back on the call. It replaces an earlier one. */
+const bindingOf = (account: LockedAccount, to: string, basis: string) =>
+  keyedHash(
+    "company-address-wait",
+    [account.id, account.email, to, basis].join("|"),
+  );
+
+const stillWaiting = (request: MoveRequest) =>
+  new OpsRefusal(
+    "MOVE_WAITING",
+    `The account already moved once, so it can move again only after ${formatOperatorInstant(request.readyAt)}. Until then the holder of its current address can stop it.`,
+  );
+
+/**
+ * The request for exactly this move as things stand now, its wait over or not; null when there is
+ * none or its holder objected.
+ */
+async function openRequest(
+  tx: Tx,
+  account: LockedAccount,
+  to: string,
+  basis: string,
+): Promise<MoveRequest | null> {
+  const request = await moveRequestOf(tx, account.id);
+  return request &&
+    !request.objected &&
+    request.binding === bindingOf(account, to, basis)
+    ? request
+    : null;
+}
+
+/**
+ * Mails a code to the new address, which the person reads back on the call. It replaces an earlier
+ * one. An account that already moved once waits first: the company it left still has our old mail,
+ * so somebody there could pass the checks. Then `readyAt` is set and its current address is told.
+ */
 export async function sendMoveCode(
   tx: Tx,
   userId: string,
   to: string,
   facts: readonly IdentityFact[],
-): Promise<{ kind: MoveKind; notice: StagedNotice }> {
+): Promise<{ kind: MoveKind; readyAt: Date | null; notice: StagedNotice }> {
   const account = await lockCustomer(tx, userId);
   const { kind, basis } = await assertMovable(tx, account, to);
   await assertOwnFacts(tx, userId, facts, NOTHING_TO_CARRY);
+  if (kind !== "away") {
+    const request = await openRequest(tx, account, to, basis);
+    if (!request) {
+      const binding = bindingOf(account, to, basis);
+      return { kind, ...(await askForMoveTx(tx, account, { to, binding })) };
+    }
+    if (request.readyAt > new Date()) throw stillWaiting(request);
+  }
   const code = String(randomInt(1_000_000)).padStart(6, "0");
-  const identifier = identifierOf(userId);
+  const identifier = moveCodeIdentifier(userId);
   await tx.verification.deleteMany({ where: { identifier } });
   await tx.verification.create({
     data: {
@@ -223,6 +274,7 @@ export async function sendMoveCode(
   });
   return {
     kind,
+    readyAt: null,
     notice: await stageCompanyAddressCodeTx(tx, { userId, to }, code),
   };
 }
@@ -242,7 +294,7 @@ async function findCode(
 ) {
   const sent = await tx.verification.findFirst({
     where: {
-      identifier: identifierOf(account.id),
+      identifier: moveCodeIdentifier(account.id),
       expiresAt: { gt: new Date() },
     },
   });
@@ -301,6 +353,12 @@ export async function moveCompanyAddress(
   if (!(await findCode(tx, account, { to, basis, code })).right) {
     throw wrongCode();
   }
+  if (kind !== "away") {
+    const request = await openRequest(tx, account, to, basis);
+    if (!request) throw wrongCode();
+    if (request.readyAt > new Date()) throw stillWaiting(request);
+  }
+  await clearMoveRequestTx(tx, userId);
   await tx.verification.deleteMany({ where: verificationsOf(userId) });
   await tx.account.deleteMany({ where: { userId } });
   await tx.passkey.deleteMany({ where: { userId } });

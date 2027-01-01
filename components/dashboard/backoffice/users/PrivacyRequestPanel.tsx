@@ -16,6 +16,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 
 import {
   IDENTITY_FACTS,
+  OWN_FACTS,
   type IdentityFact,
 } from "@/lib/compliance/privacy-link";
 
@@ -23,9 +24,10 @@ import { postDoor } from "./post-door";
 
 const FACT_KINDS = Object.keys(IDENTITY_FACTS) as IdentityFact[];
 
-/** Whether a company reads the account's mail, and the facts no organisation can know. */
+/** Whether the account is on a company's address, whether only its own facts count, and which it has. */
 export const addressCheckSchema = z.object({
   onCompanyAddress: z.boolean(),
+  needsOwnFacts: z.boolean(),
   ownFacts: z.array(z.enum(FACT_KINDS)),
 });
 type AddressCheck = z.infer<typeof addressCheckSchema>;
@@ -57,7 +59,7 @@ export function Check({
   );
 }
 
-/** The facts an admin ticks; `own` leaves only those no organisation can know. */
+/** The facts an admin ticks; `own` leaves only those no organisation can look up. */
 export function FactChecks({
   idPrefix,
   own,
@@ -77,16 +79,17 @@ export function FactChecks({
       </p>
       {own && (
         <p className="text-sm">
-          On the call, ask for things their company can&apos;t look up: only
-          bookings, payments, sales and payouts without an organisation. Check
-          the answers against the experts or sessions they name.
+          Ask only about bookings, payments, sales and payouts without an
+          organisation. Their company can&apos;t look these up, but its mailbox
+          may still hold our receipts. So check the answers against the experts
+          or sessions they name.
         </p>
       )}
       {(own ?? FACT_KINDS).map((kind) => (
         <Check
           key={kind}
           id={`${idPrefix}-${kind}`}
-          label={IDENTITY_FACTS[kind]}
+          label={(own ? OWN_FACTS : IDENTITY_FACTS)[kind]}
           checked={facts.includes(kind)}
           onChange={(on) =>
             onChange(on ? [...facts, kind] : facts.filter((k) => k !== kind))
@@ -244,7 +247,7 @@ export function PrivacyRequestPanel({
           <OpenErasure
             url={url}
             name={name}
-            own={check.onCompanyAddress ? check.ownFacts : null}
+            own={check.needsOwnFacts ? check.ownFacts : null}
           />
         }
       />

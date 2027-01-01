@@ -53,6 +53,7 @@ import {
   ERASURE_WAIT_MS,
   openErasureForPerson,
 } from "../../lib/compliance/locked-out-rights";
+import { ADDRESS_MOVE_ACTION } from "../../lib/auth/company-address-record";
 import prisma from "../../lib/prisma";
 import { eraseRequest } from "../fixtures/erasure-door";
 import { signInAs } from "./harness-operator";
@@ -219,6 +220,24 @@ describe("opening an erasure", () => {
     expect(await refused.json()).toMatchObject({
       code: "NO_FACTS_OF_THEIR_OWN",
     });
+    // Moved off that address, the account is still held to them.
+    await prisma.opsActionLog.create({
+      data: {
+        actorRole: "ADMIN",
+        surface: "compliance.manage",
+        action: ADDRESS_MOVE_ACTION,
+        targetKind: "User",
+        targetId: userId,
+        reason: "Left the company",
+        after: { kind: "away", organizationId, oldAddressHash: "abc" },
+      },
+    });
+    await prisma.user.update({
+      where: { id: userId },
+      data: { email: `${randomUUID()}@home.example` },
+    });
+    expect((await open()).status).toBe(409);
+
     await pay({});
     expect((await open()).status).toBe(200);
   });

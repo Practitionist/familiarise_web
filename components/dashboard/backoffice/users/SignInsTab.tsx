@@ -15,7 +15,11 @@ import { OperatorTime } from "@/lib/time/operator-time";
 
 import { addressCheckSchema, PrivacyRequestPanel } from "./PrivacyRequestPanel";
 import { postDoor } from "./post-door";
-import { addressMovesSchema, CompanyAddressPanel } from "./CompanyAddressPanel";
+import {
+  addressMoveRequestSchema,
+  addressMovesSchema,
+  CompanyAddressPanel,
+} from "./CompanyAddressPanel";
 import { CompanySignInPanel, companySignInSchema } from "./CompanySignInPanel";
 
 const sessionsSchema = z.object({
@@ -31,6 +35,7 @@ const sessionsSchema = z.object({
   companySignIn: companySignInSchema.nullable(),
   addressMoves: addressMovesSchema,
   addressCheck: addressCheckSchema,
+  addressMoveRequest: addressMoveRequestSchema.nullable(),
 });
 
 /**
@@ -122,8 +127,9 @@ export function SignInsTab({
           name={name}
           moves={sessions.data.addressMoves}
           check={sessions.data.addressCheck}
+          request={sessions.data.addressMoveRequest}
           canMove={can("compliance.manage")}
-          onMoved={() => queryClient.invalidateQueries({ queryKey })}
+          onChanged={() => queryClient.invalidateQueries({ queryKey })}
         />
       )}
       {sessions.data && can("compliance.manage") && (

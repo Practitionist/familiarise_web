@@ -41,6 +41,7 @@ sequenceDiagram
 | They still belong to it, suspended included, or never did          | Refused, `MEMBERSHIP_NOT_ENDED`                              |
 | The account is not on an organisation's address                    | Refused, `NOT_A_COMPANY_ADDRESS`: they change it in Settings |
 | The new address belongs to an organisation too                     | Refused, `NEW_ADDRESS_IS_COMPANY`                            |
+| The account already moved once, and its 7 days are not over        | Refused, `MOVE_WAITING`                                      |
 | Another account has verified the new address                       | Refused, `EMAIL_TAKEN`                                       |
 | An erasure request is open                                         | Refused, `ERASURE_ALREADY_OPEN`                              |
 | Fewer than two facts, or no video call                             | Refused, `IDENTITY_NOT_CHECKED`, at both steps               |
@@ -54,7 +55,7 @@ The password, passkeys and every connected sign-in are removed, Google and Linke
 
 ### Which facts count
 
-An organisation can look up the bookings and payments it is part of: those it paid for, and those for an offer of its own. So its former staff could answer questions about them for somebody else. Only facts about bookings, payments, sales and payouts **without** an organisation count, and the screen offers no others. An expert can name the date and amount of a sale or payout. A payout counts only when no sale in it went through an organisation. On the call, the admin compares the answers with the experts or sessions the person names. We ask for no identity documents.
+An organisation can look up the bookings and payments it is part of: those it paid for, and those for an offer of its own. So its former staff could answer questions about them for somebody else. Only facts about bookings, payments, sales and payouts **without** an organisation count, and the screen offers no others. An expert can name the date and amount of a sale or payout. A payout counts only when no sale in it went through an organisation. These facts only leave out what an organisation can look up in Familiarise. They are no proof by themselves: the company's mailbox may still hold our receipts and booking emails, with amounts, dates and names. So the admin compares the answers with the experts or sessions the person names, and a second move has to [wait](#the-seven-days-before-a-second-move). We ask for no identity documents.
 
 Somebody who has none of these has nothing of their own in the account. They start a new one.
 
@@ -68,14 +69,29 @@ It could undo a [normal change of email](./email-change.md#2-the-undo) for 7 day
 
 ## After a move to the wrong person
 
-If we checked the wrong person, the same screen moves the account again, with the same checks, a reason of its own and a new code. There are two ways:
+If we checked the wrong person, the same screen moves the account again, with the same checks, a reason of its own and a new code, after a wait of 7 days. There are two ways:
 
 - **On to the right person's personal address.** This is the usual way, because the company's mailbox plays no part. The organisation is not told.
 - **Back to the company address**, and only exactly that one. The code goes to the company's mailbox, so the company has to help. If somebody opened a newer account on that address, it has to be erased first. After a [rotation of our signing secret](../maintenance/09-secret-rotation-runbook.md#92-better-auth-and-the-encryption-keys) this way is closed.
 
 The address the account leaves is told each time.
 
-Somebody who belongs to the organisation again is refused like above, because a move would take away every way in to an account they use. They rejoin without one:
+### The seven days before a second move
+
+Without a wait, somebody at the company could use our old emails to answer the questions and win back an account that is already safe. So the first step only records the move:
+
+1. The admin does the checks and types the new address. We email the account's **current** address at once: that a move was asked for, when it can happen, and a link to stop it. It shows the new address only in part, as `p***@home.example`.
+2. Whoever reads that mailbox can press **Stop the move** for as long as the request stands, without signing in. Opening the page changes nothing. The link works once, and a code already sent ends with it. The person's page shows that the move was stopped, and the staff log keeps it.
+3. After 7 days the admin does the checks again and sends the code. The server refuses it earlier, and it refuses the move too.
+4. The request lapses 14 days after that. It also ends when the account moves, changes its email or is erased, and it no longer counts when the address, the last move or the membership changes.
+
+**Example.** On 3 February the account went to the wrong person. On 4 February the admin asks for the move to `priya@right.example`. The code can go out from 11 February until 25 February.
+
+**What we cannot do.** During these 7 days the wrong person keeps the account. Suspending it would lock it, but it also cancels and refunds every booking, so it does not fit here. No other control locks an account.
+
+### Somebody who joined the organisation again
+
+They are refused like above, because a move would take away every way in to an account they use. They rejoin without one:
 
 - The organisation invites their **personal address**. They accept with the account they have, which keeps its bookings and its address.
 - If they use the company's sign-in or an invitation to the company address instead, they get a **second, separate account** there. Nothing moves between the two.
@@ -86,8 +102,8 @@ One row per step in `OpsActionLog`, and one in the organisation's audit log for 
 
 ## Where in code
 
-- `lib/auth/company-address-move.ts`, `lib/auth/company-address-record.ts`, `lib/backoffice/identity-check.ts`.
-- `app/api/admin/users/[userId]/company-address/`, `components/dashboard/backoffice/users/CompanyAddressPanel.tsx`.
+- `lib/auth/company-address-move.ts`, `lib/auth/company-address-wait.ts`, `lib/auth/company-address-record.ts`, `lib/backoffice/identity-check.ts`.
+- `app/api/admin/users/[userId]/company-address/`, `app/api/privacy/keep-address/`, `app/auth/keep-address/`, `components/dashboard/backoffice/users/CompanyAddressPanel.tsx`.
 - Tests: `__tests__/db/company-address-move.db.test.ts`.
 
 ## Deprecated & Superseded Approaches

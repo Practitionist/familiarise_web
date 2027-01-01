@@ -10,7 +10,8 @@ import { sendNotice } from "@/lib/compliance/erasure/notices";
 
 /**
  * POST /api/admin/users/[userId]/company-address/code — mails a code to the new address of somebody
- * who left an organisation. Never to the old one, which the organisation controls.
+ * who left an organisation. Never to the old one, which the organisation controls. When the account
+ * already moved once, the first call only records the move and tells the current address.
  */
 export const POST = withOpsAction(
   "compliance.manage",
@@ -22,7 +23,7 @@ export const POST = withOpsAction(
   {
     mode: "tx",
     run: async (tx, { params, body }) => {
-      const { kind, notice } = await sendMoveCode(
+      const { kind, readyAt, notice } = await sendMoveCode(
         tx,
         params.userId,
         body.email,
@@ -30,8 +31,14 @@ export const POST = withOpsAction(
       );
       return {
         target: { kind: "User", id: params.userId },
-        after: { kind, facts: body.facts ?? [] },
-        response: { sent: true, kind },
+        after: {
+          kind,
+          facts: body.facts ?? [],
+          ...(readyAt ? { waitsUntil: readyAt.toISOString() } : {}),
+        },
+        response: readyAt
+          ? { waitsUntil: readyAt, kind }
+          : { sent: true, kind },
         afterCommit: () => sendNotice(notice),
       };
     },

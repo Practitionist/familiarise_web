@@ -35,6 +35,58 @@ const MOVED: Record<AddressMoves[number]["kind"], string> = {
   back: "Moved back to the company address",
 };
 
+/** A move that waits, because the account already moved once. */
+export const addressMoveRequestSchema = z.object({
+  state: z.enum(["waiting", "ready", "objected"]),
+  to: z.string(),
+  readyAt: z.string(),
+  lapsesAt: z.string(),
+  mail: z.enum(["sent", "waiting", "undelivered", "unrecorded"]),
+});
+type MoveRequest = z.infer<typeof addressMoveRequestSchema>;
+
+const MAIL: Record<MoveRequest["mail"], string> = {
+  sent: "We told the current address.",
+  waiting: "The mail to the current address is not sent yet.",
+  undelivered:
+    "The mail to the current address was not delivered, so its holder may not know.",
+  unrecorded:
+    "We no longer have the record of the mail to the current address.",
+};
+
+function RequestRow({ request }: Readonly<{ request: MoveRequest }>) {
+  const { state, to, readyAt, lapsesAt, mail } = request;
+  if (state === "objected") {
+    return (
+      <ListRow
+        title={`The move to ${to} was stopped`}
+        detail="Somebody used the link we mailed to the account's current address. Find out why before you ask again."
+      />
+    );
+  }
+  return (
+    <ListRow
+      title={`A move to ${to} was asked for`}
+      detail={
+        <>
+          {state === "ready" ? (
+            <>
+              The 7 days are over. Send the code before{" "}
+              <OperatorTime value={lapsesAt} />.
+            </>
+          ) : (
+            <>
+              It can happen from <OperatorTime value={readyAt} />. Until then
+              whoever holds the current address keeps the account.
+            </>
+          )}{" "}
+          {MAIL[mail]}
+        </>
+      }
+    />
+  );
+}
+
 /** What the admin checked before the code went out; the move sends it again. */
 interface Checked {
   email: string;
@@ -47,12 +99,16 @@ function SendCode({
   url,
   name,
   ownFacts,
+  asks,
   onSent,
 }: Readonly<{
   url: string;
   name: string;
   ownFacts: IdentityFact[];
-  onSent: (c: Checked) => void;
+  /** The account already moved once, so this only asks for the move. */
+  asks: boolean;
+  /** Null when no code went out, because the move has to wait first. */
+  onSent: (c: Checked | null) => Promise<void>;
 }>) {
   const [checked, setChecked] = useState(NOTHING_CHECKED);
   const { email, facts, videoCallMade } = checked;
@@ -61,20 +117,31 @@ function SendCode({
     <ConfirmDialog
       trigger={
         <Button variant="outline" className="min-h-10">
-          Send a code
+          {asks ? "Ask for another move" : "Send a code"}
         </Button>
       }
-      title={`Send a code to ${name}'s new address?`}
-      description="Stay on the call: they read the code to you. It works for 30 minutes and replaces an earlier one."
-      confirmLabel="Send the code"
+      title={
+        asks
+          ? `Ask to move ${name}'s account again?`
+          : `Send a code to ${name}'s new address?`
+      }
+      description={
+        asks
+          ? "We tell the current address now, and its holder can stop the move for 7 days. After that you send the code. Another address starts the 7 days again. Nothing locks the account meanwhile without cancelling its bookings."
+          : "Stay on the call: they read the code to you. It works for 30 minutes and replaces an earlier one."
+      }
+      confirmLabel={asks ? "Ask for the move" : "Send the code"}
       wide
       canConfirm={email.trim().length > 0 && facts.length >= 2 && videoCallMade}
       requireReason={{ label: "Why, without personal details" }}
       onOpenChange={() => setChecked(NOTHING_CHECKED)}
       onConfirm={async ({ reason }) => {
         const sent = { ...checked, email: email.trim() };
-        await postDoor(`${url}/code`, { ...sent, reason });
-        onSent(sent);
+        const { waitsUntil } = await postDoor(`${url}/code`, {
+          ...sent,
+          reason,
+        });
+        await onSent(waitsUntil ? null : sent);
       }}
     >
       <div className="space-y-4">
@@ -160,19 +227,22 @@ export function CompanyAddressPanel({
   name,
   moves,
   check,
+  request,
   canMove,
-  onMoved,
+  onChanged,
 }: Readonly<{
   userId: string;
   name: string;
   moves: AddressMoves;
   check: z.infer<typeof addressCheckSchema>;
+  request: MoveRequest | null;
   canMove: boolean;
-  onMoved: () => Promise<void>;
+  onChanged: () => Promise<void>;
 }>) {
   const [sent, setSent] = useState<Checked | null>(null);
   const url = `/api/admin/users/${encodeURIComponent(userId)}/company-address`;
   const movable = canMove && (check.onCompanyAddress || moves.length > 0);
+  const movedBefore = moves[0]?.kind === "away" || moves[0]?.kind === "onward";
   const nothingToAsk = check.ownFacts.length < 2;
   if (!movable && moves.length === 0) return null;
 
@@ -202,7 +272,11 @@ export function CompanyAddressPanel({
                   url={url}
                   name={name}
                   ownFacts={check.ownFacts}
-                  onSent={setSent}
+                  asks={movedBefore && request?.state !== "ready"}
+                  onSent={async (checked) => {
+                    setSent(checked);
+                    await onChanged();
+                  }}
                 />
                 {sent && (
                   <MoveAccount
@@ -211,7 +285,7 @@ export function CompanyAddressPanel({
                     sent={sent}
                     onMoved={async () => {
                       setSent(null);
-                      await onMoved();
+                      await onChanged();
                     }}
                   />
                 )}
@@ -220,6 +294,7 @@ export function CompanyAddressPanel({
           }
         />
       )}
+      {request && <RequestRow request={request} />}
       {moves.map((move) => (
         <ListRow
           key={move.id}

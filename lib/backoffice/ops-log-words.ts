@@ -174,7 +174,9 @@ export const ACTION_WORDS: Record<string, string> = {
   "user.revoke-sessions": "Signed someone out everywhere",
   "user.move-company-address":
     "Moved someone’s account off a company address, or back",
-  "user.send-address-code": "Sent a code to someone’s new email address",
+  "user.send-address-code":
+    "Asked for a move or sent a code to someone’s new email address",
+  "user.object-address-move": "Someone stopped a move of their account",
   "user.unlink-sso-identity": "Removed someone’s old company sign-in",
   "user.view-dashboard": "Opened someone’s dashboard",
   "verification.review": "Decided on an expert’s application",

@@ -6,6 +6,7 @@ import {
   storedVerificationIdentifier,
   verificationsOf,
 } from "@/lib/auth/verification-rows";
+import { clearMoveRequestTx } from "@/lib/auth/company-address-wait";
 import type { EmailChangeRefusal } from "@/lib/auth/email-change-contract";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
@@ -208,6 +209,7 @@ export async function moveAccount(
     data: { email: to, emailVerified: true },
   });
   await tx.verification.deleteMany({ where: singleUseTokensOf(account) });
+  await clearMoveRequestTx(tx, account.id);
   await moveAccountSubscription(tx, {
     userId: account.id,
     from: account.email,

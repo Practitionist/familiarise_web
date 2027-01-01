@@ -45,7 +45,8 @@ const PAID_WITHOUT_ORGANISATION = {
 
 /**
  * The kinds of fact about bookings, payments, sales and payouts no organisation is part of. An organisation lists
- * the others, so they don't tell a person from their former company.
+ * the others, so they don't tell a person from their former company. Its mailbox may still hold our
+ * receipts about these, so facts alone never move an account a second time.
  */
 export async function ownFactsOf(
   db: PrismaLike,
@@ -124,7 +125,7 @@ export async function ownFactsOf(
   ];
 }
 
-/** For an account on a company's address: refuses facts its organisation can know, and with `otherwise` when there are no others. */
+/** For an account that is or was on a company's address: refuses facts an organisation can look up, and with `otherwise` when there are no others. */
 export async function assertOwnFacts(
   db: PrismaLike,
   userId: string,
@@ -142,7 +143,7 @@ export async function assertOwnFacts(
   if (shared.length > 0) {
     throw new OpsRefusal(
       "FACTS_NOT_THEIR_OWN",
-      `An organisation can know this too: ${shared.map((fact) => IDENTITY_FACTS[fact]).join(", ")}. Ask about a booking, payment or sale without one.`,
+      `An organisation can look this up too: ${shared.map((fact) => IDENTITY_FACTS[fact]).join(", ")}. Ask about a booking, payment or sale without one.`,
       400,
     );
   }

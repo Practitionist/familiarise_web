@@ -2,7 +2,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const postDoor = vi.hoisted(() => vi.fn(async () => ({})));
+const postDoor = vi.hoisted(() => vi.fn(async (): Promise<object> => ({})));
 vi.mock("@/hooks/use-media-query", () => ({ useMediaQuery: () => true }));
 vi.mock("@/components/dashboard/backoffice/users/post-door", () => ({
   postDoor,
@@ -11,27 +11,32 @@ vi.mock("@/components/dashboard/backoffice/users/post-door", () => ({
 import { CompanyAddressPanel } from "@/components/dashboard/backoffice/users/CompanyAddressPanel";
 import type { IdentityFact } from "@/lib/compliance/privacy-link";
 
-const onMoved = vi.fn(async () => undefined);
+const onChanged = vi.fn(async () => undefined);
+type Props = Parameters<typeof CompanyAddressPanel>[0];
+const MOVED_AWAY: Props["moves"][number] = {
+  id: "m-1",
+  at: "2027-02-03T05:50:00.000Z",
+  kind: "away",
+};
 const panel = (props: {
   canMove: boolean;
-  moves?: [];
+  moves?: Props["moves"];
+  request?: Props["request"];
   ownFacts?: IdentityFact[];
 }) =>
   render(
     <CompanyAddressPanel
       userId="u-1"
       name="Priya Anderson"
-      moves={
-        props.moves ?? [
-          { id: "m-1", at: "2027-02-03T05:50:00.000Z", kind: "away" },
-        ]
-      }
+      moves={props.moves ?? [MOVED_AWAY]}
       check={{
-        onCompanyAddress: false,
+        onCompanyAddress: true,
+        needsOwnFacts: true,
         ownFacts: props.ownFacts ?? ["last-payment-date", "invoice-number"],
       }}
       canMove={props.canMove}
-      onMoved={onMoved}
+      onChanged={onChanged}
+      request={props.request ?? null}
     />,
   );
 const press = (name: string) =>
@@ -52,7 +57,7 @@ beforeEach(() => {
 });
 
 it("sends the code, then moves the account with the same checks", async () => {
-  panel({ canMove: true });
+  panel({ canMove: true, moves: [] });
   expect(screen.queryByRole("button", { name: "Enter the code" })).toBeNull();
 
   press("Send a code");
@@ -60,9 +65,13 @@ it("sends the code, then moves the account with the same checks", async () => {
   type(/Why/, "Left the company");
   expect(screen.getByRole("button", { name: "Send the code" })).toBeDisabled();
   // Only what the company can't look up is offered.
-  expect(screen.queryByLabelText("Who they booked with")).toBeNull();
-  fireEvent.click(screen.getByLabelText("Date of their last payment"));
-  fireEvent.click(screen.getByLabelText("Number of an invoice"));
+  expect(screen.queryByLabelText(/booked with/)).toBeNull();
+  fireEvent.click(
+    screen.getByLabelText("Date of their last payment without an organisation"),
+  );
+  fireEvent.click(
+    screen.getByLabelText("Number of an invoice without an organisation"),
+  );
   fireEvent.click(screen.getByLabelText(/in a video call/));
   press("Send the code");
 
@@ -81,11 +90,44 @@ it("sends the code, then moves the account with the same checks", async () => {
   type("Code", "123456");
   type(/Why/, "Read out on the call");
   press("Move the account");
-  await waitFor(() => expect(onMoved).toHaveBeenCalled());
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
   expect(postDoor).toHaveBeenLastCalledWith(
     "/api/admin/users/u-1/company-address/move",
     { ...checked, code: "123456", reason: "Read out on the call" },
   );
+});
+
+it("asks for a second move first, and offers no code to enter", async () => {
+  postDoor.mockResolvedValueOnce({ waitsUntil: "2027-02-10T05:50:00.000Z" });
+  panel({ canMove: true });
+  press("Ask for another move");
+  type("New email", "priya@right.example");
+  type(/Why/, "Moved to the wrong person");
+  fireEvent.click(screen.getByLabelText(/last payment/));
+  fireEvent.click(screen.getByLabelText(/Number of an invoice/));
+  fireEvent.click(screen.getByLabelText(/in a video call/));
+  press("Ask for the move");
+  await waitFor(() => expect(onChanged).toHaveBeenCalled());
+  expect(screen.queryByRole("button", { name: "Enter the code" })).toBeNull();
+});
+
+it.each([
+  ["waiting", /can happen from/, "Ask for another move"],
+  ["ready", /7 days are over/, "Send a code"],
+  ["objected", /was stopped/, "Ask for another move"],
+] as const)("shows a %s request", (state, text, button) => {
+  panel({
+    canMove: true,
+    request: {
+      state,
+      to: "p***@right.example",
+      readyAt: "2027-02-10T05:50:00.000Z",
+      lapsesAt: "2027-02-24T05:50:00.000Z",
+      mail: "sent",
+    },
+  });
+  expect(screen.getByText(text)).toBeTruthy();
+  expect(screen.getByRole("button", { name: button })).toBeTruthy();
 });
 
 it("says why an account with nothing of the person's own stays", () => {

@@ -2,7 +2,7 @@
 import { createHmac, randomBytes, randomInt } from "node:crypto";
 import { storedVerificationIdentifier } from "@/lib/auth/verification-rows";
 import { deriveAuthKey, safeEquals } from "@/lib/auth/link-signing";
-import { companyOf } from "@/lib/auth/company-address-record";
+import { needsOwnFacts } from "@/lib/auth/company-address-record";
 import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import { assertOwnFacts } from "@/lib/backoffice/identity-check";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
@@ -142,8 +142,8 @@ export async function createKeepLinkTx(
 
 /**
  * Opens an erasure request that no admin can process for 7 days, and tells the account's address.
- * `facts` is what was checked instead of a code. A company reads the mail to its own address, so
- * there only facts the company can't know count.
+ * `facts` is what was checked instead of a code. For an account that is or was on a company's
+ * address, only facts that company can't look up count.
  */
 export async function openErasureForPerson(
   tx: Tx,
@@ -164,12 +164,12 @@ export async function openErasureForPerson(
       "This person already has an open erasure request.",
     );
   }
-  if (facts && (await companyOf(tx, user.email))) {
+  if (facts && (await needsOwnFacts(tx, user))) {
     await assertOwnFacts(
       tx,
       userId,
       facts,
-      "We can't tell them from their company, so only the code sent to the account's email opens this request.",
+      "We can't tell them from a company that used the account's address, so only the code sent to the account's email opens this request.",
     );
   }
   const processAfter = fromNow(ERASURE_WAIT_MS);

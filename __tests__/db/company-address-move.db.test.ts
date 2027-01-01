@@ -75,6 +75,11 @@ import {
   addressMovesOf,
 } from "../../lib/auth/company-address-record";
 import { ownFactsOf } from "../../lib/backoffice/identity-check";
+import { POST as keepAddress } from "../../app/api/privacy/keep-address/route";
+import {
+  moveRequestIdentifier,
+  moveRequestShown,
+} from "../../lib/auth/company-address-wait";
 import { scrubUser } from "../../lib/compliance/erasure/scrub-user";
 import prisma from "../../lib/prisma";
 import { pruneAuditLogs } from "../../scripts/cleanup/prune-audit-logs";
@@ -105,7 +110,7 @@ const answer = async (res: Response) => ({
 const codeSentTo = (to: string) =>
   /code is (\d{6})/.exec(mail.findLast((m) => m.to === to)?.text ?? "")?.[1] ??
   "";
-const personal = () => `priya-${randomUUID()}@home.example`;
+const personal = () => `priya@${randomUUID()}.example`;
 const emailOf = async (id: string) =>
   (await prisma.user.findUniqueOrThrow({ where: { id } })).email;
 const moveRows = (userId: string) =>
@@ -160,6 +165,33 @@ async function moveTo(to: string) {
   expect((await call(sendCode, userId, { email: to })).status).toBe(200);
   return call(move, userId, { email: to, code: codeSentTo(to) });
 }
+/** Ends the 7 days of the move that waits. */
+async function endWait(readyAt = Date.now() - 1000) {
+  const row = await prisma.verification.findFirstOrThrow({
+    where: { identifier: moveRequestIdentifier(userId) },
+  });
+  const [id, state, , ...rest] = row.value.split(":");
+  await prisma.verification.update({
+    where: { id: row.id },
+    data: { value: [id, state, readyAt, ...rest].join(":") },
+  });
+}
+/** Moves an account that already moved once: asks, waits and then moves. */
+async function moveAgainTo(to: string) {
+  const asked = await call(sendCode, userId, { email: to });
+  expect(await asked.json()).toHaveProperty("waitsUntil");
+  await endWait();
+  return moveTo(to);
+}
+const objectionToken = () =>
+  /keep-address#token=([\w-]+)/.exec(mail.at(-1)?.text ?? "")?.[1] ?? "";
+const object = (token: string) =>
+  keepAddress(
+    new NextRequest("http://localhost/api/privacy/keep-address", {
+      method: "POST",
+      body: JSON.stringify({ token }),
+    }),
+  );
 
 beforeEach(async () => {
   mail.length = 0;
@@ -422,7 +454,7 @@ describe("moving away", () => {
 
   it("takes no reason with an email address in it, at either door", async () => {
     for (const door of [sendCode, move]) {
-      const body = { email: next, code: "123456", reason: `Wrote ${next}` };
+      const body = { email: next, code: "123456", reason: "Wrote a＠b.co" };
       const { code: _code, ...withoutCode } = body;
       const res = await call(door, userId, door === move ? body : withoutCode);
       expect(res.status).toBe(400);
@@ -520,7 +552,7 @@ describe("moving back", () => {
       await answer(await call(sendCode, userId, { email: colleague })),
     ).toMatchObject({ code: "NEW_ADDRESS_IS_COMPANY" });
 
-    expect((await moveTo(oldEmail)).status).toBe(200);
+    expect((await moveAgainTo(oldEmail)).status).toBe(200);
 
     expect(await emailOf(userId)).toBe(oldEmail);
     expect(await addressMovesOf(userId)).toMatchObject([
@@ -537,7 +569,7 @@ describe("moving back", () => {
   it("goes on to the right person's address after a move to the wrong one, and can still go back", async () => {
     await moveTo(next);
     const right = personal();
-    expect((await moveTo(right)).status).toBe(200);
+    expect((await moveAgainTo(right)).status).toBe(200);
 
     expect(await emailOf(userId)).toBe(right);
     expect(await addressMovesOf(userId)).toMatchObject([
@@ -561,7 +593,7 @@ describe("moving back", () => {
       await answer(await call(sendCode, userId, { email: personal() })),
     ).toMatchObject({ code: "MEMBERSHIP_NOT_ENDED" });
     await setMembership("REMOVED");
-    expect((await moveTo(oldEmail)).status).toBe(200);
+    expect((await moveAgainTo(oldEmail)).status).toBe(200);
     expect(await emailOf(userId)).toBe(oldEmail);
   });
 
@@ -581,6 +613,8 @@ describe("moving back", () => {
   it("is refused once the person belongs to the organisation again, at both doors", async () => {
     await moveTo(next);
     const sendBack = () => call(sendCode, userId, { email: oldEmail });
+    await sendBack();
+    await endWait();
     expect((await sendBack()).status).toBe(200);
     const code = codeSentTo(oldEmail);
     const moveBack = () => call(move, userId, { email: oldEmail, code });
@@ -599,7 +633,121 @@ describe("moving back", () => {
       code: "MOVE_CODE_WRONG",
     });
     expect(await emailOf(userId)).toBe(next);
-    expect((await moveTo(oldEmail)).status).toBe(200);
+    expect((await moveAgainTo(oldEmail)).status).toBe(200);
+  });
+});
+
+describe("the 7 days before a second move", () => {
+  beforeEach(async () => {
+    await moveTo(next);
+    mail.length = 0;
+  });
+
+  it("gives a caller who knows the facts no code, and tells the current address", async () => {
+    for (const to of [oldEmail, personal()]) {
+      const res = await call(sendCode, userId, { email: to });
+      expect(await res.json()).toMatchObject({
+        waitsUntil: expect.any(String),
+      });
+      expect(codeSentTo(to)).toBe("");
+      const told = mail.at(-1);
+      expect(told?.to).toBe(next);
+      expect(told?.text).not.toContain(to);
+      expect(
+        await answer(await call(move, userId, { email: to, code: "123456" })),
+      ).toMatchObject({ code: "MOVE_CODE_WRONG" });
+    }
+    expect(await emailOf(userId)).toBe(next);
+  });
+
+  it("refuses the code and the move before the 7 days are over", async () => {
+    const ask = () => call(sendCode, userId, { email: oldEmail });
+    await ask();
+    expect(await answer(await ask())).toEqual({
+      status: 409,
+      code: "MOVE_WAITING",
+    });
+    await endWait();
+    await ask();
+    const code = codeSentTo(oldEmail);
+    await endWait(Date.now() + DAY);
+    expect(
+      await answer(await call(move, userId, { email: oldEmail, code })),
+    ).toEqual({ status: 409, code: "MOVE_WAITING" });
+    expect(await emailOf(userId)).toBe(next);
+  });
+
+  it("ends with the link in the mail, once, also after the code went out", async () => {
+    await call(sendCode, userId, { email: oldEmail });
+    const token = objectionToken();
+    await endWait();
+    await call(sendCode, userId, { email: oldEmail });
+    const code = codeSentTo(oldEmail);
+
+    expect((await object(token)).status).toBe(200);
+    expect((await object(token)).status).toBe(400);
+    expect(await moveRequestShown(userId)).toMatchObject({
+      state: "objected",
+    });
+    expect(
+      await answer(await call(move, userId, { email: oldEmail, code })),
+    ).toMatchObject({ code: "MOVE_CODE_WRONG" });
+    expect(
+      await prisma.opsActionLog.count({
+        where: { targetId: userId, action: "user.object-address-move" },
+      }),
+    ).toBe(1);
+    expect(await emailOf(userId)).toBe(next);
+  });
+
+  it.each<[string, () => Promise<unknown>]>([
+    [
+      "the membership",
+      async () => {
+        await setMembership("ACTIVE");
+        await setMembership("REMOVED");
+      },
+    ],
+    [
+      "the account's address",
+      () =>
+        prisma.user.update({
+          where: { id: userId },
+          data: { email: personal() },
+        }),
+    ],
+  ])("starts again when %s changes meanwhile", async (_what, change) => {
+    const ask = async () =>
+      (await call(sendCode, userId, { email: oldEmail })).json();
+    await ask();
+    await endWait();
+    await change();
+    expect(await ask()).toHaveProperty("waitsUntil");
+    expect(codeSentTo(oldEmail)).toBe("");
+  });
+
+  it("leaves nothing of the request after the move", async () => {
+    const right = personal();
+    await moveAgainTo(right);
+    expect(
+      await prisma.verification.count({
+        where: { value: { startsWith: `${userId}:` } },
+      }),
+    ).toBe(0);
+  });
+
+  it("goes on when the address became another organisation's the person never joined", async () => {
+    await prisma.orgDomainClaim.create({
+      data: {
+        organizationId: (await organisation()).id,
+        domain: next.split("@")[1],
+        verificationToken: randomUUID(),
+        verifiedAt: new Date(),
+      },
+    });
+    const right = `priya-${randomUUID()}@right.example`;
+    expect((await moveAgainTo(right)).status).toBe(200);
+    expect(await emailOf(userId)).toBe(right);
   });
 });
 

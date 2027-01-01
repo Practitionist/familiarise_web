@@ -50,7 +50,15 @@ export async function addressMovesOf(userId: string) {
   }));
 }
 
-/** What the person's page needs to know who is asking: whether a company reads their mail, and which facts it can't know. */
+/** Whether only facts an organisation can't look up count: the account is on a company's address, or moved off one. */
+export const needsOwnFacts = async (
+  db: PrismaLike,
+  account: { id: string; email: string },
+) =>
+  (await companyOf(db, account.email)) !== null ||
+  (await movesOf(db, account.id)).length > 0;
+
+/** What the person's page needs to check who is asking. */
 export async function addressCheckOf(userId: string) {
   const user = await prisma.user.findUnique({
     where: { id: userId },
@@ -59,6 +67,9 @@ export async function addressCheckOf(userId: string) {
   return {
     onCompanyAddress: user
       ? (await companyOf(prisma, user.email)) !== null
+      : false,
+    needsOwnFacts: user
+      ? await needsOwnFacts(prisma, { id: userId, email: user.email })
       : false,
     ownFacts: await ownFactsOf(prisma, userId),
   };
