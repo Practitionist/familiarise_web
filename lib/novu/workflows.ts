@@ -4,6 +4,7 @@
  */
 
 import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 
 // ============================================================================
 // Workflow ID Constants
@@ -216,9 +217,12 @@ export type EventSeatsSoldPayload = NotificationScope & {
   dashboardUrl: string;
 };
 
-export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+export type AppointmentBookedPayload = AppointmentPayload &
+  BookedFields & { shortfallText?: string };
 
-export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+/** `shortfall` is written in the expert's zone, for a `subscribed` plan whose first sessions do not all fit. */
+export type AppointmentBookedInput = AppointmentPayloadInput &
+  BookedFields & { shortfall?: PlanShortfall | null };
 
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;

@@ -24,6 +24,7 @@ import {
 import { PARTIAL_SEARCH_COUNT_CAP } from "@/lib/backoffice/money-search";
 import { refuseListExport } from "@/lib/backoffice/list-export-gate";
 import { opsActorOf, recordCsvExport } from "@/lib/backoffice/ops-action-log";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { removedParamResponse } from "@/lib/backoffice/removed-param";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { paymentGatewayLabel } from "@/lib/labels/money-labels";
@@ -202,6 +203,16 @@ export async function GET(req: NextRequest) {
     ]);
 
     const payments = rows.map(toPaymentListItem);
+    // A search that leaves one person's payments opens that person's history; a list of several people's does not.
+    const buyers = new Set(rows.map((p) => p.user.id));
+    if (query.data.search && buyers.size === 1) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "search",
+        customerUserIds: [...buyers],
+      });
+    }
 
     return NextResponse.json({
       payments,

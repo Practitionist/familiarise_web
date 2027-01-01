@@ -52,6 +52,7 @@ import {
   type OpsLogPreset,
 } from "@/schemas/ops-log";
 
+import { ActivityLogTabs } from "./ActivityLogTabs";
 import { DayFilter, ListTools, RowButton, When } from "./money-parts";
 
 const OPS_LOG_ENDPOINT = "/api/admin/ops-actions";
@@ -290,6 +291,7 @@ export function AuditTab({
             : aboutLog
         }
       />
+      <ActivityLogTabs current="done" />
       <ListPanel
         filters={
           <ListTools

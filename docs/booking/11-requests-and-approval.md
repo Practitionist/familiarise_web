@@ -48,6 +48,7 @@ A held time under an instant expert shows as taken with "Notify me", never as a 
 | Window not the plan's length, or too close to the start | 400 `WINDOW_DURATION_MISMATCH`, 409 `REQUEST_TOO_SOON` |
 | Organisation cannot sponsor this member                 | 403, or 409 `SPONSOR_SEAT_ROLE` for a non-learner      |
 | The learner already has 3 requests waiting              | 429 `REQUEST_CAP_REACHED`                              |
+| The learner has a class or webinar seat then            | 409 `SEAT_CLASH_UNCONFIRMED`, until they say yes       |
 | The expert's open cap is full                           | 409 `EXPERT_AT_CAPACITY`                               |
 | Outside the published hours                             | 400 `OUTSIDE_AVAILABILITY`                             |
 | The time or the learner's own calendar is taken         | 409 `SLOT_TAKEN`                                       |
@@ -143,6 +144,8 @@ A dead request stops holding its time by the clock, before any job runs. The swe
 A moderation reject ends only unpaid sales: an approved link goes `EXPIRED`, a pending request `REJECTED`, a trial hold `CANCELLED` and a held seat is released. Paid sales are kept (`endUnpaidSalesInTx()`). A request with a live reschedule proposal, or with a released session not yet placed, is left to the move's own rules. A lapse expires the open order and releases the tentative times; a capture that still lands is refunded.
 
 A paid plan's expert is nudged 12, 24 and 36 hours after the capture while no session is placed, so the refund at 48 hours is not a surprise.
+
+**When too few open hours were sold.** The one "New mentorship" notice (bell and email) then adds a line: "4 of the first 6 sessions fit your open hours. Open time for 2 more. If no session is set by Sun, Jan 4, 6:00 PM, the payment is refunded in full. If some are set, the rest is refunded when the plan ends." A free plan is cancelled instead. The count is made when the sale is confirmed, not when the order opened. A checkout that confirms itself uses its own commit's count, and a card payment is counted again from the sold plan as it lands (`readSoldPlanRoom`, `lib/booking/plan-start.ts`). "The payment" covers every payer: the learner, or the sponsor or hybrid that paid for them. **Decided** 1 January 2027 by the owner.
 
 **Example.** Grace pays for Hannah's plan on Monday 11 January 2027 at 09:00 IST. Hannah is nudged at 21:00, then on Tuesday at 09:00 and 21:00. If nothing is placed by Wednesday 09:00, the plan expires on the next run and Grace is refunded.
 

@@ -97,6 +97,7 @@ export default async function ClassDetailsPage({
         plan={planWithDefaults}
         enrolledAppointmentIds={seats.registered}
         unfinishedSeats={seats.unfinished}
+        refusedSeats={seats.refused}
         waitingAppointmentIds={waitingAppointmentIds}
         viewerUserId={viewerUserId}
         profileZone={viewerZone.own ? viewerZone.zone : null}

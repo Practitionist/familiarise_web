@@ -11,6 +11,7 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { supportError } from "@/lib/api/support-http";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { parseCaseKey } from "@/lib/support/case-key";
 import { readCaseWorkspace } from "@/lib/support/case-workspace";
@@ -19,7 +20,7 @@ import { isId } from "@/schemas/common/id";
 const ROUTE = "staff.support-inbox.case";
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ caseKey: string }> },
 ) {
   const auth = await requireBackofficeSurface("tickets.manage");
@@ -46,6 +47,15 @@ export async function GET(
         code: "NOT_FOUND",
         message: "This case doesn't exist",
         context: { route: ROUTE, caseKey },
+      });
+    }
+    if (data.payment) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "case",
+        customerUserIds: [data.payment.buyerId],
+        caseId: data.caseId,
       });
     }
     return NextResponse.json(

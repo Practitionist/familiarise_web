@@ -66,6 +66,19 @@ describe("the buyer's words for a decided dispute", () => {
     expect(html).not.toMatch(/\b(won|lost|outcome)\b/i);
   });
 
+  it("the opening email asks the buyer for no evidence and names no deadline", () => {
+    const html = renderToStaticMarkup(
+      <DisputeNoticeEmail
+        kind="OPENED"
+        recipientName="Asha"
+        amountText="₹1,319.24"
+        disputeId="disp_1"
+        dashboardUrl="https://app.test/payments"
+      />,
+    );
+    expect(html).not.toMatch(/evidence|due by/i);
+  });
+
   it("the bell says it too", () => {
     const bell = NOVU_WORKFLOW_TEMPLATES.find(
       (t) => t.workflowId === NOVU_WORKFLOWS.DISPUTE_RESOLVED,

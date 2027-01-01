@@ -71,6 +71,15 @@ it.each(["WEEKLY", "CUSTOM"] as const)(
       }),
     );
     expect(request.success && request.data[idField]).toBe(`row-${type}`);
+    const overSeat = RequestForApprovalSchema.safeParse(
+      requestForApprovalBody({
+        expertProfileId: "cp-1",
+        consultationPlanId: "plan-1",
+        pick,
+        acceptSeatClash: true,
+      }),
+    );
+    expect(overSeat.success && overSeat.data.acceptSeatClash).toBe(true);
 
     const trial = CreateTrialSchema.safeParse(
       trialCreateBody({

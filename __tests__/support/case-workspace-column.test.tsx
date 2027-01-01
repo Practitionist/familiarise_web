@@ -80,6 +80,7 @@ const data = (patch: Partial<CaseWorkspace> = {}): CaseWorkspace => ({
     status: "SUCCEEDED",
     createdAt: "2026-11-30T10:00:00.000Z",
     rail: "GATEWAY",
+    buyerId: "buyer-1",
     payerName: "Asha Rao",
   },
   organization: null,
@@ -128,11 +129,11 @@ describe("for staff", () => {
     renderColumn(STAFF);
     expect(screen.getByRole("link", { name: "Open payment" })).toHaveAttribute(
       "href",
-      "/dashboard/staff/payments/payment-1",
+      "/dashboard/staff/payments/payment-1?case=case-1",
     );
     expect(screen.getByRole("link", { name: "Open person" })).toHaveAttribute(
       "href",
-      "/dashboard/staff/users/u-1",
+      "/dashboard/staff/users/u-1?case=case-1",
     );
   });
 });

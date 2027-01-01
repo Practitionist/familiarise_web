@@ -78,10 +78,10 @@ A pick is filled with a check. It carries the availability row it was cut from, 
 
 `consultationCtaFor()` reads the expert's booking mode alone:
 
-| Mode    | Button                 | What happens                                                                                                                       |
-| ------- | ---------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
-| Instant | "Continue to Checkout" | Goes to checkout with the start, end and row                                                                                       |
-| Request | "Request this time"    | Sends the request; the dialog reads "Request sent", "You pay only once they confirm", and re-reads the grid past the browser cache |
+| Mode    | Button                 | What happens                                                                                                                                                                                                                                                                |
+| ------- | ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Instant | "Continue to Checkout" | Goes to checkout with the start, end and row                                                                                                                                                                                                                                |
+| Request | "Request this time"    | Sends the request; the dialog reads "Request sent", "You pay only once they confirm", and re-reads the grid past the browser cache. Over the learner's own class or webinar it first reads "You already have a webinar at 5:00 pm. Ask anyway?" and the button "Ask anyway" |
 
 The "Includes" row at checkout shows only what the expert entered or the plan states. A paused expert shows that they take no new 1:1 bookings. The request door refuses an instant-booking expert with 409 `REQUEST_NOT_OFFERED`, so a held time is never turned into an unpaid request.
 

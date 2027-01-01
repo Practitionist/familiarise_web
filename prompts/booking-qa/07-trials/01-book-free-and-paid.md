@@ -39,7 +39,7 @@ Note before starting: S-11's trial is free only if `PlatformPricingConfig.minTri
 
 **Cross-check:** B4 appointments (Tue D+8 9:00 am IST, labelled as a trial); H1 home and appointments; H1 Requests → Trials tab (record what a confirmed trial shows there, "Trial requests arrive in Requests, under Trials" per the editor copy); H1's grid Booked block 09:00–09:30; outbox `trial-session-scheduled` to both.
 
-**Probe further:** the picker should not list F-BUSY's time among the free ones (it sits under "Show N taken times") nor anything within 15 min. Does the step say the trial is 30 minutes and free? At 390 px, is the month above the times with no horizontal scroll? Does B4's appointment explain what happens after the trial (subscribe)? MISSED-OPPORTUNITY if not.
+**Probe further:** the picker should not list F-BUSY's time among the free ones (it sits under "Show N taken times"; a time the buyer is busy at themselves reads "You are already busy then") nor anything within 15 min. Does the step say the trial is 30 minutes and free? At 390 px, is the month above the times with no horizontal scroll? Does B4's appointment explain what happens after the trial (subscribe)? MISSED-OPPORTUNITY if not.
 
 ## TR-02 — The trial step's gates: signed out, no learner profile, ineligible
 

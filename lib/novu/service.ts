@@ -18,6 +18,7 @@ import {
 } from "./outbox";
 import { bellRecipientZones, resolveRecipientBellPolicy } from "./policy";
 import type { NovuWorkflowId } from "./templates/types";
+import { planShortfallLine } from "@/schemas/plan-feasibility";
 import { shownMoves } from "@/lib/booking/session-moves";
 import {
   REQUIRED_NOTICE_FIELD,
@@ -397,11 +398,15 @@ function bookedWire(
   input: AppointmentBookedInput,
   timezone: string,
 ): AppointmentBookedPayload {
-  const { paidBy, subscribed, ...appointment } = input;
+  const { paidBy, subscribed, shortfall, ...appointment } = input;
+  const refundAt = formatNotificationDateTime(shortfall?.refundAt, timezone);
   return {
     ...appointmentWire(appointment, timezone),
     ...(paidBy ? { paidBy } : {}),
     ...(subscribed ? { subscribed } : {}),
+    ...(shortfall && refundAt
+      ? { shortfallText: planShortfallLine(shortfall, refundAt) }
+      : {}),
   };
 }
 
