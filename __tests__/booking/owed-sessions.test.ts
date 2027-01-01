@@ -2,7 +2,7 @@
  * Paid sessions without a time, counted against the open hours all plans share.
  */
 import { describe, expect, it, vi } from "vitest";
-import type { TimeSpan } from "@/lib/booking/feasibility";
+import { assessFeasibility, type TimeSpan } from "@/lib/booking/feasibility";
 import {
   countOwedThatFit,
   readOwedWeeks,
@@ -193,5 +193,68 @@ describe("readOwedWeeks", () => {
     );
     expect(weeks.map((w) => w.count)).toEqual([3]);
     expect(weeks[0].fromMs).toBe(at("2026-12-29T00:00:00"));
+  });
+});
+
+describe("the time held plans leave a new buyer", () => {
+  const MONDAY = Date.parse("2027-01-04T00:00:00Z");
+  const DAY = 24 * HOUR;
+  /** Open time on a day of the week (0 is Monday), from and to the given hours. */
+  const on = (day: number, from: number, to: number) => ({
+    startMs: MONDAY + day * DAY + from * HOUR,
+    endMs: MONDAY + day * DAY + to * HOUR,
+  });
+  const owes = (minutes: number, placedDays: number[] = []): OwedWeek => ({
+    fromMs: MONDAY,
+    toMs: MONDAY + 7 * DAY,
+    zone: "UTC",
+    sessionMinutes: minutes,
+    count: 1,
+    placedStarts: placedDays.map((day) => MONDAY + day * DAY),
+  });
+  const placeable = (
+    windows: TimeSpan[],
+    minutes: number,
+    reservedSessions: OwedWeek[],
+    sessionsPerWeek = 1,
+  ) =>
+    assessFeasibility({
+      windows,
+      busy: [],
+      zone: "UTC",
+      sessionMinutes: minutes,
+      sessionsPerWeek,
+      perDayCap: 1,
+      notBeforeMs: MONDAY,
+      weeks: 1,
+      reservedSessions,
+    }).weeks[0].placeable;
+
+  it("keeps a two-hour block when the held hour also fits elsewhere", () => {
+    const open = [on(0, 10, 12), on(1, 10, 11)];
+    expect(placeable(open, 120, [owes(60)])).toBe(1);
+    // The other way round: the held plan has the long sessions, and the new one takes the hour.
+    expect(placeable(open, 60, [owes(120)])).toBe(1);
+  });
+
+  it("moves two held plans out of the way together", () => {
+    const open = [on(0, 10, 12), on(1, 10, 11), on(2, 10, 11)];
+    expect(placeable(open, 120, [owes(60), owes(60)])).toBe(1);
+    // One of them already meets on Tuesday, so it can only take Wednesday, and the other Tuesday.
+    expect(placeable(open, 120, [owes(60), owes(60, [1])])).toBe(1);
+  });
+
+  it("gives every block it can, up to the sessions a week", () => {
+    const open = [on(0, 10, 12), on(1, 10, 11), on(2, 10, 12), on(3, 10, 12)];
+    expect(placeable(open, 120, [owes(60)], 2)).toBe(2);
+    expect(placeable(open, 120, [owes(60)], 3)).toBe(3);
+    expect(placeable(open, 120, [owes(60), owes(60)], 3)).toBe(2);
+  });
+
+  it("never at the cost of a held session: a full week still has no room", () => {
+    const open = [on(0, 10, 12), on(1, 10, 11)];
+    expect(placeable(open, 120, [owes(60), owes(60)])).toBe(0);
+    expect(placeable([on(0, 10, 12)], 120, [owes(60)])).toBe(0);
+    expect(placeable(open, 120, [owes(60, [1])])).toBe(0);
   });
 });
