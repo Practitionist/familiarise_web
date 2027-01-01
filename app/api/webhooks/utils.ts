@@ -310,6 +310,13 @@ export async function handleOrgPaymentSuccess(
         `[Webhook] credit_purchase confirmed=${result.confirmed} order=${walletEntryOrderId} org=${organizationId ?? "?"} balanceAfter=${result.balanceAfter ?? "?"}`,
       );
       const settledPaise = result.receivableSettledPaise ?? 0;
+      // A refund made at the gateway before the credit came off the capture; owners are told what arrived.
+      const refundedPaise = result.refundedPaise ?? 0;
+      const creditedPaise = paise - refundedPaise;
+      const refundedNote =
+        refundedPaise > 0 && !result.lateCaptureRefund
+          ? `, after ${formatCurrencyAmount(refundedPaise, "INR")} of the ${formatCurrencyAmount(paise, "INR")} payment was refunded to the card`
+          : "";
       const settledNote =
         settledPaise > 0
           ? `, ₹${(settledPaise / 100).toLocaleString("en-IN")} of it settled the org's open receivable`
@@ -331,11 +338,12 @@ export async function handleOrgPaymentSuccess(
               actorOrgMembershipId: null,
               category: "WALLET",
               action: AUDIT_ACTIONS.WALLET.WALLET_TOPUP_CONFIRMED,
-              description: `Top-up confirmed: ₹${(paise / 100).toLocaleString("en-IN")}${settledNote}${lateRefundNote}`,
+              description: `Top-up confirmed: ₹${((lateRefund ? paise : creditedPaise) / 100).toLocaleString("en-IN")}${refundedNote}${settledNote}${lateRefundNote}`,
               details: {
                 walletEntryOrderId,
                 providerPaymentId: razorpayPaymentId,
                 amountPaise: paise,
+                refundedPaise,
                 receivableSettledPaise: settledPaise,
                 lateCaptureRefund: lateRefund ?? null,
               },
@@ -372,8 +380,13 @@ export async function handleOrgPaymentSuccess(
             ),
           );
       }
-      // A late capture sent back to the card is no top-up the owners should be told about.
-      if (organizationId && result.confirmed && !lateRefund) {
+      // A late capture that went back to the card in full, by us or at the gateway, is no top-up the owners should be told about.
+      if (
+        organizationId &&
+        result.confirmed &&
+        !lateRefund &&
+        creditedPaise > 0
+      ) {
         // Novu bell notification to OWNERs. Look up org context inline
         // — the webhook is outside the HTTP session scope, so we can't
         // lean on `requireOrgAccess` to hand us `access.org`.
@@ -401,7 +414,7 @@ export async function handleOrgPaymentSuccess(
               organizationId,
               {
                 orgName: orgRow.name,
-                amountPaise: paise,
+                amountPaise: creditedPaise,
                 currency,
                 newBalancePaise,
                 dashboardUrl,
@@ -419,7 +432,7 @@ export async function handleOrgPaymentSuccess(
                       organizationId,
                       orgName: orgRow.name,
                       kind: "WALLET_TOPUP_CONFIRMED",
-                      amountPaise: paise,
+                      amountPaise: creditedPaise,
                       currency,
                       newBalancePaise,
                       receivableSettledPaise: settledPaise,
@@ -3604,6 +3617,7 @@ export async function handleRazorpayPayoutWebhook(
   > = {
     queued: "PENDING",
     pending: "PENDING",
+    scheduled: "PENDING",
     processing: "PROCESSING",
     processed: "COMPLETED",
     reversed: "FAILED",
@@ -3638,7 +3652,7 @@ export async function handleRazorpayPayoutWebhook(
 
   // R-5 — an unknown status keeps the payout as it is instead of downgrading it to PENDING.
   if (!status) {
-    // A status the local machine does not map (such as scheduled) is stored on a row already bound to this id.
+    // A status the local machine does not map is stored on a row already bound to this id.
     await recordWebhookStatus(
       { rail: "expert", providerPayoutId: payoutData.id },
       payoutData.status,

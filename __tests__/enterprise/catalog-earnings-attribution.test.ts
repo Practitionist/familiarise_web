@@ -52,7 +52,6 @@ vi.mock("../../lib/api/organizations/rate-card", () => ({
   resolveEffectiveRateCard: vi.fn(),
   // #1335 — settlement destructures this from the same module; a partial mock
   // leaves it undefined and every split throws before it resolves a card.
-  isScopedRateCardResolutionEnabled: () => false,
 }));
 vi.mock("../../lib/feature-flags", async () => ({
   ...(await vi.importActual<typeof import("../../lib/feature-flags")>(
@@ -114,6 +113,7 @@ vi.mock("../../lib/prisma", async () => {
         }),
     },
     orgMembership: { findFirst: vi.fn() },
+    bookingUtilization: { findUnique: vi.fn().mockResolvedValue(null) },
     webinarPlan: { findUnique: vi.fn() },
     classPlan: {
       findUnique: vi.fn().mockResolvedValue({ organizationId: null }),

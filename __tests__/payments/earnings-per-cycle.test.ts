@@ -23,7 +23,6 @@ vi.mock("../../lib/collaborators/revenue-split", () => ({
 }));
 vi.mock("../../lib/api/organizations/rate-card", () => ({
   resolveEffectiveRateCard: vi.fn(),
-  isScopedRateCardResolutionEnabled: () => false,
 }));
 
 type EarningsCreate = {
@@ -63,6 +62,7 @@ vi.mock("../../lib/prisma", () => {
       }),
     },
     orgMembership: { findFirst: vi.fn().mockResolvedValue(null) },
+    bookingUtilization: { findUnique: vi.fn().mockResolvedValue(null) },
     paymentLeg: {
       findMany: vi.fn().mockResolvedValue([]),
       findUnique: vi.fn().mockResolvedValue(null),
