@@ -1,3 +1,4 @@
+import { asPersonRefunds } from "@/lib/payments/billing/paid-by-member";
 import { moneyEffectRefusal } from "@/lib/maintenance-money-gate";
 import { TYPED_CONFIRM_WORDS, needsTypedConfirm } from "@/lib/ui/typed-confirm";
 import { CONDUCT_REMOVAL_CATEGORY } from "./case-topic";
@@ -34,6 +35,7 @@ import { recordOpsAction } from "@/lib/backoffice/ops-action-log";
 import {
   chargeOn,
   readCommittedRefunds,
+  chargesWithMembers,
   refundCharges,
 } from "@/lib/backoffice/session-refund-charges";
 import { refundInFlightOr } from "@/lib/backoffice/refund-doors";
@@ -236,7 +238,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
             deletedAt: null,
             ...(!subject ? { appointmentId: supportCase.appointmentId } : {}),
           },
-          select: { id: true, organizationId: true, ...REFUND_DOOR_SELECT },
+          select: { organizationId: true, ...REFUND_DOOR_SELECT },
         })
       : null;
   if (!payment)
@@ -245,7 +247,7 @@ async function linkedPayment(tx: Tx, caseId: string, paymentId: string) {
       "Choose a payment linked to this case.",
       404,
     );
-  return payment;
+  return asPersonRefunds(tx, payment);
 }
 
 type EvidenceRecipientDb = Pick<
@@ -547,6 +549,7 @@ const DOOR_BLOCK_REASON: Record<RefundDoorRefusal["code"], string> = {
   PAYMENT_NOT_SUCCEEDED: "Payment is not captured",
   PRICE_FREE_PAYMENT:
     "This seat was free, so nothing was paid and there is nothing to refund",
+  MEMBER_NOT_PAID: "The learner has not paid for this booking yet",
   ALREADY_FULLY_REFUNDED: "Nothing is left to refund on this payment",
   REFUND_BLOCKED_BY_DISPUTE: "A gateway chargeback is active",
 };
@@ -685,6 +688,17 @@ async function caseRefundCharges(
   const newPaise = Number(recommendation.amountPaise ?? 0);
   const isGoodwill = purpose === "GOODWILL";
   const pays = isGoodwill ? "none" : "owed";
+  // The money is the member's, so their payment carries the limit.
+  const memberPaymentId = on.paidByMember?.paymentId;
+  if (memberPaymentId) {
+    const [, ...members] = await chargesWithMembers(
+      tx,
+      { paymentId: payment.id, newPaise, pays },
+      on,
+      [{ paymentId: memberPaymentId, paise: newPaise }],
+    );
+    return members;
+  }
   if (!payment.organizationId || newPaise <= 0) {
     return [chargeOn(payment.id, on, newPaise, pays)];
   }

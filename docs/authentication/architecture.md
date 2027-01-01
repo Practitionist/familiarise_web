@@ -217,7 +217,7 @@ Settings shows where a user is signed in, which is the first tool against accoun
 
 All three need a session and are limited to 60 requests per 15 minutes per user, with 120 per 15 minutes per IP at the edge. They read through `SESSION_PUBLIC_SELECT` (`lib/auth/session-select.ts`): no token, and the raw user agent never leaves the server. "Last active" is `updatedAt`, about a day for a customer account and every read for a capped one, so the screen never says "active now".
 
-Every app delete of a session goes through `lib/auth/session-revoke.ts`. The one other delete is the cleanup of expired rows.
+Every app delete of a session goes through `lib/auth/session-revoke.ts`, except the cleanup of expired rows. [Sign-ins under way end too](./ending-sign-ins.md).
 
 | Function                    | Used by                                                                                                                                                                                                       |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

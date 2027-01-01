@@ -863,12 +863,16 @@ export type OrgInvoicePaidPayload = OrgNotificationScope & {
   currency: string;
   paidAt: string;
   paidAtIso?: string;
+  /** Its credit notes took off the last of it; `received` is the money that had come for it. */
+  byCreditNote?: boolean;
+  receivedPaise?: number;
+  received?: string;
   dashboardUrl: string;
 };
 
 export type OrgInvoicePaidInput = Omit<
   OrgInvoicePaidPayload,
-  "total" | "paidAtIso"
+  "total" | "paidAtIso" | "received"
 >;
 
 export type OrgInvoiceOverduePayload = OrgNotificationScope & {
@@ -985,6 +989,11 @@ export type OrgProgramExhaustedPayload = OrgNotificationScope & {
   orgName: string;
   programName: string;
   assigneeName: string;
+  /** What the refused member had used of their limit, and the day the period ends. */
+  used: string;
+  periodEnd: string;
+  /** Their expert set a session of a mentorship they already have, and it was refused. */
+  mentorship?: boolean;
   dashboardUrl: string;
 };
 
@@ -1046,6 +1055,7 @@ export type OrgExpertRemovedPayload = OrgNotificationScope & {
 
 export type AccountSecurityNoticeKind =
   | "WELCOME"
+  | "ORGANIZATION_JOINED"
   | "PASSWORD_CHANGED"
   | "ACCOUNT_LINKED"
   | "TWO_FACTOR_ENABLED"

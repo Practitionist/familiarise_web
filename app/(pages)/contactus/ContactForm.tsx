@@ -54,6 +54,7 @@ export function ContactForm() {
   }));
   const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
   const [trackingRef, setTrackingRef] = useState<string | null>(null);
+  const [receiptPromised, setReceiptPromised] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const captcha = useTurnstile();
@@ -103,6 +104,7 @@ export function ContactForm() {
       }
 
       setTrackingRef(body?.referenceNumber ?? null);
+      setReceiptPromised(values.category === "grievance");
       setValues(EMPTY);
       setStatus("sent");
     } catch {
@@ -127,8 +129,9 @@ export function ContactForm() {
         )}
         {trackingRef && (
           <p className="text-xs text-muted-foreground max-w-sm">
-            Keep this reference. We send at most {RECIPIENT_DAILY_CAP} receipt
-            emails a day to one address.
+            Keep this reference and quote it if you write to us again.
+            {receiptPromised &&
+              ` We send at most ${RECIPIENT_DAILY_CAP} receipt emails a day to one address.`}
           </p>
         )}
         <p className="text-sm text-muted-foreground max-w-sm">

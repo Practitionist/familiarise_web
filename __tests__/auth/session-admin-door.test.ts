@@ -24,6 +24,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     account: { findMany: async () => [] },
+    $queryRaw: async () => [],
     session: {
       findMany: (...a: unknown[]) => sessionFindMany(...a),
       deleteMany: (...a: unknown[]) => sessionDeleteMany(...a),

@@ -716,6 +716,8 @@ export interface OrgBillingEmailArgs {
   receivedPaise?: number;
   /** What credit of earlier invoices paid of this one. */
   creditTaken?: { invoiceNumber: string; amountPaise: number }[];
+  /** Credit notes took off the last of it, so the notice never says that money arrived. */
+  settledByCreditNote?: boolean;
   /** The organisation has no wallet to add money to, so it pays what it owes by bank transfer. */
   paysByTransfer?: boolean;
   /** Where the money of a refund made twice had already gone, after "had already". */
@@ -729,7 +731,11 @@ function orgBillingSubject(
   kind: OrgBillingReceiptKind,
   invLabel: string,
   orgName: string,
+  settledByCreditNote = false,
 ): string {
+  if (settledByCreditNote) {
+    return `Invoice${invLabel} settled by credit note for ${orgName}`;
+  }
   switch (kind) {
     case "INVOICE_ISSUED":
       return `Invoice${invLabel} issued for ${orgName}`;
@@ -763,6 +769,7 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
       : args.kind,
     invLabel,
     args.orgName,
+    args.settledByCreditNote,
   );
   const entityRef = args.invoiceId
     ? `orgInvoice:${args.invoiceId}`
@@ -805,6 +812,12 @@ function buildOrgBillingEmail(args: OrgBillingEmailArgs): {
             creditPaise > 0 &&
             (receivedPaise ?? Number(args.owedPaise ?? 0)) === 0,
           creditCameBack: creditPaise === 0 && receivedPaise === 0,
+          byCreditNote: args.settledByCreditNote
+            ? {
+                total: money(args.amountPaise, args.currency),
+                received: money(receivedPaise ?? 0, args.currency),
+              }
+            : null,
           paysByTransfer: args.paysByTransfer,
           refundedAfter: args.refundedAfter,
           bankReference: args.bankReference,
@@ -854,6 +867,10 @@ export interface OrgOperationalEmailArgs {
   engagementsUsed?: number;
   cap?: number;
   usedPct?: number;
+  /** What a refused member had used of their limit, and the day the period ends. */
+  used?: string;
+  periodEnd?: string;
+  mentorship?: boolean;
   actionUrl: string;
   entityRef?: string;
 }
@@ -889,6 +906,7 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           orgName: args.orgName,
           programName: args.programName,
           daysUntilRenewal: args.daysUntilRenewal,
+          mentorship: args.mentorship,
         }),
       render: (r: EmailRecipient): ReactElement =>
         OrgDunningEmail({
@@ -910,6 +928,9 @@ function buildOrgOperationalEmail(args: OrgOperationalEmailArgs): {
           engagementsUsed: args.engagementsUsed,
           cap: args.cap,
           usedPct: args.usedPct,
+          used: args.used,
+          periodEnd: args.periodEnd,
+          mentorship: args.mentorship,
           actionUrl: absolute(args.actionUrl),
           unsubscribeUrl: r.unsubscribeUrl,
         }),

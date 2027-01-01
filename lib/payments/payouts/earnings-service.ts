@@ -185,6 +185,7 @@ import { lockPlanTranches } from "@/lib/booking/mentorship-cycle";
 import { resolveClassSeatTranches } from "./class-seat-pay";
 import { amountsPerTranche, type ShareAmounts } from "./tranche-amounts";
 import { applyCaseHoldsToNewEarnings } from "@/lib/support/case-holds";
+import { hasPaidAnInvoice } from "@/lib/payments/billing/invoice-balance";
 import { holdNewEarningsForUnpaidMemberOverage } from "@/lib/payments/billing/overage-base-carve";
 import {
   soldTermsOf,
@@ -842,10 +843,7 @@ async function checkSponsorTrustPark(
   if (sponsorOrg?.status !== "PENDING_VERIFICATION") {
     return false;
   }
-  const paidInvoiceCount = await db.organizationInvoice.count({
-    where: { organizationId: sponsorOrgId, status: "PAID" },
-  });
-  return paidInvoiceCount === 0;
+  return !(await hasPaidAnInvoice(db, sponsorOrgId));
 }
 
 async function resolveInTxTrustPark(

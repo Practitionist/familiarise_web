@@ -41,6 +41,7 @@ import {
   recordSystemErrorSafe,
   recordSystemEventSafe,
 } from "@/lib/enterprise/system-events";
+import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
 import { refundBookingPayment } from "@/lib/payments/operations/booking-refund";
 import { mintConsumerInvoiceBestEffort } from "@/lib/payments/billing/consumer-invoice";
@@ -424,6 +425,7 @@ async function settleOverageSidePaymentInTx(
       paymentIntentId,
       ...invoicedBase,
     });
+    await settleCreditedInvoices(tx, side.organizationId);
   }
   return { kind: "settled", sideId: side.id };
 }

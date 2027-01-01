@@ -48,7 +48,10 @@ const tx = vi.hoisted(() => ({
       return { _sum: { amountPaise: BigInt(50_000) } };
     }),
   },
-  creditNote: { groupBy: vi.fn(async () => []) },
+  creditNote: {
+    groupBy: vi.fn(async () => []),
+    aggregate: vi.fn(async () => ({ _sum: { totalPaise: null } })),
+  },
   invoiceCreditUse: {
     findMany: vi.fn(async () => []),
   },

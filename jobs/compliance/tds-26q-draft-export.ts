@@ -118,6 +118,8 @@ export type Acc = {
   firstUnlinkedCumPaise: number | null;
   prevCumulativePaise: number;
   hasLinkedPayouts: boolean;
+  hasFiledRecords: boolean;
+  hasDueRecords: boolean;
   seenPayoutIds: Set<string>;
   tdsNetPaise: number;
   reversalPaise: number;
@@ -163,6 +165,8 @@ function createEmptyDeducteeAcc(
     firstUnlinkedCumPaise: null,
     prevCumulativePaise: 0,
     hasLinkedPayouts: false,
+    hasFiledRecords: false,
+    hasDueRecords: false,
     seenPayoutIds: new Set<string>(),
     tdsNetPaise: 0,
     reversalPaise: 0,
@@ -260,8 +264,17 @@ export function accumulateByDeductee(
     }
     acc.prevCumulativePaise = prevCumulativeByDeductee.get(deducteeKey) ?? 0;
     const cum = Number(r.cumulativeAmountCreditedPaise);
-    acc.windowMaxCumulativePaise = Math.max(acc.windowMaxCumulativePaise, cum);
-    if (!r.isReportedInForm26Q) {
+    // A reversal repeats its original's running total, which can be an earlier year's.
+    if (!r.isReversal) {
+      acc.windowMaxCumulativePaise = Math.max(
+        acc.windowMaxCumulativePaise,
+        cum,
+      );
+    }
+    if (r.isReportedInForm26Q) {
+      acc.hasFiledRecords = true;
+    } else {
+      acc.hasDueRecords = true;
       if (r.isReversal) {
         accumulateReversalRecord(acc, r);
       } else {
@@ -425,6 +438,8 @@ export function buildSourceRows(
     sectionsOf.set(key, (sectionsOf.get(key) ?? 0) + 1);
   }
   for (const acc of byDeductee.values()) {
+    // Every record of this line is on a filed return already.
+    if (!acc.hasDueRecords) continue;
     const key = tdsDeducteeKey(acc.deducteeType, acc.deducteeId);
     const baseline = baselineByDeductee.get(key) ?? 0;
     const identity = identityByKey.get(key);
@@ -443,8 +458,11 @@ export function buildSourceRows(
       acc.firstUnlinkedCumPaise !== null
         ? Math.max(0, acc.firstUnlinkedCumPaise - baseline)
         : 0;
-    // The deductee-wide high-water mark cannot be split between sections, so a split deductee sums its own records.
-    const fromRecords = acc.hasLinkedPayouts || (sectionsOf.get(key) ?? 0) > 1;
+    // The high-water mark covers every section and every filed record, so a split or part-filed line sums its own records.
+    const fromRecords =
+      acc.hasLinkedPayouts ||
+      acc.hasFiledRecords ||
+      (sectionsOf.get(key) ?? 0) > 1;
     const rawCreditedPaise = fromRecords
       ? acc.linkedCompletedBasePaise +
         acc.unlinkedPositiveBasePaise +

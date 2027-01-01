@@ -301,6 +301,19 @@ describe("credit of an earlier invoice on the invoice's page", () => {
     ).toHaveProperty("href", expect.stringContaining("/id-ACME-0001"));
   });
 
+  it("one its credit notes settled reads so, with ₹0.00 received", async () => {
+    const lines = await openInvoice({
+      status: "PAID",
+      paidAt: LATE_UTC,
+      outstandingPaise: 0,
+      settledByCreditNote: true,
+      receivedPaise: 0,
+    });
+    expect(lines).toContain("Received₹0.00");
+    expect(screen.getByText("Settled by credit note")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/\bPaid\b/);
+  });
+
   it("is owed again on an invoice that is due again after lending it", async () => {
     const lines = await openInvoice({
       outstandingPaise: 6_180_000,

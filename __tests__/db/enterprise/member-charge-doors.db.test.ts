@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   drop,
@@ -16,15 +16,23 @@ import {
   SESSION,
   standing,
 } from "./harness-extra-session";
-import { book, poolMember } from "./harness-mentorship-limit";
+import {
+  book,
+  type CheckoutBody,
+  poolMember,
+} from "./harness-mentorship-limit";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
+import { GET as besideRefund } from "../../../app/api/admin/refunds/issue/route";
+import { refundablePaymentPaise } from "../../../lib/backoffice/refund-doors";
 import { decideWithinStaffLimit } from "../../../lib/backoffice/session-refund-limit";
+import { leaveEventSeat } from "../../../lib/booking/seat-leave";
 import { overturnSessionOutcome } from "../../../lib/backoffice/session-outcomes";
 import {
   type InvoicedPart,
   returnRestoredBase,
 } from "../../../lib/payments/billing/overage-base-carve";
 import prisma from "../../../lib/prisma";
+import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
 import { performCaseAction } from "../../../lib/support/case-actions";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { futureAt, HOUR_MS, seedHost } from "../booking/harness";
@@ -35,12 +43,29 @@ import {
   publishEveryHour,
   seedConsultationPlan,
 } from "../booking/harness-host";
+import { shownSeatTerms } from "../booking/harness-seat-leave";
+import { seatCheckoutInput, seedWebinar } from "../booking/harness-seats";
 import { noRefundPolicy } from "../booking/harness-plans";
 import { sessionUser } from "../booking/harness-session";
+import { signInAs } from "../harness-operator";
 import { caseVersion, rowId, seedCase, seedUser } from "../seed";
 import { BASE, booked, planOf, side, STATES } from "./harness-member-plan";
 import { bill, checkOf, pay } from "./harness-member-charge";
 
+vi.mock("../../../lib/auth-server", async () =>
+  (
+    await vi.importActual<typeof import("../harness-signed-in")>(
+      "../harness-signed-in",
+    )
+  ).authServerMock(),
+);
+vi.mock("next/headers", async () =>
+  (
+    await vi.importActual<typeof import("../harness-signed-in")>(
+      "../harness-signed-in",
+    )
+  ).nextHeadersMock(),
+);
 runAsRegisteredPlatform();
 
 const inHours = (hours: number) => {
@@ -201,7 +226,8 @@ describe("a session our team takes off a running plan", () => {
   });
 });
 
-it("a consultation whose refund changed since the learner looked: the new quote names their own part, as the preview does", async () => {
+/** A consultation of which the sponsor pays ₹1,000.00 and the learner, who has paid, the rest. */
+async function sharedConsultation() {
   // The sponsor pays up to ₹1,000.00 of a session, and the member the rest.
   const member = await poolMember({
     overageBehavior: "CHARGE_MEMBER",
@@ -217,10 +243,60 @@ it("a consultation whose refund changed since the learner looked: the new quote 
   );
   const charge = await prisma.payment.findFirstOrThrow({
     where: { userId: member.userId, parentPaymentId: { not: null } },
-    select: { id: true, parentPayment: { select: { appointmentId: true } } },
+    select: {
+      id: true,
+      parentPayment: { select: { id: true, appointmentId: true } },
+    },
   });
-  const appointmentId = charge.parentPayment!.appointmentId!;
   await pay({ sideId: charge.id });
+  return {
+    member,
+    sideId: charge.id,
+    parentId: charge.parentPayment!.id,
+    appointmentId: charge.parentPayment!.appointmentId!,
+  };
+}
+
+it.each([
+  ["everything left", {}, 1],
+  ["half by a percentage", { tierOverridePct: 50 }, 0.5],
+])(
+  "an admin who refunds %s reads what the member gets back beside it, and that is what goes",
+  async (_, terms, share) => {
+    const c = await sharedConsultation();
+    await signInAs("ADMIN");
+    const query = new URLSearchParams({ paymentId: c.parentId });
+    for (const [key, value] of Object.entries(terms)) {
+      query.set(key, String(value));
+    }
+    const shown = await (
+      await besideRefund(
+        new NextRequest(`https://x.test/api/admin/refunds/issue?${query}`),
+      )
+    ).json();
+    const { amountPaise } = await prisma.payment.findUniqueOrThrow({
+      where: { id: c.sideId },
+      select: { amountPaise: true },
+    });
+    expect(shown).toEqual({
+      memberRefundPaise: amountPaise * share,
+      memberCancelledPaise: 0,
+    });
+    await refundBookingPayment({
+      paymentId: c.parentId,
+      amountPaise: (await refundablePaymentPaise(c.parentId)) * share,
+      reason: "ops refund: the sound was bad",
+      dedupeKey: `ops:${randomUUID()}`,
+      keepSeatIfPartial: true,
+      settlesOwedByHand: true,
+    });
+    await sweepOwed(c.sideId);
+    expect((await side(c)).back).toBe(shown.memberRefundPaise);
+  },
+);
+
+it("a consultation whose refund changed since the learner looked: the new quote names their own part, as the preview does", async () => {
+  const { member, appointmentId } = await sharedConsultation();
   await prisma.appointmentOccurrence.updateMany({
     where: { appointmentId },
     data: inHours(10),
@@ -297,4 +373,94 @@ it("an invoice that bills a lapsed base while it is taken back is credited for i
   expect(seen).toEqual([
     expect.objectContaining({ invoiceId: invoice.id, paise: BASE }),
   ]);
+});
+
+describe("a webinar seat of which the sponsor pays ₹1,000.00 and the learner the rest", () => {
+  async function seat(paid: boolean) {
+    const member = await poolMember({
+      overageBehavior: "CHARGE_MEMBER",
+      creditBudgetPaise: 5_000_000,
+      priceCapPerEngagementPaise: 100_000,
+    });
+    const event = await seedWebinar({ capacity: 20, price: 300_000 });
+    await book(
+      member,
+      seatCheckoutInput(event, `q-${randomUUID()}`) as CheckoutBody,
+    );
+    const { id: sideId, ...charge } = await prisma.payment.findFirstOrThrow({
+      where: { userId: member.userId, parentPaymentId: { not: null } },
+      select: {
+        id: true,
+        amountPaise: true,
+        parentPayment: {
+          select: { id: true, appointmentId: true, amountPaise: true },
+        },
+      },
+    });
+    if (paid) await pay({ sideId });
+    return {
+      ...member,
+      sideId,
+      chargePaise: charge.amountPaise,
+      parentId: charge.parentPayment!.id,
+      paidPaise: charge.parentPayment!.amountPaise,
+      appointmentId: charge.parentPayment!.appointmentId!,
+      leave: {
+        kind: "webinar" as const,
+        eventId: event.webinarId,
+        userId: member.userId,
+      },
+    };
+  }
+
+  it.each([true, false])(
+    "leaving names both parts, sends both, and is refused on figures from before the learner paid (paid: %s)",
+    async (paid) => {
+      const c = await seat(paid);
+      const shown = await shownSeatTerms(c.leave);
+      expect(shown).toMatchObject({
+        expectedRefundPaise: c.paidPaise,
+        expectedMemberRefundPaise: paid ? c.chargePaise : 0,
+        expectedMemberCancelledPaise: paid ? 0 : c.chargePaise,
+      });
+      if (!paid) await pay(c);
+      const leaving = leaveEventSeat({
+        ...c.leave,
+        actorUserId: c.userId,
+        isSelfLeave: true,
+        expected: shown,
+      });
+      if (!paid) {
+        await expect(leaving).rejects.toMatchObject({
+          code: "REFUND_QUOTE_CHANGED",
+        });
+        return;
+      }
+      await leaving;
+      await sweepOwed(c.parentId);
+      await sweepOwed(c.sideId);
+      expect((await side(c)).back).toBe(c.chargePaise);
+    },
+  );
+
+  it("our cancel of the event names what goes back to its learners beside the sponsor's", async () => {
+    const c = await seat(true);
+    sessionUser.current = {
+      id: (await seedUser("ADMIN")).userId,
+      role: "ADMIN",
+      twoFactorEnabled: true,
+      expertProfileId: null,
+      learnerProfileId: null,
+      name: "Ops",
+    };
+    sessionUser.privileged = true;
+    const shown = await previewedCancel(c.appointmentId);
+    sessionUser.privileged = false;
+    expect(shown).toMatchObject({
+      wholeEvent: true,
+      estimatedRefundPaise: c.paidPaise,
+      memberRefundPaise: c.chargePaise,
+      memberCancelledPaise: 0,
+    });
+  });
 });

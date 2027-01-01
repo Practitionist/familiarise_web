@@ -1248,6 +1248,21 @@ Nothing is renamed. A `creditSent` entry is `{ amountPaise, reference, sentOn }`
 
 In the database, `InvoiceCreditUse.targetInvoiceId` is nullable, and `transferReference` and `transferredOn` are new. A row has exactly one of the two.
 
+### 6.49 A dated cover refusal and invoices settled by credit note (`claude/sponsor-told-and-settled`)
+
+Nothing is renamed. One refusal code and one flag are new.
+
+| Route                                                                                         | Dir | Old                                                                                          | New                                                                                                    |
+| --------------------------------------------------------------------------------------------- | --- | -------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `GET /api/organizations/[orgId]/checkout/overage-preview`                                     | res | `fundingRefusal.code` `PROGRAM_ASSIGNMENT_INACTIVE` while the member's cover had not started | `PROGRAM_COVER_NOT_STARTED`, whose `message` names the India day; show it as it is                     |
+| `POST /api/checkout`                                                                          | res | 409 `PROGRAM_ASSIGNMENT_INACTIVE_ERROR` for the same member                                  | 409 `PROGRAM_COVER_NOT_STARTED_ERROR` with that sentence in `error`                                    |
+| `GET /api/organizations/[orgId]/billing-account/invoices`                                     | res | absent                                                                                       | `settledByCreditNote` on each row. When true, `status` is `PAID` but no money came: never show "Paid"  |
+| `GET /api/organizations/[orgId]/billing-account/invoices/[invoiceId]`                         | res | absent                                                                                       | `settledByCreditNote`, and `receivedPaise`, null unless the invoice is `PAID` with a credit note on it |
+| `GET /api/organizations/[orgId]/contracts/[contractId]`                                       | res | absent                                                                                       | `settledByCreditNote` on each of `invoices`                                                            |
+| `GET /api/admin/invoices?scope=b2b`, `GET /api/admin/organizations/[orgId]/sections/invoices` | res | absent                                                                                       | `settledByCreditNote` on each row                                                                      |
+| `GET /api/organizations/[orgId]/billing-account/invoices/export`                              | res | status `PAID` for these                                                                      | `SETTLED_BY_CREDIT_NOTE`                                                                               |
+| the `invoice.paid` outbound webhook                                                           | out | absent                                                                                       | `creditNotePaise`: the invoice's credit notes                                                          |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

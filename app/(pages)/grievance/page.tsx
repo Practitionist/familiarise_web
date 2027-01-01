@@ -6,7 +6,9 @@ import {
   ANTI_SCAM_NOTICE,
   GRIEVANCE_OFFICER,
   POLICY_DATES,
+  contactNumberRows,
   getMailtoLink,
+  getTelLink,
 } from "../constants";
 import { DEADLINE_HOURS } from "@/lib/support/deadline-policy";
 import { PolicyPage } from "../_policy/PolicyPage";
@@ -28,8 +30,8 @@ export default function GrievanceRedressalPage() {
         <>
           Published in accordance with the Information Technology (Intermediary
           Guidelines and Digital Media Ethics Code) Rules, 2021, the Consumer
-          Protection (E-Commerce) Rules, 2020, and the Digital Personal Data
-          Protection Act, 2023.
+          Protection (E-Commerce) Rules, 2020 as amended in 2026, and the
+          Digital Personal Data Protection Act, 2023.
         </>
       }
       heading="Designated Grievance Redressal Officer"
@@ -51,6 +53,15 @@ export default function GrievanceRedressalPage() {
           <strong>Registered Office:</strong> {COMPANY_INFO.registeredAddress}
         </p>
         <p>
+          <strong>Website:</strong> Familiarise,{" "}
+          <a
+            href={COMPANY_INFO.website}
+            className="font-medium underline underline-offset-4"
+          >
+            {COMPANY_INFO.website}
+          </a>
+        </p>
+        <p>
           <strong>Email:</strong>{" "}
           <a
             href={getMailtoLink(GRIEVANCE_OFFICER.email)}
@@ -59,11 +70,17 @@ export default function GrievanceRedressalPage() {
             {GRIEVANCE_OFFICER.email}
           </a>
         </p>
-        {GRIEVANCE_OFFICER.phone ? (
-          <p>
-            <strong>Phone:</strong> {GRIEVANCE_OFFICER.phone}
+        {contactNumberRows(GRIEVANCE_OFFICER).map((row) => (
+          <p key={row.label}>
+            <strong>{row.label}:</strong>{" "}
+            <a
+              href={getTelLink(row.value)}
+              className="font-medium underline underline-offset-4"
+            >
+              {row.value}
+            </a>
           </p>
-        ) : null}
+        ))}
         <p>
           <strong>Jurisdiction:</strong> {COMPANY_INFO.jurisdiction}
         </p>
@@ -97,8 +114,10 @@ export default function GrievanceRedressalPage() {
         Every support case and formal complaint opened on {COMPANY_INFO.name}{" "}
         receives a unique tracking reference {"("}
         <code>FAM-YYYY-NNNNNN</code> for support cases and{" "}
-        <code>RPT-XXXXXXXX</code> for content/review moderation
-        {" reports)"} so you can monitor progress end to end.
+        <code>RPT-XXXXXXXX</code> for content, review and product
+        {" reports)"} so you can monitor progress end to end. Any other message
+        sent through the contact form gets a reference such as{" "}
+        <code>MSG-XXXXXXXX</code> to quote when you write to us again.
       </p>
       <ul>
         <li>
@@ -112,10 +131,12 @@ export default function GrievanceRedressalPage() {
         </li>
         <li>
           <strong>
-            Consumer Protection (E-Commerce) Rules, 2020 — Rule 4(4)–4(5):
+            Consumer Protection (E-Commerce) Rules, 2020, as amended in 2026 —
+            Rule 4(4)–4(5):
           </strong>{" "}
-          Statutory ceiling is acknowledgement within 48 hours and redressal
-          within 1 month with a trackable case reference; {COMPANY_INFO.name}{" "}
+          We acknowledge your complaint within 48 hours with a trackable case
+          reference, give you a copy of it as we recorded it, and redress it
+          within one month. Those are the legal limits; {COMPANY_INFO.name}{" "}
           applies our stricter acknowledgement{" "}
           <strong>({GRIEVANCE_OFFICER.ackPromise})</strong> and resolution{" "}
           <strong>({GRIEVANCE_OFFICER.resolutionPromise})</strong> standard

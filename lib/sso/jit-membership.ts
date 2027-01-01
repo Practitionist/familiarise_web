@@ -4,7 +4,8 @@
  * existing row (REMOVED and SUSPENDED included) is left alone, so the IdP never
  * undoes an admin's removal. A pending invitation for the email supplies the
  * role and persona and is marked accepted in the same transaction; otherwise
- * the member joins as MEMBER with the org's default persona. An account erased
+ * the member joins as MEMBER with the org's default persona. Either way the
+ * person is told by bell and email that they joined and where to leave. An account erased
  * since the callback found it, member or not, is refused with an APIError,
  * which fails the callback before the cookie is set.
  */
@@ -21,6 +22,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { UNVERIFIED_ORG_SEAT_CAP } from "@/lib/enterprise/governance";
 import { dispatchWebhookEvent } from "@/lib/enterprise/outbound-webhooks/dispatch";
 import { recordSystemEvent } from "@/lib/enterprise/system-events";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { memberRoleLabel } from "@/lib/labels/org-labels";
 
@@ -79,6 +81,7 @@ export async function provisionSsoMembership(
   const org = await prisma.organization.findUnique({
     where: { id: organizationId },
     select: {
+      name: true,
       status: true,
       canSponsor: true,
       canHost: true,
@@ -111,10 +114,14 @@ export async function provisionSsoMembership(
     org.ssoSettings?.defaultPersonaForAutoJoin ?? DEFAULT_JIT_PERSONA;
   const email = input.email.toLowerCase();
 
+  // Loaded on a join, so the email templates stay out of every auth route.
+  const { stageJoinedNoticesTx } =
+    await import("@/lib/enterprise/joined-notice");
+
   try {
-    const role = await withSerializableRetry(() =>
+    const joined = await withSerializableRetry(() =>
       prisma.$transaction(
-        async (tx): Promise<OrgRole | "SEAT_CAP_REACHED"> => {
+        async (tx) => {
           if (!(await lockUnerasedUserTx(tx, userId, "key"))) {
             throw accountGoneError();
           }
@@ -123,7 +130,7 @@ export async function provisionSsoMembership(
               where: { organizationId, status: "ACTIVE" },
             });
             if (activeMembers >= UNVERIFIED_ORG_SEAT_CAP) {
-              return "SEAT_CAP_REACHED";
+              return "SEAT_CAP_REACHED" as const;
             }
           }
 
@@ -211,13 +218,22 @@ export async function provisionSsoMembership(
               source: "SSO_JIT",
             },
           });
-          return joinRole;
+          const notices = await stageJoinedNoticesTx(tx, {
+            userId,
+            orgMembershipId: created.id,
+            organizationId,
+            orgName: org.name,
+            role: joinRole,
+            persona: joinPersona,
+            joinedBy: invitationId ?? created.id,
+          });
+          return { role: joinRole, notices };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       ),
     );
 
-    if (role === "SEAT_CAP_REACHED") {
+    if (joined === "SEAT_CAP_REACHED") {
       await recordSystemEvent({
         organizationId,
         category: "SSO",
@@ -227,7 +243,14 @@ export async function provisionSsoMembership(
       });
       return { kind: "skipped", reason: "SEAT_CAP_REACHED" };
     }
-    return { kind: "joined", organizationId, role };
+    await flushNotificationsAfter(
+      {
+        bells: joined.notices.bells,
+        emails: joined.notices.email ? [joined.notices.email] : [],
+      },
+      "sso:joined",
+    );
+    return { kind: "joined", organizationId, role: joined.role };
   } catch (err) {
     // The transaction rolled back, so a claimed invitation stays pending.
     if (err instanceof JitRoleNotSupported) {
