@@ -47,7 +47,10 @@ import {
 } from "./OverviewParts";
 
 function invoiceLine(invoice: OverviewInvoice): string {
-  if (invoice.paidAt) return `Paid ${formatInvoiceDate(invoice.paidAt)}`;
+  if (invoice.paidAt) {
+    const how = invoice.settledByCreditNote ? "Settled" : "Paid";
+    return `${how} ${formatInvoiceDate(invoice.paidAt)}`;
+  }
   if (invoice.dueDate) return `Due ${formatInvoiceDate(invoice.dueDate)}`;
   return "Not sent yet";
 }

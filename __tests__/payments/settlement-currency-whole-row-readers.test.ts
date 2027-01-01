@@ -147,6 +147,7 @@ const mockRows: Record<string, Row> = vi.hoisted(() => ({
   digitalProductPurchase: { id: "dpp-1", amountPaise: 19_900 },
 }));
 vi.mock("@/lib/payments/billing/invoice-balance", () => ({
+  readCreditedSettlements: async () => new Map(),
   readCreditUses: async () => () => ({ taken: [], given: [] }),
   invoiceOutstandingPaise: async () => 106_200,
 }));

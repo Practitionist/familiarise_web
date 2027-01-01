@@ -142,12 +142,10 @@ export async function recordCheckoutUtilization(
       });
     } catch (err) {
       if (err instanceof ProgramAssignmentLimitError) {
-        // The assignee + org operators are told the programme is
-        // spent. This is the one bell that belongs on the ROLLBACK
-        // path — the refusal IS the news — so it is rung from the
-        // retry wrapper's catch rather than after a commit that
-        // never happens.
-        exhaustedBell.programAssignmentId = programAssignmentId;
+        // The sponsor is told after the rollback: the refusal is the news.
+        if (err.limitUsedUp) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
 
         // #1458 — a stable code, because the message-preservation
         // list below never matched this sentence and the buyer got
@@ -242,6 +240,16 @@ export async function recordCheckoutUtilization(
         organizationId,
         paymentGateway: validatedData.paymentGateway,
         walletPaysAfter: true,
+      }).catch((err: unknown) => {
+        // The ceiling on extra charges refused it, which the sponsor hears as well.
+        if (
+          err instanceof Error &&
+          "code" in err &&
+          err.code === "PROGRAM_CAP_EXHAUSTED"
+        ) {
+          exhaustedBell.programAssignmentId = programAssignmentId;
+        }
+        throw err;
       });
     }
   }

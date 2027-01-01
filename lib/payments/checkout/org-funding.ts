@@ -26,7 +26,19 @@ import {
   assertMentorshipFitsLimit,
   mentorshipLimitRefusal,
 } from "@/lib/payments/checkout/mentorship-limit";
-import { coveringSeatWhere } from "@/lib/payments/billing/covering-seat";
+import {
+  coveringSeatWhere,
+  coverStartsAt,
+} from "@/lib/payments/billing/covering-seat";
+import {
+  tellingSponsorOfLimit,
+  tellSponsorLimitRefused,
+} from "@/lib/payments/checkout/limit-refused-notice";
+import {
+  dayAndMonth,
+  daysUntil,
+  longDay,
+} from "@/lib/dashboard/org-commerce/days";
 import { isRefusal, type RefusalShape } from "@/lib/errors/refusal";
 import type { CoveredPlanType } from "@prisma/client";
 import { COVERED_PLAN_TYPE_LABEL } from "@/lib/labels/org-labels";
@@ -123,6 +135,29 @@ export function noCoveringAssignmentMessage(planType: CoveredPlanType): string {
   return `No active program assignment covers this booking. Ask your organisation admin to assign you to a Program that covers ${bookings}.`;
 }
 
+/** The member's cover starts later: a booking counts on the day it is made, so it waits for that day. */
+export const PROGRAM_COVER_NOT_STARTED = "PROGRAM_COVER_NOT_STARTED";
+
+/** The refusal of a member with no covering seat today: the day theirs starts, when one will. */
+async function noCoverRefusal(
+  member: Parameters<typeof coverStartsAt>[1],
+): Promise<RefusalShape> {
+  const startsAt = await coverStartsAt(prisma, member, new Date());
+  if (!startsAt) {
+    return {
+      code: PROGRAM_ASSIGNMENT_INACTIVE,
+      message: noCoveringAssignmentMessage(member.planType),
+    };
+  }
+  const iso = startsAt.toISOString();
+  // The year only when the day alone would be read as an earlier one.
+  const day = daysUntil(iso) < 365 ? dayAndMonth(iso) : longDay(iso);
+  return {
+    code: PROGRAM_COVER_NOT_STARTED,
+    message: `Your cover starts on ${day}. You can book then, or pay yourself now.`,
+  };
+}
+
 /**
  * The member's active assignment at this organisation, today, whose Program
  * and contract are ACTIVE and whose `coveredPlanTypes` include `planType`
@@ -166,10 +201,7 @@ export async function orgFundingRefusal(
     planType,
   );
   if (!assignment) {
-    return {
-      code: PROGRAM_ASSIGNMENT_INACTIVE,
-      message: noCoveringAssignmentMessage(planType),
-    };
+    return noCoverRefusal({ orgMembershipId, organizationId, planType });
   }
   // Checkout's own order: the limit before the GST registration.
   if (planType === "MENTORSHIP") {
@@ -177,7 +209,12 @@ export async function orgFundingRefusal(
       programAssignmentId: assignment.id,
       planId,
     });
-    if (overLimit) return overLimit;
+    if (overLimit) {
+      const { limitUsedUp, ...refusal } = overLimit;
+      // The picker then never lets the member press Pay, so this answer is their refusal.
+      if (limitUsedUp) await tellSponsorLimitRefused(assignment.id);
+      return refusal;
+    }
   }
   try {
     assertOrgBillingAvailable(currentGstRegime());
@@ -416,19 +453,23 @@ export async function resolveOrgFunding(
       );
 
       if (!assignment && fundingSource !== "PERSONAL") {
-        throw Object.assign(
-          new Error(noCoveringAssignmentMessage(appointmentType)),
-          { httpStatus: 409, code: PROGRAM_ASSIGNMENT_INACTIVE },
-        );
+        const { code, message } = await noCoverRefusal({
+          orgMembershipId: callerMembership.id,
+          organizationId: org.id,
+          planType: appointmentType,
+        });
+        throw Object.assign(new Error(message), { httpStatus: 409, code });
       }
       if (assignment) {
         programAssignmentId = assignment.id;
         fundingProgramId = assignment.programId;
         if (appointmentType === "MENTORSHIP" && fundingSource !== "PERSONAL") {
-          await assertMentorshipFitsLimit(prisma, {
-            programAssignmentId,
-            planId: validatedData.planId,
-          });
+          await tellingSponsorOfLimit(assignment.id, () =>
+            assertMentorshipFitsLimit(prisma, {
+              programAssignmentId: assignment.id,
+              planId: validatedData.planId,
+            }),
+          );
         }
       }
     }
