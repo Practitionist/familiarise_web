@@ -187,6 +187,12 @@ function ConsultationReview({
   );
 }
 
+/** The learner's own seat a refused request names; null for any other refusal. */
+function seatNamedBy(error: unknown): ClashingSeat | null {
+  const body = error instanceof ApiResponseError ? error.body : null;
+  return seatClashAnswerSchema.safeParse(body).data?.seat ?? null;
+}
+
 const STEP_BUTTON_CLASS = cn(DIALOG_PRIMARY, "w-full sm:w-auto sm:px-8");
 
 /** A request the server accepted, shown in its plan's dialog until it closes. */
@@ -633,11 +639,9 @@ export default function ConsultationPricingToggle({
         router.push(onboardingHref(keepPickInAddress(planId, pick)));
         return;
       }
-      const answer = seatClashAnswerSchema.safeParse(
-        error instanceof ApiResponseError ? error.body : null,
-      );
-      if (answer.success) {
-        setClash({ pickedStart: pick.startsAt, seat: answer.data.seat });
+      const seat = seatNamedBy(error);
+      if (seat) {
+        setClash({ pickedStart: pick.startsAt, seat });
         return;
       }
       console.warn("Request for approval failed", error);

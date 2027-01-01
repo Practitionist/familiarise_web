@@ -29,15 +29,19 @@ export const SEAT_CLASH_CONFIRMED_REASON =
 export async function seatsSaidYesTo(
   db: Pick<PrismaLike, "appointment" | "appointmentOccurrence">,
   args: {
-    learnerUserId: string;
+    learnerUserId?: string;
     eventIds: readonly string[];
-    ownAppointmentIds: readonly string[];
+    ownAppointmentIds?: readonly string[];
     expertOccupancy: Prisma.AppointmentWhereInput;
   },
 ): Promise<(eventId: string, start: Date) => boolean> {
+  const { learnerUserId, eventIds, ownAppointmentIds } = args;
+  if (!learnerUserId || !eventIds.length || !ownAppointmentIds?.length) {
+    return () => false;
+  }
   const held = await db.appointmentOccurrence.findMany({
     where: {
-      appointmentId: { in: [...args.ownAppointmentIds] },
+      appointmentId: { in: [...ownAppointmentIds] },
       deletedAt: null,
       completionStatus: "SCHEDULED",
       appointment: {
@@ -49,8 +53,8 @@ export async function seatsSaidYesTo(
   if (held.length === 0) return () => false;
   const seats = await db.appointment.findMany({
     where: {
-      id: { in: [...args.eventIds] },
-      AND: [ownSeatWhere(args.learnerUserId)],
+      id: { in: [...eventIds] },
+      AND: [ownSeatWhere(learnerUserId)],
       NOT: args.expertOccupancy,
     },
     select: { id: true },

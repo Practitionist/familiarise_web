@@ -949,20 +949,18 @@ export class ScheduleValidationService {
       isOccupiedByLiveAppointment(appt, now),
     );
     // A time the learner asked for over a seat of theirs, and said yes to.
-    const events = liveAppointments.filter((a) => a.webinar ?? a.class);
-    const saidYes =
-      learnerUserId && excludeAppointmentIds?.length && events.length > 0
-        ? await seatsSaidYesTo(this.prismaClient, {
-            learnerUserId,
-            eventIds: events.map((a) => a.id),
-            ownAppointmentIds: excludeAppointmentIds,
-            expertOccupancy: buildExpertOccupancyWhere(
-              expertProfileId,
-              expertUserId,
-              now,
-            ),
-          })
-        : () => false;
+    const saidYes = await seatsSaidYesTo(this.prismaClient, {
+      learnerUserId,
+      eventIds: liveAppointments
+        .filter((a) => a.webinar ?? a.class)
+        .map((a) => a.id),
+      ownAppointmentIds: excludeAppointmentIds,
+      expertOccupancy: buildExpertOccupancyWhere(
+        expertProfileId,
+        expertUserId,
+        now,
+      ),
+    });
     const clashes: { slot: Date; appointment: (typeof liveAppointments)[0] }[] =
       [];
     for (const slot of slots) {
