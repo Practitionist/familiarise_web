@@ -68,6 +68,7 @@ it("names the item's own open order and the credit it holds", async () => {
   expect(await res.json()).toEqual({
     paymentId: "pay_own",
     heldCreditsPaise: 20_000,
+    currency: "INR",
   });
 });
 
@@ -87,6 +88,7 @@ it.each([
     expect(await (await ask({ appointmentType, ...over })).json()).toEqual({
       paymentId: "pay_org_seat",
       heldCreditsPaise: 0,
+      currency: "INR",
     });
     expect(mockOwnSeat).toHaveBeenCalledWith("buyer", event);
   },

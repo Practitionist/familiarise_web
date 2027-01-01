@@ -119,8 +119,9 @@ it("both billing pages say how much credit waits for the next invoice", async ()
   const params = Promise.resolve({ orgId: org.orgId });
   const page = await (await billing(ask("/b"), { params })).json();
   expect(page).toMatchObject({
+    currency: "INR",
     unusedCreditPaise: 680_000,
-    outstanding: { amount: 0, invoiceCount: 0 },
+    outstanding: { amount: 0, invoiceCount: 0, currency: "INR" },
     nextToPay: null,
   });
   expect((await readOrgDetail(org.orgId))?.unusedCreditPaise).toBe(680_000);
