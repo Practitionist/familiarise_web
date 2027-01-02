@@ -2921,8 +2921,7 @@ async function stageDisputeUpdatedNotification(
   const disputeEmail = (
     userId: string,
     notice:
-      | { kind: "OPENED" }
-      | { kind: "RESOLVED"; outcome: string | undefined },
+      { kind: "OPENED" } | { kind: "RESOLVED"; outcome: string | undefined },
   ) =>
     stageDisputeNoticeEmail(tx, {
       userId,
