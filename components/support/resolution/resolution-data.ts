@@ -130,6 +130,15 @@ const Resolution = z.object({
         voided: z.array(z.object({ id: z.string(), startsAt: z.string() })),
       })
       .nullable(),
+    /** A member's extra charges for sessions past their sponsor's limit: still asked, or waived by our team with why. */
+    memberCharges: z.array(
+      z.object({
+        id: z.string(),
+        amountPaise: z.number(),
+        waivedAt: z.string().nullable(),
+        reason: z.string().nullable(),
+      }),
+    ),
     ownershipScope: z.enum(["PERSONAL", "ORG_OPERATIONS", "ORG_BILLING"]),
     updatedAt: z.string(),
     caseKind: z.enum(["INCIDENT", "PROBLEM"]),
@@ -233,7 +242,13 @@ export type CaseActionPayload =
     }
   | { action: "APPLY_HOLD"; paymentId: string; reason: string }
   | { action: "RELEASE_HOLD"; holdId: string; reason: string }
-  | { action: "VOID_RECOMMENDATION"; recommendationId: string; reason: string };
+  | { action: "VOID_RECOMMENDATION"; recommendationId: string; reason: string }
+  | {
+      action: "WAIVE_CHARGE";
+      overageEventId: string;
+      expectedPaise: number;
+      reason: string;
+    };
 
 export type RunCaseAction = (
   payload: CaseActionPayload,

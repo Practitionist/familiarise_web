@@ -1214,7 +1214,7 @@ async function recarveWalletBase(
         event.id,
         parent.id,
       ),
-      description: `Member overage ${event.id} paid late: restored base carved back onto the org wallet`,
+      description: `Member overage ${event.id} paid late or waived: restored base carved back onto the org wallet`,
     },
   );
   return "recarved";

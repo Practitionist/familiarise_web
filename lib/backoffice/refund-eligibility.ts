@@ -94,7 +94,7 @@ export function refundDoorRefusal(
     return {
       code: "MEMBER_NOT_PAID",
       message:
-        "The learner has not paid for this booking yet, so there is nothing to refund. Cancelling the booking cancels what they owe.",
+        "The learner has not paid for this booking yet, so there is nothing to refund. Cancelling the booking cancels what they owe, and a support case can waive it.",
     };
   }
   const rail = fundingRailForIntent(p.paymentIntent);

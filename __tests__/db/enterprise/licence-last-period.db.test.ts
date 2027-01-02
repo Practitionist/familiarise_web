@@ -644,17 +644,19 @@ describe("a term the renewal job carries on", () => {
   });
 });
 
-/** The dates of a licence that bills on from days invoiced ahead, and of its end. */
-interface ResumedLicence {
-  cycle: BillingCycle;
-  startsAt: string;
-  /** Invoiced ahead by hand, from the start up to here. */
-  paidUntil: string;
-  /** The running period, when earlier ones have been billed since. */
-  runsFrom?: string;
-  ends: string;
-  perPerson?: true;
-}
+/** A licence that bills on from days invoiced ahead: its cycle, start, the day it is paid up to, and its end. */
+type ResumedLicence = [
+  label: string,
+  cycle: BillingCycle,
+  startsAt: string,
+  paidUntil: string,
+  ends: string,
+  more?: {
+    /** The running period, when earlier ones have been billed since. */
+    runsFrom?: string;
+    perPerson?: true;
+  },
+];
 
 describe("the draft of a licence that had been paid ahead", () => {
   runAsRegisteredPlatform();
@@ -664,28 +666,32 @@ describe("the draft of a licence that had been paid ahead", () => {
       where: { id: org.orgId },
       data: { requiresPO },
     });
-  const lastLines = async () =>
-    (await invoices())
-      .at(-1)!
-      .lineItems.map(({ description, quantity, unitPricePaise }) => ({
-        description,
-        quantity,
-        unitPricePaise,
-      }));
-  /** Cancels the draft the jobs leave at the end, and returns what it asked and what is asked after. */
+  type Invoice = Awaited<ReturnType<typeof invoices>>[number];
+  const linesOf = ({ lineItems }: Invoice) =>
+    lineItems.map(({ description, quantity, unitPricePaise }) => ({
+      description,
+      quantity,
+      unitPricePaise,
+    }));
+  /** Cancels the draft the jobs leave at the end, and returns it and the invoice that takes its place. */
   async function cancelledAndBilledAgain() {
     await needsOrder(true);
     await everyJob();
-    const draft = (await invoices()).at(-1)!;
-    expect(draft.status).toBe("DRAFT");
-    const asked = await lastLines();
+    const [draft, ...others] = (await invoices()).filter(
+      (invoice) => invoice.status === "DRAFT",
+    );
+    expect(others).toEqual([]);
+    const before = (await invoices()).map((invoice) => invoice.id);
     expect((await cancel(draft.id)).status).toBe(200);
     await needsOrder(false);
     await everyJob();
-    const again = (await invoices()).at(-1)!;
+    // By id: the frozen clock can date both alike.
+    const [again, ...more] = (await invoices()).filter(
+      (invoice) => !before.includes(invoice.id),
+    );
+    expect(more).toEqual([]);
     expect(again.status).toBe("ISSUED");
-    expect(again.id).not.toBe(draft.id);
-    return { draft, asked, again };
+    return { draft, again };
   }
 
   it("asks the same once more when a renewal went on from the days paid ahead", async () => {
@@ -717,107 +723,65 @@ describe("the draft of a licence that had been paid ahead", () => {
     });
     at("2027-03-13");
 
-    const { draft, asked, again } = await cancelledAndBilledAgain();
+    const { draft, again } = await cancelledAndBilledAgain();
 
     // 10 and 11 March, of the 31 days to 10 April.
     expect(draft.subtotalPaise).toBe((2 * MONTH_FEE) / 31);
     expect(again.subtotalPaise).toBe(draft.subtotalPaise);
-    expect(await lastLines()).toEqual(asked);
+    expect(linesOf(again)).toEqual(linesOf(draft));
   });
 
-  it.each<[string, ResumedLicence]>([
-    [
-      "of the 31st",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2027-01-31",
-        paidUntil: "2027-03-10",
-        ends: "2027-03-12",
-      },
-    ],
-    [
-      "of the 28th",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2027-01-28",
-        paidUntil: "2027-03-10",
-        ends: "2027-03-12",
-      },
-    ],
-    [
-      "of 29 February",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2028-02-29",
-        paidUntil: "2028-03-10",
-        ends: "2028-03-12",
-      },
-    ],
-    [
-      "by the quarter",
-      {
-        cycle: "QUARTERLY",
-        startsAt: "2027-01-15",
-        paidUntil: "2027-03-10",
-        ends: "2027-04-01",
-      },
-    ],
+  it.each<ResumedLicence>([
+    ["of the 31st", "MONTHLY", "2027-01-31", "2027-03-10", "2027-03-12"],
+    ["of the 28th", "MONTHLY", "2027-01-28", "2027-03-10", "2027-03-12"],
+    ["of 29 February", "MONTHLY", "2028-02-29", "2028-03-10", "2028-03-12"],
+    ["by the quarter", "QUARTERLY", "2027-01-15", "2027-03-10", "2027-04-01"],
     [
       "by the year, from 29 February",
-      {
-        cycle: "ANNUAL",
-        startsAt: "2028-02-29",
-        paidUntil: "2029-03-10",
-        ends: "2029-04-01",
-      },
+      "ANNUAL",
+      "2028-02-29",
+      "2029-03-10",
+      "2029-04-01",
     ],
     [
       "by the year, into a leap year",
-      {
-        cycle: "ANNUAL",
-        startsAt: "2027-01-15",
-        paidUntil: "2027-03-10",
-        ends: "2027-04-01",
-      },
+      "ANNUAL",
+      "2027-01-15",
+      "2027-03-10",
+      "2027-04-01",
     ],
     [
       "a period after the days paid ahead",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2027-02-15",
-        paidUntil: "2027-03-10",
-        runsFrom: "2027-04-10",
-        ends: "2027-04-12",
-      },
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-04-12",
+      { runsFrom: "2027-04-10" },
     ],
     [
       "with one whole period and a part unbilled",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2027-02-15",
-        paidUntil: "2027-03-10",
-        ends: "2027-04-12",
-      },
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-04-12",
     ],
     [
       "a person, one of them for part of the days",
-      {
-        cycle: "MONTHLY",
-        startsAt: "2027-02-15",
-        paidUntil: "2027-03-10",
-        ends: "2027-03-14",
-        perPerson: true,
-      },
+      "MONTHLY",
+      "2027-02-15",
+      "2027-03-10",
+      "2027-03-14",
+      { perPerson: true },
     ],
-  ])("asks the same once more for a licence %s", async (_label, dates) => {
-    const { cycle, startsAt, paidUntil, ends } = dates;
-    const start = day(dates.runsFrom ?? paidUntil);
+  ])("asks the same once more for a licence %s", async (...dates) => {
+    const [, cycle, startsAt, paidUntil, ends, more = {}] = dates;
+    const start = day(more.runsFrom ?? paidUntil);
     const end = nextPeriodEnd(start, cycle, istDayOfMonth(day(startsAt)));
     await licence(
       {
         cycle,
         flatFeePaise: MONTH_FEE,
-        ...(dates.perPerson && {
+        ...(more.perPerson && {
           model: "PER_SEAT",
           flatFeePaise: null,
           ratePerSeatPaise: 310_000,
@@ -830,7 +794,7 @@ describe("the draft of a licence that had been paid ahead", () => {
       },
       { effectiveTo: ends },
     );
-    if (dates.perPerson) {
+    if (more.perPerson) {
       const program = await prisma.program.create({
         data: {
           contractId,
@@ -856,15 +820,15 @@ describe("the draft of a licence that had been paid ahead", () => {
       }
     }
     await billByHand(startsAt, paidUntil, 1);
-    if (dates.runsFrom) await billByHand(paidUntil, dates.runsFrom, 1);
+    if (more.runsFrom) await billByHand(paidUntil, more.runsFrom, 1);
     at(ends);
     vi.setSystemTime(new Date(Date.now() + 86_400_000));
 
-    const { draft, asked, again } = await cancelledAndBilledAgain();
+    const { draft, again } = await cancelledAndBilledAgain();
 
     expect(draft.billingCycleStart).toEqual(start);
     expect(again.subtotalPaise).toBe(draft.subtotalPaise);
-    expect(await lastLines()).toEqual(asked);
+    expect(linesOf(again)).toEqual(linesOf(draft));
   });
 });
 
