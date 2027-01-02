@@ -496,18 +496,20 @@ function finish(row: Omit<InboxRowInput, "bucket">, now: Date): InboxRowInput {
     bookingState.state !== "REQUESTED" &&
     row.rescheduledSlotCount > 0 &&
     row.proposal === null;
-  const bucket: InboxBucket =
+  let bucket: InboxBucket = inboxBucketOf(
+    timed,
+    openProposal ? "REQUESTED" : bookingState.state,
+    now,
+    !openProposal && nextAction.kind === "ALLOCATE",
+  );
+  if (
     openProposal?.initiatorRole === "EXPERT" &&
     openProposal.proposedTimes.length > 0
-      ? "waiting-on-them"
-      : isStrandedReschedule
-        ? "answer-today"
-        : inboxBucketOf(
-            timed,
-            openProposal ? "REQUESTED" : bookingState.state,
-            now,
-            !openProposal && nextAction.kind === "ALLOCATE",
-          );
+  ) {
+    bucket = "waiting-on-them";
+  } else if (isStrandedReschedule) {
+    bucket = "answer-today";
+  }
   return { ...timed, bucket };
 }
 

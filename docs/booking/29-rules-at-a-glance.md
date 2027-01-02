@@ -121,7 +121,7 @@ A session keeps its time until a move is accepted. Moves and the learner's refun
 
 ## 5. Classes
 
-Seats, time to pay, waiting lists and the free leave after a move follow W1, W5, W8 and W10.
+Seats, time to pay, waiting lists and a free leave follow W1, W5, W8 and W10.
 
 | Id  | Rule                                                         | Number                                                                                           | Who can change it | Enforced by                                                                 | Why                                                     |
 | --- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -188,8 +188,9 @@ A paid trial is paid for as in C8, and the learner's refund follows C14.
 | O17 | Its limit refuses a member                                                                | It is told once a period                                                                                                        | Code              | `tellSponsorLimitRefused`                                                                                   | [Refusals](../finance/50-b2b/01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal)                 |
 | O18 | An unpaid invoice credited to ₹0                                                          | Closes by itself                                                                                                                | Code              | `settleCreditedInvoices`                                                                                    | [Invoices](../finance/50-b2b/07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full)                   |
 | O19 | It only pays: when it sees attendance, or a no-show case                                  | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
+| O20 | A member's unpaid extra charge, once support refunds all or waives it                     | Nobody owes it                                                                                                                  | Our team          | `waiveMemberCharge`                                                                                         | [Given up](../finance/50-b2b/08-charges-we-give-up.md)                                                            |
 
-Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
+Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600. Once invoiced, a full refund credits that ₹300.
 
 Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,000. O13: 4 sessions, limit 3, 3 held: the sponsor gets the 4th's price back, or only its GST if the member paid.
 

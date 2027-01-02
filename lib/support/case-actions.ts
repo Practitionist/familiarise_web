@@ -52,6 +52,7 @@ import {
   REFUNDABLE_PREVIEW_REQUIRED,
 } from "@/schemas/support-refund-review";
 import { CaseRefundRecommendSchema } from "@/schemas/support-refund-recommend";
+import { WaiveChargeSchema } from "@/schemas/support-charge-waive";
 import { CaseDecisionSchema } from "@/schemas/support-case-decision";
 import { refundableBalancePaise } from "@/lib/payments/refundable-balance";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
@@ -69,6 +70,8 @@ import {
 import { STAFF_REFUND_PER_PAYMENT_PAISE } from "./staff-refund-limits";
 import { deliveringPartiesByAppointment } from "./evidence-parties";
 import { bookingPaymentWhere, financialPaymentScope } from "./case-payment";
+import { readCaseCharges, unpaidCaseCharge } from "./case-charges";
+import { waiveMemberCharge } from "@/lib/payments/operations/waive-member-charge";
 import {
   type MemberReturn,
   planPricing,
@@ -137,6 +140,7 @@ export const CaseActionSchema = z.discriminatedUnion("action", [
   VoidRecommendationSchema,
   ApplyHoldSchema,
   ReleaseHoldSchema,
+  WaiveChargeSchema,
 ]);
 /** The route's parse: an approval must carry the refundable balance it previewed. */
 export const CaseActionRequestSchema = CaseActionSchema.superRefine(
@@ -533,6 +537,8 @@ export async function readCaseResolution(caseId: string, actor: CaseActor) {
     refundLimitPaise:
       actor.role === "ADMIN" ? null : STAFF_REFUND_PER_PAYMENT_PAISE,
     planRefund: moneyRead ? await casePlanRefund(supportCase) : null,
+    /** A member's extra charges on the case's booking: still asked, or waived by our team. */
+    memberCharges: moneyRead ? await readCaseCharges(prisma, supportCase) : [],
     ownershipScope: supportCase.ownershipScope,
     updatedAt: supportCase.updatedAt,
     caseKind: supportCase.caseKind,
@@ -2110,6 +2116,36 @@ async function releaseHoldTx(
   return { holdId: applied.id, paymentId, replayed: false, ...released };
 }
 
+/** Lets the member off an extra charge they have not paid, within the staff limits that bound a refund. */
+async function waiveChargeTx(
+  tx: Tx,
+  supportCase: SupportCase,
+  actor: CaseActor,
+  input: ActionInput<"WAIVE_CHARGE">,
+) {
+  const closed = new CaseActionError(
+    "CHARGE_NOT_UNPAID",
+    "Nothing is left to waive: the member paid this charge, or it was closed. Reload the case.",
+  );
+  const charge = await unpaidCaseCharge(tx, supportCase, input.overageEventId);
+  if (!charge?.paymentId) throw closed;
+  if (charge.marginalPaise !== input.expectedPaise)
+    throw new CaseActionError(
+      "PREVIEW_CHANGED",
+      "This charge changed since you opened it. Reload the case.",
+    );
+  await assertBoundedRefund(tx, actor, [
+    {
+      paymentId: charge.paymentId,
+      newPaise: charge.marginalPaise,
+      priorPaise: 0,
+    },
+  ]);
+  await touchCase(tx, supportCase.id, input.expectedUpdatedAt);
+  if (!(await waiveMemberCharge(tx, charge))) throw closed;
+  return { overageEventId: charge.id, movedPaise: charge.marginalPaise };
+}
+
 /** Loads the live case and refuses an operator who cannot act on it. */
 async function actionableCase(tx: Tx, caseId: string, actor: CaseActor) {
   const supportCase = await tx.supportCase.findFirst({
@@ -2151,6 +2187,8 @@ export async function performCaseActionTx(
     case "CANCEL_EVIDENCE":
       await touchCase(tx, caseId, input.expectedUpdatedAt);
       return cancelEvidenceTx(tx, caseId, actor, input);
+    case "WAIVE_CHARGE":
+      return waiveChargeTx(tx, supportCase, actor, input);
   }
 }
 
@@ -2158,6 +2196,7 @@ export async function performCaseActionTx(
 export function caseActionSurface(input: CaseAction): BackofficeSurface {
   switch (input.action) {
     case "REVIEW_REFUND":
+    case "WAIVE_CHARGE":
       return "supportRefunds.executeBounded";
     case "VOID_RECOMMENDATION":
       return "refunds.manage";
