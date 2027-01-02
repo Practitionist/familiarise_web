@@ -191,6 +191,7 @@ export const EVENT_FAMILY: Record<Ids[keyof Ids], FamilyId> = {
 
   "mentorship-started": "mentorship",
   "mentorship-renewed": "mentorship",
+  "mentorship-ending": "mentorship",
   "mentorship-unallocated-refunded": "mentorship",
 
   "trial-session-scheduled": "trial",

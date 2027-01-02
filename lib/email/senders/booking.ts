@@ -1539,6 +1539,43 @@ export const prepareMentorshipLifecycleEmail =
     buildMentorshipLifecycleEmail,
   );
 
+// ── After a booking and near a mentorship's end ─────────────────────────────
+
+export interface LearnerFollowUpEmailArgs {
+  emailType: "REVIEW_REQUEST" | "MENTORSHIP_ENDING";
+  entityRef: string;
+  userId: string;
+  copy: NoticeCopy;
+  href: string;
+}
+
+/** Optional mail of the learner's own switches, at most once under `claim`; the job reports render failures once. */
+export function stageLearnerFollowUpEmailOnce(
+  args: LearnerFollowUpEmailArgs,
+  claim: RecipientClaim,
+): Promise<{ staged: StagedRecipientEmail[]; renderFailures: number }> {
+  return stageSpecOncePerRecipientQuietly(
+    {
+      emailType: args.emailType,
+      category:
+        args.emailType === "REVIEW_REQUEST" ? "FEEDBACK" : "MENTORSHIPS",
+      entityRef: args.entityRef,
+      subject: () => args.copy.subject,
+      render: (r) =>
+        React.createElement(SessionOutcomeNoticeEmail, {
+          recipientName: greet(r),
+          subject: args.copy.subject,
+          lines: args.copy.lines,
+          actionLabel: args.copy.actionLabel,
+          actionHref: absolute(args.href),
+          unsubscribeUrl: r.unsubscribeUrl,
+        }),
+    },
+    [args.userId],
+    claim,
+  );
+}
+
 // ── Shared documents & session recordings ───────────────────────────────────
 
 export interface DocumentAndRecordingEmailArgs {

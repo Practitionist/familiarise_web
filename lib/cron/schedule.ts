@@ -36,6 +36,7 @@ export const TARGETS = [
   "reconcile-standalone-purchases",
   "reconcile-digital-product-storage",
   "remind-product-reviews",
+  "learner-follow-ups",
   "alert-orphaned-payments",
   "reconcile-orphaned-payments",
   "sentry-ingest-canary",
@@ -257,6 +258,8 @@ export const TARGET_EVERY_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-digital-product-storage": 360,
   // Hourly (outside 03:xx UTC), so a backlog drains at the cap well inside the 30-day window.
   "remind-product-reviews": 60,
+  // Hourly, so each learner is reached in their own waking hours.
+  "learner-follow-ups": 60,
   "auto-complete-appointments": 30,
   "detect-expert-no-shows": 30,
   "alert-orphaned-payments": 15,
@@ -355,6 +358,7 @@ export const TARGET_OFFSET_MINUTES: Partial<Record<Target, number>> = {
   "reconcile-standalone-purchases": 45,
   "reconcile-digital-product-storage": 125,
   "remind-product-reviews": 50,
+  "learner-follow-ups": 20,
   "auto-complete-appointments": 15,
   "detect-expert-no-shows": 20,
   "reconcile-orphaned-payments": 10,
@@ -492,6 +496,8 @@ export const TARGET_WINDOWS: Partial<Record<Target, CalendarWindow>> = {
   },
   // Every hour but 03:50 UTC, the one :50 tick with no free slot (the ops digest's).
   "remind-product-reviews": { startMinuteUtc: 240, windowMinutes: 1380 },
+  // Every hour but 03:20 UTC, the one :20 tick with no free slot.
+  "learner-follow-ups": { startMinuteUtc: 240, windowMinutes: 1380 },
   "stream-control-plane-drift": { startMinuteUtc: 75, windowMinutes: 60 },
   "prune-system-job-executions": DAILY_RETENTION,
   "prune-system-events": DAILY_RETENTION,
@@ -649,6 +655,7 @@ const TARGET_TIMEOUTS_MS: Partial<Record<Target, number>> = {
   "reconcile-standalone-purchases": 20_000,
   "reconcile-digital-product-storage": 20_000,
   "remind-product-reviews": 20_000,
+  "learner-follow-ups": 20_000,
   "vest-referral-credits": 20_000,
   "reconcile-refunds": 20_000,
   "reconcile-org-invoice-payments": 24_000,

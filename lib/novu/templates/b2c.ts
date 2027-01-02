@@ -488,6 +488,18 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
     },
   },
   {
+    workflowId: W.MENTORSHIP_ENDING,
+    name: "Mentorship ends soon",
+    description:
+      "The learner, once, a week before a mentorship ends, with the renewal when the plan can be renewed.",
+    category: "MENTORSHIPS",
+    inApp: {
+      subject: "Your mentorship ends soon",
+      body: "{{payload.planTitle}} with {{payload.expertName}} ends {% if payload.endsOn %}on {{payload.endsOn}}{% else %}in about a week{% endif %}.{% if payload.unplacedSessions == 1 %} 1 session still has no time; if it is not held by then, it is refunded.{% elsif payload.unplacedSessions > 1 %} {{payload.unplacedSessions}} sessions still have no time; any not held by then is refunded.{% endif %}{% if payload.renewable %} To go on, renew it: the new one starts when this one ends.{% endif %}",
+      redirect: "dashboardUrl",
+    },
+  },
+  {
     // #1775 C-6 — staged inside the 48 h sweep's CAS transaction.
     workflowId: W.MENTORSHIP_UNALLOCATED_REFUNDED,
     name: "Plan refunded — not scheduled",

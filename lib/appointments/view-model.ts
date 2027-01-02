@@ -175,6 +175,8 @@ export interface AppointmentVM {
   seatStatus?: string | null;
   /** When the learner's own seat was released, for its Cancelled line. */
   seatReleasedAt?: Date | string | null;
+  /** The host removed that seat. */
+  seatRemoved?: boolean;
   /** A charge on the booking succeeded; undefined when the read does not say. */
   paid?: boolean;
   /** When the unpaid pay window closes; null when none is open, undefined when not read. */

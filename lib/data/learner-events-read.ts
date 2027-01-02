@@ -169,6 +169,26 @@ function withEventCanceller<
   };
 }
 
+/** Says that the caller's seat was removed, never by whom. */
+function withSeatRemoval<
+  S extends { removedByUserId: string | null },
+  T extends { appointment: { participants: S[] } | null },
+>(row: T) {
+  if (!row.appointment) return { ...row, appointment: null };
+  return {
+    ...row,
+    appointment: {
+      ...row.appointment,
+      participants: row.appointment.participants.map(
+        ({ removedByUserId, ...seat }) => ({
+          ...seat,
+          removed: removedByUserId !== null,
+        }),
+      ),
+    },
+  };
+}
+
 export async function readLearnerEvents(
   learnerId: string,
   scope: Scope,
@@ -375,7 +395,11 @@ export async function readLearnerEvents(
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
-                select: { status: true, updatedAt: true },
+                select: {
+                  status: true,
+                  updatedAt: true,
+                  removedByUserId: true,
+                },
               },
             },
           },
@@ -445,7 +469,12 @@ export async function readLearnerEvents(
               // The caller's own seat: a lapsed HELD seat is not registered, a released one lists under Cancelled.
               participants: {
                 where: { userId },
-                select: { status: true, updatedAt: true, sessionsSold: true },
+                select: {
+                  status: true,
+                  updatedAt: true,
+                  sessionsSold: true,
+                  removedByUserId: true,
+                },
               },
             },
           },
@@ -531,9 +560,11 @@ export async function readLearnerEvents(
       .map((s) => withLapsedRequestRestored(s, now)),
     webinars: webinars
       .map((w) => withEventCanceller(w, w.webinarPlan.expertProfile?.user.id))
+      .map(withSeatRemoval)
       .map(stamp),
     classes: classes
       .map((c) => withEventCanceller(c, c.classPlan.expertProfile?.user.id))
+      .map(withSeatRemoval)
       .map(stamp),
     trials: trials.map(stamp),
   }) as unknown as TLearnerEventsResponse;

@@ -27,6 +27,7 @@ import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { MemberRoleSchema, PersonaSchema } from "@/lib/labels/org-labels";
 import { formatDateLabel, formatDateTimeLabel } from "@/lib/time/display";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
+import { zoneLabel } from "@/lib/time/viewer-zone";
 import type { Tone } from "@/lib/ui/tone";
 import {
   InvitationDailyLimitRefusalSchema,
@@ -153,16 +154,21 @@ async function sendAllUnsent(orgId: string) {
   return { ...total, last };
 }
 
-const when = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString() : "later";
+const when = (iso: string | null, zone: string) =>
+  iso
+    ? `${formatDateTimeLabel(new Date(iso), { zone })} ${zoneLabel(iso, zone)}`
+    : "later";
 
-function sendAllSummary({
-  newLinks,
-  sent,
-  notSent,
-  ownerOnly,
-  last,
-}: Awaited<ReturnType<typeof sendAllUnsent>>): string {
+function sendAllSummary(
+  {
+    newLinks,
+    sent,
+    notSent,
+    ownerOnly,
+    last,
+  }: Awaited<ReturnType<typeof sendAllUnsent>>,
+  zone: string,
+): string {
   const parts = [`${sent} sent`];
   if (notSent > 0) parts.push(`${notSent} not sent`);
   if (newLinks > 0) {
@@ -172,10 +178,12 @@ function sendAllSummary({
   }
   if (ownerOnly > 0) parts.push(`${ownerOnly} need an Owner to send`);
   if (last.dailyLimit) {
-    parts.push(`daily limit reached until ${when(last.dailyLimit.freesAt)}`);
+    parts.push(
+      `daily limit reached until ${when(last.dailyLimit.freesAt, zone)}`,
+    );
   }
   if (last.sendingStop) {
-    parts.push(`sending is paused until ${when(last.sendingStop.until)}`);
+    parts.push(`sending is paused until ${when(last.sendingStop.until, zone)}`);
   }
   return parts.join("; ");
 }
@@ -284,7 +292,10 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
     mutationFn: () => sendAllUnsent(orgId),
     onSuccess: (res) => {
       void refresh();
-      toast({ title: "Unsent invitations", description: sendAllSummary(res) });
+      toast({
+        title: "Unsent invitations",
+        description: sendAllSummary(res, zone),
+      });
     },
     onError: (err: Error) => {
       void refresh();
@@ -328,7 +339,7 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
   const { emailAllowance: allowance, sendingStop } = data;
   const freesAt =
     allowance.freesAt &&
-    ` The next can go after ${formatDateTimeLabel(new Date(allowance.freesAt), { zone })}.`;
+    ` The next can go after ${when(allowance.freesAt, zone)}.`;
   const used = `${allowance.used} of ${allowance.limit} invitation emails went out in the last 24 hours.`;
 
   const copy = async (inv: InvitationRow) => {
@@ -374,8 +385,9 @@ export function MemberInvitationsPanel({ orgId }: Readonly<{ orgId: string }>) {
     <>
       {sendingStop && (
         <Note>
-          Email sending is paused until {when(sendingStop.until)}. Invitations
-          stay valid; copy a link to share it now, or send again after that.
+          Email sending is paused until {when(sendingStop.until, zone)}.
+          Invitations stay valid; copy a link to share it now, or send again
+          after that.
         </Note>
       )}
       {unsent > 0 && (

@@ -822,6 +822,15 @@ export async function resolveReviewableSession(
   appointmentId: string,
 ): Promise<ReviewableSession | null> {
   await settleRecentAttendance(userId, { appointmentId });
+  return readReviewableSession(learnerProfileId, userId, appointmentId);
+}
+
+/** {@link resolveReviewableSession} from what is stored, asking Stream nothing. */
+export async function readReviewableSession(
+  learnerProfileId: string,
+  userId: string,
+  appointmentId: string,
+): Promise<ReviewableSession | null> {
   const rows = await loadReviewableAppointments(
     learnerProfileId,
     userId,

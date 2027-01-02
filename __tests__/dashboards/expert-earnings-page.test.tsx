@@ -19,7 +19,7 @@ import {
   type EarningsResponse,
 } from "@/app/dashboard/expert/[expertId]/(features)/earnings/EarningsBuckets";
 import { PayoutWalkBody } from "@/app/dashboard/expert/[expertId]/(features)/earnings/PayoutWalkSheet";
-import { data } from "../fixtures/expert-earnings-response";
+import { data, earning } from "../fixtures/expert-earnings-response";
 
 const NOW = new Date("2026-09-20T09:12:00Z");
 
@@ -55,6 +55,35 @@ it("sums the tiles, shows the hold date and the sponsor, and never a raw enum", 
   expect(html).toContain("Paid out");
   expect(html).toMatch(/₹1,000\.00.*−.*₹200\.00.*platform.*₹800\.00.*yours/);
   expect(html).not.toMatch(/\b(READY|BATCHED|PENDING_TRUST|PROCESSING|HELD)\b/);
+});
+
+it("says when class money is paid, to an expert with a class share pending", () => {
+  const withType = (appointmentType: string) => {
+    const pending = earning("e_class", "PENDING");
+    return render(
+      <EarningsSummary
+        expertId="c_1"
+        data={{
+          ...data,
+          earnings: [
+            {
+              ...pending,
+              payment: {
+                ...pending.payment,
+                appointment: { appointmentType },
+              } as typeof pending.payment,
+            },
+          ],
+        }}
+        now={NOW}
+        stats={{ rows: [], lifetimePaise: 0, waitingByEvent: {} }}
+      />,
+    );
+  };
+  const line =
+    "A class pays you for each session after it is held and a 7-day hold";
+  expect(withType("CLASS")).toContain(line);
+  expect(withType("CONSULTATION")).not.toContain(line);
 });
 
 it("the Pending and Payouts segments carry the hold date, the sponsor and the walk", () => {

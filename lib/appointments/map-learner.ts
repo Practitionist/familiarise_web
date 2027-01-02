@@ -232,6 +232,7 @@ function withReleasedSeat(
         participants?: ReadonlyArray<{
           status: string;
           updatedAt?: Date | string;
+          removed?: boolean;
         }>;
       }
     | null
@@ -246,6 +247,7 @@ function withReleasedSeat(
       status: eventStatus,
       seatStatus: seat?.status,
       seatReleasedAt: seat?.updatedAt ?? null,
+      seatRemoved: seat?.removed,
       history: vm.history,
       refundOnItsWay: vm.refundOnItsWay,
     },
@@ -261,6 +263,7 @@ function withReleasedSeat(
     nextAt: null,
     seatStatus: seat?.status,
     seatReleasedAt: seat?.updatedAt ?? null,
+    seatRemoved: seat?.removed,
     meta: line,
     raw: { ...vm.raw, rawOccurrences: [] },
   };

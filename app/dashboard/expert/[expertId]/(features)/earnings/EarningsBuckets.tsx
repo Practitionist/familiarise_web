@@ -33,6 +33,7 @@ import { cn } from "@/utils/tailwind";
 import {
   AWAITING_ORG_HINT,
   AWAITING_ORG_LABEL,
+  CLASS_PAY_COPY,
   newExpertHoldCopy,
 } from "@/lib/dashboard/hold-copy";
 import {
@@ -198,6 +199,9 @@ export function EarningsSummary({
       ),
     [data.earnings, opts],
   );
+  const classPayPending = pendingRows.some(
+    (e) => e.payment.appointment?.appointmentType === "CLASS",
+  );
   const nextClear = nextClearDate(pendingRows, now);
   const lastPaid = data.payouts.find((p) => p.status === "COMPLETED");
   const base = `/dashboard/expert/${expertId}`;
@@ -285,7 +289,10 @@ export function EarningsSummary({
       )}
 
       {sums.pending > 0 && (
-        <p className="text-xs text-muted-foreground">{newExpertHoldCopy()}</p>
+        <p className="text-xs text-muted-foreground">
+          {classPayPending && <>A class pays you for {CLASS_PAY_COPY} </>}
+          {newExpertHoldCopy()}
+        </p>
       )}
 
       {(data.owedPaise ?? 0) > 0 && (
