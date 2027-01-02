@@ -163,6 +163,12 @@ const memberRefundWaits = async (
     },
   })) > 0;
 
+/** An organisation paid for the whole seat, so its money goes back there. */
+const organisationPaid = (
+  payment: NonNullable<SeatOrder["payment"]>,
+): boolean =>
+  !payment.paidByMember && isInternalFundedIntent(payment.paymentIntent);
+
 /** The share of each of these sessions this seat may take now or already took; one absent has none. `offered` is the door's own rule. */
 async function seatShares<
   T extends { id: string; ordinal: number; startsAt: Date },
@@ -206,8 +212,7 @@ async function seatShares<
     })),
   };
   const byMember = payment.paidByMember;
-  const toOrganisation =
-    !byMember && isInternalFundedIntent(payment.paymentIntent);
+  const toOrganisation = organisationPaid(payment);
   /** A part of the price in the money of whoever paid it. */
   const inTheirMoney = (pricePaise: number) => {
     if (!byMember) return { amountPaise: pricePaise };

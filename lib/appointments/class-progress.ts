@@ -6,6 +6,8 @@ import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { isDeadOccurrence, isOccurrenceOver } from "./occurrences";
 import type { OccurrenceVM } from "./view-model";
 
+type MaybeDate = Date | string | null;
+
 export interface ClassProgress {
   /** The plan's total, or the scheduled count when sessions were added beyond it. */
   total: number;
@@ -20,7 +22,7 @@ export function classProgress(
   occurrences: readonly {
     isTentative?: boolean | null;
     completionStatus?: string | null;
-    deletedAt?: Date | string | null;
+    deletedAt?: MaybeDate;
   }[],
   planSessions: number,
 ): ClassProgress {
@@ -37,8 +39,8 @@ export function undatedSessions(
     ordinal: number;
     isTentative?: boolean | null;
     completionStatus?: string | null;
-    hostCancelledAt?: Date | string | null;
-    deletedAt?: Date | string | null;
+    hostCancelledAt?: MaybeDate;
+    deletedAt?: MaybeDate;
   }[],
   planSessions: number,
 ): number {
@@ -90,7 +92,7 @@ export function classTakesSessions(
   cls:
     | {
         status?: string | null;
-        schedulingPeriodEndsAt?: Date | string | null;
+        schedulingPeriodEndsAt?: MaybeDate;
       }
     | null
     | undefined,

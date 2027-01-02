@@ -66,23 +66,26 @@ const NONE_KEPT: readonly (Date | string)[] = [];
 const NO_ROWS: readonly PatternRow[] = [];
 /** The door of a sold class each mode saves through. */
 const SOLD_DOOR = { retime: "retime-series", add: "add-sessions" } as const;
+const datesCount = (n: number) => (n === 1 ? "1 date" : `${n} dates`);
 /** What the save button, its toast and its dialog say, by mode. */
 const WORDS = {
   schedule: {
     lead: "makeup",
+    noun: "sessions",
     action: (n: number) => `Schedule ${n} sessions`,
     done: (n: number) => `${n} sessions scheduled`,
   },
   retime: {
     lead: "retime",
+    noun: "sessions",
     action: (n: number) => `Move ${n} sessions`,
     done: (n: number) => `${n} sessions moved — learners have been told`,
   },
   add: {
     lead: "add",
-    action: (n: number) => (n === 1 ? "Add 1 date" : `Add ${n} dates`),
-    done: (n: number) =>
-      `${n === 1 ? "1 date" : `${n} dates`} added. Learners have been told.`,
+    noun: "dates",
+    action: (n: number) => `Add ${datesCount(n)}`,
+    done: (n: number) => `${datesCount(n)} added. Learners have been told.`,
   },
 } as const;
 
@@ -649,7 +652,7 @@ export function ClassPatternScheduler({
           <span className="font-medium">
             {problem
               ? patternProblemCopy(problem, pattern, sessionMinutes)
-              : `${starts.length} of ${totalSessions} ${isAdding ? "dates" : "sessions"}`}
+              : `${starts.length} of ${totalSessions} ${words.noun}`}
           </span>
           {starts.length > 0 && (
             <span className="text-xs text-muted-foreground">
@@ -810,13 +813,13 @@ export function ClassPatternScheduler({
           </p>
         )}
         {offPromiseCount > 0 && (
-          <p role="status" className="text-sm">
+          <output className="block text-sm">
             {offPromiseCount === 1
               ? "1 date is"
               : `${offPromiseCount} dates are`}{" "}
             not on the class&apos;s usual days. Any learner may give such a
             session back within 48 hours and have its share refunded.
-          </p>
+          </output>
         )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onUseCalendar && (
