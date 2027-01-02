@@ -320,13 +320,18 @@ const LAST_TRY = refundMetadataSchema.pick({
 
 /**
  * Whether this failed refund was the last that could work: the gateway said so, or it took the one instant try a
- * payment over six months old gets and then failed it. A refused request names its error and may be retried.
+ * payment over six months old gets and then failed it. A refund it never took has no number of its own, and may be
+ * tried again.
  */
-export function wasLastTry(metadata: Record<string, unknown>): boolean {
-  const facts = LAST_TRY.safeParse(metadata).data;
+export function wasLastTry(refund: {
+  refundId: string;
+  metadata: unknown;
+}): boolean {
+  const facts = LAST_TRY.safeParse(refund.metadata ?? {}).data;
   return (
     facts?.refusedForGood === true ||
-    (facts?.speedRequested === "optimum" && !("gateway_error" in metadata))
+    (facts?.speedRequested === "optimum" &&
+      !refund.refundId.startsWith("pending_"))
   );
 }
 
@@ -346,11 +351,13 @@ export async function countOwedDriveFailure(
     select: {
       paymentId: true,
       dedupeKey: true,
+      refundId: true,
       metadata: true,
       updatedAt: true,
     },
   });
   if (!refund?.dedupeKey) return;
+  const lastTry = wasLastTry(refund);
   const meta = COUNTED_FAILURE.safeParse(refund.metadata ?? {});
   if (!meta.success || meta.data.owedDriveFailureCounted) return;
   const claimed = await tx.refund.updateMany({
@@ -373,13 +380,13 @@ export async function countOwedDriveFailure(
     paymentId: refund.paymentId,
     key: refund.dedupeKey,
     attempts,
-    permanent: wasLastTry(meta.data),
+    permanent: lastTry,
   });
   if (!bumped.counted || !bumped.stuck) return;
   await recordSystemError({
     organizationId: null,
     category: "PAYMENT",
-    summary: wasLastTry(meta.data)
+    summary: lastTry
       ? `Refund owed on payment ${refund.paymentId} can't be sent by the gateway — pay it by bank`
       : `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
     err: new Error("OWED_REFUND_ATTEMPTS_SPENT"),

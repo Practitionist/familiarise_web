@@ -123,6 +123,7 @@ import { transitionOverage } from "@/lib/payments/billing/overage-transitions";
 import { settleCreditedInvoices } from "@/lib/payments/billing/org-invoice-settlement";
 import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
+import { withGatewayFacts } from "@/lib/payments/refund-status";
 import { refundMetadataSchema } from "@/schemas/refund-metadata";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -203,7 +204,6 @@ import { sessionMissOf } from "./platform-miss";
 import { PAYMENT_SHARES_INCLUDE, reverseShares } from "./share-reversal";
 import { paysSessionTx, paysTopUpsTx } from "./top-up-attribution";
 import {
-  refundMetadataObject,
   type HandSettledOwed,
   type PaidSessionPart,
   type PaidTopUp,
@@ -1032,14 +1032,7 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
           refundId: gateway.refundId,
           // Merge, not replace: Phase 1's audit keys (initiatedByUserId,
           // source) must survive gateway-id binding when gateway notes arrive.
-          ...(gateway.metadata
-            ? {
-                metadata: {
-                  ...refundMetadataObject(reserved.metadata),
-                  ...refundMetadataObject(gateway.metadata),
-                } as Prisma.InputJsonValue,
-              }
-            : {}),
+          metadata: withGatewayFacts(reserved.metadata, gateway),
         },
       });
     } catch (err) {
@@ -1091,19 +1084,12 @@ export async function refundPayment(input: RefundInput): Promise<RefundResult> {
       }
     }
   } else {
-    if (gateway.metadata) {
-      await prisma.refund
-        .updateMany({
-          where: { id: reserved.id, status: RefundStatus.PENDING },
-          data: {
-            metadata: {
-              ...refundMetadataObject(reserved.metadata),
-              ...refundMetadataObject(gateway.metadata),
-            } as Prisma.InputJsonValue,
-          },
-        })
-        .catch(() => undefined);
-    }
+    await prisma.refund
+      .updateMany({
+        where: { id: reserved.id, status: RefundStatus.PENDING },
+        data: { metadata: withGatewayFacts(reserved.metadata, gateway) },
+      })
+      .catch(() => undefined);
   }
 
   // Still PENDING at the gateway: the webhook or reconcile settle decides the seat.

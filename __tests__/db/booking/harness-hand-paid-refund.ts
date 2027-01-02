@@ -8,7 +8,13 @@ import { beforeEach, vi } from "vitest";
 vi.unmock("../../../lib/payments/operations/booking-refund");
 
 type Answer =
-  { refuses: string } | { status: string; reference?: Record<string, string> };
+  | { refuses: string }
+  | {
+      status: string;
+      reference?: Record<string, string>;
+      /** The gateway took it, but its answer never arrives. */
+      lost?: boolean;
+    };
 
 /** How the gateway answers, what it was sent, and what it says of each refund when asked again. */
 const gatewayState = vi.hoisted(() => ({
@@ -118,8 +124,17 @@ const refundEndpoint = async (
   const id = `rfnd_dbtier_${randomUUID()}`;
   const refund = { amount: body.amount, status: gateway.answer.status };
   gateway.refunds.set(id, refund);
+  if (gateway.answer.lost) throw new TypeError("fetch failed");
   return new Response(
-    JSON.stringify({ id, currency: "INR", notes: body.notes, ...refund }),
+    JSON.stringify({
+      id,
+      currency: "INR",
+      notes: body.notes,
+      ...(gateway.answer.reference
+        ? { acquirer_data: gateway.answer.reference }
+        : {}),
+      ...refund,
+    }),
     { status: 200 },
   );
 };

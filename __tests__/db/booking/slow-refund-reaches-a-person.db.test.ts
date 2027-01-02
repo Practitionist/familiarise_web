@@ -12,6 +12,7 @@ import { describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
 import { readNeedsAttention } from "../../../lib/backoffice/needs-attention";
+import { refundPayment } from "../../../lib/payments/operations/refund";
 import { workingDaysBefore } from "../../../lib/time/working-days";
 import { reconcilePendingRefunds } from "../../../scripts/refunds/reconcile-pending-refunds";
 
@@ -98,4 +99,13 @@ it("a status we don't know goes to a person at once, in Razorpay's own word, unt
   gateway.refunds.set(refund.refundId, { amount: 50_000, status: "pending" });
   await reconcilePendingRefunds();
   expect(await listed(refund.paymentId)).toEqual([]);
+});
+
+it("a refund Razorpay answers at once with a status we don’t know is listed from that answer", async () => {
+  const { paymentId } = await paidDaysAgo(10);
+  gateway.answer = { status: "reversed", reference: { arn: "74332744007" } };
+  await refundPayment({ paymentId, amountPaise: 50_000, reason: "asked" });
+  const [item] = await listed(paymentId);
+  expect(item.message).toContain("Razorpay calls it “reversed”");
+  expect(item.details).toContain("bank reference 74332744007");
 });

@@ -45,7 +45,6 @@ import {
   wasLastTry,
 } from "@/lib/payments/operations/owed-refund-failure";
 import { bankRefundDue } from "@/lib/payments/operations/bank-refund";
-import { refundMetadataObject } from "@/schemas/refund-metadata";
 import { readSlowRefundItems } from "./slow-refunds";
 import {
   CARRIER_SELECT,
@@ -218,7 +217,13 @@ export async function readStuckOwedRefunds() {
       },
       refunds: {
         orderBy: { createdAt: "desc" },
-        select: { amountPaise: true, status: true, metadata: true },
+        select: {
+          refundId: true,
+          amountPaise: true,
+          status: true,
+          metadata: true,
+          createdAt: true,
+        },
       },
       user: { select: { name: true } },
       appointment: { select: PLAN_TITLE_SELECT },
@@ -270,8 +275,14 @@ const PAY_BY_BANK =
 function stuckRefundStep(
   row: {
     refundOwedAttempts: number;
-    disputes: { status: DisputeStatus }[];
-    refunds: { status: RefundStatus; metadata: unknown }[];
+    refundOwedAt: Date | null;
+    disputes: { status: DisputeStatus; deductedAmountPaise: number | null }[];
+    refunds: {
+      refundId: string;
+      status: RefundStatus;
+      metadata: unknown;
+      createdAt: Date;
+    }[];
   },
   canPayByBank: boolean,
 ): string {
@@ -280,15 +291,24 @@ function stuckRefundStep(
   ) {
     return "that a live dispute holds. Settle the dispute, then refund it by hand.";
   }
+  if (row.disputes.some(disputeAwaitsFigure)) {
+    return "that waits for a dispute the bank decided against us. Record how much the bank took first; the refund is then less by that.";
+  }
   const lastFailed = row.refunds.find((r) => r.status === "FAILED");
-  if (lastFailed && wasLastTry(refundMetadataObject(lastFailed.metadata))) {
+  if (lastFailed && wasLastTry(lastFailed)) {
     return `that Razorpay can’t send, because the payment is over six months old. ${
       canPayByBank
         ? `A${PAY_BY_BANK}`
         : "Another refund of this payment is still on its way, so wait for it before you pay this one."
     }`;
   }
-  const failed = `that failed ${row.refundOwedAttempts} times. Refund it by hand.`;
+  // A refund that failed before it was owed is nobody's to retry.
+  const wasRetried = !(
+    lastFailed &&
+    row.refundOwedAt &&
+    lastFailed.createdAt < row.refundOwedAt
+  );
+  const failed = `${wasRetried ? `that failed ${row.refundOwedAttempts} times` : "that Razorpay did not send"}. Refund it by hand.`;
   return canPayByBank
     ? `${failed} If Razorpay refuses it again, a${PAY_BY_BANK}`
     : failed;

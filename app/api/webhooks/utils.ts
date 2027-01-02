@@ -725,12 +725,17 @@ async function unrecordedUnmatchedRefund(
   return recorded ? null : event;
 }
 
-/** Written after the transaction commits; strict, so a failed insert fails the delivery. */
+/**
+ * Strict, so a failed insert fails the delivery. Inside the transaction that books part of the refund, else once it
+ * has committed: a replay stops at a booked refund, so its warning must commit with it.
+ */
 async function recordUnmatchedRefundEvent(
   event: UnmatchedRefundEvent,
+  tx?: Tx,
 ): Promise<void> {
   const { severity, reason, ...context } = event;
   await recordSystemEvent({
+    ...(tx ? { db: tx } : {}),
     strict: true,
     category: "PAYMENT",
     severity,
@@ -1452,7 +1457,7 @@ export async function handleRefundCreated(
         // More than is left with no loss behind it: the payer has the rest twice, and a person is told once.
         if (takenTwicePaise > 0 && !loss) {
           if (mappedNewStatus !== "SUCCEEDED") return;
-          unmatched = await unrecordedUnmatchedRefund(tx, {
+          const excess = await unrecordedUnmatchedRefund(tx, {
             gatewayRefundId: refundId,
             orderId: payment.paymentIntent,
             paymentId: payment.id,
@@ -1464,6 +1469,7 @@ export async function handleRefundCreated(
             severity: "WARN",
             reason: `it is ${formatCurrencyAmount(takenTwicePaise, SETTLEMENT_CURRENCY)} more than was left on the payment after its earlier refunds, so the payer may have that twice. Check the payment in Razorpay and our bank account`,
           });
+          if (excess) await recordUnmatchedRefundEvent(excess, tx);
           if (appliedPaise === 0) return;
         }
         // Only the part the sale can still bear is booked; the row keeps what the gateway paid.

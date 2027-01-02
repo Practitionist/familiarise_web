@@ -52,7 +52,7 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
-import { BOOKING_CAPTURE_CURRENCY } from "@/lib/payments/captured-amount";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
 import {
   parkUnappliedCapture,
   type ParkedCaptureOutcome,
@@ -394,6 +394,7 @@ async function settleCapture(
   capturedPaise: number | undefined,
   method: string | undefined,
   captureTime: CaptureTimeEvidence | undefined,
+  currency: string | undefined,
 ): Promise<
   CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
 > {
@@ -416,6 +417,12 @@ async function settleCapture(
       method,
     });
     if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
+    // An overlapping delivery recorded this capture first, and its refund has it.
+    const recorded = await tx.payment.findFirst({
+      where: { OR: [{ paymentIntent: orderId }, { gatewayPaymentId }] },
+      select: { id: true },
+    });
+    if (recorded) return null;
     // Nobody to send it back to, so a person finds the payer.
     return {
       kind: "parked",
@@ -423,7 +430,7 @@ async function settleCapture(
         gatewayPaymentId,
         orderId,
         amount: capturedPaise,
-        currency: BOOKING_CAPTURE_CURRENCY,
+        currency: gatewayCurrencyCode(currency),
         order: null,
       }),
     };
@@ -611,6 +618,8 @@ export async function handleDigitalProductPurchaseSuccess(
   method?: string,
   /** What the door knows of when the gateway took the money. */
   captureTime?: CaptureTimeEvidence,
+  /** The capture's currency as the gateway reported it; the dispatcher parks a foreign one before this rail. */
+  currency?: string,
 ): Promise<ParkedCaptureOutcome | void> {
   // The receipt renders alongside the settled check; once settled it is null after one read.
   const [existing, receipt] = await Promise.all([
@@ -650,6 +659,7 @@ export async function handleDigitalProductPurchaseSuccess(
       capturedPaise,
       method,
       captureTime,
+      currency,
     );
     // The receipt obligation commits with the sale; a crash after commit leaves it staged.
     const emails: StagedRecipientEmail[] =

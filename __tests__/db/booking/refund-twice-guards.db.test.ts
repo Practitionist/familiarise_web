@@ -10,11 +10,14 @@ import {
   PRICE,
 } from "./harness-hand-paid-refund";
 import { randomUUID } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { handleRefundCreated } from "../../../app/api/webhooks/utils";
 import { postLedgerTxn } from "../../../lib/payments/ledger/post";
 import { refundPayment } from "../../../lib/payments/operations/refund";
 import prisma from "../../../lib/prisma";
+import * as systemEvents from "../../../lib/enterprise/system-events";
+import { handleDigitalProductPurchaseSuccess } from "../../../lib/payments/webhooks/digital-product-purchase";
+import { seedUser } from "../seed";
 
 handPaidRefundSuite();
 
@@ -100,6 +103,25 @@ describe("a refund made at the gateway for more than is left", () => {
     ]);
   });
 
+  it("is not booked while its warning can’t be written, so the next delivery does both", async () => {
+    const seat = await paidDaysAgo(10);
+    await refundPayment({
+      paymentId: seat.paymentId,
+      amountPaise: 300_000,
+      reason: "three sessions",
+    });
+    const refundId = `rfnd_${randomUUID()}`;
+    const write = vi
+      .spyOn(systemEvents, "recordSystemEvent")
+      .mockRejectedValueOnce(new Error("the database went away"));
+    await expect(arrives(seat, refundId, 250_000)).rejects.toThrow();
+    write.mockRestore();
+    expect(await refundsOf(seat.paymentId)).toHaveLength(1);
+    await arrives(seat, refundId, 250_000);
+    expect(await refundsOf(seat.paymentId)).toHaveLength(2);
+    expect(await reported(refundId)).toHaveLength(1);
+  });
+
   it("is not booked at all when nothing is left, and its event is done", async () => {
     const seat = await paidDaysAgo(10);
     await refundPayment({ paymentId: seat.paymentId, reason: "all of it" });
@@ -109,6 +131,53 @@ describe("a refund made at the gateway for more than is left", () => {
     expect(await refundsOf(seat.paymentId)).toHaveLength(1);
     expect(await reported(refundId)).toHaveLength(1);
   });
+});
+
+it("two overlapping deliveries of a product payment with no purchase send it back once and park nothing", async () => {
+  const buyer = await seedUser("USER");
+  const orderId = `order_${randomUUID()}`;
+  const gatewayPaymentId = `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`;
+  const deliver = () =>
+    handleDigitalProductPurchaseSuccess(
+      orderId,
+      gatewayPaymentId,
+      { type: "digital_product_purchase", userId: buyer.userId },
+      49_900,
+      "card",
+      { kind: "signed_event", at: new Date() },
+      "INR",
+    );
+  // The late delivery has looked, found no payment and is then held until the first one is done.
+  let resume = () => {};
+  const firstIsDone = new Promise<void>((done) => (resume = done));
+  const held = vi.spyOn(prisma, "$transaction").mockImplementationOnce((async (
+    run: never,
+  ) => {
+    await firstIsDone;
+    return prisma.$transaction(run);
+  }) as never);
+  const late = deliver();
+  await vi.waitFor(() => expect(held).toHaveBeenCalled());
+  await deliver();
+  resume();
+  await late;
+  held.mockRestore();
+
+  const payment = await prisma.payment.findUniqueOrThrow({
+    where: { paymentIntent: orderId },
+  });
+  expect(await refundsOf(payment.id)).toMatchObject([
+    { amountPaise: 49_900, status: "SUCCEEDED" },
+  ]);
+  expect(gateway.sent).toHaveLength(1);
+  expect(
+    await prisma.parkedCapture.count({ where: { gatewayPaymentId } }),
+  ).toBe(0);
+  expect(
+    await prisma.ledgerTransaction.count({
+      where: { idempotencyKey: `unapplied:${gatewayPaymentId}` },
+    }),
+  ).toBe(0);
 });
 
 describe("the ledger's own guards", () => {

@@ -28,6 +28,7 @@ import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 import { BANK_REFUND_PREFIX } from "@/lib/payments/refund-window";
 import {
+  disputeAwaitsFigure,
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
 } from "@/lib/payments/refundable-balance";
@@ -35,21 +36,19 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 import type { Tx } from "@/lib/prisma";
 import { reverseCreditsForPayment } from "@/lib/referrals/service";
 import { getAppUrl } from "@/lib/url";
-import type { RefundMetadata } from "@/schemas/refund-metadata";
+import type { RefundMetadata, SeatIntent } from "@/schemas/refund-metadata";
 import { formatCurrencyAmount } from "@/utils/formatting";
 
+import { failedRefundOfKey } from "./failed-refund-debt";
 import { MAX_REFUND_OWED_ATTEMPTS } from "./owed-refund-failure";
 import { applyRefundCascade } from "./refund";
 import { refundNoticeOverride } from "./refund-cause";
-import {
-  awaitsDisputeFigure,
-  REFUND_OWED_SELECT,
-  settleOwedByHand,
-} from "./refund-owed";
+import { REFUND_OWED_SELECT, settleOwedByHand } from "./refund-owed";
 import {
   seatIntentOf,
   type SeatDecision,
   settleRefundSeatTx,
+  storedSeatIntent,
 } from "./refund-seat";
 
 /** What decides whether a payment's owed refund may be paid by bank; the list and the door read it alike. */
@@ -108,6 +107,13 @@ export function bankRefundDue(
         "The bank is deciding a dispute on this payment and may return the money itself. Wait for its decision.",
     };
   }
+  if (payment.disputes.some(disputeAwaitsFigure)) {
+    return {
+      code: "DISPUTE_AWAITS_FIGURE",
+      message:
+        "Say first how much the bank took on this payment's dispute; the refund is then less by that.",
+    };
+  }
   if (payment.refundOwedAttempts < MAX_REFUND_OWED_ATTEMPTS) {
     return {
       code: "RAZORPAY_STILL_TRYING",
@@ -134,14 +140,21 @@ export interface BankRefundRecorded {
   payerUserId: string;
 }
 
-/** The seat policy the owed refund's own drive would have asked for. */
-const seatPolicyOf = (owedKey: string) =>
-  seatIntentOf({
+/** What the refund that failed asked of the seat; without one, what the owed refund's own drive would have. */
+async function seatPolicyOf(
+  tx: Tx,
+  paymentId: string,
+  owedKey: string,
+): Promise<SeatIntent | undefined> {
+  const failed = await failedRefundOfKey(tx, paymentId, owedKey);
+  if (failed) return storedSeatIntent(failed.metadata);
+  return seatIntentOf({
     keepSeat: isSessionRefundKey(owedKey),
     keepSeatIfPartial:
       owedKey.startsWith(INCIDENT_REFUND_KEY_PREFIX) ||
       owedKey.startsWith(CLASS_END_REFUND_KEY_PREFIX),
   });
+}
 
 /** Records the transfer once per bank reference; the caller's transaction must be Serializable. */
 export async function recordBankRefundTx(
@@ -191,12 +204,6 @@ export async function recordBankRefundTx(
   }
   const due = bankRefundDue(payment);
   if ("code" in due) throw new OpsRefusal(due.code, due.message);
-  if (await awaitsDisputeFigure(tx, paymentId)) {
-    throw new OpsRefusal(
-      "REFUND_BLOCKED_BY_DISPUTE",
-      "Say first how much the bank took on this payment's dispute; the refund is then less by that.",
-    );
-  }
   if (amountPaise !== due.paise) {
     throw new OpsRefusal(
       "AMOUNT_CHANGED",
@@ -210,10 +217,11 @@ export async function recordBankRefundTx(
   });
   if (!settledOwed) throw new OpsRefusal("NOTHING_TO_SEND", "Nothing is owed.");
 
+  const seatIntent = await seatPolicyOf(tx, paymentId, settledOwed.key);
   const metadata: RefundMetadata = {
     initiatedByUserId: actorUserId,
     source: "bank-transfer",
-    seatIntent: seatPolicyOf(settledOwed.key),
+    ...(seatIntent ? { seatIntent } : {}),
     settledOwed,
     bankReference,
     sentOn,

@@ -827,7 +827,7 @@ export async function stampRefundOwed(
       refundOwedPaise: marker.amountPaise,
       refundOwedReason: marker.reason,
       refundOwedAt: new Date(),
-      refundOwedAttempts: 0,
+      refundOwedAttempts: marker.attempts ?? 0,
       refundOwedNextAt: null,
     },
   });

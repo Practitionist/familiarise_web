@@ -15,8 +15,14 @@ import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it } from "vitest";
 import prisma from "../../../lib/prisma";
+import { stuckAutoRefundDescription } from "../../../lib/payments/webhooks/auto-refund-marker";
 import { POST } from "../../../app/api/admin/refunds/by-bank/route";
 import { readRefundNeedsHuman } from "../../../lib/backoffice/needs-human";
+import { handleRefundCreated } from "../../../app/api/webhooks/utils";
+import { refundBookingPayment } from "../../../lib/payments/operations/booking-refund";
+import { largeActionAmountPaise } from "../../../lib/backoffice/large-action-digest";
+import { handleDigitalProductPurchaseSuccess } from "../../../lib/payments/webhooks/digital-product-purchase";
+import { seedUser } from "../seed";
 import {
   driveRefundOwed,
   markerFromRow,
@@ -129,6 +135,26 @@ describe("a payment older than six months", () => {
     expect(await listed(paymentId)).toHaveLength(1);
   });
 
+  it("whose instant refund was taken but never answered, and then failed, is done with at once", async () => {
+    const { paymentId, gatewayPaymentId } = await owing(200);
+    gateway.answer = { status: "pending", lost: true };
+    await drive(paymentId);
+    const [[refundId]] = gateway.refunds.entries();
+    const { id } = await prisma.refund.findFirstOrThrow({
+      where: { paymentId, status: "PENDING" },
+    });
+    await handleRefundCreated(
+      refundId,
+      gatewayPaymentId,
+      OWED,
+      "INR",
+      "failed",
+      gatewayPaymentId,
+      { reservationId: id },
+    );
+    expect(await markerOf(paymentId)).toMatchObject({ refundOwedAttempts: 3 });
+  });
+
   it("keeps its tries when a later one can work, as with too little in our balance", async () => {
     const { paymentId } = await owing(200);
     gateway.answer = { refuses: LOW_BALANCE };
@@ -151,6 +177,163 @@ it("a younger payment is refunded at normal speed and keeps its three tries", as
   expect((await listed(paymentId))[0]).toMatchObject({
     message: expect.stringContaining("failed 3 times"),
     byBank: { amountPaise: OWED },
+  });
+});
+
+/** What the payer was told of a refund that failed: the amounts in the email. */
+const toldOfFailure = async (userId: string) =>
+  (
+    await prisma.emailOutbox.findMany({
+      where: { deliveryUserId: userId, emailType: "REFUND_FAILED" },
+      orderBy: { createdAt: "asc" },
+      select: { htmlBody: true },
+    })
+  ).map((e) => /₹[\d,.]+\d/.exec(e.htmlBody ?? "")?.[0]);
+
+describe("a refund nobody owed before it failed", () => {
+  const byHand = (paymentId: string, amountPaise: number) =>
+    refundBookingPayment({
+      paymentId,
+      amountPaise,
+      reason: "admin refund: the recording was missing",
+      initiatedByUserId: null,
+      dedupeKey: `admin-refund:${randomUUID()}`,
+      settlesOwedByHand: true,
+      keepSeatIfPartial: true,
+    });
+  const failAtGateway = async (paymentId: string) => {
+    for (const refund of gateway.refunds.values()) {
+      if (refund.status === "pending") refund.status = "failed";
+    }
+    await prisma.refund.updateMany({
+      where: { paymentId, status: "PENDING" },
+      data: { createdAt: new Date(Date.now() - 2 * 3_600_000) },
+    });
+  };
+
+  it("is owed from the moment the payer is told, and is paid by bank once, with the seat kept", async () => {
+    const { paymentId, userId } = await paidDaysAgo(20);
+    gateway.answer = { status: "pending" };
+    await byHand(paymentId, OWED);
+    await failAtGateway(paymentId);
+    await reconcilePendingRefunds();
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual(["₹1,000.00"]);
+    const [item] = await listed(paymentId);
+    expect(item).toMatchObject({ byBank: { amountPaise: OWED } });
+    expect(item.message).toContain("that Razorpay did not send");
+
+    expect((await send(paymentId)).status).toBe(200);
+    expect(await send(paymentId)).toMatchObject({
+      status: 409,
+      body: { code: "NOTHING_TO_SEND" },
+    });
+    await reconcilePendingRefunds();
+    expect(await listed(paymentId)).toEqual([]);
+    expect(await toldOfFailure(userId)).toHaveLength(1);
+    expect(
+      await prisma.appointmentParticipant.findFirstOrThrow({
+        where: { paymentId },
+        select: { status: true },
+      }),
+    ).not.toMatchObject({ status: "REFUNDED" });
+  });
+
+  it("is never more than the payment has left", async () => {
+    const { paymentId, userId } = await paidDaysAgo(20);
+    gateway.answer = { refuses: LOW_BALANCE };
+    await expect(byHand(paymentId, 300_000)).rejects.toThrow();
+    await prisma.dispute.create({
+      data: {
+        paymentId,
+        disputeId: `disp_${randomUUID()}`,
+        amountPaise: BigInt(PRICE),
+        deductedAmountPaise: BigInt(PRICE - 50_000),
+        reason: "goods_not_received",
+        status: "LOST",
+        decidedAt: new Date(),
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual(["₹500.00"]);
+    expect((await listed(paymentId))[0]).toMatchObject({
+      byBank: { amountPaise: 50_000 },
+    });
+  });
+
+  it("is not owed, and not told, once the person sent it again", async () => {
+    const { paymentId, userId } = await paidDaysAgo(20);
+    gateway.answer = { refuses: LOW_BALANCE };
+    await expect(byHand(paymentId, OWED)).rejects.toThrow();
+    gateway.answer = { status: "processed" };
+    await byHand(paymentId, OWED);
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual([]);
+    expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("of a payment that bought nothing waits for the job’s own tries, and is then paid by bank in full", async () => {
+    const { userId } = await seedUser("USER");
+    const orderId = `order_${randomUUID()}`;
+    gateway.answer = { refuses: LOW_BALANCE };
+    await handleDigitalProductPurchaseSuccess(
+      orderId,
+      `pay_${randomUUID().replaceAll("-", "").slice(0, 14)}`,
+      { type: "digital_product_purchase", userId },
+      600_000,
+      "card",
+      { kind: "signed_event", at: new Date() },
+      "INR",
+    );
+    const { id, description } = await prisma.payment.findUniqueOrThrow({
+      where: { paymentIntent: orderId },
+    });
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual([]);
+
+    await prisma.payment.update({
+      where: { id },
+      data: { description: stuckAutoRefundDescription(description ?? "") },
+    });
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual(["₹6,000.00"]);
+    const reference = utr();
+    expect(
+      (await send(id, reference, { amountPaise: 600_000, confirm: "REFUND" }))
+        .body,
+    ).toMatchObject({ status: "recorded" });
+    const { id: refundRowId } = await prisma.refund.findUniqueOrThrow({
+      where: { refundId: `bank_${reference}` },
+    });
+    expect(await linesOf(`refund:${refundRowId}`)).toMatchObject({
+      "CREDIT CASH": 600_000,
+      "DEBIT UNAPPLIED_RECEIPTS": 600_000,
+    });
+    // Above ₹5,000, so the admins' daily list names it like any other refund.
+    const row = await prisma.opsActionLog.findFirstOrThrow({
+      where: { action: "refund.sentByBank", targetId: id },
+    });
+    expect(largeActionAmountPaise(row)).toBe(600_000);
+  });
+
+  it("waits while the payment owes another refund, and is then owed for what that did not cover", async () => {
+    const { paymentId, userId } = await owing(20);
+    gateway.answer = { status: "pending" };
+    await byHand(paymentId, 160_000);
+    await failAtGateway(paymentId);
+    await reconcilePendingRefunds();
+    // The ₹1,000.00 it stood in for is owed again and tried again; the rest waits for that.
+    expect(await markerOf(paymentId)).toMatchObject({ refundOwedPaise: OWED });
+    expect(await toldOfFailure(userId)).toEqual([]);
+
+    gateway.answer = { status: "processed" };
+    expect(await drive(paymentId)).toMatchObject({ kind: "refunded" });
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual(["₹600.00"]);
+    expect((await listed(paymentId))[0]).toMatchObject({
+      byBank: { amountPaise: 60_000 },
+    });
   });
 });
 
@@ -238,6 +421,33 @@ describe("the person who pays it by bank", () => {
   ])("is refused with %s", async (_case, over, status) => {
     expect((await send(paymentId, utr(), over)).status).toBe(status);
     expect((await markerOf(paymentId)).refundOwedKey).not.toBeNull();
+  });
+
+  it("tells the payer nothing more of the refusal once the bank transfer is recorded", async () => {
+    expect((await send(paymentId)).status).toBe(200);
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual([]);
+  });
+
+  it("waits for the amount the bank took on a lost dispute", async () => {
+    await prisma.dispute.create({
+      data: {
+        paymentId,
+        disputeId: `disp_${randomUUID()}`,
+        amountPaise: BigInt(50_000),
+        reason: "goods_not_received",
+        status: "LOST",
+        decidedAt: new Date(),
+        paymentGateway: "RAZORPAY",
+      },
+    });
+    const [item] = await listed(paymentId);
+    expect(item).toMatchObject({ byBank: null });
+    expect(item.message).toContain("how much the bank took");
+    expect(await send(paymentId)).toMatchObject({
+      status: 409,
+      body: { code: "DISPUTE_AWAITS_FIGURE" },
+    });
   });
 
   it("tells the payer first, in plain words, what will happen", async () => {

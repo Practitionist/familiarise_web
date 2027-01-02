@@ -231,6 +231,7 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
   },
   "refund.sentByBank": {
     label: "Refund paid by bank",
+    refund: true,
     amount: sentTransferPaise,
   },
   "expertDebt.writeOff": {

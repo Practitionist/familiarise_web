@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { afterEach, expect, it } from "vitest";
 
 import { workingDaysBefore } from "@/lib/time/working-days";
 
@@ -13,4 +13,18 @@ it.each([
   expect(workingDaysBefore(new Date(now), 7).toISOString()).toBe(
     new Date(before).toISOString(),
   );
+});
+
+const hostZone = process.env.TZ;
+afterEach(() => {
+  if (hostZone === undefined) delete process.env.TZ;
+  else process.env.TZ = hostZone;
+});
+
+it("is the same instant on a host whose clocks change that day", () => {
+  // In Cairo the clocks go forward on Friday, 30 April 2027.
+  process.env.TZ = "Africa/Cairo";
+  expect(
+    workingDaysBefore(new Date("2027-04-30T12:00:00+05:30"), 7).toISOString(),
+  ).toBe(new Date("2027-04-21T12:00:00+05:30").toISOString());
 });

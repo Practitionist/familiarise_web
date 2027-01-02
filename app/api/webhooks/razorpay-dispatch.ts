@@ -319,6 +319,7 @@ async function dispatchCapturedPayment(params: {
           capturedPaise,
           method,
           captureTime,
+          captureCurrency,
         ),
       );
     default: {
