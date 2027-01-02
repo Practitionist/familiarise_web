@@ -28,6 +28,9 @@ const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
 const mockRecordSystemError = vi.hoisted(() => vi.fn());
 const mockGetSession = vi.hoisted(() => vi.fn());
 const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
+const mockPayerNameRead = vi.hoisted(() =>
+  vi.fn(async () => ({ name: "Acme Learning" })),
+);
 
 /** The committed request a retried click reads back. */
 const mockConsultationFindUnique = vi.hoisted(() => vi.fn());
@@ -174,7 +177,7 @@ vi.mock("../../lib/prisma", () => ({
     },
     // The paying organisation its cancel notices name.
     organization: {
-      findUnique: vi.fn(async () => ({ name: "Acme Learning" })),
+      findUnique: () => mockPayerNameRead(),
     },
   },
 }));
@@ -1105,6 +1108,13 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
       expect.anything(),
       expect.objectContaining({ cancelledBy: "Acme Learning" }),
     );
+  });
+
+  it("cancels nothing when the organisation's name can't be read, so a retry still tells the learner", async () => {
+    mockPayerNameRead.mockRejectedValueOnce(new Error("connection lost"));
+
+    expect((await cancelAsFundingOwner()).status).toBe(500);
+    expect(txCommitted).toBe(false);
   });
 
   it("refuses an EXPERT of the same org", async () => {
