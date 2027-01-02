@@ -6,10 +6,8 @@
  */
 import { describe, expect, it } from "vitest";
 import prisma from "../../lib/prisma";
-import {
-  hostedBookingsForUser,
-  liveBookingsForUser,
-} from "../../lib/compliance/erasure/scrub-user";
+import { hostedBookingsForUser } from "../../lib/booking/hosted-bookings";
+import { liveBookingsForUser } from "../../lib/compliance/erasure/scrub-user";
 import { HOUR_MS, seedLearner, seedHost } from "./booking/harness";
 import { seedClassUnderWay } from "./booking/harness-class-series";
 import { seedHeldSeat, seedWebinar } from "./booking/harness-seats";

@@ -98,6 +98,18 @@ export async function someoneWaits() {
   throw new Error("Nothing waited for a lock");
 }
 
+/** Resolves once `count` statements wait for a lock, or `work` answered without waiting, so its answer decides the test. */
+export async function waitOrAnswered(count: number, work: Promise<unknown>) {
+  const stop = new AbortController();
+  const waiting = waitForLockWaiters(count, stop.signal);
+  const answered = work.then(
+    () => stop.abort(),
+    () => stop.abort(),
+  );
+  waiting.catch(() => undefined);
+  await Promise.race([waiting, answered]);
+}
+
 /**
  * Opens a door while the person's real erasure holds their account row, then lets it commit.
  * They must hold a session: the erasure ends it after writing the account, so it stops there.
@@ -116,7 +128,7 @@ export async function openDuringErasure<T>(
   try {
     await waitForLockWaiters(1);
     answer = open();
-    await waitForLockWaiters(2);
+    await waitOrAnswered(2, answer);
   } finally {
     await sessions.release();
   }

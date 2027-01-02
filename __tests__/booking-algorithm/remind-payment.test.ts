@@ -17,7 +17,11 @@ const activeExpertCount = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
-    consultation: { findUnique: (...a: unknown[]) => findUnique(...a) },
+    consultation: {
+      findUnique: (...a: unknown[]) => findUnique(...a),
+      // Everyone here is tied to the request; a stranger is in stranger-requests.db.test.ts.
+      findFirst: async () => ({ id: "tied" }),
+    },
     mentorship: { findUnique: (...a: unknown[]) => findUnique(...a) },
     emailOutbox: { findFirst: (...a: unknown[]) => lastManualReminder(...a) },
     orgMembership: { count: (...a: unknown[]) => activeExpertCount(...a) },
