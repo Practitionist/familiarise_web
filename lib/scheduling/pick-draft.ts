@@ -104,7 +104,7 @@ export function recheckPickDraft(
     session = [];
   };
   for (const startMs of sorted) {
-    const last = session[session.length - 1];
+    const last = session.at(-1);
     if (
       session.length === size ||
       (last !== undefined && last + ATOM_MS !== startMs)

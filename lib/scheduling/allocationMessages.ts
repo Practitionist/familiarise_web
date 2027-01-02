@@ -264,13 +264,15 @@ export const savedPicksDropped = (
 ): AllocationToast => {
   const others =
     kept === 1 ? "Your other pick is" : `Your other ${kept} picks are`;
+  const gone = dropped === 1 ? "That time is" : "Those times are";
+  const rest = kept > 0 ? `${others} back on the grid.` : "Pick other times.";
   return {
     variant: "default",
     title:
       dropped === 1
         ? "1 saved pick was dropped"
         : `${dropped} saved picks were dropped`,
-    description: `${dropped === 1 ? "That time is" : "Those times are"} no longer free. ${kept > 0 ? `${others} back on the grid.` : "Pick other times."}`,
+    description: `${gone} no longer free. ${rest}`,
   };
 };
 

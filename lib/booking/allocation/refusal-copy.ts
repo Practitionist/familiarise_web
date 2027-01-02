@@ -121,6 +121,7 @@ export function sharedTimeShortage(
     `Only ${placeableSessions} of ${requiredSessions} sessions fit in the time the host and every co-host have open and free. Open up more shared time, or pick other times yourself.`,
     placeableSessions,
     requiredSessions,
+    shortage.shortPlan,
   );
 }
 

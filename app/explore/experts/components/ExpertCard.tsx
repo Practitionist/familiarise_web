@@ -13,6 +13,8 @@ import {
 } from "@/components/pricing/BuyerPriceProvider";
 import { CompanyLogo } from "@/components/ui/company-logo";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { planWeeksOf } from "@/lib/booking/entitlement";
+import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import { PLAN_EMAIL_SUPPORT_TEXT } from "@/lib/labels/plan-labels";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 import type { IExpertCardData } from "@/types/expert";
@@ -30,6 +32,7 @@ interface ExpertCardProps {
 
 interface MentorshipPlanData {
   pricePaise: number;
+  durationInWeeks: number | null;
   durationInMonths: number;
   sessionsPerWeek: number | null;
   emailSupport: PlanEmailSupport | null;
@@ -46,10 +49,10 @@ const isMeaningfulText = (
   return !/^(none|n\/?a|na|null|nil|tbd|-+|\.+)$/i.test(trimmed);
 };
 
-const durationText = (months: number) => {
-  if (months === 12) return "1 year";
-  return months === 1 ? "1 month" : `${months} months`;
-};
+const durationText = (plan: MentorshipPlanData) =>
+  plan.durationInWeeks === null && plan.durationInMonths === 12
+    ? "1 year"
+    : planDurationText(plan);
 
 const count = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 
@@ -82,16 +85,11 @@ function MentorshipTabs({
   plans: NonNullable<IExpertCardData["mentorshipPlans"]>;
 }>) {
   // Plans of the same length are numbered apart.
-  const labels = plans.map((plan, index) => {
-    const same = plans.filter(
-      (other) => other.durationInMonths === plan.durationInMonths,
-    );
-    const base = durationText(plan.durationInMonths);
-    if (same.length === 1) return base;
-    const nth = plans
-      .slice(0, index + 1)
-      .filter((other) => other.durationInMonths === plan.durationInMonths);
-    return `${base} (${nth.length})`;
+  const lengths = plans.map(durationText);
+  const labels = lengths.map((length, index) => {
+    const isSame = (other: string) => other === length;
+    if (lengths.filter(isSame).length === 1) return length;
+    return `${length} (${lengths.slice(0, index + 1).filter(isSame).length})`;
   });
 
   return (
@@ -130,7 +128,7 @@ export const ExpertCard = memo(function ExpertCard({
   const extraId = useId();
 
   const plans = [...(expert.mentorshipPlans ?? [])].sort(
-    (a, b) => a.durationInMonths - b.durationInMonths,
+    (a, b) => planWeeksOf(a) - planWeeksOf(b),
   );
   // The cheapest trial across the plans is the honest headline price.
   const trialPrices = plans

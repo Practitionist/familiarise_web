@@ -109,6 +109,7 @@ export const fetchOrgBySlug = cache(async (slug: string) => {
         select: {
           ...PLAN_CARD_SELECT,
           totalSessions: true,
+          durationInWeeks: true,
           durationInMonths: true,
         },
       },

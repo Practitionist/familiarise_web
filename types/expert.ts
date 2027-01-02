@@ -91,6 +91,8 @@ export interface IExpertCardData {
     id: string;
     title: string;
     pricePaise: number;
+    /** Set when the plan is sold in weeks; the months then only round it. */
+    durationInWeeks: number | null;
     durationInMonths: number;
     sessionsPerWeek: number | null;
     emailSupport: PlanEmailSupport | null;

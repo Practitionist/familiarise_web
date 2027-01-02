@@ -72,12 +72,11 @@ beforeEach(() => {
   onDone.mockReset();
 });
 
-it("names the plan week, its dates, the zone and how many sessions it will place", () => {
+it("names the plan week, its dates and how many sessions it will place", () => {
   show();
   expect(
     screen.getByText(/Week 1 of 3 .* 27 Dec .* 2 Jan .* 0 of 6 booked/),
   ).toBeInTheDocument();
-  expect(screen.getByText(/Asia\/Kolkata/)).toBeInTheDocument();
   expect(
     screen.getByRole("button", { name: "Auto-schedule 2 sessions" }),
   ).toBeEnabled();

@@ -115,6 +115,7 @@ import {
   proposedByAtom,
   proposedOutsideHoursNote,
 } from "@/lib/scheduling/proposed-times";
+import { sessionSlotsOf } from "@/lib/scheduling/session-atoms";
 import { ProposedOutsideHours } from "@/components/scheduling/ProposedOutsideHours";
 import {
   pickDraftKey,
@@ -498,6 +499,18 @@ function computeClassFooter(params: {
   return `Sessions picked: ${totalScheduled}`;
 }
 
+/** What happens to the sessions a partial save leaves without a time. */
+function restLaterNote(
+  eventType: UnifiedCalendarProps["eventType"],
+  missing: number,
+): string {
+  const rest = `The other ${sessionsPhrase(missing)}`;
+  if (eventType === "class") {
+    return `${rest} can be added later. The class can't be sold until every session has a time.`;
+  }
+  return `${rest} ${missing === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`;
+}
+
 export interface UnifiedCalendarProps {
   expertId: string;
   eventType: "consultation" | "mentorship" | "webinar" | "class";
@@ -743,6 +756,7 @@ export function UnifiedCalendar({
   const {
     expertDetails,
     serverCells,
+    coHostClosedStarts,
     cellsWindow,
     availableSlots,
     eventSlots,
@@ -779,6 +793,7 @@ export function UnifiedCalendar({
     // Only the expert's own allocate surface may ask for overlap detail.
     includeAppointmentDetails: mode === "allocate",
     showProposals: audience === "host",
+    showCoHostClosed: outsideHoursAllowed,
   });
 
   const effectiveSchedulingTz =
@@ -1060,11 +1075,12 @@ export function UnifiedCalendar({
 
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
-  // Closed time may be taken only where the plan's own limits leave room.
+  // Closed time may be taken only where the plan's own limits leave room and every co-host is open.
   const closedHasRoom = useCallback(
     (startMs: number, endMs: number) =>
+      !coHostClosedStarts.has(startMs) &&
       !(quota && cellLimitReached(quota, startMs, endMs)),
-    [quota],
+    [quota, coHostClosedStarts],
   );
   // Only a 1:1 is bound by the booking horizon, and only where it starts.
   const closedBeyondHorizon =
@@ -1171,14 +1187,11 @@ export function UnifiedCalendar({
       const next = new Map<number, OffHoursPick>();
       for (const startMs of starts) {
         const closedNow = seen.get(startMs);
-        const state =
-          closedNow === undefined
-            ? (known.get(startMs) ??
-              (unverified.has(startMs) ? "unverified" : undefined))
-            : closedNow
-              ? "closed"
-              : undefined;
-        if (state) next.set(startMs, state);
+        if (closedNow === undefined) {
+          const state = unverified.has(startMs) ? "unverified" : undefined;
+          const before = known.get(startMs) ?? state;
+          if (before) next.set(startMs, before);
+        } else if (closedNow) next.set(startMs, "closed");
       }
       const unchanged =
         next.size === known.size &&
@@ -1866,6 +1879,14 @@ export function UnifiedCalendar({
         toast(outsidePublishedHours());
         return;
       }
+      if (placingOutside && coHostClosedStarts.has(cell.startMs)) {
+        toast({
+          title: SLOT_STATUS_TOKENS.outsideCoHostHours.label,
+          description:
+            "A co-host's available hours don't cover this time. Pick another time.",
+        });
+        return;
+      }
       if (
         !cell.isThisEvent &&
         !cell.isClosedPickable &&
@@ -1909,6 +1930,7 @@ export function UnifiedCalendar({
       holdStarts,
       outsideHoursAllowed,
       placingOutside,
+      coHostClosedStarts,
       classAdds,
       keptSessions,
       canAddSlot,
@@ -2184,15 +2206,22 @@ export function UnifiedCalendar({
     : Math.round(requiredSlots / slotsPerSession);
   const neededSessions = nothingToPlace ? 0 : Math.max(1, owedSessions);
   const missingSessions = neededSessions - pickedSessions;
-  // The server places part of a mentorship's week and keeps the rest to be
-  // placed later, except while released sessions are being re-placed.
+  // The server places part of a mentorship's week, or of a class that still needs
+  // times, and keeps the rest for later. Sessions being moved and a class planned
+  // again are saved whole.
+  const placesInParts =
+    eventType === "mentorship"
+      ? !hasReschedule
+      : classPlan !== null && classPlan.toPlace > 0;
   const savesPart =
     mode === "allocate" &&
-    eventType === "mentorship" &&
-    !hasReschedule &&
+    placesInParts &&
     missingSessions > 0 &&
     pickedSessions > 0 &&
     selectedSlots.length === pickedSessions * slotsPerSession;
+  const saveLabel = savesPart
+    ? `Save ${pickedSessions} now`
+    : "Save picked times";
   const nothingFits = openHoursFit === 0 && owedSessions > 0;
   const shortage =
     openHoursFit !== null && owedSessions > 0 && openHoursFit < owedSessions
@@ -2811,7 +2840,7 @@ export function UnifiedCalendar({
             }
             actionsNote={
               savesPart
-                ? `The other ${sessionsPhrase(missingSessions)} ${missingSessions === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`
+                ? restLaterNote(eventType, missingSessions)
                 : nothingToPlace
             }
             status={statusNotes}
@@ -2863,11 +2892,7 @@ export function UnifiedCalendar({
                     title={manualBlockedReason ?? "Save the picked times."}
                   >
                     <Users className="mr-2 h-4 w-4" />
-                    {isAllocating
-                      ? "Saving…"
-                      : savesPart
-                        ? `Save ${pickedSessions} now`
-                        : "Save picked times"}
+                    {isAllocating ? "Saving…" : saveLabel}
                   </Button>
                 </>
               ) : undefined
@@ -2879,11 +2904,21 @@ export function UnifiedCalendar({
       <PartialOfferDialog
         offer={partialOffer}
         eventType={eventType}
+        zone={gridZone}
         busy={isAllocating}
         onDismiss={dismissPartialOffer}
-        onConfirm={(offer) => {
+        onConfirm={(offer, otherTimes) => {
           if (offer.mode === "manual") {
             void manualAllocate({ allowPartial: true });
+          } else if (offer.shortPlan && otherTimes.length > 0) {
+            // The times the dialog showed, not a second search's.
+            void manualAllocate({
+              allowPartial: true,
+              slots: sessionSlotsOf(
+                [...offer.shortPlan.placedStarts, ...otherTimes],
+                slotsPerSession,
+              ),
+            });
           } else {
             void autoAllocate(availableSlots, { allowPartial: true });
           }
