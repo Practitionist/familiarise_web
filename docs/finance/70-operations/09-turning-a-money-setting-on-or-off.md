@@ -16,7 +16,7 @@ Some money rules are settings on the host and not data in the app. A wrong chang
 2. **Change one setting at a time**, in the production context of every host that can serve the site. The standby host must hold the same value, or a failback changes the rule.
 3. **Type the value exactly.** Each setting reads one exact word: `"true"` turns the off-by-default ones on, and `"false"` turns the on-by-default ones off. `TRUE` or a space counts as neither.
 4. **Redeploy.** A setting is read when the process starts.
-5. **Check it before you leave**, with the last column. A job's own log line names the values it sees (`logMoneyFlags`).
+5. **Check it before you leave**, with the last column. The daily digest lists the go-live moment, live payouts, dunning suspension and the tax engine, and every money job logs the same four before it runs (`logMoneyFlags`), so a setting missing on one host shows there.
 6. **To go back**, set the old value and redeploy. Going back stops what comes next and undoes nothing that was already done.
 
 Never change one while a payout is on its way or a maintenance window is open.

@@ -134,7 +134,9 @@ function refundActionsLine(
   { total, refundPaise }: z.infer<typeof opsLogPageSchema>,
   viewerIsAdmin: boolean,
 ): string {
-  const noun = total === 1 ? "refund action" : "refund actions";
+  // A waived charge is listed and counted with them: money given up, which sends nothing back.
+  const noun =
+    total === 1 ? "refund or waiver action" : "refund or waiver actions";
   const line = `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
   return refundPaise === null ? line : `${line}, ${rupees(refundPaise)} in all`;
 }

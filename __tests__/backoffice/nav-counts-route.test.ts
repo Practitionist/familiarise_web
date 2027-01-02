@@ -354,8 +354,8 @@ describe("the Home call (detail=1)", () => {
       "walletTopUp",
       "parkedCapture",
       "payment",
-      "refund",
       "$queryRaw",
+      "refund",
       "$queryRaw",
       "expertPayout",
       "organizationPayout",
@@ -372,7 +372,7 @@ describe("the Home call (detail=1)", () => {
     expect(counts[3].args.where).toEqual({
       status: { in: ["OPEN", "REFUND_PENDING"] },
     });
-    expect(counts[11].args.where).toEqual({
+    expect(counts[12].args.where).toEqual({
       isProcessed: false,
       receivedAt: { lte: new Date(NOW.getTime() - 60 * 60 * 1000) },
     });
