@@ -15,6 +15,7 @@ import { userRoleLabel } from "@/lib/labels/personal-dashboard";
 import { reportSentryError } from "@/lib/observability/report";
 import { searchId } from "@/schemas/common/id";
 import { OpsLogFiltersSchema } from "@/schemas/ops-log";
+import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
 const QuerySchema = OpsLogFiltersSchema.extend({
   page: z.coerce.number().int().min(1).max(10_000).default(1),

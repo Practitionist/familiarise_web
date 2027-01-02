@@ -53,7 +53,7 @@ import {
 } from "@/schemas/ops-log";
 
 import { ActivityLogTabs } from "./ActivityLogTabs";
-import { DayFilter, ListTools, RowButton, When } from "./money-parts";
+import { DayFilter, ListTools, RowButton, rupees, When } from "./money-parts";
 
 const OPS_LOG_ENDPOINT = "/api/admin/ops-actions";
 const ALL = "all";
