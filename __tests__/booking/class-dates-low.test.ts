@@ -21,14 +21,13 @@ const NOW = new Date("2026-12-28T04:30:00Z");
 const inDays = (days: number, from = NOW) =>
   new Date(from.getTime() + days * DAY);
 
-/** A class of `total` sessions, one dated on each given day from NOW. */
+/** A class whose seat bought `total` sessions, one dated on each given day from NOW. */
 function classRow(id: string, days: number[], total = 12) {
   return {
     id,
     schedulingPeriodEndsAt: inDays(90),
     classPlan: {
       title: `Class ${id}`,
-      totalSessions: total,
       expertProfile: {
         id: "ep-1",
         user: { id: "host", timezone: "Asia/Kolkata" },
@@ -36,8 +35,16 @@ function classRow(id: string, days: number[], total = 12) {
     },
     appointment: {
       id: `appt-${id}`,
+      participants: [
+        {
+          role: "LEARNER",
+          status: "CONFIRMED",
+          sessionsSold: Array.from({ length: total }, (_, i) => i + 1),
+        },
+      ],
       occurrences: days.map((d, i) => ({
         ordinal: i + 1,
+        isTentative: false,
         startsAt: inDays(d),
         completionStatus: d > 0 ? "SCHEDULED" : "COMPLETED",
         hostCancelledAt: null as Date | null,

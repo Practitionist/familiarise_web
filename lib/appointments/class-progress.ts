@@ -43,21 +43,27 @@ export function undatedSoldNumbers(
   return [...sold].filter((n) => !taken.has(n)).sort((a, b) => a - b);
 }
 
-/** How many sessions "Add dates" may give a date, from a booking's live seats; a held one is still at checkout. */
-export const undatedSessions = (
+/**
+ * The sessions a booking's live seats bought, and how many of them "Add dates" may still give a date. A held seat is
+ * still at checkout. The button and the host's reminder both count by it.
+ */
+export function soldSessionCount(
   liveSeats: readonly {
     role: string;
     status: string;
     sessionsSold: readonly number[];
   }[],
   rows: readonly { ordinal: number; deletedAt?: Date | string | null }[],
-): number =>
-  undatedSoldNumbers(
-    liveSeats.filter(
-      (seat) => seat.role === "LEARNER" && seat.status !== "HELD",
-    ),
-    rows.filter((row) => !row.deletedAt),
-  ).length;
+): { sold: number; undated: number } {
+  const seats = liveSeats.filter(
+    (seat) => seat.role === "LEARNER" && seat.status !== "HELD",
+  );
+  const held = rows.filter((row) => !row.deletedAt);
+  return {
+    sold: undatedSoldNumbers(seats, []).length,
+    undated: undatedSoldNumbers(seats, held).length,
+  };
+}
 
 /** The days of a class's first and last session, each with its year when they differ; null while it has none. */
 export function classRunDays(

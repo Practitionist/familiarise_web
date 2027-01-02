@@ -50,7 +50,7 @@ import type {
 } from "@/lib/appointments/adapter";
 import {
   hostClassCountLine,
-  undatedSessions,
+  soldSessionCount,
 } from "@/lib/appointments/class-progress";
 import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import {
@@ -989,10 +989,10 @@ export function AppointmentDetailClient({
     classRow?.status === "SCHEDULED" &&
     (vm.raw.liveSeats ?? 0) > 0 &&
     vm.expertProfileId &&
-    undatedSessions(
+    soldSessionCount(
       detail.appointment.participants,
       detail.appointment.occurrences,
-    ) > 0 ? (
+    ).undated > 0 ? (
       <AddClassDatesButton
         appointmentId={appointmentId}
         classId={classRow.id}

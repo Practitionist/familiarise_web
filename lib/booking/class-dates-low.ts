@@ -4,8 +4,10 @@
 
 import { formatInTimeZone } from "date-fns-tz";
 import type { Prisma } from "@prisma/client";
+import { soldSessionCount } from "@/lib/appointments/class-progress";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { ACCOUNTED_SESSION } from "@/lib/booking/class-completion";
-import { paidParticipant } from "@/lib/booking/participants";
+import { liveLearnerSeat, paidParticipant } from "@/lib/booking/participants";
 import { stageClassDatesLowEmail } from "@/lib/email/senders/booking";
 import {
   inWakingHours,
@@ -60,7 +62,6 @@ const SELECT = {
   classPlan: {
     select: {
       title: true,
-      totalSessions: true,
       expertProfile: {
         select: { id: true, user: { select: { id: true, timezone: true } } },
       },
@@ -69,10 +70,16 @@ const SELECT = {
   appointment: {
     select: {
       id: true,
+      participants: {
+        where: liveLearnerSeat(),
+        select: { role: true, status: true, sessionsSold: true },
+      },
+      // Every row holds its session number, also a tentative or cancelled one.
       occurrences: {
-        where: ACCOUNTED_SESSION,
+        where: { deletedAt: null },
         select: {
           ordinal: true,
+          isTentative: true,
           startsAt: true,
           completionStatus: true,
           hostCancelledAt: true,
@@ -99,7 +106,8 @@ export async function hasClassDatesLowWork(
 
 export interface LowClass {
   title: string;
-  totalSessions: number;
+  /** The sessions its seats bought. */
+  sold: number;
   undated: number;
   /** The last date ahead, or null when there is none. */
   lastDate: Date | null;
@@ -116,13 +124,18 @@ export function dueClassOf(row: ClassRow, now: Date): DueClass | null {
   const { appointment, classPlan } = row;
   const host = classPlan.expertProfile;
   if (!appointment || !host) return null;
-  // A session and its make-up share a number, so sessions are counted by number.
-  const dated = new Set(appointment.occurrences.map((o) => o.ordinal)).size;
-  const undated = classPlan.totalSessions - dated;
-  if (undated <= 0) return null;
-  const starts = appointment.occurrences.map((o) => o.startsAt.getTime());
+  const { sold, undated } = soldSessionCount(
+    appointment.participants,
+    appointment.occurrences,
+  );
+  if (undated === 0) return null;
+  // The dates it has, as ACCOUNTED_SESSION reads them.
+  const placed = appointment.occurrences.filter(
+    (o) => !o.isTentative && (!isDeadOccurrence(o) || o.hostCancelledAt),
+  );
+  const starts = placed.map((o) => o.startsAt.getTime());
   const last = Math.max(0, ...starts);
-  const ahead = appointment.occurrences
+  const ahead = placed
     .filter(
       (o) =>
         o.completionStatus === "SCHEDULED" &&
@@ -139,7 +152,7 @@ export function dueClassOf(row: ClassRow, now: Date): DueClass | null {
   if (stage === undefined) return null;
   return {
     title: classPlan.title,
-    totalSessions: classPlan.totalSessions,
+    sold,
     undated,
     lastDate: lastAhead ? new Date(lastAhead) : null,
     url: `${getAppUrl()}/dashboard/expert/${encodeURIComponent(host.id)}/appointments/${encodeURIComponent(appointment.id)}`,
@@ -154,7 +167,7 @@ const sessions = (n: number) => (n === 1 ? "1 session" : `${n} sessions`);
 
 /** One class in a sentence, for the bell and the email alike. */
 export function lowClassLine(c: LowClass, zone: string): string {
-  const need = `${c.undated} of ${sessions(c.totalSessions)} still ${c.undated === 1 ? "needs" : "need"} a date.`;
+  const need = `${c.undated} of ${sessions(c.sold)} still ${c.undated === 1 ? "needs" : "need"} a date.`;
   return c.lastDate
     ? `${c.title} has dates until ${formatDateLabel(c.lastDate, { zone })}. ${need}`
     : `${c.title} has no date ahead. ${need}`;

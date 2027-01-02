@@ -1,5 +1,5 @@
 import { openNewDateWindow } from "@/lib/booking/misses";
-import { undatedSessions } from "@/lib/appointments/class-progress";
+import { soldSessionCount } from "@/lib/appointments/class-progress";
 import { moveState } from "@/lib/appointments/move-state";
 import type { ClassSessionRow } from "@/components/appointments/detail/ClassSessionControls";
 
@@ -64,7 +64,7 @@ export function orgEventMove(
     occurrences.map((o) => ({ ...o, startsAt: new Date(o.startsAt) })),
     now,
   );
-  const undated = cls ? undatedSessions(participants, occurrences) : 0;
+  const undated = cls ? soldSessionCount(participants, occurrences).undated : 0;
   if (!state && undated === 0) {
     const newDate = webinar && openNewDateWindow(occurrences, now);
     const missed = newDate && occurrences.find((o) => !o.deletedAt);
