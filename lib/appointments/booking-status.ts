@@ -12,6 +12,7 @@
 import type { BookingHistoryEntity } from "@prisma/client";
 import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { SUPPORT_NAME } from "@/lib/appointments/move-side";
+import { isShortNotice } from "@/lib/booking/lead-time";
 import { eventStatusBadge } from "@/lib/labels/session-labels";
 import { toneClass, type Tone } from "@/lib/ui/tone";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -71,6 +72,8 @@ export interface OpenRescheduleInput {
   toAnswer?: boolean;
   proposedStartsAt: Date | string | null;
   originalStartsAt: Date | string | null;
+  /** An earlier build gave the time up when the move was asked for, so it may be taken meanwhile. */
+  releasedFirst?: boolean;
   expiresAt: Date | string | null;
 }
 
@@ -528,9 +531,10 @@ function reasonOf(
         ? `${who} proposed ${dayTime(proposed)}`
         : `${who} asked for a new time`;
       const until = proposed ? "that is accepted" : "one is set";
-      const line = original
-        ? `${asked}; it stays on ${dayTime(original)} until ${until}.`
-        : `${asked}.`;
+      const place = r.releasedFirst
+        ? `originally ${original && dayTime(original)}`
+        : `it stays on ${original && dayTime(original)} until ${until}`;
+      const line = original ? `${asked}; ${place}.` : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
       const answerer = r.by === "EXPERT" ? payer : expert;
@@ -539,7 +543,10 @@ function reasonOf(
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;
-      return `${line} ${ask} If nobody answers by then, the original time stands.`;
+      const kept =
+        !r.releasedFirst ||
+        (original && isShortNotice(original.getTime(), now.getTime()));
+      return `${line} ${ask} If nobody answers by then, the original time stands${kept ? "" : " where it is still free"}.`;
     }
     case "CONFIRMED":
       if (f.paid && f.sessions?.allTentative) {

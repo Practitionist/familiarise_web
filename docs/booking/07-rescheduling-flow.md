@@ -91,7 +91,7 @@ Whatever places the new time reads the named sessions as given up (`withMovingSe
 
 **Platform operators** who are not a party are refused (403 `PLATFORM_RESCHEDULE_DOOR_REQUIRED`) and use `POST /api/staff/appointments/[appointmentId]/reschedule`, which needs step-up and a typed reason and writes one audit row. It opens an `OPERATOR` request with no times: the expert places a new one or keeps the original, and nothing changes if nobody acts. It counts on neither side's limit, and only staff see the typed reason.
 
-A repeated `Idempotency-Key` replays the first answer. After a crash, a retry 44 seconds later finishes the first move (`committed-release.ts`). One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
+A repeated `Idempotency-Key` replays the first answer. After a crash, a retry after 44 seconds finishes the move (`committed-release.ts`). One user may make 10 booking changes a minute, and 5 moves of one booking in 10 minutes. Locks and time budgets are on [concurrency](./12-concurrency-and-locking.md#request-budgets).
 
 ## 4. Answering a proposal
 
@@ -121,13 +121,13 @@ sequenceDiagram
   end
 ```
 
-**Deadline** (`computeProposalExpiry`). The earlier of 72 hours from now and 24 hours before the first session. A proposal opened inside those 24 hours lapses when the join window opens, 15 minutes before the start. So no move is open once its session can be joined. From the deadline on, every door and page treats the request as over, before the job closes it.
+**Deadline** (`computeProposalExpiry`). The earlier of 72 hours from now and 24 hours before the first session. A proposal opened inside those 24 hours lapses when the join window opens, 15 minutes before the start. From the deadline on, every door and page treats the request as over.
 
 **Accept and auto-confirm** run the allocator, so published hours, caps and both calendars are checked again; a trial moves its one session in place. The old time is given up, the new one written and the request closed in one transaction, with the deadline in the `WHERE`. If the request was answered, withdrawn or expired meanwhile, the whole move rolls back (409 `RESCHEDULE_NO_LONGER_OPEN` or `PROPOSAL_EXPIRED`). An accept is also refused when the new time is taken, during a dispute, or when a lock or the request budget runs out (409 `LOCK_CONTENTION`); the proposal then stays open. A booking held by another action answers 423 `APPOINTMENT_BUSY`, and an unreachable lock service 503 `BOOKING_LOCK_UNAVAILABLE`.
 
 **Only the other side may respond**, and everyone else gets the same 404. The proposer may withdraw. When an organisation actor opened the move, anyone acting for that side may withdraw too. Each asks again under the lock.
 
-**Every other ending** closes the request and stamps `restoredAt`; the booking is as it was. `reschedule-proposals` (every 15 minutes) closes the ones nobody answered, and asking again closes a lapsed one at once. Both parties hear it, whatever their switches say, and the notices commit with the ending (`stageMoveEnding`).
+**Every other ending** closes the request and stamps `restoredAt`; the booking is as it was. `reschedule-proposals` (every 15 minutes) closes the ones nobody answered, and asking again closes a lapsed one at once. While a session it named stands, both parties are told in the ending's own commit (`stageMoveEnding`): the other side always, whoever declined or withdrew only if their switches allow it (`requiredFor`). A session dropped after the deadline is never said to stand.
 
 Whoever answers finds the move under Needs you, and the expert in Requests too. For the side that asked, the booking stays under Upcoming.
 
@@ -138,7 +138,7 @@ Whoever answers finds the move under Needs you, and the expert in Requests too. 
 Until January 2027 a move released its sessions first: `RESCHEDULED` and tentative, with a whole booking back at `PENDING`. Such a request outlives the deploy by 72 hours at most:
 
 - Decline, withdraw and expiry put each session and the parent back from the stored `originStatus`; an unknown origin writes nothing and is reported once.
-- When the original time was taken meanwhile, a withdraw answers 409 `ORIGINAL_TIME_TAKEN`. A decline or expiry still commits, both sides get the `RELEASED` notice, and the booking is **parked** for the expert to place. A paid consultation or a trial left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, with a strike only if the expert started the move ([sweeps](./13-cron-jobs-and-background-tasks.md)). A plan session left for 30 days goes back to the plan.
+- When the original time was taken meanwhile, a withdraw answers 409 `ORIGINAL_TIME_TAKEN`. A decline or expiry still commits, both sides get the `RELEASED` notice, and the booking is **parked** for the expert to place. A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first, and a trial 7 days after the park, with a strike only if the expert started the move ([sweeps](./13-cron-jobs-and-background-tasks.md)). A plan session left for 30 days goes back to the plan.
 
 ## 5. Placing the new time
 
@@ -153,7 +153,7 @@ With no proposal to accept, the expert places the time on the allocate page or b
 
 A 1:1 with a confirmed session and no open move cannot be allocated at all (409 `ALREADY_ALLOCATED`). Every placement records who made it, and a staff placement writes a `booking.allocate` row in the same transaction.
 
-Changing published hours never moves a booking. Before saving, the settings page lists the bookings the new hours would no longer cover, counts the custom dates a weekly save removes, and links to reschedule or cancel them only after the save.
+Changing published hours never moves a booking. Before saving, the settings page lists the bookings the new hours would no longer cover.
 
 ## 6. Webinars and classes
 

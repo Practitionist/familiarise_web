@@ -124,7 +124,7 @@ export async function deleteExistingAppointments(
         // The booking stays, paid or free, so its id and move history outlive
         // the move. Emptied, it drops the replaced batch's key as a re-plan does.
         const hasRemaining = appointment.occurrences.some(
-          (slot) => !isReleasedForReschedule(slot),
+          (slot) => !slot.deletedAt && !isReleasedForReschedule(slot),
         );
         if (!hasRemaining) {
           await clearReplacedBatchKey(tx, appointment.id);

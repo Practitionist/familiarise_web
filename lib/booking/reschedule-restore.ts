@@ -234,30 +234,46 @@ async function heldAtRelease(
   return paid > 0 ? new Set() : new Set(held);
 }
 
+/** What an ended move leaves of the sessions it named. */
+export interface MoveEndState {
+  /** Booked at their own time. */
+  restored: number;
+  /** No longer booked, for a reason of their own such as a drop: the move owes them no time. */
+  gone: number;
+}
+
 /**
  * Ends the move on the caller's transaction, which has already closed the
- * request through its CAS. Returns how many named sessions stand as booked.
+ * request through its CAS, and says what stands of the sessions it named.
  */
 export async function restoreRescheduledBooking(
   tx: RestoreTx,
   request: RestorableRequest,
   meta: RestoreMeta,
-): Promise<number> {
+): Promise<MoveEndState> {
+  const named = {
+    id: { in: request.releasedOccurrenceIds },
+    deletedAt: null,
+  };
   const releasedFirst = await tx.appointmentOccurrence.findMany({
-    where: {
-      id: { in: request.releasedOccurrenceIds },
-      completionStatus: { in: ["RESCHEDULED"] },
-      deletedAt: null,
-    },
+    where: { ...named, completionStatus: { in: ["RESCHEDULED"] } },
     select: { id: true },
   });
-  if (releasedFirst.length > 0)
-    return restoreReleasedSessions(tx, request, meta);
+  if (releasedFirst.length > 0) {
+    return {
+      restored: await restoreReleasedSessions(tx, request, meta),
+      gone: 0,
+    };
+  }
   await tx.rescheduleRequest.updateMany({
     where: { id: request.id },
     data: { restoredAt: new Date() },
   });
-  return request.releasedOccurrenceIds.length;
+  const { length: restored } = await tx.appointmentOccurrence.findMany({
+    where: { ...named, completionStatus: "SCHEDULED" },
+    select: { id: true },
+  });
+  return { restored, gone: request.releasedOccurrenceIds.length - restored };
 }
 
 /** Puts the sessions an earlier build released, and their parent, back as the release found them. */
@@ -396,10 +412,10 @@ export function isRestoreMiss(error: unknown): boolean {
  */
 export function reportPartialRestore(
   request: Pick<RestorableRequest, "id" | "releasedOccurrenceIds">,
-  restored: number,
+  { restored, gone }: MoveEndState,
   op: string,
 ): void {
-  if (restored === request.releasedOccurrenceIds.length) return;
+  if (restored + gone === request.releasedOccurrenceIds.length) return;
   reportSentryError(
     new Error(
       `${op}: restored ${restored} of ${request.releasedOccurrenceIds.length} released slots.`,

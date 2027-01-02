@@ -31,6 +31,7 @@ import {
 } from "@/utils/appointmentlock";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { confirmTrialProposal } from "@/lib/booking/trial-reschedule";
+import { SESSION_GONE_TEXT } from "@/lib/booking/reschedule-proposals";
 import { TRIAL_WITHOUT_TIME_TEXT } from "@/lib/novu/humanize";
 import { RescheduleRespondSchema } from "@/schemas/appointments";
 
@@ -38,8 +39,7 @@ import { RescheduleRespondSchema } from "@/schemas/appointments";
 const ACCEPT_FAILURE_COPY: Record<string, string> = {
   NO_PROPOSED_TIMES:
     "This request proposes no concrete times — place times on the calendar instead.",
-  PROPOSAL_EXPIRED:
-    "This proposal has expired, so the session keeps its original time.",
+  PROPOSAL_EXPIRED: "This proposal has expired, so nothing was moved.",
   RESCHEDULE_NO_LONGER_OPEN:
     "This proposal was answered or expired while it was being accepted, so the booking did not move.",
   TOO_CLOSE_TO_START:
@@ -66,11 +66,15 @@ const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
 
 const declineMessage = (
   outcome: RescheduleRespondCode,
-  isTrial: boolean,
-): string =>
-  outcome === "RELEASED" && isTrial
-    ? `Proposal declined. That original time has since been booked. ${TRIAL_WITHOUT_TIME_TEXT}`
+  { isTrial, sessionGone }: { isTrial: boolean; sessionGone?: boolean },
+): string => {
+  if (outcome === "RELEASED" && isTrial) {
+    return `Proposal declined. That original time has since been booked. ${TRIAL_WITHOUT_TIME_TEXT}`;
+  }
+  return sessionGone
+    ? `Proposal declined. ${SESSION_GONE_TEXT}`
     : DECLINE_OUTCOME_COPY[outcome];
+};
 
 interface AnswerableRequest {
   initiatedById: string;
@@ -205,7 +209,10 @@ export async function POST(
         // RELEASED only for a session an earlier build released whose time is gone.
         // The code is what a client branches on; the message beside it is prose.
         outcome,
-        message: declineMessage(outcome, !!open.appointment?.trial),
+        message: declineMessage(outcome, {
+          isTrial: !!open.appointment?.trial,
+          sessionGone: result.sessionGone,
+        }),
       });
     }
 

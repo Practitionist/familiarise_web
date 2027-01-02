@@ -454,6 +454,10 @@ export function rescheduleProposeOutcome(args: {
 /** Where a decline left the released sessions (respond route's outcome code). */
 export type RescheduleRespondCode = "DECLINED" | "RELEASED";
 
+/** An ended move's answer when a session it named was dropped or cancelled meanwhile. */
+export const SESSION_GONE_TEXT =
+  "A session it named is no longer booked. Nothing else changed.";
+
 /**
  * Released sessions placed without an accepted proposal keep 24 hours'
  * notice; an accepted proposal, or a first placement, uses the allocate lead.

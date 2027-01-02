@@ -370,10 +370,13 @@ export async function readPayoutSetupNeeded(
 export function nextCycleMentorshipWhere(
   expertProfileId: string,
   scope: Scope,
+  now: Date = new Date(),
 ): Prisma.MentorshipWhereInput {
   return {
     ...mentorshipRequestWhere(expertProfileId, scope, "APPROVED"),
     deletedAt: null,
+    // One being moved is listed as a move to answer.
+    NOT: { appointment: openMoveWhere(now) },
     appointment: {
       occurrences: {
         some: {

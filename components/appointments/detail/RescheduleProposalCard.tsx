@@ -89,6 +89,14 @@ async function postAnswer(
   return data;
 }
 
+const DECLINE_LEAVES: Record<"booked" | "learner" | "expert", string> = {
+  booked: "The booking keeps the time it has now.",
+  learner:
+    "Your original session times go back on your calendar. If one has been booked by somebody else in the meantime, your expert places that session at a new time instead.",
+  expert:
+    "The released sessions go back where they were. Any whose original time can no longer be restored stay in your allocate queue to place at new times.",
+};
+
 const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
   accept: "New times confirmed",
   decline: "Proposal declined",
@@ -99,7 +107,11 @@ const ANSWER_TOAST_TITLE: Record<RescheduleAnswer, string> = {
  * Sends one reschedule answer and confirms a decline first. The detail page
  * mounts it once: the banner offers accept and decline, the card withdraw.
  */
-export function useRescheduleAnswer(appointmentId: string) {
+export function useRescheduleAnswer(
+  appointmentId: string,
+  /** Set while an earlier build's release stands: whose page words what a decline leaves. */
+  releasedFirst: "learner" | "expert" | null = null,
+) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [confirmDecline, setConfirmDecline] = useState(false);
@@ -153,7 +165,7 @@ export function useRescheduleAnswer(appointmentId: string) {
                 the booking.
               </p>
               <p className="text-sm text-muted-foreground">
-                The booking keeps the time it has now.
+                {DECLINE_LEAVES[releasedFirst ?? "booked"]}
               </p>
             </div>
           </AlertDialogDescription>

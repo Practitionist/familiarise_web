@@ -1,3 +1,4 @@
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { orgEventMove } from "@/lib/appointments/org-event-move";
 import { orgRescheduleTarget } from "@/lib/appointments/org-reschedule";
 import { orgOwnedAppointmentWhere } from "@/lib/api/scope/list-appointments";
@@ -125,6 +126,7 @@ function toMetadata(
           by: moveSide(open.initiatorRole),
           proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: null,
+          releasedFirst: stored.occurrences.some(isReleasedForReschedule),
           expiresAt: open.expiresAt,
         }
       : null,
@@ -361,12 +363,8 @@ export default async function OrgAppointmentDetailPage({
         fundedByOrg &&
         RESCHEDULABLE_FROM.includes(status)
           ? orgRescheduleTarget(
-              // While a move is open no session is free to ask for again.
               appointment.occurrences.filter(
-                (o) =>
-                  appointment.rescheduleRequests.length === 0 &&
-                  o.completionStatus === "SCHEDULED" &&
-                  !o.isTentative,
+                (o) => o.completionStatus === "SCHEDULED" && !o.isTentative,
               ),
               appointment.mentorship && {
                 sessionsPerWeek:
@@ -378,6 +376,7 @@ export default async function OrgAppointmentDetailPage({
                 schedulingTimezone: appointment.mentorship.schedulingTimezone,
               },
               new Date(),
+              appointment.rescheduleRequests.length > 0,
             )
           : null
       }

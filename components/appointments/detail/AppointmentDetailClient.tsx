@@ -463,7 +463,10 @@ export function AppointmentDetailClient({
       detail?.appointment.mentorship?.status === "APPROVED",
   });
 
-  const moveControl = useRescheduleAnswer(appointmentId);
+  const moveControl = useRescheduleAnswer(
+    appointmentId,
+    detail?.appointment.occurrences.some(isReleasedForReschedule) ? role : null,
+  );
   const payments = detail?.appointment.payments ?? [];
   // #1527 — one request page, two doors: "Get help" opens on the intent
   // options, "Problem with this charge" already on PAYMENT_STATUS.

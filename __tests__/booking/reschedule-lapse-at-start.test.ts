@@ -48,7 +48,7 @@ it("at its deadline (the join window's opening), an unanswered proposal ends and
     releasedOccurrenceIds: ["occ-1"],
     appointment: { consultationId: "con-1", mentorshipId: null },
   });
-  restoreRescheduledBooking.mockResolvedValue(1);
+  restoreRescheduledBooking.mockResolvedValue({ restored: 1, gone: 0 });
 
   expect(await settleLapsedProposal("appt-1", START)).toBe(true);
   expect(findFirst).toHaveBeenCalledWith(

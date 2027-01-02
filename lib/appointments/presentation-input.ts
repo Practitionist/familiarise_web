@@ -18,6 +18,7 @@ import { isSoldPlan } from "./mentorship-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
 import { isSessionOnTheMove } from "@/lib/appointments/open-move";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import {
   requestHoldDeadline,
   type BookingPresentationInput,
@@ -315,6 +316,7 @@ function openReschedule(
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
     originalStartsAt: original?.startsAt ?? null,
+    releasedFirst: !!original && isReleasedForReschedule(original),
     expiresAt: open.expiresAt,
   };
 }

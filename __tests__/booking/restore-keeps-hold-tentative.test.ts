@@ -62,7 +62,7 @@ it("restores the hold tentative and the confirmed session firm", async () => {
     { actorUserId: "u-1", reason: "reschedule withdrawn", op: "test" },
   );
 
-  expect(restored).toBe(2);
+  expect(restored).toEqual({ restored: 2, gone: 0 });
   expect(
     transitionOccurrenceCompletion.mock.calls.map(([, args]) => args),
   ).toEqual([
@@ -149,7 +149,7 @@ it("on a booking under a payment dispute, puts nothing back: the released sessio
     { actorUserId: null, reason: "Proposal lapsed", op: "test" },
   );
 
-  expect(restored).toBe(0);
+  expect(restored).toEqual({ restored: 0, gone: 0 });
   expect(
     transitionOccurrenceCompletion.mock.calls.map(([, args]) => args),
   ).toEqual([

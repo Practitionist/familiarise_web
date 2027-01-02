@@ -164,6 +164,14 @@ function originalTimeOf(row: InboxRowInput, viewer: ViewerZone): string {
     : "its original time";
 }
 
+/** What turning a move down or taking it back leaves; a session an earlier build released returns only to a free time. */
+function keepsText(row: InboxRowInput, viewer: ViewerZone): string {
+  const time = originalTimeOf(row, viewer);
+  return row.presentation.reschedule?.releasedFirst
+    ? `goes back to ${time}, if that time is still free`
+    : `stays at ${time}`;
+}
+
 /**
  * Tabs, chips, sort, page and cursor live in the URL. Writes go through `replaceUrl`,
  * which the App Router syncs into `useSearchParams`: the URL changes
@@ -1170,9 +1178,9 @@ export function RequestsInbox({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {answerTarget?.answer === "withdraw-proposal"
-                ? `${answerTarget.row.requester.name}'s booking stays at ${originalTimeOf(answerTarget.row, viewer)}.`
+                ? `${answerTarget.row.requester.name}'s booking ${keepsText(answerTarget.row, viewer)}.`
                 : answerTarget
-                  ? `We'll tell ${answerTarget.row.requester.name} you can't do the new time. Their booking stays at ${originalTimeOf(answerTarget.row, viewer)}. Nothing is refunded or cancelled.`
+                  ? `We'll tell ${answerTarget.row.requester.name} you can't do the new time. Their booking ${keepsText(answerTarget.row, viewer)}. Nothing is refunded or cancelled.`
                   : null}
             </AlertDialogDescription>
           </AlertDialogHeader>

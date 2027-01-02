@@ -6,7 +6,11 @@
 
 /** The user `requireApiAuth` answers with; a suite sets it per test. */
 import { vi, type Mock } from "vitest";
+import { AsyncLocalStorage } from "node:async_hooks";
 export const sessionUser = { current: null as null | Record<string, unknown> };
+
+/** One request's own user, over `sessionUser`: two people act at once without sharing who is signed in. */
+export const requestUser = new AsyncLocalStorage<Record<string, unknown>>();
 
 /** What `requireOrgAccess` answers with; a suite that drives an organisation's routes sets it. */
 export const orgOperator = { current: null as null | object };
@@ -22,7 +26,9 @@ export async function authHelpersMock(): Promise<object> {
     requireOrgAccess: async (
       ...args: Parameters<typeof actual.requireOrgAccess>
     ) => orgOperator.current ?? actual.requireOrgAccess(...args),
-    requireApiAuth: async () => ({ session: { user: sessionUser.current } }),
+    requireApiAuth: async () => ({
+      session: { user: requestUser.getStore() ?? sessionUser.current },
+    }),
     isPrivileged: () => false,
   };
 }

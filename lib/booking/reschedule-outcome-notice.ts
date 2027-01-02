@@ -164,6 +164,7 @@ export async function stageMoveEnding(
 ): Promise<StagedNotificationBundle> {
   const { outcome } = ending;
   const detail = await tx.rescheduleRequest.findUnique({
+    relationLoadStrategy: "join",
     where: { id: ending.requestId },
     select: MOVE_NOTICE_SELECT,
   });
@@ -181,15 +182,15 @@ export async function stageMoveEnding(
     orderBy: { startsAt: "asc" },
     select: { startsAt: true },
   });
-  // Placed, held or cancelled meanwhile: there is no time left to speak of.
-  if (!session && (outcome === "RELEASED" || outcome === "EXPIRED")) return {};
+  // Placed, held, dropped or cancelled meanwhile: there is no time left to speak of.
+  if (!session) return {};
   const userIds = rescheduleNoticeUserIds(detail, parties);
   return stageMoveNotices(tx, {
     appointment: appt,
     parties,
     userIds,
     outcome,
-    oldStartsAt: session?.startsAt ?? null,
+    oldStartsAt: session.startsAt,
     required: requiredFor(ending, userIds, detail.initiatedById),
   });
 }
@@ -205,6 +206,7 @@ export async function stageMoveAccepted(
   },
 ): Promise<StagedNotificationBundle> {
   const detail = await tx.rescheduleRequest.findUnique({
+    relationLoadStrategy: "join",
     where: { id: args.requestId },
     select: MOVE_NOTICE_SELECT,
   });

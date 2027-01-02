@@ -16,11 +16,13 @@ import { sessionUser, stageFault } from "./harness-edges";
 import { hoursAhead, publishEveryHour } from "./harness-host";
 import {
   answerMove,
+  asReleasedFirst,
   askToMove,
   lapse,
   movedState,
   placeTime,
   seedPaidSession,
+  signIn,
   withdrawMove,
   type PaidSession,
 } from "./harness-moves";
@@ -61,6 +63,9 @@ import {
 } from "../../../lib/data/needs-you";
 import { readRequestsInbox } from "../../../lib/data/requests-inbox";
 import { readAppointmentDetail } from "../../../lib/data/appointment-detail";
+import { GET as listSupportRequests } from "../../../app/api/support/requests/route";
+import { SESSION_GONE_TEXT } from "../../../lib/booking/reschedule-proposals";
+import { dropSessionToPlan } from "../../../lib/booking/session-drop";
 import { lapseApprovedRequest } from "../../../lib/booking/lapse-approved-request";
 import { restoreRescheduledBooking } from "../../../lib/booking/reschedule-restore";
 import { transitionRescheduleRequest } from "../../../lib/booking/transitions";
@@ -448,6 +453,101 @@ it("a room opened early stays on record when its session moves, so its call can 
     occurrence: { completionStatus: "CANCELLED", deletedAt: expect.any(Date) },
   });
   expect((await movedState(b.appointmentId)).sessions).toHaveLength(1);
+  // The old row is history: support's list names the time the session has now.
+  await prisma.supportCase.create({
+    data: {
+      referenceNumber: `T-${randomUUID().slice(0, 12)}`,
+      scopeKey: randomUUID(),
+      title: "Where do I join?",
+      description: "The room did not open",
+      category: "OTHER",
+      requesterUserId: b.learner.userId,
+      submitterUserId: b.learner.userId,
+      appointmentId: b.appointmentId,
+    },
+  });
+  signIn("learner", b);
+  const listed = await listSupportRequests(
+    new NextRequest("http://localhost/api/support/requests"),
+  );
+  expect(await listed.json()).toMatchObject({
+    data: [{ appointment: { startsAt: NEW().toISOString() } }],
+  });
+});
+
+describe("a plan session dropped after its move's deadline", () => {
+  /** The learner or the expert asked to move the second of two sessions, nobody answered, and the expert dropped it. */
+  async function droppedAfterDeadline(asks: "learner" | "expert") {
+    const plan = await seedLivePlan([futureAt(3, 10), futureAt(10, 10)]);
+    await publishEveryHour(plan.host);
+    const moving = plan.occurrenceIds[1]!;
+    expect((await askToMove(asks, plan, { slotIds: [moving] })).status).toBe(
+      200,
+    );
+    await lapse(plan.appointmentId);
+    await dropSessionToPlan({
+      appointmentId: plan.appointmentId,
+      occurrenceId: moving,
+      actorUserId: plan.host.userId,
+      expertProfileId: plan.host.expertProfileId,
+      acceptsStrike: true,
+    });
+    const notices = () =>
+      prisma.notificationOutbox.count({
+        where: {
+          workflowId: "appointment-rescheduled",
+          recipients: { has: plan.learner.userId },
+        },
+      });
+    return { plan, moving, notices, before: await notices() };
+  }
+
+  it.each([
+    ["the learner takes the request back", "learner", "withdraw"],
+    ["the expert turns the request down", "learner", "decline"],
+    ["the learner turns the expert's request down", "expert", "decline"],
+  ] as const)("%s: nobody reads that it stands", async (_, asks, how) => {
+    const { plan, moving, notices, before } = await droppedAfterDeadline(asks);
+    const answer =
+      how === "withdraw"
+        ? await withdrawMove(asks, plan)
+        : await answerMove(
+            asks === "learner" ? "expert" : "learner",
+            plan,
+            "decline",
+          );
+
+    expect(answer.status).toBe(200);
+    expect(answer.message).toContain(SESSION_GONE_TEXT);
+    expect(answer.message).not.toMatch(/keeps|original time/);
+    expect(answer.outcome).not.toBe("RELEASED");
+    expect(await notices()).toBe(before);
+    const after = await movedState(plan.appointmentId);
+    expect(after.move!.openForAppointmentId).toBeNull();
+    expect(after.sessions.find((s) => s.id === moving)).toMatchObject({
+      completionStatus: "CANCELLED",
+    });
+  });
+});
+
+it("a plan an earlier build is moving is listed once in Requests and counted once", async () => {
+  const plan = await seedLivePlan([futureAt(-7, 10), futureAt(6, 10)]);
+  await prisma.appointmentOccurrence.update({
+    where: { id: plan.occurrenceIds[0] },
+    data: { completionStatus: "COMPLETED" },
+  });
+  await askToMove("learner", plan, { slotIds: [plan.occurrenceIds[1]!] });
+  await asReleasedFirst(plan.appointmentId, { wholeBooking: false });
+
+  const { rows, meta } = await readRequestsInbox({
+    expertProfileId: plan.host.expertProfileId,
+    type: "mentorship",
+    sort: "priority",
+    page: 1,
+  } as Parameters<typeof readRequestsInbox>[0]);
+
+  expect(rows.map((row) => row.id)).toEqual([plan.mentorshipId]);
+  expect(meta).toMatchObject({ total: 1, counts: { mentorship: 1 } });
 });
 
 it("an approval nobody paid for ends with its open move closed", async () => {
@@ -635,7 +735,6 @@ describe.each(["consultation", "mentorship"] as const)(
         const b = await seedPaidSession(kind, OLD());
         await askToMove("expert", b, { to: NEW() });
 
-        // Each door reads who is signed in as it starts, before the other is called.
         const yes = answerMove("learner", b, "accept");
         const other =
           pair === "yes and no"
@@ -645,7 +744,8 @@ describe.each(["consultation", "mentorship"] as const)(
               : withdrawMove("expert", b);
         const answers = await Promise.all([yes, other]);
 
-        expect(answers.filter((a) => a.status === 200)).toHaveLength(1);
+        // Each acted as themselves: the one that lost was late, never refused as a stranger.
+        expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
         const after = await movedState(b.appointmentId);
         expect(after.sessions).toHaveLength(1);
         expect(after.sessions[0]).toMatchObject({

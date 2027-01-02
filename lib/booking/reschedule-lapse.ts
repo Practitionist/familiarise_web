@@ -49,7 +49,7 @@ export async function settleLapsedProposal(
           whereAnd: { expiresAt: { lte: now } },
           reason: LAPSE_REASON,
         });
-        const restored = await restoreRescheduledBooking(tx, row, {
+        const { restored } = await restoreRescheduledBooking(tx, row, {
           actorUserId: null,
           reason: LAPSE_REASON,
           op: "reschedule-lapse",

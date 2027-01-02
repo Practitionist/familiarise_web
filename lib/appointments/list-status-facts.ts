@@ -4,6 +4,7 @@ import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 import type { BucketInput } from "./bucket";
 import { openProposalTarget } from "./learner-affordances";
 import { isSessionOnTheMove } from "./open-move";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
@@ -192,6 +193,10 @@ export function listStatusFacts(
             : undefined,
           proposedStartsAt: proposal.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: original?.startsAt ?? null,
+          // Without the session, only an earlier build's move carries its parent's old status.
+          releasedFirst: original
+            ? isReleasedForReschedule(original)
+            : !!proposal.originStatus,
           expiresAt: proposal.expiresAt,
         }
       : null,

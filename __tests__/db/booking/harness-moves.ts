@@ -13,30 +13,32 @@ import {
   type SeededHost,
   type SeededLearner,
 } from "./harness";
-import { sessionUser } from "./harness-edges";
+import { requestUser, sessionUser } from "./harness-edges";
 import { halfHourStarts, publishEveryHour } from "./harness-host";
 
 type Side = "learner" | "expert";
 export type Parties = { host: SeededHost; learner: SeededLearner };
 
-export function signIn(side: Side, { host, learner }: Parties): void {
-  sessionUser.current =
-    side === "learner"
-      ? {
-          id: learner.userId,
-          role: "LEARNER",
-          learnerProfileId: learner.learnerProfileId,
-          expertProfileId: null,
-          name: "Learner",
-        }
-      : {
-          id: host.userId,
-          role: "EXPERT",
-          learnerProfileId: null,
-          expertProfileId: host.expertProfileId,
-          name: "Expert",
-        };
+export function signIn(side: Side, parties: Parties): void {
+  sessionUser.current = userOf(side, parties);
 }
+
+const userOf = (side: Side, { host, learner }: Parties) =>
+  side === "learner"
+    ? {
+        id: learner.userId,
+        role: "LEARNER",
+        learnerProfileId: learner.learnerProfileId,
+        expertProfileId: null,
+        name: "Learner",
+      }
+    : {
+        id: host.userId,
+        role: "EXPERT",
+        learnerProfileId: null,
+        expertProfileId: host.expertProfileId,
+        name: "Expert",
+      };
 
 /** A paid, confirmed one-hour session with an expert who publishes every hour. */
 export async function seedPaidSession(
@@ -123,20 +125,22 @@ export async function answerMove(
   booking: Parties & { appointmentId: string },
   action: "accept" | "decline",
 ) {
-  signIn(side, booking);
   const { POST } =
     await import("../../../app/api/appointments/[appointmentId]/reschedule/respond/route");
-  return post(POST, "/respond", booking.appointmentId, { action });
+  return requestUser.run(userOf(side, booking), () =>
+    post(POST, "/respond", booking.appointmentId, { action }),
+  );
 }
 
 export async function withdrawMove(
   side: Side,
   booking: Parties & { appointmentId: string },
 ) {
-  signIn(side, booking);
   const { POST } =
     await import("../../../app/api/appointments/[appointmentId]/reschedule/withdraw/route");
-  return post(POST, "/withdraw", booking.appointmentId, {});
+  return requestUser.run(userOf(side, booking), () =>
+    post(POST, "/withdraw", booking.appointmentId, {}),
+  );
 }
 
 /** The expert places an hour from `at` on the allocate page, or lets Auto pick. */

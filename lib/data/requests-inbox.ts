@@ -417,6 +417,8 @@ function wrapperFacts(
           proposedStartsAt: move.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt:
             slots.find(isReleasedForReschedule)?.startsAt ?? null,
+          // As stored: an earlier build released the session itself.
+          releasedFirst: a?.occurrences.some(isReleasedForReschedule),
           expiresAt: move.expiresAt,
         }
       : null,

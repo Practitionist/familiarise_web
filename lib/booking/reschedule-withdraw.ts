@@ -15,6 +15,7 @@ import {
 import {
   reportPartialRestore,
   restoreRescheduledBooking,
+  type MoveEndState,
 } from "@/lib/booking/reschedule-restore";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -150,6 +151,8 @@ export async function withdrawRescheduleRequest(args: {
   refusalNow?: () => Promise<WithdrawRefusal | null>;
 }): Promise<{
   withdrawn: boolean;
+  /** Set when a session it named was dropped or cancelled meanwhile, so it does not stand. */
+  sessionGone?: boolean;
   reason?: string;
   refusal?: WithdrawRefusal;
 }> {
@@ -192,7 +195,7 @@ export async function withdrawRescheduleRequest(args: {
     return { withdrawn: false, reason: "PROPOSAL_NOT_OPEN" };
   }
 
-  let restored = 0;
+  let end: MoveEndState = { restored: 0, gone: 0 };
   let notices: StagedNotificationBundle = {};
   let refusal: WithdrawRefusal | null = null;
   try {
@@ -212,12 +215,12 @@ export async function withdrawRescheduleRequest(args: {
           data: { resolvedById: withdrawnById },
         });
 
-        restored = await restoreRescheduledBooking(tx, request, {
+        end = await restoreRescheduledBooking(tx, request, {
           actorUserId: withdrawnById,
           reason: "reschedule withdrawn",
           op: "reschedule-withdraw",
         });
-        // Both parties hear the booking keeps its original time.
+        // Both parties hear the booking keeps its original time, while it has one.
         if (notify) {
           notices = await stageMoveEnding(tx, {
             requestId: request.id,
@@ -261,9 +264,9 @@ export async function withdrawRescheduleRequest(args: {
 
   if (refusal) return { withdrawn: false, reason: refusal, refusal };
 
-  reportPartialRestore(request, restored, "reschedule-withdraw");
+  reportPartialRestore(request, end, "reschedule-withdraw");
 
   await sendMoveNotices(notices, "reschedule-withdraw");
 
-  return { withdrawn: true };
+  return { withdrawn: true, sessionGone: end.gone > 0 || undefined };
 }

@@ -45,6 +45,14 @@ describe("orgRescheduleTarget", () => {
     });
   });
 
+  it("names the open request, never an empty schedule, while someone's move is open", () => {
+    expect(orgRescheduleTarget([at("a", 48)], null, NOW, true)).toEqual({
+      sessions: [],
+      blockedBecause:
+        "Someone already asked to move this booking. That request has to end first.",
+    });
+  });
+
   it("moves a mentorship's earliest week that can still move", () => {
     const target = orgRescheduleTarget(
       [at("soon", 10), at("w1", 72), at("w2", 200)],

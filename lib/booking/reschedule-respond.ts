@@ -33,6 +33,7 @@ import {
   parkParentForUnrestoredEnding,
   reportPartialRestore,
   restoreRescheduledBooking,
+  type MoveEndState,
 } from "@/lib/booking/reschedule-restore";
 import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
@@ -46,7 +47,13 @@ export type RespondOutcome = { done: true } | { done: false; reason: string };
 
 /** `restoredFully` is the ending's own count, read in its transaction: the route words it and never recounts. */
 export type DeclineOutcome =
-  { done: true; restoredFully: boolean } | { done: false; reason: string };
+  | {
+      done: true;
+      restoredFully: boolean;
+      /** Set when a session it named was dropped or cancelled meanwhile, so it does not stand. */
+      sessionGone?: boolean;
+    }
+  | { done: false; reason: string };
 
 /** Still unanswered past its deadline: an acceptance that moved nothing missed on the deadline. */
 async function lapsedUnanswered(rescheduleRequestId: string): Promise<boolean> {
@@ -185,7 +192,7 @@ export async function declineProposal(args: {
   // original time included: no cancel or reschedule may land between its two
   // transactions. The fallback commits the DECLINED on its own, so a park that
   // fails never vetoes a person's answer.
-  let restored = 0;
+  let end: MoveEndState = { restored: 0, gone: 0 };
   let notices: StagedNotificationBundle = {};
   /** Set when the restore could not land, so the decline still has to commit. */
   let restoreMiss: unknown = null;
@@ -214,7 +221,7 @@ export async function declineProposal(args: {
           });
 
           try {
-            restored = await restoreRescheduledBooking(tx, request, {
+            end = await restoreRescheduledBooking(tx, request, {
               actorUserId: resolvedById,
               reason: "reschedule declined",
               op: "reschedule-decline",
@@ -232,7 +239,7 @@ export async function declineProposal(args: {
           notices = await stageMoveEnding(tx, {
             requestId: request.id,
             outcome:
-              restored === request.releasedOccurrenceIds.length
+              end.restored + end.gone === request.releasedOccurrenceIds.length
                 ? "DECLINED"
                 : "RELEASED",
             declinedById: resolvedById,
@@ -293,7 +300,7 @@ export async function declineProposal(args: {
           }
           throw declineErr;
         }
-        restored = 0;
+        end = { restored: 0, gone: 0 };
       }
     });
   } catch (err) {
@@ -330,15 +337,16 @@ export async function declineProposal(args: {
   // half — `reportSentryError` alone evaporates, and this is the only trace
   // that the buyer is still owed sessions.
   //
-  // `restored` is the restore helper's own MATCHED COUNT, assigned from inside
+  // `end` is the restore helper's own MATCHED COUNT, assigned from inside
   // the locked transaction above, so this is the writer's answer rather than a
   // re-read of its effect. That distinction is the point: the route used to
   // recount the rows after the lock was released, and a booking whose slots
   // changed in between got a code describing somebody else's write.
-  const restoredFully = restored === request.releasedOccurrenceIds.length;
+  const restoredFully =
+    end.restored + end.gone === request.releasedOccurrenceIds.length;
 
   if (restoreMiss === null) {
-    reportPartialRestore(request, restored, "reschedule-decline");
+    reportPartialRestore(request, end, "reschedule-decline");
   }
 
   if (!restoredFully) {
@@ -356,7 +364,7 @@ export async function declineProposal(args: {
         rescheduleRequestId,
         appointmentId: request.appointmentId,
         releasedOccurrenceIds: request.releasedOccurrenceIds,
-        restored,
+        restored: end.restored,
         parkedStatus,
       },
     });
@@ -372,7 +380,7 @@ export async function declineProposal(args: {
         consultationId: request.appointment?.consultationId ?? null,
         mentorshipId: request.appointment?.mentorshipId ?? null,
         releasedOccurrenceIds: request.releasedOccurrenceIds,
-        restored,
+        restored: end.restored,
         parkedStatus,
         restoreMiss: restoreMiss !== null,
       },
@@ -386,5 +394,5 @@ export async function declineProposal(args: {
   // the toast the initiator gets cannot describe one decline two different ways.
   // Reporting it is also what lets the route stop re-reading the rows: the
   // writer is the authority on what it wrote.
-  return { done: true, restoredFully };
+  return { done: true, restoredFully, sessionGone: end.gone > 0 || undefined };
 }

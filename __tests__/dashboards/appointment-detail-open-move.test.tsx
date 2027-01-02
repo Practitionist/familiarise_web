@@ -155,8 +155,12 @@ function stored(by: "EXPERT" | "LEARNER"): Row {
   });
 }
 
-async function page(by: "EXPERT" | "LEARNER", role: "expert" | "learner") {
-  mockStored = stored(by);
+async function page(
+  by: "EXPERT" | "LEARNER",
+  role: "expert" | "learner",
+  row: Row = stored(by),
+) {
+  mockStored = row;
   mockDetail = await readAppointmentDetail("appt-1");
   mockViewerId = role === "expert" ? expert.userId : learner.userId;
   return renderToStaticMarkup(
@@ -241,6 +245,50 @@ describe.each([
       );
       for (const label of shown) expect(html).toContain(`>${label}<`);
       for (const label of hidden) expect(html).not.toContain(`>${label}<`);
+    });
+  },
+);
+
+describe.each(["expert", "learner"] as const)(
+  "a move four days out, seen by the %s",
+  (role) => {
+    const DAY = 24 * HOUR;
+    const start = new Date(original.getTime() + 4 * DAY);
+    /** The page of a move as this build or an earlier one stored it. */
+    async function pageOf(build: "this" | "an earlier") {
+      const row = stored("EXPERT");
+      const [session] = row.occurrences as Row[];
+      Object.assign(session!, {
+        startsAt: start,
+        endsAt: new Date(start.getTime() + HOUR),
+        ...(build === "this" && {
+          isTentative: false,
+          completionStatus: "SCHEDULED",
+        }),
+      });
+      Object.assign((row.rescheduleRequests as Row[])[0]!, {
+        expiresAt: new Date(original.getTime() + DAY),
+        releasedOccurrenceIds: ["occ-1"],
+        originStatus: build === "this" ? null : "APPROVED",
+      });
+      if (build === "this") {
+        (row.consultation as Row).status = "APPROVED";
+      }
+      return page("EXPERT", role, row);
+    }
+
+    it("says it stays where it is, and that the time stands", async () => {
+      const html = await pageOf("this");
+      expect(html).toContain(`it stays on ${at(start)} until that is accepted`);
+      expect(html).toContain(stands);
+    });
+
+    it("keeps an earlier build's condition: the time was given up and may be taken", async () => {
+      const html = await pageOf("an earlier");
+      expect(html).toContain(`originally ${at(start)}.`);
+      expect(html).toContain(
+        "If nobody answers by then, the original time stands where it is still free.",
+      );
     });
   },
 );

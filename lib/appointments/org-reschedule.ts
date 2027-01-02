@@ -23,7 +23,15 @@ export function orgRescheduleTarget(
   live: readonly OrgSession[],
   plan: PlanWeekInput | null,
   now: Date,
+  moveOpen = false,
 ): OrgRescheduleTarget {
+  if (moveOpen) {
+    return {
+      sessions: [],
+      blockedBecause:
+        "Someone already asked to move this booking. That request has to end first.",
+    };
+  }
   const movable = live
     .map((s) => ({ id: s.id, startTime: new Date(s.startsAt) }))
     .filter(

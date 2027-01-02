@@ -156,19 +156,19 @@ async function expireOneProposal(
       try {
         const restored = await prisma.$transaction(async (tx) => {
           await expireProposal(tx, row.id, now);
-          const count = await restoreRescheduledBooking(tx, row, {
+          const end = await restoreRescheduledBooking(tx, row, {
             actorUserId: null,
             reason: EXPIRY_REASON,
             op: "reschedule-expiry",
           });
           // Nothing stands when an allocation already replaced the sessions.
-          if (count > 0) {
+          if (end.restored > 0) {
             notices = await stageMoveEnding(tx, {
               requestId: row.id,
               outcome: "EXPIRED",
             });
           }
-          return count;
+          return end;
         });
         reportPartialRestore(row, restored, "reschedule-expiry");
         await sendMoveNotices(
