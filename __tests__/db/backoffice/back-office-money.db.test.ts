@@ -48,12 +48,16 @@ async function payment(data: object = {}) {
     select: { id: true, gatewayPaymentId: true },
   });
 }
-const refund = (paymentId: string, amountPaise: number) =>
+const refund = (
+  paymentId: string,
+  amountPaise: number,
+  status: "SUCCEEDED" | "PENDING" = "SUCCEEDED",
+) =>
   prisma.refund.create({
     data: {
       paymentId,
       amountPaise,
-      status: "SUCCEEDED",
+      status,
       refundId: `rfnd_${randomUUID().slice(0, 14)}`,
       paymentGateway: "RAZORPAY",
     },
@@ -203,6 +207,16 @@ describe("captures of which only part went back", () => {
     });
     await refund(id, 100_000);
     expect(await listed(id)).toBeUndefined();
+  });
+
+  it("says so when that part is still on its way at Razorpay", async () => {
+    const { id } = await payment({
+      description: "REQUIRES_MANUAL_RECOVERY: no expert",
+    });
+    await refund(id, 18_000, "PENDING");
+    expect(await listed(id)).toMatchObject({
+      state: "₹180.00 of ₹1,180.00 went back or is on its way, no booking",
+    });
   });
 
   it("one paid above the price still waits for its surplus after the price went back", async () => {

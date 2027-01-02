@@ -328,7 +328,8 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
  */
 const PARTLY_RETURNED = Prisma.sql`
   SELECT p.id, max(r."createdAt") AS "refundedAt",
-    sum(r."amountPaise")::bigint AS "returnedPaise"
+    sum(r."amountPaise")::bigint AS "returnedPaise",
+    bool_or(r.status = 'PENDING') AS "onItsWay"
   FROM "Payment" p
   JOIN "Refund" r ON r."paymentId" = p.id
     AND r.status IN ('PENDING', 'SUCCEEDED') AND r."deletedAt" IS NULL
@@ -349,6 +350,7 @@ const partlyReturnedRowsSchema = z.array(
     id: z.string(),
     refundedAt: z.date(),
     returnedPaise: z.bigint().transform(Number),
+    onItsWay: z.boolean(),
   }),
 );
 
@@ -708,9 +710,9 @@ const SOURCES: readonly AttentionSource[] = [
     ],
     rows: async (now, _limitMs, skip, take) =>
       (await readPartlyReturned(skip, take)).map(
-        ({ payment: p, refundedAt, returnedPaise }) => ({
+        ({ payment: p, refundedAt, returnedPaise, onItsWay }) => ({
           id: p.id,
-          state: `${formatCurrencyAmount(returnedPaise, "INR")} of ${formatCurrencyAmount(p.amountPaise, "INR")} went back, ${
+          state: `${formatCurrencyAmount(returnedPaise, "INR")} of ${formatCurrencyAmount(p.amountPaise, "INR")} ${onItsWay ? "went back or is on its way" : "went back"}, ${
             p.appointmentId ? "booking exists" : "no booking"
           }`,
           ageMs: now.getTime() - refundedAt.getTime(),
