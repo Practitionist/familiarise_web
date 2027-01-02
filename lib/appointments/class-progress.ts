@@ -33,29 +33,31 @@ export function classProgress(
   return { total, scheduled, toPlace: total - scheduled };
 }
 
-/** How many of a class's planned sessions have no date: a session and its make-up share a number, and a cancelled one keeps its own. */
-export function undatedSessions(
-  rows: readonly {
-    ordinal: number;
-    isTentative?: boolean | null;
-    completionStatus?: string | null;
-    hostCancelledAt?: MaybeDate;
-    deletedAt?: MaybeDate;
-  }[],
-  planSessions: number,
-): number {
-  const dated = new Set(
-    rows
-      .filter(
-        (row) =>
-          !row.isTentative &&
-          !row.deletedAt &&
-          (!isDeadOccurrence(row) || row.hostCancelledAt),
-      )
-      .map((row) => row.ordinal),
-  );
-  return Math.max(0, planSessions - dated.size);
+/** The session numbers the seats were sold that no session of the class holds, lowest first. */
+export function undatedSoldNumbers(
+  seats: readonly { sessionsSold: readonly number[] }[],
+  held: readonly { ordinal: number }[],
+): number[] {
+  const taken = new Set(held.map((row) => row.ordinal));
+  const sold = new Set(seats.flatMap((seat) => seat.sessionsSold));
+  return [...sold].filter((n) => !taken.has(n)).sort((a, b) => a - b);
 }
+
+/** How many sessions "Add dates" may give a date, from a booking's live seats; a held one is still at checkout. */
+export const undatedSessions = (
+  liveSeats: readonly {
+    role: string;
+    status: string;
+    sessionsSold: readonly number[];
+  }[],
+  rows: readonly { ordinal: number; deletedAt?: Date | string | null }[],
+): number =>
+  undatedSoldNumbers(
+    liveSeats.filter(
+      (seat) => seat.role === "LEARNER" && seat.status !== "HELD",
+    ),
+    rows.filter((row) => !row.deletedAt),
+  ).length;
 
 /** The days of a class's first and last session, each with its year when they differ; null while it has none. */
 export function classRunDays(

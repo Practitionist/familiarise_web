@@ -248,8 +248,8 @@ describe("a 1:1 at that hour that somebody asked to move", () => {
 
 describe("a date outside the days the class promised", () => {
   const DAY = 24;
-  /** The class promises the weekday twenty days ahead; its host adds that day and the next. */
-  async function outsideDateAdded() {
+  /** The class promises the weekday twenty days ahead. */
+  async function promisingClass() {
     const world = await partDatedClass();
     await prisma.class.update({
       where: { id: world.cls.classId },
@@ -258,9 +258,20 @@ describe("a date outside the days the class promised", () => {
         promisedTimes: [world.at(0).getUTCDay() * 1440 + 9 * 60],
       },
     });
+    return world;
+  }
+  /** Its host adds that day and the next. */
+  async function outsideDateAdded() {
+    const world = await promisingClass();
     const answer = await world.add(world.at(0), world.at(DAY));
     const [inside, outside] = answer!.added.map((s) => s.occurrenceId);
     return { world, inside, outside };
+  }
+  async function twoOutsideDatesAdded() {
+    const world = await promisingClass();
+    const answer = await world.add(world.at(DAY), world.at(DAY + 2));
+    const [outside, alsoOutside] = answer!.added.map((s) => s.occurrenceId);
+    return { world, outside, alsoOutside };
   }
 
   it("is given back by a learner who is free then, once, for its share; the promised day is not", async () => {
@@ -290,8 +301,22 @@ describe("a date outside the days the class promised", () => {
   });
 
   it("under a bank dispute nothing goes back, and a cancelled class says the rest waits for the bank", async () => {
-    const { world, inside, outside } = await outsideDateAdded();
+    const { world, outside, alsoOutside } = await twoOutsideDatesAdded();
     await giveBack(world, outside);
+    const offered = async () =>
+      (
+        await readSeatAddedSessions(
+          prisma,
+          world.cls.appointmentId,
+          await readSeatOrder(
+            prisma,
+            world.cls.appointmentId,
+            world.seat.userId,
+          ),
+        )
+      ).find((session) => session.occurrenceId === alsoOutside)?.share;
+    expect(await offered()).toMatchObject({ amountPaise: UNIT, taken: null });
+
     await prisma.dispute.create({
       data: {
         paymentId: world.seat.paymentId,
@@ -302,9 +327,11 @@ describe("a date outside the days the class promised", () => {
         status: "NEEDS_RESPONSE",
       },
     });
-    await expect(giveBack(world, inside)).rejects.toMatchObject({
+    expect(await offered()).toBeNull();
+    await expect(giveBack(world, alsoOutside)).rejects.toMatchObject({
       code: "MOVED_SHARE_UNAVAILABLE",
     });
+    expect(await refundedPaise(world.seat.paymentId)).toBe(UNIT);
 
     const { appointmentId } = world.cls;
     sessionUser.current = {

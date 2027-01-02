@@ -22,10 +22,8 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 }));
 
 import prisma from "@/lib/prisma";
-import {
-  addClassSessions,
-  undatedSoldNumbers,
-} from "@/lib/booking/class-session-add";
+import { undatedSoldNumbers } from "@/lib/appointments/class-progress";
+import { addClassSessions } from "@/lib/booking/class-session-add";
 import {
   giveUpMovedSession,
   readSeatAddedSessions,

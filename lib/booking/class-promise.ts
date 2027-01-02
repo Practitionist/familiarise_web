@@ -5,6 +5,7 @@ import { liveOccurrenceWhere } from "@/lib/appointments/occurrences";
 import type { PatternRow } from "@/lib/booking/class-pattern";
 import {
   promiseOf,
+  promiseOfMovedSeries,
   toPromisedTimes,
   weeklyTimeOf,
 } from "@/lib/booking/class-rhythm";
@@ -59,7 +60,7 @@ export async function storeClassPromise(
   });
 }
 
-/** After a whole-series move the new starts are the promise; starts with no weekly rhythm leave the old one. */
+/** After a whole-series move the old days are promised no more: the new series' usual times are, or nothing. */
 export async function promiseMovedSeries(
   tx: Pick<Tx, "class">,
   classId: string,
@@ -70,14 +71,12 @@ export async function promiseMovedSeries(
     select: PROMISE_SELECT,
   });
   if (!cls) return;
-  const promisedTimes = promiseOf({
+  const promisedTimes = promiseOfMovedSeries({
     starts,
     zone: cls.schedulingTimezone,
     perWeek: cls.classPlan.sessionsPerWeek,
     sessionMinutes: cls.classPlan.sessionDurationInHours * 60,
-    stored: cls.promisedTimes,
   });
-  if (promisedTimes.length === 0) return;
   await tx.class.updateMany({
     where: { id: classId },
     data: { promisedTimes },

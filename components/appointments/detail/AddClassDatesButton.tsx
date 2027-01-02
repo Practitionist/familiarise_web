@@ -27,18 +27,7 @@ const DatesToAddSchema = z.object({
   datedStarts: z.array(z.string()),
 });
 
-/**
- * "Add dates" for the host of a sold class with sessions that have no date yet:
- * the weekly pattern, opened on the days the class promised. Learners are told at once.
- */
-export function AddClassDatesButton({
-  appointmentId,
-  classId,
-  expertProfileId,
-  sessionsPerWeek,
-  ownHoursOnly,
-  onAdded,
-}: Readonly<{
+interface AddClassDatesProps {
   appointmentId: string;
   classId: string;
   expertProfileId: string;
@@ -46,20 +35,17 @@ export function AddClassDatesButton({
   /** Set when someone other than the host adds them. */
   ownHoursOnly?: boolean;
   onAdded: () => void;
-}>) {
+}
+
+/**
+ * "Add dates" for the host of a sold class with sessions that have no date yet:
+ * the weekly pattern, opened on the days the class promised. Learners are told at once.
+ */
+export function AddClassDatesButton({
+  onAdded,
+  ...form
+}: Readonly<AddClassDatesProps>) {
   const [open, setOpen] = useState(false);
-  const url = `/api/appointments/${appointmentId}/add-sessions`;
-  const { data, error, isPending, isError } = useQuery({
-    queryKey: ["class-dates-to-add", appointmentId],
-    enabled: open,
-    staleTime: 0,
-    gcTime: 0,
-    queryFn: async () => {
-      const response = await fetchWithIdentity(url);
-      if (!response.ok) throw new Error("Couldn't load the class's dates.");
-      return DatesToAddSchema.parse(await response.json());
-    },
-  });
   return (
     <>
       <Button
@@ -82,42 +68,70 @@ export function AddClassDatesButton({
               is refunded.
             </DialogDescription>
           </DialogHeader>
-          {isPending && (
-            <p className="text-sm text-muted-foreground">Loading dates…</p>
-          )}
-          {isError && (
-            <p role="alert" className="text-sm text-destructive">
-              {error.message}
-            </p>
-          )}
-          {data?.undated === 0 && (
-            <p className="text-sm">
-              Every session you sold has a date already.
-            </p>
-          )}
-          {data && data.undated > 0 && (
-            <ClassPatternScheduler
-              mode="add"
-              appointmentId={appointmentId}
-              classId={classId}
-              expertId={expertProfileId}
-              zone={data.schedulingTimezone}
-              sessionMinutes={data.sessionMinutes}
-              totalSessions={data.undated}
-              sessionsPerWeek={sessionsPerWeek}
-              hasSessions
-              keptStarts={data.datedStarts}
-              promisedRows={data.usualTimes}
-              period={data.endsAt ? { end: new Date(data.endsAt) } : undefined}
-              ownHoursOnly={ownHoursOnly}
-              onSaved={() => {
-                setOpen(false);
-                onAdded();
-              }}
-            />
-          )}
+          <AddDatesForm
+            {...form}
+            onAdded={() => {
+              setOpen(false);
+              onAdded();
+            }}
+          />
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+/** Mounted with the dialog and never cached, so each opening starts from the dates the class has then. */
+function AddDatesForm({
+  appointmentId,
+  classId,
+  expertProfileId,
+  sessionsPerWeek,
+  ownHoursOnly,
+  onAdded,
+}: Readonly<AddClassDatesProps>) {
+  const url = `/api/appointments/${appointmentId}/add-sessions`;
+  const { data, error, isPending, isError } = useQuery({
+    queryKey: ["class-dates-to-add", appointmentId],
+    staleTime: 0,
+    gcTime: 0,
+    queryFn: async () => {
+      const response = await fetchWithIdentity(url);
+      if (!response.ok) throw new Error("Couldn't load the class's dates.");
+      return DatesToAddSchema.parse(await response.json());
+    },
+  });
+  if (isPending) {
+    return <p className="text-sm text-muted-foreground">Loading dates…</p>;
+  }
+  if (isError) {
+    return (
+      <p role="alert" className="text-sm text-destructive">
+        {error.message}
+      </p>
+    );
+  }
+  if (data.undated === 0) {
+    return (
+      <p className="text-sm">Every session you sold has a date already.</p>
+    );
+  }
+  return (
+    <ClassPatternScheduler
+      mode="add"
+      appointmentId={appointmentId}
+      classId={classId}
+      expertId={expertProfileId}
+      zone={data.schedulingTimezone}
+      sessionMinutes={data.sessionMinutes}
+      totalSessions={data.undated}
+      sessionsPerWeek={sessionsPerWeek}
+      hasSessions
+      keptStarts={data.datedStarts}
+      promisedRows={data.usualTimes}
+      period={data.endsAt ? { end: new Date(data.endsAt) } : undefined}
+      ownHoursOnly={ownHoursOnly}
+      onSaved={onAdded}
+    />
   );
 }

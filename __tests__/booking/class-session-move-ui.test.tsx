@@ -5,7 +5,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 type Share = {
@@ -476,6 +482,26 @@ describe("a date the host added", () => {
     ];
     show({ role: "learner" });
   };
+
+  it("stops being offered at its deadline, on a page left open", async () => {
+    vi.useFakeTimers({
+      toFake: ["Date", "setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+      now: new Date("2099-03-03T12:29:00.000Z"),
+    });
+    try {
+      added();
+      await screen.findByRole("button", { name: /^Can't make it/ });
+      act(() => void vi.advanceTimersByTime(60_000));
+      expect(
+        screen.queryByRole("button", { name: /^Can't make it/ }),
+      ).toBeNull();
+      expect(screen.getByTestId("s2")).not.toHaveTextContent("give it back");
+      expect(screen.getByTestId("s2")).toHaveTextContent("New date");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 
   it("says it is not a usual day, and goes back for the shown refund until the notice's deadline", async () => {
     added();

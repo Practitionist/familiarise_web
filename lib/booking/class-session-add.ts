@@ -7,6 +7,7 @@
  * back (`moved-session-share.ts`).
  */
 import prisma, { type Tx } from "@/lib/prisma";
+import { undatedSoldNumbers } from "@/lib/appointments/class-progress";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
@@ -58,16 +59,6 @@ const refuse = (message: string) =>
   new BookingRuleError("CLASS_DATES_NOT_ALLOWED", message);
 const invalidTime = (message: string) =>
   new BookingRuleError("EVENT_TIME_INVALID", message, 400);
-
-/** The session numbers the seats were sold that no session of the class holds, lowest first. */
-export function undatedSoldNumbers(
-  seats: readonly { sessionsSold: readonly number[] }[],
-  held: readonly { ordinal: number }[],
-): number[] {
-  const taken = new Set(held.map((row) => row.ordinal));
-  const sold = new Set(seats.flatMap((seat) => seat.sessionsSold));
-  return [...sold].filter((n) => !taken.has(n)).sort((a, b) => a - b);
-}
 
 /** Each start as a session of `minutes`, earliest first; refuses a bad start and two that overlap. */
 export function addedWindows(

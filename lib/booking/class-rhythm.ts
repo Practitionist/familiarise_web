@@ -69,37 +69,62 @@ export function usualTimes(
   return rows;
 }
 
-/**
- * What a class promises once it holds `starts`. Its page names the weekdays only while there are no more of them
- * than it meets a week, so only those are a promise; a stored one stands while most sessions still keep it.
- */
-export function promiseOf(args: {
+interface SeriesArgs {
   starts: readonly Date[];
   zone: string;
   perWeek: number;
   sessionMinutes: number;
-  stored: readonly number[];
-}): number[] {
-  const { starts, zone, sessionMinutes, stored } = args;
-  const perWeek = Math.max(1, args.perWeek);
-  const weekdays = starts.map((start) => weeklyTimeOf(start, zone).weekday);
-  if (new Set(weekdays).size <= perWeek) {
-    // Each weekday the page names comes first; a day's second hour only fills the week up.
-    const per = { perWeek, sessionMinutes };
-    const days = usualTimes(starts, zone, { ...per, perDay: 1 });
-    const second = usualTimes(starts, zone, per).filter(
-      (row) =>
-        !days.some(
-          (day) =>
-            day.weekday === row.weekday &&
-            day.startMinutes === row.startMinutes,
-        ),
-    );
-    return toPromisedTimes([...days, ...second].slice(0, perWeek));
-  }
-  const promised = new Set(fromPromisedTimes(stored).map((r) => r.weekday));
-  const keeping = weekdays.filter((day) => promised.has(day)).length;
-  return keeping * 2 > weekdays.length ? [...stored] : [];
+}
+
+const weekdaysOf = ({ starts, zone }: SeriesArgs) =>
+  starts.map((start) => weeklyTimeOf(start, zone).weekday);
+/** The class's page names its weekdays while there are no more of them than it meets a week. */
+const namesItsDays = (args: SeriesArgs) =>
+  new Set(weekdaysOf(args)).size <= args.perWeek;
+const mostAreOn = (weekdays: readonly number[], rows: readonly PatternRow[]) =>
+  weekdays.filter((day) => rows.some((row) => row.weekday === day)).length * 2 >
+  weekdays.length;
+
+/** The weekly times a series keeps most often: every weekday its page names first, then a day's second hour. */
+function weeklyTimesOf(args: SeriesArgs): PatternRow[] {
+  const { starts, zone, ...per } = args;
+  const usual = usualTimes(starts, zone, per);
+  if (!namesItsDays(args)) return usual;
+  const days = usualTimes(starts, zone, { ...per, perDay: 1 });
+  const second = usual.filter(
+    (row) =>
+      !days.some(
+        (day) =>
+          day.weekday === row.weekday && day.startMinutes === row.startMinutes,
+      ),
+  );
+  return [...days, ...second].slice(0, per.perWeek);
+}
+
+const withWeek = <T extends SeriesArgs>(args: T): T => ({
+  ...args,
+  perWeek: Math.max(1, args.perWeek),
+});
+
+/**
+ * What a class promises once it holds `starts`: the days its page names. When it names none, a stored promise stands
+ * while most sessions still keep it.
+ */
+export function promiseOf(
+  args: SeriesArgs & { stored: readonly number[] },
+): number[] {
+  const series = withWeek(args);
+  if (namesItsDays(series)) return toPromisedTimes(weeklyTimesOf(series));
+  return mostAreOn(weekdaysOf(series), fromPromisedTimes(args.stored))
+    ? [...args.stored]
+    : [];
+}
+
+/** What a class promises after its whole series moved: the new series' usual times while most of it keeps them, else nothing. */
+export function promiseOfMovedSeries(args: SeriesArgs): number[] {
+  const series = withWeek(args);
+  const rows = weeklyTimesOf(series);
+  return mostAreOn(weekdaysOf(series), rows) ? toPromisedTimes(rows) : [];
 }
 
 /** Whether a date falls on a day the class did not promise; a class that promised none has no such day. */

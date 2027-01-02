@@ -60,7 +60,7 @@ const webinar = (
 ) => ({
   webinar: { id: "w-1", status },
   class: null,
-  participants: [{ role }],
+  participants: [{ role, status: "CONFIRMED", sessionsSold: [] }],
   occurrences: [session(1, startsAt)],
 });
 const LATER = "2099-03-10T06:00:00.000Z";
@@ -73,7 +73,9 @@ const cls = {
     schedulingTimezone: "Asia/Kolkata",
     classPlan: { sessionsPerWeek: 2, totalSessions: 2 },
   },
-  participants: [{ role: "LEARNER" }],
+  participants: [
+    { role: "LEARNER", status: "CONFIRMED", sessionsSold: [1, 2] },
+  ],
   occurrences: [session(1, LATER), session(2, "2099-03-12T06:00:00.000Z")],
 };
 
@@ -236,10 +238,10 @@ describe("the organisation's Move", () => {
   it("offers new dates for a class that still owes some, even with no session ahead to move", () => {
     const owing = {
       ...cls,
-      class: {
-        ...cls.class,
-        classPlan: { sessionsPerWeek: 2, totalSessions: 4 },
-      },
+      // The learners bought four; the plan has since been cut to two.
+      participants: [
+        { role: "LEARNER", status: "CONFIRMED", sessionsSold: [1, 2, 3, 4] },
+      ],
       occurrences: [
         {
           ...session(1, "2099-02-10T06:00:00.000Z"),
@@ -254,6 +256,12 @@ describe("the organisation's Move", () => {
     show(orgEventMove(owing, NOW));
     expect(screen.getByRole("button", { name: "Add dates" })).toBeEnabled();
     expect(screen.getByText(/Add dates instead/)).toBeVisible();
-    expect(orgEventMove({ ...owing, class: cls.class }, NOW)).toBeNull();
+    expect(
+      orgEventMove({ ...owing, participants: cls.participants }, NOW),
+    ).toBeNull();
+    // A seat still at checkout has bought nothing yet.
+    const [seat] = owing.participants;
+    const held = { ...seat, status: "HELD" };
+    expect(orgEventMove({ ...owing, participants: [held] }, NOW)).toBeNull();
   });
 });

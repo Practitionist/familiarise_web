@@ -5,6 +5,7 @@ import {
   fromPromisedTimes,
   outsidePromisedDays,
   promiseOf,
+  promiseOfMovedSeries,
   toPromisedTimes,
 } from "@/lib/booking/class-rhythm";
 
@@ -53,6 +54,33 @@ describe("what a class promises", () => {
     const stored = toPromisedTimes([MONDAY]);
     expect(promise([...mondays.slice(1), at(5)], 1, stored)).toEqual([MONDAY]);
     expect(promise([at(4), at(12), at(20), at(28)], 1, stored)).toEqual([]);
+  });
+});
+
+describe("what a whole-series move leaves promised", () => {
+  const moved = (starts: Date[], perWeek = 1) =>
+    fromPromisedTimes(
+      promiseOfMovedSeries({
+        starts,
+        zone: ZONE,
+        perWeek,
+        sessionMinutes: 60,
+      }),
+    );
+  const TUESDAY = { ...MONDAY, weekday: 2 };
+
+  it("is the day most of its sessions are on, and nothing when no day holds more than half", () => {
+    expect(moved([at(5), at(12), at(20), at(26)])).toEqual([TUESDAY]);
+    expect(moved([at(5), at(12), at(20), at(27)])).toEqual([]);
+    expect(moved([at(5), at(13), at(21), at(29)])).toEqual([]);
+  });
+
+  it("is both hours of a day it meets twice on, beside two dates elsewhere", () => {
+    const twice = [5, 12, 19].flatMap((day) => [at(day, 10), at(day)]);
+    expect(moved([...twice, at(27), at(28)], 2)).toEqual([
+      { weekday: 2, startMinutes: 10 * 60 },
+      TUESDAY,
+    ]);
   });
 });
 

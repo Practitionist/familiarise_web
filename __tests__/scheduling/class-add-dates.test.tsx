@@ -16,7 +16,14 @@ import { AddClassDatesSchema } from "@/schemas/class-dates";
 
 const MONDAY = { weekday: 1, startMinutes: 18 * 60 };
 const fetchMock = vi.fn();
-let opensWith: Record<string, unknown>;
+let opensWith: {
+  undated: number;
+  sessionMinutes: number;
+  schedulingTimezone: string;
+  endsAt: string;
+  usualTimes: { weekday: number; startMinutes: number }[];
+  datedStarts: string[];
+};
 
 beforeEach(() => {
   // Mondays at 18:00 UTC; the last dated session is 4 January and the class ends on 2 February.
@@ -120,5 +127,35 @@ describe("adding dates to a sold class", () => {
     opensWith = { ...opensWith, usualTimes: [] };
     await openDates();
     expect(screen.queryByText(/usual days\. Any learner/)).toBeNull();
+  });
+
+  it("opens the second time on the dates the class has by then", async () => {
+    await openDates();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const before = [18, 25].map((day) => `2027-01-${day}T18:00:00.000Z`);
+    opensWith = {
+      ...opensWith,
+      undated: 4,
+      datedStarts: [...opensWith.datedStarts, ...before],
+    };
+    fireEvent.click(screen.getByRole("button", { name: "Add dates" }));
+    await screen.findByText("4 sessions you sold have no date yet.");
+    expect((await save("Add 1 date")).starts).toEqual([
+      "2027-02-01T18:00:00.000Z",
+    ]);
+  });
+
+  it("starts on the last dated day when the class meets later that day", async () => {
+    opensWith = {
+      ...opensWith,
+      endsAt: "2027-01-18T19:00:00.000Z",
+      usualTimes: [{ weekday: 1, startMinutes: 10 * 60 }, MONDAY],
+      datedStarts: ["2027-01-18T10:00:00.000Z"],
+    };
+    await openDates();
+    expect((await save("Add 1 date")).starts).toEqual([
+      "2027-01-18T18:00:00.000Z",
+    ]);
   });
 });

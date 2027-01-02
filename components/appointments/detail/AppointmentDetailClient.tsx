@@ -979,16 +979,19 @@ export function AppointmentDetailClient({
         onMoved={refreshDetail}
       />
     ) : null;
-  // A sold class with sessions that have no date yet gets them here; an unsold one in Set times.
+  // A sold class with sessions that have no date yet gets them here; an unsold one in Set times. Its door
+  // refuses staff looking at a host's page.
   const addDates =
     role === "expert" &&
+    !operatorView &&
+    !adapter.readOnly &&
     classControls &&
     classRow?.status === "SCHEDULED" &&
     (vm.raw.liveSeats ?? 0) > 0 &&
     vm.expertProfileId &&
     undatedSessions(
+      detail.appointment.participants,
       detail.appointment.occurrences,
-      classRow.classPlan?.totalSessions ?? 0,
     ) > 0 ? (
       <AddClassDatesButton
         appointmentId={appointmentId}

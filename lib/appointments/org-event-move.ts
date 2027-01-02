@@ -20,7 +20,7 @@ export type OrgEventMove = { blockedBecause: string | null } & (
       schedulingTimezone: string;
       sessionsPerWeek: number;
       liveSeats: number;
-      /** Sessions of the plan with no date yet, which "Add dates" gives theirs. */
+      /** Sessions the seats were sold with no date yet, which "Add dates" gives theirs. */
       undated: number;
       sessions: MovableSession[];
     }
@@ -32,9 +32,13 @@ interface EventBooking {
     id: string;
     status: string;
     schedulingTimezone: string;
-    classPlan: { sessionsPerWeek: number; totalSessions: number } | null;
+    classPlan: { sessionsPerWeek: number } | null;
   } | null;
-  participants: readonly { role: string }[];
+  participants: readonly {
+    role: string;
+    status: string;
+    sessionsSold: readonly number[];
+  }[];
   occurrences: readonly MovableSession[];
 }
 
@@ -60,9 +64,7 @@ export function orgEventMove(
     occurrences.map((o) => ({ ...o, startsAt: new Date(o.startsAt) })),
     now,
   );
-  const undated = cls
-    ? undatedSessions(occurrences, cls.classPlan?.totalSessions ?? 0)
-    : 0;
+  const undated = cls ? undatedSessions(participants, occurrences) : 0;
   if (!state && undated === 0) {
     const newDate = webinar && openNewDateWindow(occurrences, now);
     const missed = newDate && occurrences.find((o) => !o.deletedAt);

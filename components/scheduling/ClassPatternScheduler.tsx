@@ -59,7 +59,6 @@ const SaveRefusalSchema = z.object({
 
 const WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const PREVIEW_DAYS = 28;
-const DAY_MS = 86_400_000;
 const HALF_HOUR_MS = 30 * 60_000;
 const NO_CHANGES: DateChanges = new Map();
 const NONE_KEPT: readonly (Date | string)[] = [];
@@ -172,6 +171,10 @@ export function ClassPatternScheduler({
   const words = WORDS[mode];
   const now = useNowTick(60_000);
   const notBeforeMs = now.getTime() + eventLeadMs(words.lead);
+  const lastKeptMs = Math.max(
+    0,
+    ...keptStarts.map((start) => new Date(start).getTime()),
+  );
   const [startDate, setStartDate] = useState(() =>
     formatInViewerZone(
       new Date(
@@ -179,15 +182,21 @@ export function ClassPatternScheduler({
           notBeforeMs,
           period?.start?.getTime() ?? 0,
           // New dates follow the ones the class has.
-          ...(isAdding
-            ? keptStarts.map((start) => new Date(start).getTime() + DAY_MS)
-            : []),
+          isAdding ? lastKeptMs : 0,
         ),
       ),
       zone,
       "yyyy-MM-dd",
     ),
   );
+  // On the last dated day only the hours after its session are left to give.
+  const startsOnLastKept =
+    isAdding &&
+    lastKeptMs > 0 &&
+    startDate === formatInViewerZone(new Date(lastKeptMs), zone, "yyyy-MM-dd");
+  const projectFromMs = startsOnLastKept
+    ? Math.max(notBeforeMs, lastKeptMs + sessionMinutes * 60_000)
+    : notBeforeMs;
   const phase = startDatePhase(startDate, zone);
   const times = useMemo(() => dayTimes(phase), [phase]);
   const usualRows = useMemo(
@@ -239,7 +248,7 @@ export function ClassPatternScheduler({
     if (!isAdding || problem) return mostDates;
     const { starts: possible } = projectPattern(
       { startDate, rows, zone },
-      { count: mostDates, sessionMinutes, notBeforeMs },
+      { count: mostDates, sessionMinutes, notBeforeMs: projectFromMs },
     );
     const inside = possible.filter(
       (start) =>
@@ -255,7 +264,7 @@ export function ClassPatternScheduler({
     rows,
     zone,
     sessionMinutes,
-    notBeforeMs,
+    projectFromMs,
     periodEndMs,
   ]);
   // The allocator takes exactly the sessions a new plan does not keep.
@@ -269,7 +278,7 @@ export function ClassPatternScheduler({
       {
         count: datesToProject(totalSessions, changes),
         sessionMinutes,
-        notBeforeMs,
+        notBeforeMs: projectFromMs,
         changedMs: changes,
       },
     );
@@ -289,7 +298,7 @@ export function ClassPatternScheduler({
     zone,
     totalSessions,
     sessionMinutes,
-    notBeforeMs,
+    projectFromMs,
   ]);
   // A clock change that runs two rows together blocks Save until the host moves one.
   const collision = collisions.at(0);

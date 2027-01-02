@@ -353,28 +353,40 @@ describe("the weekly times an unsold class promises", () => {
     ).promisedTimes;
   const inOrder = (times: number[]) => [...times].sort((a, b) => a - b);
 
-  it("are the days of its sessions, and the pattern's own when one date was moved", async () => {
-    const classId = await seedDraftClass(await seedHost());
-    await save(classId, sessionsOn([3, 5, 7]), { allowPartial: true });
-    expect(await promised(classId)).toEqual(inOrder([3, 5, 7].map(minuteOf)));
-
-    // The second session of the second week is moved a day; Sundays are in no session, so are not promised.
-    const pattern = [3, 5, 7].map((day) => ({
+  const patternOn = (days: number[]) =>
+    days.map((day) => ({
       weekday: futureAt(day, 10).getUTCDay(),
       startMinutes: 600,
     }));
-    await save(classId, sessionsOn([3, 5, 7, 10, 13, 14]), {
-      weeklyPattern: [
-        ...pattern,
-        { weekday: futureAt(8, 10).getUTCDay(), startMinutes: 600 },
-      ],
-    });
+
+  it("are the days of its sessions when they are saved one by one", async () => {
+    const classId = await seedDraftClass(await seedHost());
+    expect(
+      await save(classId, sessionsOn([3, 5, 7]), { allowPartial: true }),
+    ).toMatchObject({ success: true });
+    expect(await promised(classId)).toEqual(inOrder([3, 5, 7].map(minuteOf)));
+  });
+
+  it("are the pattern's own when one date was moved, without a day no session falls on", async () => {
+    const classId = await seedDraftClass(await seedHost());
+    // Nothing is promised yet, and the moved date gives the sessions four weekdays, one more than they meet a week.
+    expect(
+      await save(classId, sessionsOn([3, 5, 7, 10, 13, 14]), {
+        weeklyPattern: patternOn([3, 5, 7, 8]),
+      }),
+    ).toMatchObject({ success: true });
     expect(await promised(classId)).toEqual(inOrder([3, 5, 7].map(minuteOf)));
   });
 
   it("are none when its days follow no week", async () => {
     const classId = await seedDraftClass(await seedHost());
-    await save(classId, sessionsOn([3, 4, 5, 6, 7, 8]));
+    await prisma.class.update({
+      where: { id: classId },
+      data: { promisedTimes: [minuteOf(3)] },
+    });
+    expect(await save(classId, sessionsOn([3, 4, 5, 6, 7, 8]))).toMatchObject({
+      success: true,
+    });
     expect(await promised(classId)).toEqual([]);
   });
 });
