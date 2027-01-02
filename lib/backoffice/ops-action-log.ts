@@ -21,6 +21,7 @@ import { requireFreshSession } from "@/lib/auth/step-up";
 import type { BackofficeSurface } from "@/lib/auth/backoffice-permissions";
 import { reportSentryError } from "@/lib/observability/report";
 import { scheduleAfter } from "@/lib/api/after-safe";
+import { isInvalidUuidInput } from "@/lib/db/pg-errors";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { withEventSeatLock } from "@/lib/booking/event-seat-lock";
 import { CSV_EXPORT_ROW_CAP } from "./csv-export";
@@ -320,6 +321,17 @@ export function withOpsAction<S extends z.ZodRawShape>(
       op: `ops:${action}`,
       extra: { opsActionId },
     });
+    // The report above drops an id the caller mistyped and keeps one of our own.
+    if (isInvalidUuidInput(err)) {
+      return NextResponse.json(
+        {
+          error:
+            "One of the ids in this request isn’t an id. Check it before you try again.",
+          code: "INVALID_ID",
+        },
+        { status: 400 },
+      );
+    }
     return NextResponse.json(
       { error: "Something went wrong — please try again.", code: "FAILED" },
       { status: 500 },

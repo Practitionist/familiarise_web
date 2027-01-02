@@ -30,7 +30,7 @@ This table lists every growth item: what shipped, what the owner does at go-live
 | 10  | Delete `WAITLIST_HMAC_SECRET` from Netlify after the deploy                                               | BS       | pre-launch | owner step | The variable is gone and the site still signs links.                             |
 | 11  | Move Resend to the owner-selected paid plan (recorded in Notion)                                          | BS       | pre-launch | owner step | The account is on the plan recorded in Notion.                                   |
 | 12  | Set `EMAIL_DELIVERY_MODE=live`                                                                            | BS       | pre-launch | owner step | A non-allowlisted test address receives mail.                                    |
-| 13  | Set the referral budget and the hold thresholds from Notion (`PATCH /api/admin/referrals/config`)         | BS       | pre-launch | owner step | `ReferralProgramConfig` has a non-zero budget and the hold fields are set.       |
+| 13  | Set the referral budget and the hold thresholds from Notion (Prices, then Referrals)                      | BS       | pre-launch | owner step | `ReferralProgramConfig` has a non-zero budget and the hold fields are set.       |
 | 14  | Approve the launch fee schedule                                                                           | BS       | pre-launch | owner step | `POST /api/admin/fee-schedules/[scheduleId]/approve` has run by a second person. |
 
 ## Post-launch, open
@@ -38,7 +38,7 @@ This table lists every growth item: what shipped, what the owner does at go-live
 | #   | Item                                             | Priority | Phase       | Status                                     | Done when                                                                                           |
 | --- | ------------------------------------------------ | -------- | ----------- | ------------------------------------------ | --------------------------------------------------------------------------------------------------- |
 | 15  | Host demand dashboard over the `demand` view     | P2       | post-launch | open, #2658                                | A host sees demand by plan and period with no names.                                                |
-| 16  | Voided and expiring-soon referral notices        | P2       | post-launch | open, #2660                                | A voided referral and a credit near expiry each send a notice.                                      |
+| 16  | Voided and expiring-soon referral notices        | P2       | post-launch | done: both by email                        | A voided referral and a credit near expiry each send a notice.                                      |
 | 17  | Ordered offer waves for the appointment waitlist | P3       | post-launch | open, #2658, only if data shows lost races | The monthly read-out shows waiters losing races and a wave is a `take` on the same compare-and-set. |
 | 18  | Move the newsletter to Resend Broadcasts         | P3       | post-launch | open, #2659, if the list outgrows our path | Erasure, consent and suppression are reconciled across both stores.                                 |
 | 19  | Campaigns, #2508 "Newsletter system design v1"   | P2       | pre-launch  | done; closes #2508                         | Any list size is recorded in one request and sent by the email job, one copy per member.            |

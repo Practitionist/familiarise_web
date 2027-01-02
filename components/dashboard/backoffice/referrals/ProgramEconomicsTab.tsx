@@ -55,6 +55,10 @@ interface ReferralProgramConfigData {
   expertWaiverSessions: number;
   expertWaiverDays: number;
   expertReferralBudgetPaise: number;
+  /** Null while a rule is off. */
+  holdSameIpReferrals: number | null;
+  holdSameDeviceReferrals: number | null;
+  holdWindowDays: number | null;
   version: number;
 }
 
@@ -87,8 +91,34 @@ const FIELDS = [
   { key: "minOrder", id: "cfg-min-order", label: "The smallest order (₹)" },
 ] as const;
 
-type FieldKey = (typeof FIELDS)[number]["key"];
+/** When a referral waits for a person instead of paying; an empty field switches its rule off. */
+const HOLD_FIELDS = [
+  {
+    key: "holdSameIp",
+    id: "cfg-hold-ip",
+    label: "Friends from one internet connection",
+    hint: "From this many, a person checks them. Empty: never.",
+  },
+  {
+    key: "holdSameDevice",
+    id: "cfg-hold-device",
+    label: "Friends from one device",
+    hint: "From this many, a person checks them. Empty: never.",
+  },
+  {
+    key: "holdWindow",
+    id: "cfg-hold-window",
+    label: "Counted over (days)",
+    hint: "Empty: over all time.",
+  },
+] as const;
+
+type FieldKey =
+  (typeof FIELDS)[number]["key"] | (typeof HOLD_FIELDS)[number]["key"];
 type FormValues = Record<FieldKey, string>;
+
+const wholeText = (value: number | null) =>
+  value === null ? "" : String(value);
 
 function formOf(cfg: ReferralProgramConfigData): FormValues {
   return {
@@ -98,6 +128,9 @@ function formOf(cfg: ReferralProgramConfigData): FormValues {
     discountMax: paiseToRupees(cfg.discountMaxPaise),
     redemptionCapBps: bpsAsPercentInput(cfg.redemptionCapBps),
     minOrder: paiseToRupees(cfg.minOrderPaise),
+    holdSameIp: wholeText(cfg.holdSameIpReferrals),
+    holdSameDevice: wholeText(cfg.holdSameDeviceReferrals),
+    holdWindow: wholeText(cfg.holdWindowDays),
   };
 }
 
@@ -110,6 +143,9 @@ interface ConfigPayload extends Record<string, unknown> {
   discountMaxPaise: number;
   redemptionCapBps: number;
   minOrderPaise: number;
+  holdSameIpReferrals: number | null;
+  holdSameDeviceReferrals: number | null;
+  holdWindowDays: number | null;
   reason: string;
 }
 
@@ -118,6 +154,14 @@ const shareBps = (raw: string): number | null => {
   const bps = percentToBps(raw);
   return bps !== null && bps <= 10000 ? bps : null;
 };
+
+/** A typed count from `min` up, null when the field is empty, undefined when it is neither. */
+function wholeOrOff(raw: string, min: number): number | null | undefined {
+  const text = raw.trim();
+  if (text === "") return null;
+  const value = /^\d+$/.test(text) ? Number(text) : Number.NaN;
+  return value >= min && Number.isSafeInteger(value) ? value : undefined;
+}
 
 /** The form as the payload the route takes, or the message that says what to fix. */
 function configPayload(
@@ -143,6 +187,18 @@ function configPayload(
   if (discountBps === null || redemptionCapBps === null) {
     return "Enter percentages from 0 to 100, with at most two decimals.";
   }
+  const holdSameIpReferrals = wholeOrOff(form.holdSameIp, 2);
+  const holdSameDeviceReferrals = wholeOrOff(form.holdSameDevice, 2);
+  const holdWindowDays = wholeOrOff(form.holdWindow, 1);
+  if (
+    holdSameIpReferrals === undefined ||
+    holdSameDeviceReferrals === undefined
+  ) {
+    return "A check needs at least 2 friends. Leave it empty to switch it off.";
+  }
+  if (holdWindowDays === undefined) {
+    return "Enter the days as a whole number, or leave it empty.";
+  }
   return {
     expectedVersion: version,
     isPaused: paused,
@@ -152,6 +208,9 @@ function configPayload(
     discountMaxPaise,
     redemptionCapBps,
     minOrderPaise,
+    holdSameIpReferrals,
+    holdSameDeviceReferrals,
+    holdWindowDays,
     reason,
   };
 }
@@ -220,6 +279,26 @@ function ProgrammeDialog({
           />
         ))}
       </div>
+      <fieldset className="space-y-3">
+        <legend className="text-sm font-medium">
+          When a person checks a referral before it pays
+        </legend>
+        <div className="grid gap-4 sm:grid-cols-3">
+          {HOLD_FIELDS.map((field) => (
+            <TextField
+              key={field.id}
+              id={field.id}
+              label={field.label}
+              inputMode="numeric"
+              hint={field.hint}
+              value={form[field.key]}
+              onChange={(value) =>
+                setForm((prev) => ({ ...prev, [field.key]: value }))
+              }
+            />
+          ))}
+        </div>
+      </fieldset>
     </ConfirmDialog>
   );
 }
@@ -241,6 +320,22 @@ const spentThisMonth = (cfg: ReferralProgramConfigData, now: Date) =>
   cfg.currentPeriod === now.toISOString().slice(0, 7)
     ? cfg.currentMonthSpentPaise
     : 0;
+
+/** When a person checks a referral before it pays, in one line. */
+function holdLine(cfg: ReferralProgramConfigData): string {
+  const rules = [
+    cfg.holdSameIpReferrals !== null &&
+      `${cfg.holdSameIpReferrals} friends from one internet connection`,
+    cfg.holdSameDeviceReferrals !== null &&
+      `${cfg.holdSameDeviceReferrals} friends from one device`,
+  ].filter(Boolean);
+  if (rules.length === 0) return "Never";
+  return `From ${rules.join(", or ")}${
+    cfg.holdWindowDays === null
+      ? ""
+      : `, in ${plural(cfg.holdWindowDays, "day")}`
+  }`;
+}
 
 function programmeLines(cfg: ReferralProgramConfigData): Line[] {
   return [
@@ -268,6 +363,7 @@ function programmeLines(cfg: ReferralProgramConfigData): Line[] {
       "One person can earn at most",
       `${rupees(cfg.perReferrerYearlyCapPaise)} a year`,
     ],
+    ["A person checks it before it pays", holdLine(cfg)],
     [
       "An expert who joins this way gets",
       `${plural(cfg.expertWaiverSessions, "free session")}, for ${plural(cfg.expertWaiverDays, "day")}`,

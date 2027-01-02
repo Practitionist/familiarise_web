@@ -12,7 +12,9 @@ export type ReferralBonusEmailKind =
   | "BONUS_EARNED"
   | "WELCOME_BONUS"
   | "CREDITS_APPLIED"
-  | "PRACTICE_CREDIT_REMOVED";
+  | "PRACTICE_CREDIT_REMOVED"
+  | "VOIDED"
+  | "CREDIT_EXPIRING";
 
 export interface ReferralBonusEmailProps {
   kind: ReferralBonusEmailKind;
@@ -21,12 +23,17 @@ export interface ReferralBonusEmailProps {
   amountText: string;
   remainingText?: string;
   appointmentType?: string;
+  /** The day the first of it ends, in the reader's own time zone. */
+  expiresOn?: string;
   dashboardUrl: string;
   unsubscribeUrl?: string | null;
 }
 
 export function referralBonusSubject(
-  args: Pick<ReferralBonusEmailProps, "kind" | "amountText">,
+  args: Pick<
+    ReferralBonusEmailProps,
+    "kind" | "amountText" | "counterpartyName"
+  >,
 ): string {
   switch (args.kind) {
     case "BONUS_EARNED":
@@ -37,6 +44,10 @@ export function referralBonusSubject(
       return `${args.amountText} referral credit applied to your booking`;
     case "PRACTICE_CREDIT_REMOVED":
       return `Your ${args.amountText} test referral credit was removed`;
+    case "VOIDED":
+      return `Your referral of ${args.counterpartyName ?? "a friend"} didn’t count`;
+    case "CREDIT_EXPIRING":
+      return `${args.amountText} of your referral credit ends soon`;
   }
 }
 
@@ -47,10 +58,11 @@ export function ReferralBonusEmail({
   amountText,
   remainingText,
   appointmentType = "booking",
+  expiresOn,
   dashboardUrl,
   unsubscribeUrl,
 }: Readonly<ReferralBonusEmailProps>) {
-  const subject = referralBonusSubject({ kind, amountText });
+  const subject = referralBonusSubject({ kind, amountText, counterpartyName });
 
   return (
     <EmailLayout preview={subject} unsubscribeUrl={unsubscribeUrl}>
@@ -93,6 +105,24 @@ export function ReferralBonusEmail({
           Your <strong>{amountText}</strong> referral credit came from a test
           purchase, so it was removed when we opened for real payments. Credit
           from a real purchase stays yours.
+        </Text>
+      ) : null}
+
+      {kind === "VOIDED" ? (
+        <Text style={paragraph}>
+          We checked your referral of{" "}
+          <strong>{counterpartyName ?? "a friend"}</strong>, and it didn’t meet
+          the referral rules, so it earns no credit. Your other referrals and
+          credit stay as they are. If this looks wrong, reply to us through
+          Help.
+        </Text>
+      ) : null}
+
+      {kind === "CREDIT_EXPIRING" ? (
+        <Text style={paragraph}>
+          <strong>{amountText}</strong> of your referral credit ends in the next
+          weeks, the first of it on <strong>{expiresOn}</strong>. It comes off
+          at checkout when you book before then.
         </Text>
       ) : null}
 

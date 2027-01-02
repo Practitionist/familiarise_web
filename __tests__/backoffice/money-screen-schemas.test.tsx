@@ -73,7 +73,12 @@ const CASES: [string, z.ZodTypeAny, unknown, unknown][] = [
   [
     "audit log",
     opsLogPageSchema,
-    { rows: [], fetchedAt: "2026-11-17T00:00:00.000Z", ...page },
+    {
+      rows: [],
+      fetchedAt: "2026-11-17T00:00:00.000Z",
+      refundPaise: null,
+      ...page,
+    },
     { rows: [{ id: "r1" }], fetchedAt: "x", ...page },
   ],
   [

@@ -62,3 +62,19 @@ it("an unknown order id, and a stored intent that is no gateway order, open no t
   expect(await traceOf(`order_dbtier_${randomUUID()}`)).toBeNull();
   expect(await traceOf(freeIntent)).toBeNull();
 });
+
+it("the trace of a payment shows that its owed refund was left to a person, and only its own", async () => {
+  const other = randomUUID();
+  const event = (correlationId: string, message: string) =>
+    prisma.systemEvent.create({
+      data: { category: "PAYMENT", severity: "WARN", message, correlationId },
+    });
+  await event(`refund-needs-support:${paymentId}:cancel:x`, "stuck refund");
+  await event(`owed-already-held:${paymentId}:session:y`, "already held");
+  await event(`orphaned-payment:${paymentId}`, "no booking");
+  await event(`refund-needs-support:${other}:cancel:x`, "someone else");
+  const details = (await traceOf(paymentId))?.rows.map((r) => r.detail) ?? [];
+  for (const mine of ["stuck refund", "already held", "no booking"])
+    expect(details).toContain(mine);
+  expect(details).not.toContain("someone else");
+});

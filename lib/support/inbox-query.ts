@@ -12,6 +12,7 @@ import {
 } from "./case-topic";
 import { slaStateOf, type SlaClock } from "./sla";
 import { fromOperatorWallTime } from "@/lib/time/operator-zone";
+import { normaliseLookupQuery } from "@/lib/backoffice/lookup-query";
 import { searchId } from "@/schemas/common/id";
 import { e164PhoneSchema } from "@/schemas/phone";
 
@@ -327,8 +328,9 @@ function inboxViewWhere(
 export type InboxPaymentKey =
   { gatewayPaymentId: string } | { paymentIntent: string } | { id: string };
 
-export function inboxPaymentKey(q: string | null): InboxPaymentKey | null {
-  if (!q) return null;
+export function inboxPaymentKey(typed: string | null): InboxPaymentKey | null {
+  if (!typed) return null;
+  const q = normaliseLookupQuery(typed);
   if (q.startsWith("pay_")) return { gatewayPaymentId: q };
   if (q.startsWith("order_")) return { paymentIntent: q };
   const id = searchId(q);

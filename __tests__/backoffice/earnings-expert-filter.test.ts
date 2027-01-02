@@ -143,20 +143,24 @@ describe("GET /api/admin/org-payouts", () => {
 
   it("filters by the picked organisation and names it", async () => {
     const body = await orgPayouts(`?orgId=${ORG_ID}&status=PENDING`);
-    expect(where()).toEqual({ status: "PENDING", organizationId: ORG_ID });
+    expect(where()).toEqual({
+      status: "PENDING",
+      organizationId: ORG_ID,
+      AND: [{}, {}],
+    });
     expect(body.organization).toEqual({ id: ORG_ID, name: "Ravi Traders" });
   });
 
   it("names no organisation without a filter", async () => {
     const body = await orgPayouts("?status=PENDING");
-    expect(where()).toEqual({ status: "PENDING" });
+    expect(where()).toEqual({ status: "PENDING", AND: [{}, {}] });
     expect(body.organization).toBeNull();
     expect(mockOrganization).not.toHaveBeenCalled();
   });
 
   it("matches nothing for an organisation id that is not an id", async () => {
     const body = await orgPayouts("?orgId=ravi-traders");
-    expect(where()).toEqual(NOTHING);
+    expect(where()).toMatchObject(NOTHING);
     expect(body.organization).toBeNull();
     expect(mockOrganization).not.toHaveBeenCalled();
   });

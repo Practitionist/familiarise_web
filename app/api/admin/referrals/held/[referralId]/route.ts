@@ -6,6 +6,8 @@ import { z } from "zod";
 
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
+import { stageReferralVoided } from "@/lib/referrals/referral-notify";
 import { releaseHeldReferral, voidHeldReferral } from "@/lib/referrals/review";
 
 const decisionSchema = z.enum(["RELEASE", "VOID"]);
@@ -31,6 +33,22 @@ export const POST = withOpsAction(
           409,
         );
       }
+      const voided = release
+        ? null
+        : await tx.referral.findUniqueOrThrow({
+            where: { id: referralId },
+            select: {
+              referralCode: { select: { userId: true } },
+              referredUser: { select: { name: true } },
+            },
+          });
+      const notices =
+        voided &&
+        (await stageReferralVoided(tx, {
+          referralId,
+          userId: voided.referralCode.userId,
+          counterpartyName: voided.referredUser.name ?? "a friend",
+        }));
       const after = release
         ? { status: "QUALIFYING", reviewReleasedAt: now.toISOString() }
         : { status: "VOID", voidReason: "REVIEW_REJECTED" };
@@ -39,6 +57,10 @@ export const POST = withOpsAction(
         response: { referralId, status: after.status },
         before: { status: "HELD" },
         after,
+        ...(notices && {
+          afterCommit: () =>
+            flushNotificationsAfter(notices, "referral.voided"),
+        }),
       };
     },
   },

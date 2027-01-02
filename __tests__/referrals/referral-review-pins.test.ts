@@ -19,6 +19,8 @@ vi.mock("../../lib/db/serializable-retry", () => ({
 }));
 
 const db = vi.hoisted(() => ({
+  // Nobody here has an address, so no notice is staged.
+  user: { findMany: async () => [] },
   platformFeeSchedule: { findFirst: vi.fn() },
   referralProgramConfig: { findUnique: vi.fn(), updateMany: vi.fn() },
   expertCustomerRelationship: { findUnique: vi.fn(), deleteMany: vi.fn() },

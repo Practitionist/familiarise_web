@@ -53,7 +53,7 @@ import {
 } from "@/schemas/ops-log";
 
 import { ActivityLogTabs } from "./ActivityLogTabs";
-import { DayFilter, ListTools, RowButton, When } from "./money-parts";
+import { DayFilter, ListTools, RowButton, rupees, When } from "./money-parts";
 
 const OPS_LOG_ENDPOINT = "/api/admin/ops-actions";
 const ALL = "all";
@@ -79,6 +79,7 @@ export const opsLogPageSchema = z.object({
     }),
   ),
   total: z.number().int().nonnegative(),
+  refundPaise: z.number().nullable(),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
   fetchedAt: z.string(),
@@ -129,9 +130,15 @@ function selectOptions(
   ];
 }
 
-function refundActionsLine(total: number, viewerIsAdmin: boolean): string {
-  const noun = total === 1 ? "refund action" : "refund actions";
-  return `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
+function refundActionsLine(
+  { total, refundPaise }: z.infer<typeof opsLogPageSchema>,
+  viewerIsAdmin: boolean,
+): string {
+  // A waived charge is listed and counted with them: money given up, which sends nothing back.
+  const noun =
+    total === 1 ? "refund or waiver action" : "refund or waiver actions";
+  const line = `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
+  return refundPaise === null ? line : `${line}, ${rupees(refundPaise)} in all`;
 }
 
 function actorLine(row: AuditRow): string {
@@ -287,7 +294,7 @@ export function AuditTab({
         title="Activity log"
         description={
           presetActive && data
-            ? refundActionsLine(data.total, viewerIsAdmin)
+            ? refundActionsLine(data, viewerIsAdmin)
             : aboutLog
         }
       />

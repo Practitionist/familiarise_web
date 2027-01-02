@@ -41,6 +41,7 @@ const pageOf = (rows: object[], total = rows.length) => ({
   total,
   page: 1,
   pageSize: 50,
+  refundPaise: null,
   fetchedAt: new Date().toISOString(),
 });
 const open = (
@@ -106,7 +107,7 @@ describe("the filters", () => {
 
   it("are what the download sends, without the page", async () => {
     open("?preset=staff-refunds&until=2026-12-09&page=3");
-    await screen.findByText("1 refund action by staff");
+    await screen.findByText("1 refund or waiver action by staff");
     press("Download CSV");
     await waitFor(() => expect(reads(API)).toHaveLength(2));
     expect(Object.fromEntries(reads(API)[1].searchParams)).toEqual({

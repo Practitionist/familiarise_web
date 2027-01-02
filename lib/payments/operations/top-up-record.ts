@@ -11,6 +11,9 @@ import { refundMetadataSchema } from "@/schemas/refund-metadata";
  */
 export const OWED_ALREADY_HELD_PREFIX = "owed-already-held:";
 
+/** The standing ops finding for a payment whose stuck marker blocks a cancel. */
+export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
+
 /** A hand refund's metadata as recorded: the owed refund it settled first, the held top-ups it paid, and its part of a class session. */
 export const handRefundPaidSchema = refundMetadataSchema.pick({
   settledOwed: true,

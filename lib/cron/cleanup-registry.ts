@@ -1015,8 +1015,10 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
   "expire-referral-credits": {
     meta: {
       title: "Expire referral credits",
-      description: "Post breakage for expired referral credits",
-      operatorDescription: "Writes off referral credits that have expired",
+      description:
+        "Post breakage for expired referral credits, and email people whose credit ends soon",
+      operatorDescription:
+        "Writes off referral credits that have expired, and emails people whose credit ends soon",
       category: "Earnings",
       manualRun: "inline",
     },
@@ -1036,6 +1038,7 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
         },
         summarize: (r) => ({
           expired: r.expired,
+          warned: r.warned,
           breakagePaise: r.breakagePaise,
           failed: r.failed,
         }),

@@ -17,6 +17,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { sessionRole } from "@/lib/auth/session-role";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
+import { normaliseLookupQuery } from "@/lib/backoffice/lookup-query";
 import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { searchId } from "@/schemas/common/id";
@@ -56,7 +57,8 @@ function expertEarningsWhere(
 }
 
 /** `pay_…` and `order_…` are the gateway's ids; anything else is the payment's own id. */
-function paymentWhere(term: string): Prisma.ExpertEarningsWhereInput {
+function paymentWhere(typed: string): Prisma.ExpertEarningsWhereInput {
+  const term = normaliseLookupQuery(typed);
   if (term.startsWith("pay_")) return { payment: { gatewayPaymentId: term } };
   if (term.startsWith("order_")) return { payment: { paymentIntent: term } };
   const id = searchId(term);

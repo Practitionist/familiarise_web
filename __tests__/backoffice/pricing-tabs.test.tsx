@@ -311,7 +311,11 @@ describe("discount codes", () => {
       why();
       await confirm("Save it");
       await waitFor(() => expect(sent()).toHaveLength(1));
-      expect(sent()[0].body).toEqual({ maxUses: 50, reason: REASON });
+      expect(sent()[0].body).toMatchObject({
+        maxUses: 50,
+        seen: { maxUses: code(over).maxUses },
+        reason: REASON,
+      });
       expect(bodyOf(changeCode).safeParse(sent()[0].body).success).toBe(true);
     },
   );
@@ -356,6 +360,9 @@ describe("the referral programme", () => {
     expertWaiverSessions: 3,
     expertWaiverDays: 90,
     expertReferralBudgetPaise: 0,
+    holdSameIpReferrals: 3,
+    holdSameDeviceReferrals: null,
+    holdWindowDays: 30,
     version: 7,
   };
   async function change(answer: unknown = {}) {
@@ -382,6 +389,9 @@ describe("the referral programme", () => {
       discountMaxPaise: 30_050,
       redemptionCapBps: 2000,
       minOrderPaise: 50_000,
+      holdSameIpReferrals: 3,
+      holdSameDeviceReferrals: null,
+      holdWindowDays: 30,
       reason: REASON,
     });
     expect(bodyOf(programme).safeParse(sent()[0].body).success).toBe(true);
@@ -395,6 +405,39 @@ describe("the referral programme", () => {
       await confirm("Save it");
       expect(
         await screen.findByText(/percentages from 0 to 100/),
+      ).toBeInTheDocument();
+      expect(sent()).toHaveLength(0);
+    },
+  );
+
+  it("sets when a person checks a referral, and switches a rule off with an empty field", async () => {
+    await change();
+    expect(
+      screen.getByText(
+        "From 3 friends from one internet connection, in 30 days",
+      ),
+    ).toBeInTheDocument();
+    type("Friends from one internet connection", "");
+    type("Friends from one device", "4");
+    type("Counted over (days)", "");
+    await confirm("Save it");
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    expect(sent()[0].body).toMatchObject({
+      holdSameIpReferrals: null,
+      holdSameDeviceReferrals: 4,
+      holdWindowDays: null,
+    });
+    expect(bodyOf(programme).safeParse(sent()[0].body).success).toBe(true);
+  });
+
+  it.each(["1", "2.5", "two"])(
+    "sends nothing for a check from %j friends",
+    async (typed) => {
+      await change();
+      type("Friends from one device", typed);
+      await confirm("Save it");
+      expect(
+        await screen.findByText(/A check needs at least 2 friends/),
       ).toBeInTheDocument();
       expect(sent()).toHaveLength(0);
     },

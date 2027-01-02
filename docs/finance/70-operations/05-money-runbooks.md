@@ -42,10 +42,11 @@ flowchart LR
 
 ## 1. A buyer paid but has no booking
 
-**Confirm.** Four lists show it.
+**Confirm.** Five lists show it.
 
 - A `SystemEvent` with correlation id `orphaned-payment:<paymentId>`, filed by `alert-orphaned-payments` for payments of the last 7 days. That job answers 500 while any exist, so it shows as failed in the tick log.
 - Stuck, "Paid, but the booking didn’t finish": the payment's `description` starts `REQUIRES_MANUAL_RECOVERY:` and no sweep will touch it. The log names `CRITICAL_PAYMENT_BOOKING_UNCONFIRMED`: the booking exists but could not be confirmed.
+- Stuck, "Only part of the money went back": a payment of the kind above, or one whose own refund gave up, that somebody refunded in part. It stays until the rest went back. One paid above the price stays for its surplus.
 - Stuck, "Payments with no booking": no payment can accept the money.
 - A `SystemEvent` `double-booking-blocked:<appointmentId>`: the booking exists but was never confirmed (step 2).
 

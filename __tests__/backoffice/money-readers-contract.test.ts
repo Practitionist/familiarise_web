@@ -229,9 +229,7 @@ import { resolveTargets, targetKey } from "../../lib/backoffice/target-refs";
 import { GET as tdsGet } from "../../app/api/admin/tds/route";
 import { getOperatorPayouts } from "../../lib/api/operators/payouts";
 
-vi.mock("../../lib/payments/payouts", () => ({
-  getPayoutStats: async () => ({}),
-}));
+vi.mock("../../lib/payments/payouts", () => ({}));
 
 const get = async (
   route: (r: NextRequest) => Promise<Response>,

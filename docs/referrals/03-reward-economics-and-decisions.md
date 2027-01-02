@@ -114,7 +114,7 @@ The programme stays off until both actions below are done. They are owner action
 1. Set `monthlyBudgetPaise` with `PATCH /api/admin/referrals/config`, including a reason. Each expert referral is charged `expertReferralBudgetPaise` against it at vest.
 2. Approve the launch fee schedule with `POST /api/admin/fee-schedules/[scheduleId]/approve`. Without an approved schedule, both rails use the marketplace rate, so an expert's own-link sale is charged the 20 % take instead of 10 %.
 
-The review-hold thresholds are set through the same `PATCH` route. While they are null the hold rules are off and only the other controls apply.
+The review-hold thresholds are set in the same form, "When a person checks a referral before it pays"; an empty field switches a rule off. While they are null the hold rules are off and only the other controls apply.
 
 ## 9. Not built yet
 
@@ -123,7 +123,6 @@ The following parts of the design are not in the code.
 - A weighted risk score that also uses account age and cycles in the referral graph. The review hold uses the request signals and the shared-payer void uses the payment instruments.
 - Comparing card payments for a shared payer. Razorpay exposes no card fingerprint that stays the same across customers.
 - Ops console reports for referrals by state, void rate by reason, budget burn, liability and breakage.
-- Notices for a voided referral and for credit that is about to expire. The welcome, reward-earned and credits-applied notices exist.
 - Limiting a founding waiver to sessions priced at or above the format minimum. It waits on the per-format price floors, which are not in the code yet.
 
 Several smaller gaps between the design and the code are worth knowing.

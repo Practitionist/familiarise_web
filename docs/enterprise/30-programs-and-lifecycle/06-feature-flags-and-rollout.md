@@ -9,7 +9,7 @@ last-reviewed: 2026-12-24
 
 # Feature flags and rollout
 
-Which switches change organisation behaviour. The deployment variables are set on the host, so a change needs a redeploy. That is deliberate for a switch that changes billing: a flip at run time would settle some payments one way and others the other. No switch exists per funding source, because wallet, invoice and licence share one schema.
+Which switches change organisation behaviour. The deployment variables are set on the host, so a change needs a redeploy. That is deliberate for a switch that changes billing: a flip at run time would settle some payments one way and others the other. No switch exists per funding source, because wallet, invoice and licence share one schema. How to change one safely: [turning a money setting on or off](../../finance/70-operations/09-turning-a-money-setting-on-or-off.md).
 
 ## Deployment variables
 
@@ -22,7 +22,7 @@ Which switches change organisation behaviour. The deployment variables are set o
 | `ENABLE_CONSOLIDATED_INVOICE` | **on**; only `false` turns it off  | With `false` the monthly invoice rollup is skipped and reports an error, and unbilled accruals pile up                                                                                                   |
 | `PLATFORM_GSTIN`              | unset; a valid GSTIN               | Organisation-funded checkout, wallet top-ups and organisation invoices are refused ([why](../00-foundations/01-overview.md#why-organisations-buy-only-after-gst-registration))                           |
 
-`ENABLE_HOST_ORGS` is the widest of these. The earnings split and checkout require the exact string `true`, but organisation creation (`isHostOrgsEnabled()`) also accepts `TRUE` or spaces, which would allow a host with no split, so set it to `true` exactly. Turning it off does not clear `canHost` on an organisation that has it, and does not hide its payouts and rate-card routes.
+`ENABLE_HOST_ORGS` is the widest of these. Only the exact string `true` turns it on, everywhere. Turning it off does not clear `canHost` on an organisation that has it, and does not hide its payouts and rate-card routes.
 
 `ENABLE_TDS_ADMIN_VIEW` (off by default) shows the TDS filing screens; while it is off `/api/admin/tds` answers 404 and TDS is still withheld and recorded.
 

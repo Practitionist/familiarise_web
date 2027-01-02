@@ -56,11 +56,11 @@ The `PAYOUT` `SystemEvent` from `handle-stuck-payouts` has no `correlationId` an
 | Tab      | What it shows                                                                                     |
 | -------- | ------------------------------------------------------------------------------------------------- |
 | Problems | Jobs that are failing or missed                                                                   |
-| Stuck    | Thirteen queues of stuck work, oldest first, with an action on some rows                          |
+| Stuck    | Fourteen queues of stuck work, oldest first, with an action on some rows                          |
 | Outages  | Declared platform incidents                                                                       |
 | All jobs | Every job with its runs over 7 days: p50 and p95 duration, idle skips, missed windows, Run it now |
 
-The thirteen Stuck queues are refunds we owe, refunds Razorpay has not finished, paid bookings that did not finish, wallet money that did not arrive, payments with no booking, refunds that did not go by themselves, refunded bookings that are still on, payouts that have not arrived, late-invoice notices, disputes that need our evidence, gateway messages we could not use, emails, and in-app notices. To add one, add an entry to `SOURCES` (`lib/backoffice/needs-attention.ts`) with its stuck query, a limit and a link to where the row is put right. The limit comes from `PENDING_AGE_LIMITS_MS`, or from `UNGAUGED_LIMITS_MS` for a queue only an operator clears.
+The fourteen Stuck queues are refunds we owe, refunds Razorpay has not finished, paid bookings that did not finish, wallet money that did not arrive, payments with no booking, refunds that did not go by themselves, payments of which only part went back, refunded bookings that are still on, payouts that have not arrived, late-invoice notices, disputes that need our evidence, gateway messages we could not use, emails, and in-app notices. To add one, add an entry to `SOURCES` (`lib/backoffice/needs-attention.ts`) with its stuck query, a limit and a link to where the row is put right. The limit comes from `PENDING_AGE_LIMITS_MS`, or from `UNGAUGED_LIMITS_MS` for a queue only an operator clears.
 
 **Entity trace** (`/dashboard/<tree>/trace`). One timeline for one booking or payment across the money, booking, support and audit tables. Staff and admins who can read payments may use it; a staff trace leaves out system events.
 

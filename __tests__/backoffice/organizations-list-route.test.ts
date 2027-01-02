@@ -18,16 +18,14 @@ vi.mock("../../lib/auth-helpers", () => ({
 }));
 
 const mockOrg = vi.hoisted(() => ({ count: vi.fn(), findMany: vi.fn() }));
-const mockEvents = vi.hoisted(() => ({ findMany: vi.fn() }));
+const mockFrozen = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     get organization() {
       return mockOrg;
     },
-    get systemEvent() {
-      return mockEvents;
-    },
+    $queryRaw: () => mockFrozen(),
   },
 }));
 
@@ -87,7 +85,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockOrg.count.mockResolvedValue(1);
   mockOrg.findMany.mockResolvedValue([row()]);
-  mockEvents.findMany.mockResolvedValue([]);
+  mockFrozen.mockResolvedValue([]);
 });
 
 describe("search", () => {
@@ -219,7 +217,7 @@ describe("the list read", () => {
   it("does not read the wallet freezes outside the Needs action view", async () => {
     await call();
     await call("?queue=verification");
-    expect(mockEvents.findMany).not.toHaveBeenCalled();
+    expect(mockFrozen).not.toHaveBeenCalled();
   });
 });
 
@@ -227,16 +225,13 @@ describe("the verification queue", () => {
   it("is the Verification page's predicate, and ignores a status or a view beside it", async () => {
     await call("?queue=verification&status=ACTIVE&view=needs-action");
     expect(whereOf()).toEqual({ AND: [ORG_AWAITING_VERIFICATION_WHERE] });
-    expect(mockEvents.findMany).not.toHaveBeenCalled();
+    expect(mockFrozen).not.toHaveBeenCalled();
   });
 });
 
 describe("the Needs action view", () => {
   const frozenEvents = [
-    {
-      correlationId: "wallet-freeze:0193a8b2-0000-7000-8000-000000000ba9",
-      category: "WALLET_FREEZE",
-    },
+    { key: "wallet-freeze:0193a8b2-0000-7000-8000-000000000ba9" },
   ];
 
   it("is an SSO provider to approve, an overdue invoice, or a frozen wallet", () => {
@@ -261,9 +256,9 @@ describe("the Needs action view", () => {
   });
 
   it("reads the frozen wallets once and lists by that where, under the search and status", async () => {
-    mockEvents.findMany.mockResolvedValue(frozenEvents);
+    mockFrozen.mockResolvedValue(frozenEvents);
     await call("?view=needs-action&status=ACTIVE&search=acme");
-    expect(mockEvents.findMany).toHaveBeenCalledTimes(1);
+    expect(mockFrozen).toHaveBeenCalledTimes(1);
     expect(whereOf().AND[0]).toEqual({
       status: "ACTIVE",
       ...orgNeedsActionWhere(["0193a8b2-0000-7000-8000-000000000ba9"]),
@@ -317,7 +312,7 @@ describe("the Needs action view", () => {
   it.each(cases)(
     "says why a row is there: %s",
     async (_name, over, reasons) => {
-      mockEvents.findMany.mockResolvedValue(frozenEvents);
+      mockFrozen.mockResolvedValue(frozenEvents);
       mockOrg.findMany.mockResolvedValue([row(over)]);
       const res = await call("?view=needs-action");
       const body = organizationListPageSchema.parse(await res.json());
