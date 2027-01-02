@@ -132,6 +132,22 @@ describe("a class", () => {
     expect(cls(group("SCHEDULED", [-20, -15, -10, -2])).state).toBe("over");
   });
 
+  it("is finished by what its learners bought, not by the plan’s count now", () => {
+    const sold = (days: number[], sessions: number) => {
+      const g = group("SCHEDULED", days, 1);
+      if (g.appointment) {
+        g.appointment.participants = [
+          {
+            sessionsSold: Array.from({ length: sessions }, (_, i) => i + 1),
+          },
+        ];
+      }
+      return cls(g);
+    };
+    expect(sold([-20, -15, -10, -2], 8).state).not.toBe("over");
+    expect(sold([-9, -2], 2).state).toBe("over");
+  });
+
   it("isn’t finished while a cancelled session is still owed", () => {
     const owed = group("SCHEDULED", [-20, -15, -10]);
     owed.appointment?.occurrences.push(

@@ -27,6 +27,8 @@ export interface OfferingGroup {
   appointment: {
     /** Every session not deleted, cancelled ones too, soonest first. */
     occurrences: OfferingSession[];
+    /** A class's live paid seats; a webinar reads none. */
+    participants?: { sessionsSold: number[] }[];
     _count: { participants: number };
   } | null;
 }
@@ -136,7 +138,8 @@ export function classFacts(
       classMayBeFinished(
         {
           schedulingPeriodEndsAt: g.schedulingPeriodEndsAt ?? null,
-          totalSessions: plan.totalSessions,
+          seats: g.appointment?.participants ?? [],
+          planSessions: plan.totalSessions,
           accountedRows: accounted.size,
         },
         now,

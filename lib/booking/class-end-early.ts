@@ -37,6 +37,7 @@ import {
   endEarlyState,
 } from "./class-end-early-rules";
 import type { HostedClass } from "./class-sessions";
+import { soldClassSize, soldSeatsRead, soldSessionNumbers } from "./class-sold";
 import { recordExpertStrike } from "./expert-reliability";
 import { SOLD_LEARNER_SEAT, hasExtrasAhead } from "./extra-session-seats";
 import { AWAITING_HUMAN } from "./misses";
@@ -59,10 +60,12 @@ const notAllowed = (message: string) =>
 async function readEndEarly(db: PrismaLike, hosted: HostedClass, now: Date) {
   const appointmentId = hosted.appointment.id;
   const cls = await db.class.findUniqueOrThrow({
+    relationLoadStrategy: "join",
     where: { id: hosted.cls.id },
     select: {
       status: true,
       classPlan: { select: { totalSessions: true } },
+      appointment: { select: { participants: soldSeatsRead() } },
     },
   });
   const sessions = await db.appointmentOccurrence.findMany({
@@ -90,9 +93,13 @@ async function readEndEarly(db: PrismaLike, hosted: HostedClass, now: Date) {
     { appointmentId, classId: null },
     now,
   );
+  const seats = cls.appointment?.participants ?? [];
   const state = endEarlyState(
     sessions,
-    cls.classPlan.totalSessions,
+    {
+      numbers: soldSessionNumbers(seats),
+      size: soldClassSize(seats, cls.classPlan.totalSessions),
+    },
     now,
     parked > 0,
   );

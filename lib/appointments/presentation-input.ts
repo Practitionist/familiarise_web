@@ -296,7 +296,7 @@ export function toPresentationInput(
     planSold: a.mentorship ? isSoldPlan(a.mentorship.status, [a]) : undefined,
     names: args.names,
     entitlement: entitlementSummary(bookingEntitlement(a)),
-    series: classSeriesSummary(a),
+    series: classSeriesSummary(a, detail.classSize),
   };
 }
 
@@ -322,8 +322,10 @@ function openReschedule(
 }
 
 /** #1780 E-5 — a class's misses and exit right, from the detail's sessions. */
-function classSeriesSummary(a: Detail): BookingPresentationInput["series"] {
-  const N = a.class?.classPlan?.totalSessions;
+function classSeriesSummary(
+  a: Detail,
+  N: number | null,
+): BookingPresentationInput["series"] {
   if (!a.class || !N) return null;
   const ledger = seriesLedgerFrom({
     N,

@@ -56,7 +56,7 @@ A **webinar** is refused inside the host's window (409 `REFUND_WINDOW_CLOSED`, d
 A class host who misses too often loses the ladder. A **miss** is a session the host cancelled, or a voided session once its verdict is confirmed. `exitRightFor` (`lib/booking/class-series.ts`) opens when either is true:
 
 - **3 host misses in any rolling 30 days.** A host cancellation, or a `CUT_SHORT` or `HOST_ABSENT` void. Any 30 days in the class's life, not the last 30.
-- **Total misses reach max(3, ceil(15 % of N)).** That is 3 for 12 sessions and 15 for 100. An outage void counts here but never towards the 30-day window.
+- **Total misses reach max(3, ceil(15 % of N)).** N is the class as it was sold (`soldClassSize`), so an edited plan moves nothing: 3 for 12 sessions and 15 for 100. An outage void counts here but never towards the 30-day window.
 
 The learner then leaves with `?mode=exit` and every undelivered session is refunded in full (`EXIT_NOT_AVAILABLE` without the right). The right stays until it is used; only an operator correcting a miss can withdraw an unused one. Seat holders are told once, when the right first trips. The same rule over host misses alone raises the host's reliability flag (`class-reliability:<classId>`), which an operator may clear and a later host miss raises again; it is withdrawn when a miss it needed turns out to be an outage (`withdrawReliabilityFlag`), and any host miss that brings the count back raises it again, unless an operator cleared it after that miss.
 

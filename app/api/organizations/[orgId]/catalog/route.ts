@@ -26,6 +26,7 @@ import { requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { isActiveOrgExpert } from "@/lib/enterprise/membership-guards";
 import { isDeadOccurrence } from "@/lib/appointments/occurrences";
+import { soldSeatsRead } from "@/lib/booking/class-sold";
 import { liveLearnerSeat } from "@/lib/booking/participants";
 import { classFacts, webinarFacts } from "@/lib/data/org-offerings";
 import { purgePlanSurfaces } from "@/lib/data/public-cache";
@@ -130,6 +131,18 @@ const groupSelect = () =>
     },
   }) satisfies Prisma.WebinarSelect & Prisma.ClassSelect;
 
+/** A class's groups, with what their seats bought: whether one is over depends on it. */
+const classGroupSelect = () => {
+  const { appointment, ...group } = groupSelect();
+  return {
+    ...group,
+    schedulingPeriodEndsAt: true,
+    appointment: {
+      select: { ...appointment.select, participants: soldSeatsRead() },
+    },
+  } satisfies Prisma.ClassSelect;
+};
+
 /** A group's first session that still counts, which tells two groups of one offering apart. */
 const firstStart = (
   appointment: {
@@ -189,9 +202,7 @@ export async function GET(
       orderBy: { createdAt: "desc" },
       include: {
         expertProfile: EXPERT,
-        classes: {
-          select: { ...groupSelect(), schedulingPeriodEndsAt: true },
-        },
+        classes: { select: classGroupSelect() },
         _count: { select: { topics: true } },
       },
       omit: { certificateProvided: true },

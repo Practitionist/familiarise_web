@@ -112,6 +112,7 @@ import {
   classIsFinished,
   classMayBeFinished,
 } from "@/lib/booking/class-completion";
+import { soldSeatsRead } from "@/lib/booking/class-sold";
 import {
   stampClassEndRefundsOwed,
   type ClassEndSettlement,
@@ -540,6 +541,7 @@ async function completeClasses(
             orderBy: { endsAt: "desc" },
             take: 1,
           },
+          participants: soldSeatsRead(),
           _count: { select: { occurrences: { where: ACCOUNTED_SESSION } } },
         },
       },
@@ -555,7 +557,8 @@ async function completeClasses(
       !classMayBeFinished(
         {
           schedulingPeriodEndsAt: cls.schedulingPeriodEndsAt,
-          totalSessions: cls.classPlan.totalSessions,
+          seats: cls.appointment?.participants ?? [],
+          planSessions: cls.classPlan.totalSessions,
           accountedRows: cls.appointment?._count.occurrences ?? 0,
         },
         new Date(),

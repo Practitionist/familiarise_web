@@ -178,6 +178,7 @@ describe("learner list mapper", () => {
 
 function detailOf(appointment: Record<string, unknown>): TAppointmentDetail {
   return {
+    classSize: appointment.class ? 10_000 : null,
     appointment: {
       organizationId: null,
       consultation: null,

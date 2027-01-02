@@ -101,6 +101,7 @@ import {
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { classSessionsInAll } from "@/lib/booking/class-end-early-rules";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -536,11 +537,13 @@ export function AppointmentDetailClient({
       ? planStatus === "APPROVED" || planStatus === "COMPLETED"
       : (vm.raw.liveSeats ?? 0) > 0);
   const classRow = detail.appointment.class;
-  const heldNumbers = new Set(
+  const heldSet = new Set(
     detail.appointment.occurrences
       .filter((o) => o.completionStatus === "COMPLETED")
       .map((o) => o.ordinal),
-  ).size;
+  );
+  const heldNumbers = heldSet.size;
+  const classSize = classSessionsInAll(detail.classSize ?? 0, heldSet);
   const action = adapter.primaryAction(vm);
   const orgName =
     detail.appointment.organization?.name ??
@@ -1711,7 +1714,7 @@ export function AppointmentDetailClient({
             {classRow?.status === "COMPLETED" && (
               <ClassEndedEarly
                 held={heldNumbers}
-                sold={classRow.classPlan.totalSessions}
+                sold={classSize}
                 paid={role === "learner" && !!paidRow}
               />
             )}
@@ -1755,7 +1758,7 @@ export function AppointmentDetailClient({
               role === "expert" &&
               managesExtras &&
               heldNumbers > 0 &&
-              heldNumbers < classRow.classPlan.totalSessions && (
+              heldNumbers < classSize && (
                 <EndClassEarly
                   appointmentId={appointmentId}
                   expertProfileId={vm.expertProfileId}
