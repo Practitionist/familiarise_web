@@ -130,10 +130,10 @@ it("₹8,000 the earlier account's bank sends back after it was paid goes once t
     where: { id: { in: [account.id, current.id] } },
     select: { id: true, payoutsFrozenAt: true },
   });
-  expect(accounts.find((a) => a.id === account.id)?.payoutsFrozenAt).not.toBe(
-    null,
-  );
-  expect(accounts.find((a) => a.id === current.id)?.payoutsFrozenAt).toBe(null);
+  const frozenAt = (id: string) =>
+    accounts.find((a) => a.id === id)?.payoutsFrozenAt;
+  expect(frozenAt(account.id)).toBeInstanceOf(Date);
+  expect(frozenAt(current.id)).toBeNull();
   const words =
     "The bank sent back your payout of ₹8,000. The money is safe in your balance. We'll send it to your current account with the next weekly payout that account can take.";
   expect(await bellMessageFor(payout.id)).toEqual([words]);

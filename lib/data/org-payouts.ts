@@ -154,6 +154,8 @@ export async function readOrgPayout(
   const changedAt = account ? payoutAccountChangedAt(account) : null;
   const accountChanged =
     changedAt !== null && changedAt > payout.createdAt.getTime();
+  // Until it is sent, only a later change of the account tells.
+  const isOtherAccount = sentFundAccountId ? earlierAccount : accountChanged;
 
   return {
     ...withSettlementCurrency(payout),
@@ -172,7 +174,7 @@ export async function readOrgPayout(
       : null,
     approvedBy: approver?.name ?? null,
     bank:
-      account && !(sentFundAccountId ? earlierAccount : accountChanged)
+      account && !isOtherAccount
         ? { name: account.bankName, last4: account.accountNumberLast4 }
         : null,
     accountChanged,

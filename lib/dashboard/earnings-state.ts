@@ -444,7 +444,9 @@ export function withSubmittedFlag<
 }
 
 const earlierAccountWords = ({ last4 }: { last4: string | null }) =>
-  `the account you had before${last4 ? `, ending ${last4}` : ""}`;
+  ["the account you had before", last4 && `ending ${last4}`]
+    .filter(Boolean)
+    .join(", ");
 
 /** What a payout row says to the expert it pays. */
 export function derivePayoutPresentation(

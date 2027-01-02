@@ -74,6 +74,7 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
   const bank = payout.earlierAccount
     ? "The bank account you had before"
     : payout.bank && `${payout.bank.name}, ending ${payout.bank.last4}`;
+  const reference = payout.utr && `bank reference ${payout.utr}`;
   return (
     <Panel title={`How we got to ${rupees(payout.amountPaise)}`}>
       <PanelRows>
@@ -110,7 +111,7 @@ function HowItAddsUp({ payout }: Readonly<{ payout: OnePayout }>) {
           title={neverArrived ? "Would have reached your bank" : "To your bank"}
           detail={
             bank && !neverArrived
-              ? `${bank}${payout.utr ? ` · bank reference ${payout.utr}` : ""}`
+              ? [bank, reference].filter(Boolean).join(" · ")
               : undefined
           }
           status={<Amount paise={payout.amountPaise} />}

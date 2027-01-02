@@ -3168,6 +3168,35 @@ export async function markOrgPayoutFailed(
   return markOrgPayoutFailedInternal(payoutId, reason, "FAILED");
 }
 
+/**
+ * The account a returned payout was sent to stops being payable until it is verified again. Its row is edited in place,
+ * so one that now names another account never held this money and stays payable. Answers what the organisation is told.
+ */
+async function suspendReturnedAccount(
+  tx: Tx,
+  payout: {
+    orgPayoutAccountId: string | null;
+    sentFundAccountId: string | null;
+    organization: {
+      payoutAccount: { razorpayFundAccountId: string | null } | null;
+    };
+  },
+): Promise<string | null> {
+  const { orgPayoutAccountId, sentFundAccountId, organization } = payout;
+  if (orgWentToEarlierAccount(sentFundAccountId, organization.payoutAccount)) {
+    return PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG_EARLIER;
+  }
+  if (!orgPayoutAccountId) return null;
+  const suspended = await tx.organizationPayoutAccount.updateMany({
+    where: {
+      id: orgPayoutAccountId,
+      status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
+    },
+    data: { status: "SUSPENDED" },
+  });
+  return suspended.count > 0 ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG : null;
+}
+
 export async function markOrgPayoutReversed(
   payoutId: string,
   reason: string,
@@ -3204,27 +3233,8 @@ export async function markOrgPayoutReversed(
             },
           });
 
-          // The account this payout was sent to returned the money: it stops being payable until it is verified again. The
-          // row is edited in place, so one that now names another account never held this money and stays payable.
-          const earlierAccount = orgWentToEarlierAccount(
-            payout.sentFundAccountId,
-            payout.organization.payoutAccount,
-          );
-          const suspended =
-            payout.orgPayoutAccountId && !earlierAccount
-              ? await tx.organizationPayoutAccount.updateMany({
-                  where: {
-                    id: payout.orgPayoutAccountId,
-                    status: { in: ORG_PAYOUT_ACCOUNT_ALLOWED_FROM.SUSPENDED },
-                  },
-                  data: { status: "SUSPENDED" },
-                })
-              : { count: 0 };
-          const noticeReason = earlierAccount
-            ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG_EARLIER
-            : suspended.count > 0
-              ? PAYOUT_ACCOUNT_PAUSED_NOTICE.ORG
-              : reason.slice(0, 200);
+          const noticeReason =
+            (await suspendReturnedAccount(tx, payout)) ?? reason.slice(0, 200);
 
           await returnOrgShares(tx, payoutId, "PAID");
 
