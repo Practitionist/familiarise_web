@@ -39,7 +39,10 @@ import { withCronLock } from "@/lib/cron/with-cron-lock";
 import { startDeadline } from "@/lib/cron/run-deadline";
 import { createRunFailureReporter } from "@/lib/observability/run-failures";
 import { errorMessageOf, reportSentryError } from "@/lib/observability/report";
-import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
+import {
+  notifyLapsedProposalReleased,
+  notifyRescheduleRestored,
+} from "@/lib/booking/reschedule-outcome-notice";
 import { EMAIL_BUDGET_MS } from "@/lib/email";
 import {
   AppointmentBusyError,
@@ -226,6 +229,8 @@ async function expireOneProposal(
             parkedStatus,
           },
         });
+        // Both parties hear the original time is gone and the expert sets new times.
+        await notifyLapsedProposalReleased(row.id, EMAIL_BUDGET_MS.JOB);
         return "unrestored";
       }
     });

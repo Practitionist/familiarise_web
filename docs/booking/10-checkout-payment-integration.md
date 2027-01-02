@@ -77,6 +77,10 @@ Confirmation is `confirmExistingAppointment` (`lib/payments/webhooks/handlers.ts
 
 **Example.** Priya books Hannah's consultation on Monday 11 January 2027 at 10:00 IST at 09:00 on Sunday 10 January, for ₹1,180.00 (118,000 paise). Her hold runs to 09:30 IST. A UPI capture at 09:12 confirms it. Had she not paid, the time would be free at 09:30, and a card capture at 09:50 after the sweep would be refunded in full.
 
+### Why two checkouts racing for a lock are a warning
+
+When two buyers check out the same time at once, one may wait too long for a lock or find that its hold went to the other. Nothing is charged and nothing is broken, so `handleCheckout` files one Sentry warning, grouped as `checkout-lock-race`, and not an error. The buyer still reads the payment sentence with its event reference. A conflict that exhausts its retries is answered as 409 `SERIALIZATION_CONFLICT` instead.
+
 ## 4. What releases a hold
 
 Every exit is a compare-and-set from `PENDING`, so a capture that committed first wins. Each also returns the referral credit, discount use and organisation engagement the checkout consumed ([every exit](../finance/10-money-in/06-holds-retries-and-deadlines.md#5-how-an-unpaid-order-ends)). The booking side of each:
