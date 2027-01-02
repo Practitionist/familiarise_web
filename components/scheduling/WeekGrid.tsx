@@ -545,6 +545,13 @@ function useFrameHeight(frame: HTMLElement | null): number {
   return height;
 }
 
+/** What the hidden hours are called at either end of the day; a stretch in the middle has no name. */
+const HIDDEN_EDGE: Record<HiddenRows["position"], string | null> = {
+  top: "Earlier",
+  middle: null,
+  bottom: "Later",
+};
+
 /**
  * The control standing in for a hidden run: "Earlier" and "Later" on the
  * grid's own edges, one labelled break when the run falls mid-day. A grid row
@@ -560,19 +567,17 @@ function HiddenRowsControl({
   onReveal: (stretch: HiddenRows) => void;
 }>) {
   const hours = `${range.from} to ${range.to}`;
-  const edge =
-    stretch.position === "top"
-      ? "Earlier"
-      : stretch.position === "bottom"
-        ? "Later"
-        : null;
+  const edge = HIDDEN_EDGE[stretch.position];
+  const closed = edge
+    ? `${edge}, ${hours}. Nothing open`
+    : `${hours}, nothing open`;
   return (
     <div role="row" className={GRID_COLS}>
       <div role="gridcell" aria-colspan={8} className="col-span-full">
         <button
           type="button"
           data-hidden-rows={stretch.position}
-          aria-label={`${edge ? `${edge}, ${hours}. Nothing` : `${hours}, nothing`} open this week. Show these hours.`}
+          aria-label={`${closed} this week. Show these hours.`}
           onClick={() => onReveal(stretch)}
           style={{ height: HIDDEN_CONTROL_PX }}
           className="flex w-full items-center justify-center gap-1.5 border-y border-dashed border-foreground/30 bg-muted px-2 text-xs text-foreground hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
@@ -960,9 +965,7 @@ export function WeekGrid({
         first or last day, Enter to choose a time, and Page Up or Page Down to
         change week.
       </p>
-      <p role="status" className="sr-only">
-        {revealedNote}
-      </p>
+      <output className="sr-only">{revealedNote}</output>
       <div
         ref={setContainer}
         className={cn(

@@ -229,7 +229,7 @@ export function ownSessionsNeedingAttention(
     .sort((a, b) => a.startMs - b.startMs);
   const runs: { startMs: number; endMs: number; uncovered: boolean }[] = [];
   for (const cell of own) {
-    const last = runs[runs.length - 1];
+    const last = runs.at(-1);
     if (
       last &&
       last.endMs === cell.startMs &&

@@ -1184,14 +1184,11 @@ export function UnifiedCalendar({
       const next = new Map<number, OffHoursPick>();
       for (const startMs of starts) {
         const closedNow = seen.get(startMs);
-        const state =
-          closedNow === undefined
-            ? (known.get(startMs) ??
-              (unverified.has(startMs) ? "unverified" : undefined))
-            : closedNow
-              ? "closed"
-              : undefined;
-        if (state) next.set(startMs, state);
+        if (closedNow === undefined) {
+          const state = unverified.has(startMs) ? "unverified" : undefined;
+          const before = known.get(startMs) ?? state;
+          if (before) next.set(startMs, before);
+        } else if (closedNow) next.set(startMs, "closed");
       }
       const unchanged =
         next.size === known.size &&
@@ -2210,6 +2207,9 @@ export function UnifiedCalendar({
     missingSessions > 0 &&
     pickedSessions > 0 &&
     selectedSlots.length === pickedSessions * slotsPerSession;
+  const saveLabel = savesPart
+    ? `Save ${pickedSessions} now`
+    : "Save picked times";
   const nothingFits = openHoursFit === 0 && owedSessions > 0;
   const shortage =
     openHoursFit !== null && owedSessions > 0 && openHoursFit < owedSessions
@@ -2880,11 +2880,7 @@ export function UnifiedCalendar({
                     title={manualBlockedReason ?? "Save the picked times."}
                   >
                     <Users className="mr-2 h-4 w-4" />
-                    {isAllocating
-                      ? "Saving…"
-                      : savesPart
-                        ? `Save ${pickedSessions} now`
-                        : "Save picked times"}
+                    {isAllocating ? "Saving…" : saveLabel}
                   </Button>
                 </>
               ) : undefined

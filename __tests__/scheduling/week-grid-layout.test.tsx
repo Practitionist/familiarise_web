@@ -234,8 +234,7 @@ describe("UnifiedCalendar hidden rows", () => {
     expect(document.activeElement?.getAttribute("aria-label")).toMatch(
       /7:30 am$/,
     );
-    expect(screen.getByText("Showing 12:00 am to 8:00 am.")).toHaveAttribute(
-      "role",
+    expect(screen.getByText("Showing 12:00 am to 8:00 am.")).toHaveRole(
       "status",
     );
 
