@@ -985,12 +985,53 @@ describe("UnifiedCalendar ways forward", () => {
       expect(allocation.manualAllocate).toHaveBeenCalledWith(undefined);
     });
 
-    it.each([
-      ["a class", { eventType: "class", eventId: "class-1" } as const],
-      ["a 1:1", { eventType: "consultation", durationInHours: 1 } as const],
-    ])("is not offered for %s", (_kind, subject) => {
+    it("saves part of a class that still needs times, and says it can't be sold yet", () => {
       pick(2);
-      renderGrid({ ...PLAN_WEEK, ...subject });
+      renderGrid({
+        ...PLAN_WEEK,
+        eventType: "class",
+        eventId: "class-1",
+        totalSessions: 3,
+      });
+      expect(tray().textContent).toContain(
+        "The other 1 session can be added later. The class can't be sold until every session has a time.",
+      );
+      fireEvent.click(
+        within(tray()).getByRole("button", { name: "Save 2 now" }),
+      );
+      expect(allocation.manualAllocate).toHaveBeenCalledWith({
+        allowPartial: true,
+      });
+    });
+
+    it("is not offered for a class planned again, which is saved whole", () => {
+      pick(2);
+      calendarData.eventOccurrences = [11, 12, 13].map((date) => ({
+        id: `occ-${date}`,
+        startsAt: new Date(at(date, 15)).toISOString(),
+        endsAt: new Date(at(date, 16)).toISOString(),
+        completionStatus: "SCHEDULED",
+        isTentative: false,
+        deletedAt: null,
+      }));
+      renderGrid({
+        ...PLAN_WEEK,
+        eventType: "class",
+        eventId: "class-1",
+        totalSessions: 3,
+      });
+      expect(
+        within(tray()).queryByRole("button", { name: /^Save \d+ now$/ }),
+      ).toBeNull();
+    });
+
+    it("is not offered for a 1:1", () => {
+      pick(2);
+      renderGrid({
+        ...PLAN_WEEK,
+        eventType: "consultation",
+        durationInHours: 1,
+      });
       expect(
         within(tray()).queryByRole("button", { name: /^Save \d+ now$/ }),
       ).toBeNull();

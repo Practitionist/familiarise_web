@@ -499,6 +499,18 @@ function computeClassFooter(params: {
   return `Sessions picked: ${totalScheduled}`;
 }
 
+/** What happens to the sessions a partial save leaves without a time. */
+function restLaterNote(
+  eventType: UnifiedCalendarProps["eventType"],
+  missing: number,
+): string {
+  const rest = `The other ${sessionsPhrase(missing)}`;
+  if (eventType === "class") {
+    return `${rest} can be added later. The class can't be sold until every session has a time.`;
+  }
+  return `${rest} ${missing === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`;
+}
+
 export interface UnifiedCalendarProps {
   expertId: string;
   eventType: "consultation" | "mentorship" | "webinar" | "class";
@@ -2185,12 +2197,16 @@ export function UnifiedCalendar({
     : Math.round(requiredSlots / slotsPerSession);
   const neededSessions = nothingToPlace ? 0 : Math.max(1, owedSessions);
   const missingSessions = neededSessions - pickedSessions;
-  // The server places part of a mentorship's week and keeps the rest to be
-  // placed later, except while released sessions are being re-placed.
+  // The server places part of a mentorship's week, or of a class that still needs
+  // times, and keeps the rest for later. Sessions being moved and a class planned
+  // again are saved whole.
+  const placesInParts =
+    eventType === "mentorship"
+      ? !hasReschedule
+      : classPlan !== null && classPlan.toPlace > 0;
   const savesPart =
     mode === "allocate" &&
-    eventType === "mentorship" &&
-    !hasReschedule &&
+    placesInParts &&
     missingSessions > 0 &&
     pickedSessions > 0 &&
     selectedSlots.length === pickedSessions * slotsPerSession;
@@ -2812,7 +2828,7 @@ export function UnifiedCalendar({
             }
             actionsNote={
               savesPart
-                ? `The other ${sessionsPhrase(missingSessions)} ${missingSessions === 1 ? "stays" : "stay"} to be placed later. Your learner is told now how many are booked.`
+                ? restLaterNote(eventType, missingSessions)
                 : nothingToPlace
             }
             status={statusNotes}
