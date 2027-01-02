@@ -198,25 +198,25 @@ Charlotte Brown paid ₹1,180.00 (118,000 paise) for Hannah Anderson's consultat
 
 A consumer credit note for ₹590.00 is minted. Had Hannah already been paid, the ₹400.00, less tax given back, would be a receivable netted from her next payout.
 
-A dispute past its first round can also carry a bank fee, booked apart from the loss ([the bank's fee](06-organisation-disputes-and-bank-fees.md#the-banks-fee)), and a verdict retries the top-up holds it was in the way of ([holds](06-organisation-disputes-and-bank-fees.md#holds-a-dispute-was-in-the-way-of)).
+A dispute past its first round can also carry a bank fee, booked apart from the loss ([the bank's fee](06-organisation-disputes-and-bank-fees.md#the-banks-fee)), and a verdict retries the top-up holds it blocked ([holds](06-organisation-disputes-and-bank-fees.md#holds-a-dispute-was-in-the-way-of)).
 
 ## 6. If a webhook is missed
 
-`reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes still open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours, taken in turn. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll stops starting disputes at half the run's start budget, so the discovery walk still runs.
+`reconcile-disputes` (hourly, fail-closed lock) first polls Razorpay for disputes open in our database: those due within seven days, with a third of the run kept for ones untouched for 24 hours. A changed status is adopted and settled in one transaction; a dispute it cannot link or map is flagged in `evidence` without moving. The poll starts none after half the run's start budget, so the walk still runs.
 
-The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` event that never arrived, and a decided dispute that changed. It pages Razorpay's whole list (100 a page, 3 pages a run) from a checkpoint, because the list takes no time filter and a dispute has no update time, so past 300 disputes a new one is found when the walk next reaches it. A rate-limited list is retried twice, as for [refunds](./01-refunds.md#refunds-the-database-never-heard-of), and a failed run stores its last five reasons in `result.summary.errors`, or in `errorLog` if it threw.
+The walk (`discoverGatewayDisputes`) covers what the poll cannot: a `created` event that never arrived, and a decided dispute that changed. It pages Razorpay's whole list (100 a page, 3 pages a run) from a checkpoint, because the list has no time filter and a dispute no update time; past 300 disputes, a new one is found when the walk reaches it. A rate-limited list is retried twice, as for [refunds](./01-refunds.md#refunds-the-database-never-heard-of), and a failed run stores its last five reasons in `result.summary.errors` (`errorLog` if it threw).
 
-| Listed dispute                                | What the walk does                                                                      |
-| --------------------------------------------- | --------------------------------------------------------------------------------------- |
-| No row                                        | Calls the created handler once, which records, holds and, if decided, settles           |
-| A row in another status                       | Calls the updated handler, the webhook's own compare-and-swap                           |
-| Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older than the row; a real re-open comes by webhook or poll |
-| Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                       |
-| Same status, row holds no figure the list has | Fills the figure                                                                        |
-| A fee, or its return, the books do not hold   | Books it                                                                                |
-| No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`)     |
+| Listed dispute                                | What the walk does                                                                  |
+| --------------------------------------------- | ----------------------------------------------------------------------------------- |
+| No row                                        | Calls the created handler once, which records, holds and, if decided, settles       |
+| A row in another status                       | Calls the updated handler, the webhook's own compare-and-swap                       |
+| Listed `open`, stored `UNDER_REVIEW`          | Left alone: the list may be older; a real re-open comes by webhook or poll          |
+| Decided row, another status or a later phase  | Records the one `ERROR` event and changes nothing                                   |
+| Same status, row holds no figure the list has | Fills the figure                                                                    |
+| A fee, or its return, the books do not hold   | Books it                                                                            |
+| No payment row, or one still `PENDING`        | Nothing is written; reported by id (`reconcile-disputes:discovery-unknown-payment`) |
 
-A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes through the two handlers only. A hand-over that costs a gateway read and ends deferred waits 6 hours, at most 5 a run and 100 remembered, forgotten after 7 days untried (`…-not-attempted` lists what a run skipped). A hand-over that throws is retried up to 3 times, then reported under `…-discovery-failing` and retried after about 7 days (`…-failing-unremembered` when 100 ids are already held). Two cut runs in a row raise a finding.
+A dispute closed with a deduction settles like a loss, but its row stays `CLOSED`. The walk writes only through the two handlers. A hand-over that reads the gateway and ends deferred waits 6 hours: at most 5 a run, 100 remembered, forgotten after 7 days untried (`…-not-attempted`). With 100 remembered, one turn a run is kept for a new one. One that throws is retried 3 times, reported (`…-discovery-failing`), then retried after about 7 days (`…-failing-unremembered` when 100 are held). Two cut runs in a row raise a finding; an uncut run resets the count. One a webhook stored first in another status counts as not adopted.
 
 ## 7. Invariants
 
