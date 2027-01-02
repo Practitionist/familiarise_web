@@ -23,12 +23,9 @@ import { Monitor } from "lucide-react";
 export function DesktopOnlyNotice({
   children,
   className,
-  mobileAction,
 }: Readonly<{
   children: React.ReactNode;
   className?: string;
-  /** What a phone can still do here (e.g. auto-schedule), under the notice. */
-  mobileAction?: React.ReactNode;
 }>) {
   const [isDesktop, setIsDesktop] = useState(false);
 
@@ -56,13 +53,11 @@ export function DesktopOnlyNotice({
       <div className="lg:hidden flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border px-6 py-16 text-center">
         <Monitor className="h-8 w-8 text-muted-foreground" aria-hidden />
         <p className="text-sm font-medium text-foreground">
-          Please access this on desktop for now
+          This window is too narrow for the calendar
         </p>
         <p className="max-w-xs text-xs text-muted-foreground">
-          Choosing times needs a wider screen than this one. Everything else in
-          your dashboard works here.
+          Make it wider to choose times here. Anything you picked is kept.
         </p>
-        {mobileAction}
       </div>
 
       {/* Flex, not block: the calendar sizes itself with `flex-1`, which needs

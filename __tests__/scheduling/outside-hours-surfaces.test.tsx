@@ -1,6 +1,6 @@
 /**
- * "Place outside my hours" is offered only where the booking has no co-host:
- * the allocate page (a 1:1 or a mentorship), never Manage timings or a move.
+ * "Place outside my hours" is offered where an expert sets times for their own
+ * booking or event, never where someone moves or rebooks a session.
  */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import React from "react";
@@ -76,10 +76,10 @@ describe("where placing outside the published hours is offered", () => {
   );
 
   it.each(["webinar", "class"] as const)(
-    "Manage timings never offers it for a %s, whose co-hosts' hours it would waive",
+    "Manage timings offers it for a %s",
     async (eventType) => {
       expect(await offered(manageTimingsPolicy(handlers), eventType)).toBe(
-        "false",
+        "true",
       );
     },
   );
@@ -90,8 +90,7 @@ describe("where placing outside the published hours is offered", () => {
         rescheduleLearnerPolicy(handlers, { settled: true }),
         rescheduleExpertPolicy(handlers, { settled: true }),
         rebookIncidentPolicy(handlers),
-        manageTimingsPolicy(handlers),
       ].map((policy) => policy.placesOutsideHours),
-    ).toEqual([false, false, false, false]);
+    ).toEqual([false, false, false]);
   });
 });

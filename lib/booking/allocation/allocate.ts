@@ -118,6 +118,7 @@ export async function allocate(
         ? {
             placeableSessions: error.placeableSessions,
             requiredSessions: error.requiredSessions,
+            shortPlan: error.shortPlan,
           }
         : {}),
       ...(error instanceof SlotsTakenError ||

@@ -127,7 +127,7 @@ const PostClassWithPlanBodySchema = ClassPlanBodySchema.omit({
   // Override classContents with input schema (without Prisma-managed date fields)
   classContents: z
     .array(ClassContentInputSchema)
-    .min(1, "At least one class content item is required")
+    .min(1, "Add at least one session to the curriculum.")
     .refine((contents) => {
       const titles = contents.map((c) => c.title.trim().toLowerCase());
       return new Set(titles).size === titles.length;

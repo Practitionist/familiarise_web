@@ -290,16 +290,21 @@ async function closeApprovedLinks(
   ctx: EndingContext,
   expertProfileId: string,
 ): Promise<void> {
-  const linked = { status: AppointmentStatus.APPROVED_PENDING_PAYMENT };
-  const rows = await oneOnOneSales(ctx, expertProfileId, linked);
-  for (const { kind, row, plan } of rows) {
+  const rows = await ctx.tx.consultation.findMany({
+    where: {
+      status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
+      consultationPlan: { expertProfileId },
+    },
+    select: { ...PARTIES, consultationPlan: PLAN },
+  });
+  for (const row of rows) {
     const orders = await clearedOrders(ctx, row.appointment?.id ?? null);
     if (!orders.closable) {
       ctx.out.salesKept += 1;
       continue;
     }
     const lapsed = await lapseApprovedRequest(ctx.tx, {
-      kind,
+      kind: "consultation",
       id: row.id,
       reason: EXPERT_UNAVAILABLE_REASON,
       actorUserId: ctx.actorUserId,
@@ -310,12 +315,12 @@ async function closeApprovedLinks(
     if (lapsed.holdNotices) ctx.out.holdNotices.push(lapsed.holdNotices);
     ctx.out.ended.push(
       saleOf(
-        kind,
-        NOTICE_TYPE[kind],
+        "consultation",
+        NOTICE_TYPE.consultation,
         row.id,
         row.requestedBy,
         row.appointment,
-        plan,
+        row.consultationPlan,
         orders.orderExisted,
       ),
     );

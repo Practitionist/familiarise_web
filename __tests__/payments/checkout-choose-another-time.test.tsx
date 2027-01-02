@@ -107,7 +107,11 @@ beforeEach(() => {
       return jsonResponse(200, { data: { totalAvailable: 0 } });
     }
     if (url.startsWith("/api/checkout/referral-pricing")) {
-      return jsonResponse(200, { welcomeDiscount: null, creditCapBps: 0 });
+      return jsonResponse(200, {
+        welcomeDiscount: null,
+        creditCapBps: 0,
+        promoFeeBps: 0,
+      });
     }
     if (url === "/api/plans/consultations/plan1") {
       return jsonResponse(200, { data: plan });

@@ -6,10 +6,7 @@ import {
   loadPublishedCoverage,
   windowAtoms,
 } from "@/utils/scheduling-engine/availabilityCoverage";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import type { Tx } from "@/lib/prisma";
 import type { CheckoutInput } from "@/schemas/checkout";
 import { Prisma } from "@prisma/client";
@@ -262,7 +259,6 @@ export async function validateSlotAvailability(
                         participants: {
                           some: {
                             ...liveParticipant(expertUserId),
-                            ...NOT_COLLABORATOR_ROW,
                           },
                         },
                       },
@@ -318,7 +314,6 @@ export async function validateSlotAvailability(
                     participants: {
                       some: {
                         ...liveParticipant(expertUserId),
-                        ...NOT_COLLABORATOR_ROW,
                       },
                     },
                   },

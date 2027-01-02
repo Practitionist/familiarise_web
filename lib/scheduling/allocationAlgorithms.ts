@@ -188,21 +188,20 @@ export class AllocationAlgorithms {
           };
         }
 
-        // Calculate slotsPerWeek based on actual session duration
-        // slotsPerSession = sessionDurationInHours / 0.5 (since each slot is 30 min)
-        // slotsPerWeek = sessionsPerWeek * slotsPerSession
         const slotsPerSession = Math.ceil(
           (options.sessionDurationInHours || 1) / 0.5,
         );
-        const slotsPerWeek = options.sessionsPerWeek * slotsPerSession;
+        // A class may meet more often in one week than its plan says; a mentorship may not.
+        const distributionValidation =
+          options.eventType === "mentorship"
+            ? validateSlotDistribution(
+                selectedSlots,
+                options.sessionsPerWeek * slotsPerSession,
+                options.schedulingTimezone,
+              )
+            : null;
 
-        const distributionValidation = validateSlotDistribution(
-          selectedSlots,
-          slotsPerWeek,
-          options.schedulingTimezone,
-        );
-
-        if (!distributionValidation.isValid) {
+        if (distributionValidation?.isValid === false) {
           return {
             success: false,
             selectedSlots: [],

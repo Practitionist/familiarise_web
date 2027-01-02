@@ -180,8 +180,7 @@ function deriveLearnerActionMeta(vm: AppointmentVM) {
 
   const expertUserId = seatGone ? null : expertUserIdOf(vm);
 
-  const mentorshipPlanId =
-    rawSub?.mentorshipPlan?.id ?? rawSub?.mentorshipPlanId ?? null;
+  const mentorshipPlanId = rawSub?.mentorshipPlan.id ?? null;
   const mentorshipId = rawSub?.id ?? null;
 
   const canRenewMentorship =

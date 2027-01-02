@@ -180,6 +180,12 @@ export function MentorshipDetails({
             <p className="mt-2 text-sm">{NO_FEE}</p>
           </>
         }
+        phonePrice={
+          <>
+            {amount}
+            {start}
+          </>
+        }
       />
       <div className={WRAP}>
         <div className="mt-9">

@@ -6,7 +6,7 @@
  * The appointments list read serves a plan's owner, its collaborators and its
  * attendees through one query. A webinar row carries each co-host's role and
  * never a share, another attendee's payment never rides a webinar or class
- * row, and a former collaborator's old participant row lists nothing.
+ * row, and a former collaborator lists nothing.
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -117,7 +117,6 @@ describe("appointments list by audience", () => {
     ]);
     expect(query.where.AND[0].AND?.[0].participants?.some).toMatchObject({
       userId: "buyer-a",
-      role: { not: "COLLABORATOR" },
     });
   });
 });

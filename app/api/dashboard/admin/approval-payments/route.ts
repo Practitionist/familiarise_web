@@ -12,7 +12,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
 /**
  * GET /api/dashboard/admin/approval-payments
- * Fetch all consultations and mentorships that are in APPROVED_PENDING_PAYMENT status
+ * Every approved 1:1 and accepted paid trial still waiting for its payment; a mentorship is paid at checkout.
  * The Appointments "Awaiting payment" tab (#1527 Q9): both trees read it, so
  * it is gated on `appointments.manage` (it used to be ADMIN-only).
  */
@@ -21,7 +21,7 @@ export async function GET() {
     const auth = await requireBackofficeSurface("appointments.manage");
     if (auth.error) return auth.error;
 
-    // Three fully independent reads — run concurrently instead of paying the
+    // Two fully independent reads — run concurrently instead of paying the
     // sum of three round trips serially.
     //
     // take: 200 (newest first) caps these admin-wide scans: this endpoint is a
@@ -30,116 +30,71 @@ export async function GET() {
     // cost grows unboundedly with platform history.
     const TAKE_LIMIT = 200;
 
-    const [pendingConsultations, pendingMentorships, pendingTrials] =
-      await Promise.all([
-        // Consultations with APPROVED_PENDING_PAYMENT status
-        prisma.consultation.findMany({
-          relationLoadStrategy: "join",
-          where: {
-            status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
+    const [pendingConsultations, pendingTrials] = await Promise.all([
+      // Consultations with APPROVED_PENDING_PAYMENT status
+      prisma.consultation.findMany({
+        relationLoadStrategy: "join",
+        where: {
+          status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
+        },
+        include: {
+          consultationPlan: {
+            include: {
+              expertProfile: PARTY_PROFILE_SELECT,
+            },
           },
-          include: {
-            consultationPlan: {
-              include: {
-                expertProfile: PARTY_PROFILE_SELECT,
-              },
-            },
-            requestedBy: {
-              include: {
-                user: {
-                  select: {
-                    name: true,
-                    email: true,
-                  },
-                },
-              },
-            },
-            appointment: {
-              include: {
-                payments: {
-                  where: {
-                    paymentStatus: {
-                      in: ["PENDING"],
-                    },
-                  },
-                  orderBy: {
-                    createdAt: "desc",
-                  },
-                  take: 1,
+          requestedBy: {
+            include: {
+              user: {
+                select: {
+                  name: true,
+                  email: true,
                 },
               },
             },
           },
-          orderBy: {
-            updatedAt: "desc",
+          appointment: {
+            include: {
+              payments: {
+                where: {
+                  paymentStatus: {
+                    in: ["PENDING"],
+                  },
+                },
+                orderBy: {
+                  createdAt: "desc",
+                },
+                take: 1,
+              },
+            },
           },
-          take: TAKE_LIMIT,
-        }),
+        },
+        orderBy: {
+          updatedAt: "desc",
+        },
+        take: TAKE_LIMIT,
+      }),
 
-        // Mentorships with APPROVED_PENDING_PAYMENT status
-        prisma.mentorship.findMany({
-          relationLoadStrategy: "join",
-          where: {
-            status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
-          },
-          include: {
-            mentorshipPlan: {
-              include: {
-                expertProfile: PARTY_PROFILE_SELECT,
-              },
-            },
-            requestedBy: {
-              include: {
-                user: {
-                  select: {
-                    name: true,
-                    email: true,
-                  },
-                },
-              },
-            },
-            appointment: {
-              include: {
-                payments: {
-                  where: {
-                    paymentStatus: {
-                      in: ["PENDING"],
-                    },
-                  },
-                  orderBy: {
-                    createdAt: "desc",
-                  },
-                  take: 1,
-                },
-              },
+      // Paid trials the expert accepted but the learner hasn't paid for.
+      // Support needs these alongside consultations/subscriptions — the failure
+      // mode is identical (accepted, slot held, money not collected).
+      prisma.trial.findMany({
+        relationLoadStrategy: "join",
+        where: { status: TrialStatus.AWAITING_PAYMENT },
+        include: {
+          mentorshipPlan: {
+            include: {
+              expertProfile: PARTY_PROFILE_SELECT,
             },
           },
-          orderBy: {
-            updatedAt: "desc",
+          learnerProfile: {
+            include: { user: { select: { name: true, email: true } } },
           },
-          take: TAKE_LIMIT,
-        }),
-
-        // Paid trials the expert accepted but the learner hasn't paid for.
-        // Support needs these alongside consultations/subscriptions — the failure
-        // mode is identical (accepted, slot held, money not collected).
-        prisma.trial.findMany({
-          relationLoadStrategy: "join",
-          where: { status: TrialStatus.AWAITING_PAYMENT },
-          include: {
-            mentorshipPlan: {
-              include: {
-                expertProfile: PARTY_PROFILE_SELECT,
-              },
-            },
-            learnerProfile: {
-              include: { user: { select: { name: true, email: true } } },
-            },
-          },
-          orderBy: { updatedAt: "desc" },
-          take: TAKE_LIMIT,
-        }),
-      ]);
+        },
+        orderBy: { updatedAt: "desc" },
+        take: TAKE_LIMIT,
+      }),
+    ]);
 
     // Transform data into a consistent format
     const approvalPayments = [
@@ -178,41 +133,6 @@ export async function GET() {
           isExpired,
           isExpiringSoon,
           status: consultation.status,
-        };
-      }),
-      ...pendingMentorships.map((mentorship) => {
-        // #1703 D2 — same source as the consultation branch above.
-        const expiresAt =
-          mentorship.appointment?.payments[0]?.expiresAt ??
-          new Date(
-            mentorship.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
-          );
-        const now = Date.now();
-        const timeUntilExpiry = expiresAt.getTime() - now;
-        const isExpired = timeUntilExpiry < 0;
-        const isExpiringSoon =
-          !isExpired && timeUntilExpiry < APPROVAL_PAYMENT_REMINDER_MS;
-
-        return {
-          id: mentorship.id,
-          appointmentId: mentorship.appointment?.id ?? null,
-          type: "mentorship" as const,
-          title: mentorship.mentorshipPlan?.title || "Mentorship",
-          expertName:
-            mentorship.mentorshipPlan?.expertProfile?.user?.name ||
-            "Unknown Expert",
-          expertEmail:
-            mentorship.mentorshipPlan?.expertProfile?.user?.email || "",
-          learnerName: mentorship.requestedBy?.user?.name || "Unknown Learner",
-          learnerEmail: mentorship.requestedBy?.user?.email || "",
-          amountPaise: mentorship.mentorshipPlan?.pricePaise || 0,
-          currency: SETTLEMENT_CURRENCY,
-          paymentUrl: mentorship.pendingPaymentUrl || "",
-          approvedAt: mentorship.updatedAt.toISOString(),
-          expiresAt: expiresAt.toISOString(),
-          isExpired,
-          isExpiringSoon,
-          status: mentorship.status,
         };
       }),
       ...pendingTrials.map((trial) => {

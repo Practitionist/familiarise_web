@@ -38,7 +38,6 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     learnerProfile: { findUnique: vi.fn() },
     consultation: { findMany: vi.fn() },
-    mentorship: { findMany: vi.fn() },
     payment: { findMany: vi.fn() },
     trial: { findMany: vi.fn() },
   },
@@ -46,7 +45,6 @@ vi.mock("../../lib/prisma", () => ({
 
 const mockedAuth = requireApiAuth as Mock;
 const mockedConsultations = prisma.consultation.findMany as Mock;
-const mockedMentorships = prisma.mentorship.findMany as Mock;
 const mockedGatewayPayments = prisma.payment.findMany as Mock;
 const mockedTrials = prisma.trial.findMany as Mock;
 
@@ -67,7 +65,6 @@ beforeEach(() => {
     },
   });
   mockedConsultations.mockResolvedValue([]);
-  mockedMentorships.mockResolvedValue([]);
   mockedGatewayPayments.mockResolvedValue([]);
   mockedTrials.mockResolvedValue([]);
   (prisma.learnerProfile.findUnique as Mock).mockResolvedValue({
@@ -136,32 +133,6 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
     expect(items.find((i) => i.id === "cons-2")?.amountPaise).toBe(400_000);
   });
 
-  it("an approval-pending mentorship shows its appointment's frozen amount and currency", async () => {
-    mockedMentorships.mockResolvedValue([
-      {
-        id: "sub-1",
-        updatedAt: approvedAt,
-        pendingPaymentUrl: "order_456",
-        appointment: {
-          id: "appt-s1",
-          payments: frozenPayment(1_250_000),
-        },
-        mentorshipPlan: {
-          title: "Weekly Mentoring",
-          pricePaise: 999_999, // repriced down after acceptance
-          priceCurrency: "INR",
-          expertProfile: { user: { name: "Mentor" } },
-        },
-      },
-    ]);
-
-    const items = await getPendingPayments();
-
-    const item = items.find((i) => i.id === "sub-1");
-    expect(item?.amountPaise).toBe(1_250_000);
-    expect(item?.currency).toBe("INR");
-  });
-
   it("a paid trial awaiting payment shows the frozen trial charge, not the current trialPricePaise", async () => {
     mockedTrials.mockResolvedValue([
       {
@@ -209,13 +180,12 @@ describe("pending-payments quotes the frozen Payment.amount (#1182)", () => {
   });
 });
 
-describe("pending-payments join-loads its four reads", () => {
+describe("pending-payments join-loads its three reads", () => {
   it("each read opts into one-statement join loading", async () => {
     await getPendingPayments();
 
     for (const mocked of [
       mockedConsultations,
-      mockedMentorships,
       mockedGatewayPayments,
       mockedTrials,
     ]) {

@@ -290,12 +290,6 @@ const reads: Case[] = [
     "findMany",
     () => approvalPayments(),
   ],
-  [
-    "approval payment mentorships",
-    "mentorship",
-    "findMany",
-    () => approvalPayments(),
-  ],
   ["approval payment trials", "trial", "findMany", () => approvalPayments()],
   ["planner webinars", "webinar", "findMany", plannerRun, arrangePlanner],
   ["planner classes", "class", "findMany", plannerRun, arrangePlanner],

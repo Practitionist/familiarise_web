@@ -13,8 +13,6 @@ import { describe, expect, it } from "vitest";
 import { buildWhere } from "@/lib/api/scope/list-appointments";
 
 const live = { in: ["HELD", "CONFIRMED", "ATTENDED"] };
-// A collaborator's own participant row is never an attended seat.
-const learnerOrHost = { role: { not: "COLLABORATOR" } };
 
 describe("buildWhere — personal and org scopes", () => {
   const where = buildWhere({
@@ -34,7 +32,7 @@ describe("buildWhere — personal and org scopes", () => {
         { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
-            some: { userId: "u1", status: live, ...learnerOrHost },
+            some: { userId: "u1", status: live },
           },
         },
       ],
@@ -130,7 +128,7 @@ describe("buildWhere — personal and org scopes", () => {
         { mentorship: { requestedBy: { userId: "u1" } } },
         {
           participants: {
-            some: { userId: "u1", status: live, ...learnerOrHost },
+            some: { userId: "u1", status: live },
           },
         },
       ],

@@ -65,7 +65,11 @@ import {
 import { PLAN_UNAVAILABLE_MESSAGE } from "../adapters/shared";
 import { useHandleApiError } from "../use-handle-api-error";
 import { useCheckoutTaxContext } from "../useCheckoutTaxContext";
-import { useReferralPricing } from "../useReferralPricing";
+import {
+  REFERRAL_PRICING_QUERY,
+  usePriceTerms,
+  useReferralPricing,
+} from "../useReferralPricing";
 import { useOwnOpenOrderCredits } from "../useOwnOpenOrderCredits";
 import {
   busyRetryToast,
@@ -328,6 +332,7 @@ export function PlanCheckoutShell({
   const adapter = useAdapter(planId, searchParams);
   const queryClient = useQueryClient();
   const referralPricing = useReferralPricing(adapter.expertProfileId);
+  const priceTerms = usePriceTerms(checkoutTaxContext, referralPricing);
 
   const [isCheckoutProcessing, setIsCheckoutProcessing] = useState(false);
   const attemptKey = useCheckoutAttemptKey();
@@ -366,6 +371,9 @@ export function PlanCheckoutShell({
     selectedOrganizationId,
   );
   const { validate: validateBillingState } = billingState;
+  // An organisation named only for its reports pays nothing: the buyer's own offers and credit stay.
+  const orgFunded = !billingState.selectProps.required;
+  const spendsCredits = useReferralCredits && !orgFunded;
 
   const { toast } = useToast();
   const {
@@ -413,7 +421,7 @@ export function PlanCheckoutShell({
         ...changed.data,
         quotedFor: JSON.stringify([
           keptCode,
-          useReferralCredits,
+          spendsCredits,
           selectedOrganizationId,
         ]),
       });
@@ -426,6 +434,9 @@ export function PlanCheckoutShell({
       void queryClient.invalidateQueries({
         queryKey: ["checkout-plan", planId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: [REFERRAL_PRICING_QUERY],
+      });
       return true;
     },
     [
@@ -435,7 +446,7 @@ export function PlanCheckoutShell({
       removeDiscount,
       requoteDiscount,
       selectedOrganizationId,
-      useReferralCredits,
+      spendsCredits,
     ],
   );
   // A refused discount code is a field problem, shown in the field; everything
@@ -540,21 +551,21 @@ export function PlanCheckoutShell({
     return calculatePricing(adapter.basePricePaise, {
       discountPercent: discountAmount > 0 ? 0 : discountPercent,
       discountAmount,
-      creditsApplied: useReferralCredits ? availableCredits : 0,
+      creditsApplied: spendsCredits ? availableCredits : 0,
       welcomeDiscount:
-        appliedDiscount || selectedOrganizationId
+        appliedDiscount || orgFunded
           ? null
-          : referralPricing?.welcomeDiscount,
-      creditCapBps: referralPricing?.creditCapBps,
-      promoFeeBps: referralPricing?.promoFeeBps,
+          : referralPricing.data?.welcomeDiscount,
+      creditCapBps: referralPricing.data?.creditCapBps,
+      promoFeeBps: referralPricing.data?.promoFeeBps,
       gstRegistered: checkoutTaxContext.gstRegistered,
     });
   }, [
-    referralPricing,
-    selectedOrganizationId,
+    referralPricing.data,
+    orgFunded,
     adapter.basePricePaise,
     appliedDiscount,
-    useReferralCredits,
+    spendsCredits,
     availableCredits,
     checkoutTaxContext.gstRegistered,
   ]);
@@ -581,8 +592,7 @@ export function PlanCheckoutShell({
         acceptedUnplacedSessions: adapter.acceptedUnplacedSessions,
         paymentGateway: gateway,
         discountCode: appliedDiscount?.code,
-        useReferralCredits:
-          isFree || selectedOrganizationId ? false : useReferralCredits,
+        useReferralCredits: !isFree && spendsCredits,
         organizationId: isFree
           ? undefined
           : (selectedOrganizationId ?? undefined),
@@ -597,7 +607,7 @@ export function PlanCheckoutShell({
       appliedDiscount?.code,
       isFree,
       selectedOrganizationId,
-      useReferralCredits,
+      spendsCredits,
       billingState.bodyField,
       pricing.total,
     ],
@@ -762,7 +772,7 @@ export function PlanCheckoutShell({
     requoted?.quotedFor ===
     JSON.stringify([
       appliedDiscount?.code ?? null,
-      useReferralCredits,
+      spendsCredits,
       selectedOrganizationId,
     ])
       ? requoted
@@ -770,20 +780,19 @@ export function PlanCheckoutShell({
 
   const footerCtx: FooterContext = {
     pricing,
-    taxContext: checkoutTaxContext,
+    taxContext: priceTerms,
     formatPrice: formatInr,
     purchaseFunding: purchaseFundingOf({
-      organizationId: selectedOrganizationId,
+      organizationId: orgFunded ? selectedOrganizationId : null,
       toPayPaise: awaitingConfirm?.newTotalPaise ?? pricing.total,
       creditsAppliedPaise: pricing.creditsApplied,
     }),
     selectedOrganizationId,
   };
 
-  // The total is the server's GST regime's to name; a free order needs no tax.
-  const taxStatus = checkoutTaxContext.taxContextStatus;
-  const totalKnown = isFree || taxStatus === "loaded";
-  const orgFunded = !billingState.selectProps.required;
+  // The total is the server's to name: its GST regime and the buyer's offers. A free order needs neither.
+  const totalStatus = priceTerms.taxContextStatus;
+  const totalKnown = isFree || totalStatus === "loaded";
   const orgName = session?.user?.organizationMemberships?.find(
     (m) => m.organizationId === selectedOrganizationId,
   )?.organizationName;
@@ -894,14 +903,14 @@ export function PlanCheckoutShell({
         </CheckoutNotice>
       )}
       {gatewayPayment && <PaymentMethodLine />}
-      {taxStatus === "failed" && !isFree && (
+      {totalStatus === "failed" && !isFree && (
         <div className="flex items-center justify-between gap-2 text-sm lg:hidden">
-          <p className="text-red-700">Tax didn&apos;t load.</p>
+          <p className="text-red-700">The total didn&apos;t load.</p>
           <Button
             type="button"
             variant="outline"
             className="min-h-11"
-            onClick={checkoutTaxContext.retryTaxContext}
+            onClick={priceTerms.retryTaxContext}
           >
             Try again
           </Button>
@@ -957,7 +966,7 @@ export function PlanCheckoutShell({
             <CheckoutTotals
               pricing={pricing}
               formatPrice={formatInr}
-              taxContext={checkoutTaxContext}
+              taxContext={priceTerms}
             />
           </div>
           {!isFree && adapter.renderFooter(footerCtx)}
@@ -991,11 +1000,7 @@ export function PlanCheckoutShell({
               planId={planId}
               eventId={adapter.checkoutPlanFields?.eventId}
               discountCode={appliedDiscount?.code}
-              onSelect={(id) => {
-                setSelectedOrganizationId(id);
-                // An organisation payer forces referral credits off.
-                if (id) setUseReferralCredits(false);
-              }}
+              onSelect={setSelectedOrganizationId}
             />
           </CheckoutSection>
           <CheckoutSection>
@@ -1012,7 +1017,7 @@ export function PlanCheckoutShell({
           onBuyerEdit={() => setRequoted(null)}
         />
       </CheckoutSection>
-      {!isFree && (
+      {!isFree && !orgFunded && (
         <CheckoutSection>
           <ReferralCreditsBlock
             availableCredits={availableCredits}

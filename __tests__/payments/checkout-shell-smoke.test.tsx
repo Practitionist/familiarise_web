@@ -179,7 +179,7 @@ beforeEach(() => {
         : url === "/api/referrals/credits/available"
           ? { data: { totalAvailable: 0 } }
           : url.startsWith("/api/checkout/referral-pricing")
-            ? { welcomeDiscount: null, creditCapBps: 0 }
+            ? { welcomeDiscount: null, creditCapBps: 0, promoFeeBps: 2_000 }
             : PLANS[url];
     return { ok: body !== undefined, status: 200, json: async () => body };
   }) as unknown as typeof fetch;

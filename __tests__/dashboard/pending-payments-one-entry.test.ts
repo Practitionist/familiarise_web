@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const rows = vi.hoisted(() => ({
   consultations: [] as object[],
-  mentorships: [] as object[],
   trials: [] as object[],
   payments: [] as object[],
 }));
@@ -32,7 +31,6 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: async () => ({ id: "learner-1", userId: "user-1" }),
     },
     consultation: { findMany: async () => rows.consultations },
-    mentorship: { findMany: async () => rows.mentorships },
     trial: { findMany: async () => rows.trials },
     payment: { findMany: async () => rows.payments },
   },
@@ -86,11 +84,6 @@ beforeEach(() => {
       consultationPlan: { title: "Chat", pricePaise: 1, expertProfile },
     }),
   ];
-  rows.mentorships = [
-    approved("ment", {
-      mentorshipPlan: { title: "Plan", pricePaise: 1, expertProfile },
-    }),
-  ];
   rows.trials = [
     {
       id: "trial",
@@ -104,17 +97,16 @@ beforeEach(() => {
   ];
   rows.payments = [
     order("pay-cons", "appt-cons"),
-    order("pay-ment", "appt-ment"),
     order("pay-trial", "appt-trial"),
     order("pay-seat", "appt-seat"),
   ];
 });
 
 describe("a learner's pending payments", () => {
-  it("lists a consultation, a mentorship and a paid trial once each, with their pay link and cancel", async () => {
+  it("lists a consultation and a paid trial once each, with their pay link and cancel", async () => {
     const { pendingPayments, count } = await read();
 
-    expect(count).toBe(4);
+    expect(count).toBe(3);
     const approvals = pendingPayments.filter(
       (p: { source: string }) => p.source === "approval_pending",
     );
@@ -123,11 +115,6 @@ describe("a learner's pending payments", () => {
         id: "cons",
         appointmentId: "appt-cons",
         paymentUrl: "/checkout/pay/pay-cons",
-      }),
-      expect.objectContaining({
-        id: "ment",
-        appointmentId: "appt-ment",
-        paymentUrl: "/checkout/pay/pay-ment",
       }),
       expect.objectContaining({
         id: "trial",

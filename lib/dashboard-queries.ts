@@ -11,7 +11,7 @@
  */
 
 import type { TExpertDashboardResponse } from "@/types/expert-events";
-import type { TAppointment } from "@/types/appointment";
+import type { ExpertListAppointment } from "@/lib/data/expert-appointments";
 import type { TExpertProfile } from "@/types/expert";
 import type { TLearnerEventsResponse } from "@/types/learner-events";
 import type {
@@ -26,7 +26,7 @@ import { requireJsonResponse } from "@/lib/fetch-helpers";
 
 /** One "Load older" page and the cursor of the next, null on the last. */
 export interface OlderAppointmentsPage {
-  rows: TAppointment[];
+  rows: ExpertListAppointment[];
   nextCursor: string | null;
 }
 
@@ -71,7 +71,7 @@ export const expertFetchers = {
   appointments: (expertId: string, orgScope?: string | null) => {
     const params = new URLSearchParams({ expertProfileId: expertId });
     if (orgScope && orgScope !== "personal") params.set("orgScope", orgScope);
-    return fetchWithErrorHandling<TAppointment[]>(
+    return fetchWithErrorHandling<ExpertListAppointment[]>(
       `/api/scheduling/appointments?${params}`,
       "Appointments fetch failed",
     );
@@ -93,7 +93,10 @@ export const expertFetchers = {
     const body = (await requireJsonResponse(
       response,
       "Appointments fetch failed",
-    )) as { data?: TAppointment[]; meta?: { nextCursor?: string | null } };
+    )) as {
+      data?: ExpertListAppointment[];
+      meta?: { nextCursor?: string | null };
+    };
     return { rows: body.data ?? [], nextCursor: body.meta?.nextCursor ?? null };
   },
 

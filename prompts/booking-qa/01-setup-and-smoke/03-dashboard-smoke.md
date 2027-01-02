@@ -45,7 +45,7 @@ Then repeat home, appointments and requests at 390×844.
 **Expect:**
 
 - Every route renders for H1 with no console error. F-BUSY shows in the same IST time everywhere it appears. Earnings shows the F-BUSY amount with the platform fee split and a hold date in plain words, not an ISO string.
-- At 390×844 the grid pages show the desktop-only notice where documented (allocate, availability); lists stack without horizontal scroll.
+- At 390×844 the allocate page shows auto-schedule and the day list, and no desktop-only notice; lists stack without horizontal scroll.
 
 **Cross-check:** F-BUSY time on home = appointments list = detail = DB `startsAt` (12:30Z = 18:00 IST).
 

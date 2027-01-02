@@ -1,46 +1,13 @@
-import type {
-  TConsultationWithPlan,
-  TMentorshipWithPlan,
-  TWebinarWithPlan,
-  TClassWithPlan,
-  TTrialWithPlan,
-} from "@/hooks/useEvents";
+import type { readLearnerEvents } from "@/lib/data/learner-events-read";
 
-/**
- * Types for the learner events API response
- * Matches the Prisma queries in /api/dashboard/learner/[learnerId]/events/route.ts
- *
- * Extends base types from hooks/useEvents with collaborator data
- * that the events API returns but the base types don't include.
- */
+/** The learner's bookings exactly as the reader selects them, so a screen can only read what it fetched. */
+export type TLearnerEventsResponse = Awaited<
+  ReturnType<typeof readLearnerEvents>
+>;
 
-// Collaborator shape returned by the events API
-interface LearnerCollaborator {
-  expertProfile: {
-    user: { id: string; name: string; image: string | null };
-  } | null;
-  role: string;
-}
-
-// Extended webinar type with collaborators from the events API
-export type TLearnerWebinar = TWebinarWithPlan & {
-  webinarPlan: {
-    collaborators?: LearnerCollaborator[];
-  };
-};
-
-// Extended class type with collaborators from the events API
-export type TLearnerClass = TClassWithPlan & {
-  classPlan: {
-    collaborators?: LearnerCollaborator[];
-  };
-};
-
-// Full API response type
-export interface TLearnerEventsResponse {
-  consultations: TConsultationWithPlan[];
-  mentorships: TMentorshipWithPlan[];
-  webinars: TLearnerWebinar[];
-  classes: TLearnerClass[];
-  trials: TTrialWithPlan[];
-}
+export type TLearnerConsultation =
+  TLearnerEventsResponse["consultations"][number];
+export type TLearnerMentorship = TLearnerEventsResponse["mentorships"][number];
+export type TLearnerWebinar = TLearnerEventsResponse["webinars"][number];
+export type TLearnerClass = TLearnerEventsResponse["classes"][number];
+export type TLearnerTrial = TLearnerEventsResponse["trials"][number];

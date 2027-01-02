@@ -78,6 +78,7 @@ export function PlanOpening({
   cover,
   expert,
   price,
+  phonePrice,
 }: Readonly<{
   tag: string;
   title: string;
@@ -85,8 +86,10 @@ export function PlanOpening({
   /** The plan's own picture, when its expert uploaded one. */
   cover: string | null;
   expert: PlanExpert | null | undefined;
-  /** The price card beside the title on a wide screen; narrower ones have the panel. */
+  /** The price card beside the title on a wide screen. */
   price: ReactNode;
+  /** The price and the action under the title on a narrower one, whose full panel is further down. */
+  phonePrice: ReactNode;
 }>) {
   const rating = published(expert);
   const name = firstName(expert?.user.name);
@@ -133,6 +136,7 @@ export function PlanOpening({
               </a>
             </p>
           )}
+          <div className="mt-5 max-w-md lg:hidden">{phonePrice}</div>
         </div>
         <div className="hidden rounded-[26px] bg-page-soft p-6 lg:block">
           {price}

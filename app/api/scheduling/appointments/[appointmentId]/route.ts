@@ -2,10 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import * as Sentry from "@sentry/nextjs";
 import prisma from "@/lib/prisma";
 import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import type { PlanRef } from "@/lib/collaborators/team";
 import {
   withPlanCurrency,
@@ -50,7 +47,7 @@ async function appointmentAccess(
         select: { id: true },
         take: 1,
         orderBy: { id: "asc" },
-        where: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+        where: liveParticipant(userId),
       },
       consultation: {
         select: {
@@ -142,7 +139,6 @@ export async function GET(
           participants: {
             where: {
               ...liveParticipant(access.seats === "own" ? ownId : undefined),
-              ...NOT_COLLABORATOR_ROW,
             },
             include: { user: PUBLIC_USER_SELECT },
           },

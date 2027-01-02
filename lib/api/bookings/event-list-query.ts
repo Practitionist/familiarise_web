@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { forbiddenResponse, isPrivileged } from "@/lib/auth-helpers";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { expertPublicScalars } from "@/lib/data/expert-public";
 import { listDateFilterSchema } from "@/schemas/list-date-filter";
 import { resolveCallerScope } from "@/lib/api/scope/caller-scope";
@@ -180,7 +177,6 @@ export function learnerLiveSeat(
     participants: {
       some: {
         ...liveParticipant(),
-        ...NOT_COLLABORATOR_ROW,
         user: { learnerProfile: { id: learnerProfileId } },
       },
     },

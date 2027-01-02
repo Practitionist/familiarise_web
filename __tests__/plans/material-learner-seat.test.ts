@@ -3,7 +3,7 @@
  */
 
 // The learner arm of material access and the erasure predicate share one seat
-// rule: a live LEARNER row. A host's own row or a collaborator's old row
+// rule: a live LEARNER row. A host's own row
 // passes neither; the owner and an accepted co-host read through the host arm.
 import { describe, expect, it } from "vitest";
 import type { Prisma } from "@prisma/client";
@@ -53,11 +53,6 @@ const erasureSeats = [
 
 const rows: Record<string, Participant> = {
   host: { userId: "previous-owner", role: "EXPERT", status: "CONFIRMED" },
-  collaborator: {
-    userId: "former-cohost",
-    role: "COLLABORATOR",
-    status: "ATTENDED",
-  },
   learner: { userId: "learner", role: "LEARNER", status: "CONFIRMED" },
   heldLearner: { userId: "held", role: "LEARNER", status: "HELD" },
 };
@@ -72,7 +67,6 @@ const PLAN_KINDS = [
 describe("the learner seat rule", () => {
   it.each([
     ["a host's own participant row", rows.host],
-    ["a collaborator's old participant row", rows.collaborator],
     ["an unpaid held seat", rows.heldLearner],
   ])("does not admit %s to the learner arm", (_label, row) => {
     expect(admits(readSeat(row.userId), row)).toBe(false);

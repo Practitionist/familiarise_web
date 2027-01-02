@@ -3,7 +3,6 @@ import { NextRequest, NextResponse } from "next/server";
 
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { governingBooking } from "@/lib/booking/extra-sessions";
-import { NOT_COLLABORATOR_ROW } from "@/lib/booking/participants";
 import { guardMeetingRoute } from "@/lib/meetings/route-guard";
 import {
   MAX_MEETING_EXTENSIONS,
@@ -65,7 +64,6 @@ function buildConflictScope(
               "HELD" | "CONFIRMED" | "ATTENDED"
             )[],
           },
-          ...NOT_COLLABORATOR_ROW,
         },
       },
     },
@@ -113,7 +111,6 @@ const TIME_HOLDERS_SELECT = {
   participants: {
     where: {
       status: { in: ["HELD", "CONFIRMED", "ATTENDED"] },
-      ...NOT_COLLABORATOR_ROW,
     },
     select: { userId: true },
   },

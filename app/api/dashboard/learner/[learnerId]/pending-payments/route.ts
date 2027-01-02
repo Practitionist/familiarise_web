@@ -22,7 +22,7 @@ import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 /**
  * GET /api/dashboard/learner/[learnerId]/pending-payments
  * Fetch pending payments for this learner from two sources:
- * 1. Consultations/subscriptions with APPROVED_PENDING_PAYMENT status and trials awaiting payment
+ * 1. Approved 1:1 requests and trials awaiting payment; a mentorship is paid at checkout, so it has none
  * 2. Payment records with paymentStatus PENDING (checkout initiated, awaiting gateway confirmation),
  *    unless source 1 already lists their booking
  * Alongside, `lapsedPayLinks`: requests whose pay-link lapsed in the last 7 d (#1675),
@@ -91,20 +91,19 @@ export async function GET(
       },
     } as const;
 
-    // Fetch all four data sources in parallel
+    // Fetch the three sources in parallel
     //
-    // #1166 ORG-4 — personal surface: sources 1-3 pin the personal scope
+    // Personal surface: sources 1 and 2 pin the personal scope
     // (ADR 19; same personal filter as the payments route). Org-funded
     // checkouts settle on the org side and never owe the learner a payment.
-    // Trials (source 4) stay unpinned: org tags on trials are attribution
+    // Trials (source 3) stay unpinned: org tags on trials are attribution
     // only, and a paid trial always charges the learner.
     //
-    // #674 defect 13 — the pin is projected from the shared Scope vocabulary
-    // rather than written out four times as a literal.
+    // The pin is projected from the shared Scope vocabulary
+    // rather than written out as a literal.
     const personalOrgPin = scopeToWhereOrgId({ kind: "personal" });
     const [
       pendingConsultations,
-      pendingMentorships,
       pendingGatewayPayments,
       pendingTrials,
       lapsedPayLinks,
@@ -137,40 +136,7 @@ export async function GET(
         orderBy: { updatedAt: "desc" },
       }),
 
-      // Source 2: Mentorships with APPROVED_PENDING_PAYMENT status
-      prisma.mentorship.findMany({
-        relationLoadStrategy: "join",
-        where: {
-          requestedById: learnerId,
-          status: AppointmentStatus.APPROVED_PENDING_PAYMENT,
-          appointment: personalOrgPin,
-        },
-        select: {
-          id: true,
-          updatedAt: true,
-          pendingPaymentUrl: true,
-          mentorshipPlan: {
-            select: {
-              title: true,
-              pricePaise: true,
-              expertProfile: PROFILE_WITH_USER_SELECT,
-            },
-          },
-          // Any one appointment id suffices — the cancel route resolves
-          // the parent mentorship from it and transitions the whole row.
-          // Ordered like the mint's pick (#1181) so take: 1 lands on the
-          // appointment the pay-link anchored to, which carries the frozen
-          // charge (#1182). The `where` above pins the wrapper to PERSONAL
-          // (matching this surface's organizationId: null filter). #1554 —
-          // one wrapper per mentorship.
-          appointment: {
-            select: { id: true, payments: frozenPaymentSelect },
-          },
-        },
-        orderBy: { updatedAt: "desc" },
-      }),
-
-      // Source 3: Payment records with PENDING gateway status (non-expired only)
+      // Source 2: Payment records with PENDING gateway status (non-expired only)
       prisma.payment.findMany({
         relationLoadStrategy: "join",
         where: {
@@ -222,7 +188,7 @@ export async function GET(
         orderBy: { createdAt: "desc" },
       }),
 
-      // Source 4: Paid trials the expert accepted but the learner hasn't
+      // Source 3: Paid trials the expert accepted but the learner hasn't
       // paid for yet. Unlike the sources above these carry a real deadline
       // (paymentDueAt) rather than an assumed pay-link window.
       prisma.trial.findMany({
@@ -302,38 +268,6 @@ export async function GET(
               checkoutUrl: consultation.pendingPaymentUrl,
             }) ?? "",
           approvedAt: consultation.updatedAt.toISOString(),
-          expiresAt: expiresAt.toISOString(),
-          isExpiringSoon,
-          source: "approval_pending" as const,
-        };
-      }),
-      ...pendingMentorships.map((mentorship) => {
-        // #1182 — frozen charge first; the plan is only the pre-mint quote.
-        const frozen = mentorship.appointment?.payments[0];
-        const expiresAt =
-          frozen?.expiresAt ??
-          new Date(
-            mentorship.updatedAt.getTime() + APPROVAL_PAYMENT_EXPIRATION_MS,
-          );
-        const isExpiringSoon =
-          expiresAt.getTime() - Date.now() < APPROVAL_PAYMENT_REMINDER_MS;
-
-        return {
-          id: mentorship.id,
-          appointmentId: mentorship.appointment?.id ?? null,
-          type: "mentorship" as const,
-          title: mentorship.mentorshipPlan?.title || "Mentorship",
-          expertName:
-            mentorship.mentorshipPlan?.expertProfile?.user?.name || "Expert",
-          amountPaise:
-            frozen?.amountPaise ?? (mentorship.mentorshipPlan?.pricePaise || 0),
-          currency: SETTLEMENT_CURRENCY,
-          paymentUrl:
-            payLinkHref({
-              paymentId: payablePaymentId(mentorship.appointment?.payments),
-              checkoutUrl: mentorship.pendingPaymentUrl,
-            }) ?? "",
-          approvedAt: mentorship.updatedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
           isExpiringSoon,
           source: "approval_pending" as const,

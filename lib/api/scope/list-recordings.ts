@@ -10,10 +10,7 @@ import prisma from "@/lib/prisma";
 import type { Prisma, RecordingStatus } from "@prisma/client";
 import { visibleRecordingWhere } from "@/lib/booking/payer-attendance";
 import { playbackAccess } from "@/lib/stream/recording-slots";
-import {
-  NOT_COLLABORATOR_ROW,
-  paidParticipant,
-} from "@/lib/booking/participants";
+import { paidParticipant } from "@/lib/booking/participants";
 import type { Scope } from "./parse";
 import { assertNeverScope, ORG_SCOPE_READABLE_STATUSES } from "./parse";
 
@@ -137,7 +134,7 @@ function recordingAppointmentAccessOr(
               appointment: {
                 // The room's seat rule, as playback: a seat not paid for, or released, lists nothing.
                 participants: {
-                  some: { ...paidParticipant(userId), ...NOT_COLLABORATOR_ROW },
+                  some: paidParticipant(userId),
                 },
               },
             },

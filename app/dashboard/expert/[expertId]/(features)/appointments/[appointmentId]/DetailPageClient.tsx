@@ -6,7 +6,6 @@ import {
   upcomingOccurrences,
 } from "@/lib/appointments/occurrences";
 import type { AppointmentVM } from "@/lib/appointments/view-model";
-import type { TAppointment } from "@/types/appointment";
 import { useExpertAppointmentsAdapter } from "../ExpertAppointmentsAdapter";
 import { getParticipantManagementUrl } from "../utils/participantHelpers";
 
@@ -65,7 +64,7 @@ export default function DetailPageClient({
         recordings: `/dashboard/expert/${expertId}/appointments/${appointmentId}/recordings`,
       }}
       participantsHref={(detail) => {
-        const appointment = detail.appointment as unknown as TAppointment;
+        const appointment = detail.appointment;
         return getParticipantManagementUrl(appointment, expertId);
       }}
     />

@@ -98,10 +98,6 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     count: 1,
     why: IDEMPOTENCY_KEY,
   },
-  "components/scheduling/MobileSetTimes.tsx": {
-    count: 1,
-    why: IDEMPOTENCY_KEY,
-  },
   "components/support/EvidenceInbox.tsx": { count: 1, why: IDEMPOTENCY_KEY },
   "components/support/PlatformSupportSheet.tsx": {
     count: 2,
@@ -116,6 +112,10 @@ export const V4_ALLOWED: Readonly<Record<string, Allowed>> = {
     why: IDEMPOTENCY_KEY,
   },
   "components/support/useSupportThread.ts": { count: 1, why: IDEMPOTENCY_KEY },
+  "hooks/scheduling/useHandPickedSave.ts": {
+    count: 1,
+    why: IDEMPOTENCY_KEY,
+  },
   "hooks/scheduling/useScheduling.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/api/submission-key.ts": { count: 1, why: IDEMPOTENCY_KEY },
   "lib/booking/plan-session-request.ts": { count: 1, why: IDEMPOTENCY_KEY },

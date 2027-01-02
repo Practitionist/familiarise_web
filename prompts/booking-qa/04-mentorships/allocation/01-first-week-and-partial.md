@@ -187,20 +187,22 @@ To force a server refusal the UI prevents, copy the last allocate `PATCH` body f
 
 **Probe further:** open the allocate page URL as B3. Does it render the grid, a 404, or a friendly "only your expert schedules" page?
 
-## SU-44 — Phone: desktop notice and auto-schedule
+## SU-44 — Phone: auto-schedule, or times picked by hand
 
 **Steps:**
 
 1. `resize_page` 390×844. As H1, open P-B1's allocate page (after SU-42).
-2. Read the notice and the plan-week line above the button. Tap **Auto-schedule N sessions**.
+2. Read the plan-week line above the button. Tap **Auto-schedule N sessions**.
 3. Repeat for a week with room for only some of its sessions: choose **Not now**, then try again and choose **Schedule N now**. Repeat for a week with no room.
+4. On a week with two sessions open, pick one under **Or pick the times yourself** and save it; come back, pick the other and save.
 
 **Expect:**
 
-- UI: the desktop-only notice ("Please access this on desktop for now", record the rest) plus the plan week, its dates, the zone, how many sessions are booked, and an **Auto-schedule N sessions** button that works.
+- UI: no desktop-only notice. The plan week, its dates, the zone, how many sessions are booked, and an **Auto-schedule N sessions** button that works.
 - A part that fits: "Only 1 of 2 sessions fit". **Not now** writes nothing; **Schedule 1 now** writes one and leaves the other pending in Requests. No room: a refusal and **Edit my hours**.
 - DB: same outcome as SU-35.
-- On failure the copy is "We couldn't place the times just now. Try again, or pick them on a computer."
+- By hand: only times free for both people are listed; the first save says "Save 1 of 2" and that the other session can get a time later; the second places it. The learner sees both.
+- On failure the copy is "We couldn't place the times just now. Try again, or pick them yourself."
 
 **Probe further:** after success on the phone, can H1 see which times were picked without a computer? If not, **MISSED-OPPORTUNITY**.
 

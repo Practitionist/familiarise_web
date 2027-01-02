@@ -230,11 +230,6 @@ export function expertHomeStatus(
   );
 }
 
-interface PlanCollaboratorLike {
-  expertProfileId: string;
-  role: string;
-}
-
 /** The viewer's role on a collaborative webinar/class (HOST for the plan
  *  owner when collaborators exist, the collaborator role otherwise). Mirrors
  *  appointmentHelpers.getCollaboratorRole. */
@@ -249,18 +244,13 @@ function collaboratorRoleOf(
         ? appointment.class?.classPlan
         : null;
   if (!plan) return null;
-  const collaborators = (plan as { collaborators?: PlanCollaboratorLike[] })
-    .collaborators;
   if (plan.expertProfileId === expertId) {
-    return Array.isArray(collaborators) && collaborators.length > 0
-      ? "HOST"
-      : null;
+    return plan.collaborators?.length ? "HOST" : null;
   }
-  if (Array.isArray(collaborators)) {
-    const collab = collaborators.find((c) => c.expertProfileId === expertId);
-    if (collab) return collab.role;
-  }
-  return null;
+  return (
+    plan.collaborators?.find((c) => c.expertProfileId === expertId)?.role ??
+    null
+  );
 }
 
 function firstSlotTime(appointment: TAppointment): number {
@@ -268,10 +258,10 @@ function firstSlotTime(appointment: TAppointment): number {
   return slot ? toDate(slot.startsAt).getTime() : Infinity;
 }
 
-function nextActionableChild(
-  children: TAppointment[],
+function nextActionableChild<Row extends TAppointment>(
+  children: Row[],
   now: Date,
-): TAppointment | undefined {
+): Row | undefined {
   const sorted = [...children].sort(
     (a, b) => firstSlotTime(a) - firstSlotTime(b),
   );

@@ -1,10 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { currentTeam, teamPlanOf } from "@/lib/collaborators/team";
 import { isPresenterRole } from "@/lib/collaborators/roles";
 import { mayHostSession } from "@/lib/enterprise/membership-guards";
@@ -119,7 +116,6 @@ async function stageTargetRefusal(
     where: {
       appointmentId,
       ...liveParticipant(targetUserId),
-      ...NOT_COLLABORATOR_ROW,
     },
     select: { id: true },
   });

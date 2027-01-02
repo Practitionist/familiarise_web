@@ -88,6 +88,7 @@ export const expertListInclude = {
       id: true,
       title: true,
       pricePaise: true,
+      durationInWeeks: true,
       durationInMonths: true,
       sessionsPerWeek: true,
       emailSupport: true,
@@ -205,6 +206,7 @@ export function toExpertCard(row: ExpertCardRow): IExpertCardData {
       // BigInt (paise) → Number for serialization; fits Number.MAX_SAFE_INTEGER.
       pricePaise: Number(p.pricePaise),
       currency: SETTLEMENT_CURRENCY,
+      durationInWeeks: p.durationInWeeks,
       durationInMonths: p.durationInMonths,
       sessionsPerWeek: p.sessionsPerWeek,
       emailSupport: p.emailSupport,
@@ -503,7 +505,7 @@ export function affiliationWhere(
   return conditions.length > 0 ? { AND: conditions } : {};
 }
 
-// The "v6" key part of the card caches below must change whenever the cached card shape
+// The "v7" key part of the card caches below must change whenever the cached card shape
 // changes: the Data Cache outlives deploys, and the body text that Next also hashes does not
 // see a change inside a shared select. The "reviews" tag is there because the card's star sample
 // leaves out organisation-only plans, so a plan write refreshes it.
@@ -530,7 +532,7 @@ export const getCuratedExperts = unstable_cache(
     // must not cross the Server→Client boundary).
     return rows.map(toExpertCard);
   },
-  ["curated-experts", "v6"],
+  ["curated-experts", "v7"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
@@ -554,7 +556,7 @@ export const getTopExpertsInDomain = unstable_cache(
     });
     return rows.map(toExpertCard);
   },
-  ["top-experts-in-domain", "v6"],
+  ["top-experts-in-domain", "v7"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
@@ -574,7 +576,7 @@ export const getExpertsByTags = unstable_cache(
     });
     return rows.map(toExpertCard);
   },
-  ["experts-by-tags", "v6"],
+  ["experts-by-tags", "v7"],
   { revalidate: 300, tags: ["experts", "reviews"] },
 );
 
@@ -605,6 +607,6 @@ export const getDefaultExpertsPage = unstable_cache(
       meta: { total, page: 1, limit, totalPages: Math.ceil(total / limit) },
     };
   },
-  ["default-experts-page", "v6"],
+  ["default-experts-page", "v7"],
   { revalidate: 60, tags: ["experts", "reviews"] },
 );

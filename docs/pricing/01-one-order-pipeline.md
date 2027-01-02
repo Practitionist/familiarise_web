@@ -52,6 +52,8 @@ Treating a credit as part of the value (the reading the decision took from CBIC 
 
 The platform fee is the only money the platform keeps from an order, so it is the only money that can fund a promotion without taking from the expert. The cap is the fee less the estimated gateway cost: `GATEWAY_COST_BPS` (354) is Razorpay's highest rate, 3 % (international cards, Amex, Diners, EMI), plus 18 % GST on it, on the largest amount the order can charge, rounded up.
 
+**Co-hosts and organisations.** The cap reads one fee, and it holds for a team too: a co-host outside the plan's organisation pays the same stamped rate on their part, so a ₹1,000.00 webinar at 20 % leaves the platform ₹200.00 however it is shared. An expert whose sales go through a host organisation is settled by that organisation's share rule, which the cap does not read, so their offerings take no platform promo at all. Reading the share rule instead, so their buyers could use a code, is an open owner decision.
+
 ### Why one shared cap, and one slot each
 
 **Decided** 8 and 9 November 2026 by the owner. **Enforced by** `platformFundedCapPaise` and `deriveCheckoutAmount`.
