@@ -152,7 +152,7 @@ async function licence(
 const invoices = () =>
   prisma.organizationInvoice.findMany({
     where: { organizationId: org.orgId },
-    orderBy: { createdAt: "asc" },
+    orderBy: [{ createdAt: "asc" }, { billingCycleStart: "asc" }],
     include: { lineItems: { orderBy: { position: "asc" } } },
   });
 const subtotals = async () => (await invoices()).map((i) => i.subtotalPaise);

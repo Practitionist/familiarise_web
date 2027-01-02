@@ -59,14 +59,12 @@ export function renewedEnd(
     effectiveTo,
     replaced ? istDayOfMonth(replaced.effectiveFrom) : undefined,
   );
+  const licenceDay = licenceStartsAt ? istDayOfMonth(licenceStartsAt) : 0;
   return months
     ? addIstMonths(
         effectiveTo,
         months,
-        Math.max(
-          chainAnchorDay(start, replaced?.effectiveFrom),
-          licenceStartsAt ? istDayOfMonth(licenceStartsAt) : 0,
-        ),
+        Math.max(chainAnchorDay(start, replaced?.effectiveFrom), licenceDay),
       )
     : new Date(
         effectiveTo.getTime() + (effectiveTo.getTime() - start.getTime()),

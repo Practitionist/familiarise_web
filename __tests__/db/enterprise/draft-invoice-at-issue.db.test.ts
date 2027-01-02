@@ -250,7 +250,7 @@ it("a monthly run bills what was booked before its cut-off, however late it runs
     (
       await prisma.organizationInvoice.findMany({
         where: { organizationId: org.orgId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })
     ).map((i) => i.totalPaise);
   await settleInvoiceAccruals({ windowStart: cutOff, limit: 500 });

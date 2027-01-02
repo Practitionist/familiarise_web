@@ -302,7 +302,8 @@ const bill = () => runGenerateSubscriptionInvoices({});
 const invoices = () =>
   prisma.organizationInvoice.findMany({
     where: { organizationId: org.orgId },
-    orderBy: { createdAt: "asc" },
+    // The frozen clock can date two alike.
+    orderBy: [{ createdAt: "asc" }, { billingCycleStart: "asc" }],
     include: { lineItems: { orderBy: { position: "asc" } } },
   });
 const subtotals = async () =>
