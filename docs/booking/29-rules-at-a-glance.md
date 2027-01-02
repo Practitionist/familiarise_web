@@ -10,7 +10,7 @@ last-reviewed: 2027-01-01
 
 One table per product.
 
-**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: in their own pages. A test checks the numbers.
+**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: in their own pages. Tests check the numbers.
 
 A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
