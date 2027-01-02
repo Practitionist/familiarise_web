@@ -389,6 +389,20 @@ const billByHand = (
     }),
   );
 
+/** An invoice for something other than the licence, so the organisation's number series exists. */
+const billByHandOffLicence = async () => {
+  await raiseInvoice(
+    jsonRequest("POST", {
+      items: [{ description: "Workshop", quantity: 1, unitPrice: 5_000 }],
+      dueDate: day("2027-03-01").toISOString(),
+      issueImmediately: true,
+      reason: "A workshop",
+    }),
+    orgParams(),
+  );
+  return (await invoices())[0].id;
+};
+
 describe("a place that ends partway through a period", () => {
   runAsRegisteredPlatform();
 
@@ -1194,6 +1208,38 @@ describe("two changes to one place at once", () => {
 
 describe("the billing run", () => {
   runAsRegisteredPlatform();
+
+  it.each<[string, () => Promise<unknown>]>([
+    ["the licence job", bill],
+    [
+      "an invoice raised by hand",
+      () => raise({ from: "2027-01-01", to: "2027-02-01" }),
+    ],
+  ])(
+    "starts %s again when the database stops it in a deadlock",
+    async (_label, write) => {
+      await licensedOrg({ model: "FLAT_FEE" });
+      const first = await billByHandOffLicence();
+      at("2027-02-02");
+      let racing: Promise<unknown> | undefined;
+      await prisma.$transaction(
+        async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "OrgInvoiceCounter" WHERE "organizationId" = ${org.orgId}::uuid FOR UPDATE`;
+          racing = write();
+          await waitForLockWaiters(1);
+          // It holds the licence and waits for the number; this waits the other way round.
+          await tx.$queryRaw`SELECT 1 FROM "BillingSubscription" WHERE "billingAccountId" = ${org.billingAccountId}::uuid FOR UPDATE`;
+        },
+        { timeout: 20_000 },
+      );
+      await racing;
+      expect(
+        (await invoices())
+          .filter(({ id }) => id !== first)
+          .map((i) => i.status),
+      ).toEqual(["ISSUED"]);
+    },
+  );
 
   it("goes on to the next organisation when one's days can't be read", async () => {
     const { first, second } = await twoPeople();

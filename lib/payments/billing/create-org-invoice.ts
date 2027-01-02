@@ -280,16 +280,6 @@ export async function createOrgInvoice(
     );
   }
 
-  const { invoiceNumber, fiscalYear } = await numberForNewInvoice(
-    tx,
-    {
-      id: org.id,
-      slug: org.slug,
-      invoiceNumberPrefix: org.invoiceNumberPrefix,
-    },
-    { issue: input.issueImmediately, at: issuedAt },
-  );
-
   // A draft only names its purchase order; the issue draws it.
   if (input.purchaseOrderId && input.issueImmediately) {
     const drawn = await drawPurchaseOrder(tx, {
@@ -305,6 +295,16 @@ export async function createOrgInvoice(
       );
     }
   }
+
+  const { invoiceNumber, fiscalYear } = await numberForNewInvoice(
+    tx,
+    {
+      id: org.id,
+      slug: org.slug,
+      invoiceNumberPrefix: org.invoiceNumberPrefix,
+    },
+    { issue: input.issueImmediately, at: issuedAt },
+  );
 
   const created = await tx.organizationInvoice.create({
     data: {
@@ -563,32 +563,35 @@ function issueDayTaxHeads(
   );
 }
 
+/** Once sales are real, a draft that bills a test booking can't be issued. */
+function assertBillsNoTestBooking(
+  lineItems: {
+    payment: { capturedAt: Date | null; createdAt: Date } | null;
+  }[],
+  issuedAt: Date,
+): void {
+  if (isTestDocumentAt(issuedAt)) return;
+  if (lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
+    throw new OpsRefusal(
+      "INVOICE_BILLS_TEST_BOOKINGS",
+      "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
+    );
+  }
+}
+
 /**
  * The number a draft takes at issue, or null when it keeps its own: one made while drafts took a number keeps it, unless
- * that is from an earlier financial year, or is a test number and sales are real now. A draft that bills a test booking
- * can't be issued then.
+ * that is from an earlier financial year, or is a test number and sales are real now.
  */
 async function renumberAtIssue(
   tx: Tx,
-  draft: {
-    invoiceNumber: string;
-    fiscalYear: number;
-    lineItems: {
-      payment: { capturedAt: Date | null; createdAt: Date } | null;
-    }[];
-  },
+  draft: { invoiceNumber: string; fiscalYear: number },
   org: { id: string; slug: string; invoiceNumberPrefix: string | null },
   issuedAt: Date,
 ): Promise<{ invoiceNumber: string; fiscalYear: number } | null> {
   const unnumbered = isDraftNumber(draft.invoiceNumber);
   if (isTestDocumentAt(issuedAt)) {
     return unnumbered ? generateOrgInvoiceNumber(tx, org, issuedAt) : null;
-  }
-  if (draft.lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
-    throw new OpsRefusal(
-      "INVOICE_BILLS_TEST_BOOKINGS",
-      "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
-    );
   }
   return unnumbered ||
     hasTestNumber(draft.invoiceNumber) ||
@@ -715,17 +718,7 @@ export async function issueDraftOrgInvoice(
 
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties, orgBuyerCountry(invoice.organization));
-  const renumbered = await renumberAtIssue(
-    tx,
-    invoice,
-    {
-      id: orgId,
-      slug: invoice.organization.slug,
-      invoiceNumberPrefix: invoice.organization.invoiceNumberPrefix,
-    },
-    issuedAt,
-  );
-  const invoiceNumber = renumbered?.invoiceNumber ?? invoice.invoiceNumber;
+  assertBillsNoTestBooking(invoice.lineItems, issuedAt);
   const taxHeads = issueDayTaxHeads(
     invoice,
     parties,
@@ -750,6 +743,18 @@ export async function issueDraftOrgInvoice(
       );
     }
   }
+
+  const renumbered = await renumberAtIssue(
+    tx,
+    invoice,
+    {
+      id: orgId,
+      slug: invoice.organization.slug,
+      invoiceNumberPrefix: invoice.organization.invoiceNumberPrefix,
+    },
+    issuedAt,
+  );
+  const invoiceNumber = renumbered?.invoiceNumber ?? invoice.invoiceNumber;
 
   const dueDate = new Date(
     issuedAt.getTime() +

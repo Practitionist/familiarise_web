@@ -22,10 +22,8 @@ import {
 } from "@/lib/payments/billing/draft-number";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { ORG_INVOICE_STATUS_LABEL } from "@/lib/labels/org-labels";
-import {
-  releaseInvoiceBookings,
-  releaseLicenceDays,
-} from "@/lib/payments/billing/invoice-bookings-release";
+import { releaseInvoiceBookings } from "@/lib/payments/billing/invoice-bookings-release";
+import { releaseLicenceDays } from "@/lib/payments/billing/licence-days-release";
 import {
   readCreditedSettlements,
   readCreditUses,

@@ -90,7 +90,10 @@ export interface OrgInvoiceNumberInput {
   invoiceNumberPrefix: string | null;
 }
 
-/** What an invoice is created with: its number once it is issued, and until then a stand-in from no series. */
+/**
+ * What an invoice is created with: its number once it is issued, and until then a stand-in from no series.
+ * Taken after its purchase order is drawn, in every path: two that lock the order and the series the other way round deadlock.
+ */
 export const numberForNewInvoice = (
   tx: Tx,
   org: OrgInvoiceNumberInput,

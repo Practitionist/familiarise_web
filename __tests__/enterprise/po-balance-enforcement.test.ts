@@ -298,7 +298,14 @@ describe("createOrgInvoice — PO balance enforcement", () => {
       purchaseOrderId: "po-1",
       items: [{ description: "wrap-up", quantity: 1, unitPrice: 5000 }],
       dueDate: "2026-06-30",
+      issueImmediately: true,
     });
+    expect(mockedPrisma.purchaseOrder.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockedPrisma.purchaseOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { remainingAmountPaise: { decrement: 5000 } },
+      }),
+    );
     expect(mockedPrisma.organizationInvoice.create).toHaveBeenCalled();
   });
 
