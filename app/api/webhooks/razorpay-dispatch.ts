@@ -55,6 +55,7 @@ import {
 import prisma from "@/lib/prisma";
 import { recordDisputeFee } from "@/lib/payments/dispute-fee";
 import { postGatewayFee } from "@/lib/payments/ledger/gateway-fee";
+import { payoutFeeOf } from "@/lib/payments/ledger/payout-fee";
 import {
   isParkedOutcome,
   parkUnappliedCapture,
@@ -137,6 +138,9 @@ const payoutEntitySchema = z.object({
   error: razorpayPayoutErrorSchema,
   utr: z.string().nullable().optional(),
   reference_id: z.string().nullable().optional(),
+  /** Read by `payoutFeeOf`, so a fee we cannot read never stops the payout's own status. */
+  fees: z.unknown().optional(),
+  tax: z.unknown().optional(),
 });
 
 function payloadFee(entity: {
@@ -239,6 +243,9 @@ export async function routeCapturedPayment(params: {
   return disposition;
 }
 
+const dispositionOf = (outcome: unknown): CaptureDisposition =>
+  isParkedOutcome(outcome) ? outcome : "applied";
+
 /** Runs the capture's rail; a capture not in INR is parked off the ledger on every rail. */
 async function dispatchCapturedPayment(params: {
   orderId: string;
@@ -288,14 +295,15 @@ async function dispatchCapturedPayment(params: {
   switch (rail.rail) {
     case "wallet_top_up":
     case "org_invoice":
-      await handleOrgPaymentSuccess(
-        rail.notes,
-        gatewayPaymentId,
-        capturedPaise,
-        orderId,
-        captureTime,
+      return dispositionOf(
+        await handleOrgPaymentSuccess(
+          rail.notes,
+          gatewayPaymentId,
+          capturedPaise,
+          orderId,
+          captureTime,
+        ),
       );
-      return "applied";
     case "overage":
       await handleOverageMemberSuccess(
         orderId,
@@ -306,15 +314,17 @@ async function dispatchCapturedPayment(params: {
       );
       return "applied";
     case "digital_product_purchase":
-      await handleDigitalProductPurchaseSuccess(
-        orderId,
-        gatewayPaymentId,
-        notes,
-        capturedPaise,
-        method,
-        captureTime,
+      return dispositionOf(
+        await handleDigitalProductPurchaseSuccess(
+          orderId,
+          gatewayPaymentId,
+          notes,
+          capturedPaise,
+          method,
+          captureTime,
+          captureCurrency,
+        ),
       );
-      return "applied";
     default: {
       // A capture refunded at the gateway before any door confirmed it ends refunded, never confirmed.
       if (
@@ -344,7 +354,7 @@ async function dispatchCapturedPayment(params: {
           ...(method ? { method } : {}),
         },
       );
-      return isParkedOutcome(outcome) ? outcome : "applied";
+      return dispositionOf(outcome);
     }
   }
 }
@@ -772,6 +782,7 @@ export async function processRazorpayWebhookEvent(
           failure_reason: failureReason,
           utr: payoutEvent.utr ?? undefined,
           reference_id: payoutEvent.reference_id ?? undefined,
+          fee: payoutFeeOf(payoutEvent),
           // The reason code a failure is classified by; `error` carries it on older payloads.
           failure: {
             code:

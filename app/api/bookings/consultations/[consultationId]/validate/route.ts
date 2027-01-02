@@ -27,6 +27,7 @@ import {
 } from "@/lib/booking/validate-conflict-view";
 import { leadMsFor } from "@/lib/booking/lead-time";
 import { SETTLED_CONSULTATION } from "@/lib/booking/approve-request";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import {
   readPickedTimes,
@@ -141,13 +142,22 @@ export async function POST(
       // LAYER 2: Business Logic Validation (conflicts, availability, consecutive slots, etc.)
       const validationService = new ScheduleValidationService(prisma);
 
-      // Exclude this consultation's own tentative appointments from conflict
-      // detection. During re-allocation (e.g. "Use Requested Times"), the old
-      // tentative slots still exist and would otherwise be reported as conflicts.
+      // The consultation's own unconfirmed time, or the one an open move would
+      // replace, is no conflict with a new time for it.
       const tentativeAppointments = await prisma.appointment.findMany({
         where: {
           consultationId,
-          occurrences: { some: { isTentative: true } },
+          OR: [
+            { occurrences: { some: { isTentative: true } } },
+            {
+              rescheduleRequests: {
+                some: {
+                  status: { in: RESCHEDULE_OPEN_STATUSES },
+                  expiresAt: { gt: new Date() },
+                },
+              },
+            },
+          ],
         },
         select: { id: true },
       });

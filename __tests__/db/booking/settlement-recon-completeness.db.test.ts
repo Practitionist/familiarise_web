@@ -185,6 +185,38 @@ it("matches an unresolved refund line again, in place, once the refund is on the
   });
 });
 
+it("books the fee of an instant refund once, from the report's refund line", async () => {
+  const gatewayRefundId = `rfnd_dbtier_${randomUUID()}`;
+  mockPagesByDay.set("2026-10-19", [
+    {
+      entity_id: gatewayRefundId,
+      type: "refund",
+      amount: 100_000,
+      fee: 826,
+      tax: 126,
+      debit: 100_826,
+      credit: 0,
+      settlement_id: `setl_dbtier_${randomUUID()}`,
+      settled_at: SETTLED_AT,
+    },
+  ]);
+  await run();
+  await run();
+  const booked = await prisma.ledgerTransaction.findUniqueOrThrow({
+    where: { idempotencyKey: `gatewayfee:${gatewayRefundId}` },
+    select: {
+      entries: {
+        select: { amountPaise: true, account: { select: { kind: true } } },
+      },
+    },
+  });
+  expect(
+    Object.fromEntries(
+      booked.entries.map((e) => [e.account.kind, Number(e.amountPaise)]),
+    ),
+  ).toEqual({ GATEWAY_FEE: 700, GST_INPUT_CREDIT: 126, GATEWAY_CLEARING: 826 });
+});
+
 describe("the capture fee: the first booking stands and the report line flags a difference", () => {
   const CAPTURED_PAISE = 100_000;
 

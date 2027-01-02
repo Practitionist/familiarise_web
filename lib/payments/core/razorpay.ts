@@ -3,6 +3,7 @@ import { reportSentryError } from "@/lib/observability/report";
 import { GATEWAY_ORDER_MAX_MS } from "@/lib/payments/constants";
 import { isUnknownIdAnswer } from "@/lib/payments/core/razorpay-unknown-id";
 import Razorpay from "razorpay";
+import { z } from "zod";
 import { createHash, randomInt } from "node:crypto";
 import {
   PaymentIntentParams,
@@ -13,8 +14,13 @@ import {
   RefundError,
   GATEWAY_NOT_FOUND,
   GatewayCallTimeoutError,
+  REFUND_TOO_OLD,
+  type RefundSpeed,
 } from "./types";
-import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
+import {
+  mapGatewayRefundStatus,
+  unknownRefundStatus,
+} from "@/lib/payments/refund-status";
 import {
   assertInrSettlement,
   ForeignCaptureError,
@@ -872,7 +878,17 @@ type RazorpayRefundResponse = {
   currency?: string;
   status: string | null;
   notes?: Record<string, unknown>;
+  acquirer_data?: unknown;
 };
+
+/** The bank's references on a refund: a card's ARN first, the one its bank searches by. */
+const acquirerDataSchema = z
+  .object({
+    arn: z.string().nullish().catch(null),
+    rrn: z.string().nullish().catch(null),
+    utr: z.string().nullish().catch(null),
+  })
+  .catch({});
 
 /**
  * POST /v1/payments/:id/refund over raw HTTP instead of the SDK.
@@ -895,12 +911,14 @@ async function postRefund({
   notes,
   idempotencyKey,
   receipt,
+  speed,
 }: {
   paymentId: string;
   amount?: number;
   notes: Record<string, unknown>;
   idempotencyKey: string;
   receipt?: string;
+  speed: RefundSpeed;
 }): Promise<RazorpayRefundResponse> {
   const keyId = process.env.RAZORPAY_KEY_ID;
   const keySecret = process.env.RAZORPAY_SECRET;
@@ -936,12 +954,12 @@ async function postRefund({
   }
   headers["X-Refund-Idempotency"] = idempotencyKey;
 
-  // Every refund asks for normal speed, so the dashboard's default refund speed and its instant fee never apply.
+  // The speed is always named, so the dashboard's default speed and its instant fee never apply by themselves.
   // A request keeps this key order: a resend under a seen key must be the same bytes.
   const body = JSON.stringify({
     ...(amount ? { amount } : {}),
     ...(receipt ? { receipt } : {}),
-    speed: "normal",
+    speed,
     notes,
   });
   const url = `${RAZORPAY_API_BASE}/payments/${encodeURIComponent(paymentId)}/refund`;
@@ -1021,15 +1039,23 @@ function refundResultOf(
     currency?: string | null;
     status: string | null;
     notes?: unknown;
+    acquirer_data?: unknown;
   },
   expectedCurrency: string = SETTLEMENT_CURRENCY,
 ): RefundResult {
   requireGatewayCurrency(refund.currency, expectedCurrency);
+  const unknownStatus = unknownRefundStatus(refund.status);
+  const { arn, rrn, utr } = acquirerDataSchema.parse(
+    refund.acquirer_data ?? {},
+  );
+  const bankReference = arn || rrn || utr;
   return {
     refundId: refund.id,
     amount: Number(refund.amount), // already in smallest currency unit
     currency: expectedCurrency,
     status: mapGatewayRefundStatus(refund.status),
+    ...(unknownStatus ? { unknownStatus } : {}),
+    ...(bankReference ? { bankReference } : {}),
     metadata: refund.notes
       ? (refund.notes as Record<string, unknown>)
       : undefined,
@@ -1096,6 +1122,7 @@ export async function createRazorpayRefund({
   metadata,
   idempotencyKey,
   receipt,
+  speed = "normal",
   expectedCurrency,
   failureReportedByCaller,
 }: RefundParams): Promise<RefundResult> {
@@ -1141,6 +1168,7 @@ export async function createRazorpayRefund({
       },
       idempotencyKey,
       receipt,
+      speed,
     });
 
     return refundResultOf(refund, expectedCurrency);
@@ -1476,6 +1504,10 @@ function handleRazorpayError(error: unknown): PaymentError {
   );
 }
 
+/** Razorpay's words for a payment past six months, and for an instant refund its method can't take, which only such a payment is asked for. */
+const NEVER_REFUNDABLE =
+  /more than 6 months old|instant refund (is )?not supported/i;
+
 function handleRazorpayRefundError(error: unknown): RefundError {
   // Already classified upstream (NO_PAYMENT_FOUND, REFUND_IN_FLIGHT,
   // RAZORPAY_NOT_INITIALIZED) — re-wrapping would flatten it to UNKNOWN_ERROR
@@ -1501,8 +1533,10 @@ function handleRazorpayRefundError(error: unknown): RefundError {
     );
   }
   if (razorpayError) {
-    const code = razorpayError.code || "UNKNOWN_ERROR";
     const description = razorpayError.description || "Failed to process refund";
+    const code = NEVER_REFUNDABLE.test(description)
+      ? REFUND_TOO_OLD
+      : razorpayError.code || "UNKNOWN_ERROR";
 
     return new RefundError(
       description,

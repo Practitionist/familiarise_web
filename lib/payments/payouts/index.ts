@@ -63,7 +63,6 @@ export {
   getExpertEarnings,
   getExpertEarningsAfter,
   // Organization earnings (PROVIDER/HYBRID 3-way split)
-  getOrgEarningsSummary,
   getOrgEarnings,
 } from "./earnings-service";
 export type { PreplannedEarningsContext } from "./earnings-service";

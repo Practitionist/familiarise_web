@@ -76,6 +76,8 @@ export interface MemberPaidRefund {
   /** The owed refund it settled by hand. */
   settledOwed: HandSettledOwed | null;
   seat: SeatDecision | null;
+  /** The key already had its refund, which this answers. */
+  replayed?: true;
 }
 
 /** Null when the payment is not such a booking's, so the caller refunds it on its own rail. */
@@ -115,6 +117,7 @@ async function priorRefund({
       status: prior.status ?? "SUCCEEDED",
       settledOwed: null,
       seat: null,
+      replayed: true,
     }
   );
 }
@@ -217,7 +220,11 @@ async function refundTx(
       } satisfies Prisma.InputJsonObject,
     },
   });
-  await clearOwedMarkerSettledBy(tx, paymentId, input.dedupeKey ?? null);
+  await clearOwedMarkerSettledBy(
+    tx,
+    paymentId,
+    input.dedupeKey ? [input.dedupeKey] : [],
+  );
   const seat = await settleRefundSeatTx(tx, row.id, {
     actorUserId: input.initiatedByUserId,
   });

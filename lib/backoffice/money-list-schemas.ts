@@ -281,6 +281,12 @@ export const orgPayoutListItemSchema = z.object({
   needsReconciliationAt: z.string().nullable(),
   sendStartedAt: z.string().nullable(),
   gatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
+  /** The bank's reference for a paid transfer. */
+  gatewayUtr: z.string().nullable(),
+  /** Sent to a bank account the organisation has since replaced. */
+  earlierAccount: z.boolean(),
+  /** It paid nobody, and shares it released still wait for another payout. */
+  moneyWaiting: z.boolean(),
   createdByUser: personRefSchema.nullable(),
   orgApprovedByUser: personRefSchema.nullable(),
   approvedByUser: personRefSchema.nullable(),

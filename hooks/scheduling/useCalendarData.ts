@@ -34,6 +34,10 @@ import type {
 import { dayRangeBounds } from "@/lib/time/grid-zone";
 import { gridTimeZone } from "@/lib/scheduling/time-picker-focus";
 import type { BookableInterval } from "@/utils/scheduling-engine/types";
+import {
+  withMovingSessionsGivenUp,
+  type OpenMove,
+} from "@/lib/appointments/open-move";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 
@@ -152,6 +156,8 @@ interface Appointment {
   id: string;
   appointmentType: string;
   occurrences?: AppointmentSlotRaw[];
+  /** The booking's open move, when it has one. */
+  rescheduleRequests?: OpenMove[];
   consultation?: AppointmentConsultation;
   mentorship?: AppointmentMentorship;
   webinar?: AppointmentWebinar;
@@ -592,14 +598,15 @@ export function useCalendarData(
             return true;
           })
         : [];
+      const placing = activeData.map((appt) => withMovingSessionsGivenUp(appt));
 
       // Confirmed sessions (and a fresh request's own holds) paint "This
-      // booking"; only genuine reschedule releases paint "Being moved". Each
+      // booking"; only the sessions of an open move paint "Being moved". Each
       // session paints every atom it touches, so an off-grid start still
       // lines up with the server's 30-minute cells.
       const confirmedSlots: BookableInterval[] = [];
       const tentativeSlots: BookableInterval[] = [];
-      for (const appointment of activeData) {
+      for (const appointment of placing) {
         for (const slot of appointment.occurrences ?? []) {
           // A returned or cancelled session no longer holds its time.
           if (slot.deletedAt || slot.completionStatus === "CANCELLED") continue;
@@ -626,7 +633,7 @@ export function useCalendarData(
       setEventSlots(confirmedSlots);
       setEventTentativeSlots(tentativeSlots);
       setEventOccurrences(
-        activeData.flatMap((appointment) =>
+        placing.flatMap((appointment) =>
           (appointment.occurrences ?? []).map((slot) => ({
             id: slot.id ?? undefined,
             startsAt: slot.startsAt,

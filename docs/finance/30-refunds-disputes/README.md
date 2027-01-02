@@ -69,6 +69,7 @@ The trigger checks a new pending refund, a change of amount or payment, and any 
 | [Released seats and owed refunds](04-released-seats-and-owed-refunds.md)         | What is still owed when a seat or a plan ends, and who sends it once?             |
 | [One refund per obligation](05-one-refund-per-obligation.md)                     | Which debt does a refund pay, and how is nothing paid twice?                      |
 | [Organisation disputes and bank fees](06-organisation-disputes-and-bank-fees.md) | What if an organisation's bank takes its money back, and who pays the bank's fee? |
+| [Refunds a person finishes](07-refunds-a-person-finishes.md)                     | What if Razorpay refuses a refund, or never finishes it?                          |
 
 GST and credit notes are in [GST invoices and credit notes](../60-tax/02-gst-invoices-and-credit-notes.md). The support product that owns a complaint from start to end is in [the support docs](../../support/README.md).
 

@@ -115,7 +115,7 @@ export async function resendReservedRefund(
   }
   if (!(await claimResend(refund, reservedAfter))) return { kind: "waits" };
   const stored = refundMetadataSchema
-    .pick({ gatewayReceipt: true })
+    .pick({ gatewayReceipt: true, speedRequested: true })
     .safeParse(refund.metadata ?? {});
   try {
     return {
@@ -125,6 +125,7 @@ export async function resendReservedRefund(
         ...reservedRefundRequest({
           ...refund,
           gatewayReceipt: stored.data?.gatewayReceipt,
+          speedRequested: stored.data?.speedRequested ?? undefined,
         }),
         failureReportedByCaller: true,
       }),

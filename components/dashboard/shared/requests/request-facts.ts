@@ -95,7 +95,7 @@ export function proposalLine(
   if (proposal.initiatorRole === "EXPERT") {
     return times
       ? `You asked to move this to ${times} · waiting for ${row.requester.name}`
-      : "You released this session without times · withdraw it, then propose new times";
+      : "You asked for a new time without naming one · withdraw it, then propose new times";
   }
   if (proposal.initiatorRole === "OPERATOR") {
     return `${SUPPORT_NAME} asked to move this for ${row.requester.name} · any time works — you pick`;

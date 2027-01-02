@@ -330,6 +330,23 @@ function WhatsInIt({
   );
 }
 
+/** What is true now of money meant for an account the expert has since replaced. */
+function earlierAccountLine(payout: PayoutDetail): string {
+  if (payout.status === "COMPLETED") {
+    return payout.gatewayUtr
+      ? "It counts as paid: give them the bank reference, and never pay it again."
+      : "It counts as paid: never pay it again. No bank reference has reached us yet.";
+  }
+  if (["FAILED", "CANCELLED", "REVERSED"].includes(payout.status)) {
+    return payout.moneyWaiting
+      ? "Nothing more is sent there. The money joins their next weekly payout, to their current account once its 48-hour wait is over."
+      : "Nothing more is sent there. The money has moved on since.";
+  }
+  return payout.sendStartedAt
+    ? "If it lands there, it counts as paid; if the bank sends it back, it goes to their current account."
+    : "It was made before they changed their account.";
+}
+
 function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
   const { account, names } = payout;
   const endsIn = account?.last4 ? `, ends in ${account.last4}` : "";
@@ -344,6 +361,10 @@ function GoesTo({ payout }: Readonly<{ payout: PayoutDetail }>) {
                   "Bank account",
                   `${account.bankName ?? "Bank not recorded"}${endsIn}`,
                 ],
+            !account.isCurrent && [
+              "Not their account now",
+              earlierAccountLine(payout),
+            ],
             names && ["Name at the bank", names.atBank ?? "Not shared"],
             names && ["Name on their PAN", names.onPan ?? "Not given"],
             [

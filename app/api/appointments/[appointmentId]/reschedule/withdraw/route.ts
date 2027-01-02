@@ -13,12 +13,25 @@ import {
   type WithdrawRefusal,
   withdrawRescheduleRequest,
 } from "@/lib/booking/reschedule-withdraw";
+import { SESSION_GONE_TEXT } from "@/lib/booking/reschedule-proposals";
 import { membershipSuspendedResponse } from "@/lib/enterprise/suspended-member-sessions";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import {
   AppointmentBusyError,
   BookingLockUnavailableError,
 } from "@/utils/appointmentlock";
+
+const withdrawnMessage = (
+  sameSideActor: boolean,
+  sessionGone?: boolean,
+): string => {
+  if (sessionGone) {
+    return `The request to move this booking has been withdrawn. ${SESSION_GONE_TEXT}`;
+  }
+  return sameSideActor
+    ? "The request to move this booking has been withdrawn, so it keeps its original time."
+    : "Your reschedule request has been withdrawn.";
+};
 
 /** The answer to a caller who may not withdraw this move, or who no longer may. */
 function refusalResponse(refusal: WithdrawRefusal): NextResponse {
@@ -129,9 +142,7 @@ export async function POST(
 
     return NextResponse.json({
       withdrawn: true,
-      message: authority.sameSideActor
-        ? "The request to move this booking has been withdrawn, so it keeps its original time."
-        : "Your reschedule request has been withdrawn.",
+      message: withdrawnMessage(authority.sameSideActor, result.sessionGone),
     });
   } catch (error) {
     // #1583 A-P0-04 — the withdraw now serialises on the appointment atom;

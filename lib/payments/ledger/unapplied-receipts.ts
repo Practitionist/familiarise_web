@@ -138,7 +138,13 @@ export async function parkedReceiptPaise(
 /** Dr UNAPPLIED_RECEIPTS / Cr GATEWAY_CLEARING: the refund of a parked capture returns only the cash. */
 export async function postUnappliedRefund(
   tx: Tx,
-  input: { paymentId: string; refundId: string; amountPaise: number },
+  input: {
+    paymentId: string;
+    refundId: string;
+    amountPaise: number;
+    /** Staff sent it from our bank account. */
+    byBank?: boolean;
+  },
 ): Promise<void> {
   await postLedgerTxn(tx, {
     idempotencyKey: `refund:${input.refundId}`,
@@ -151,7 +157,7 @@ export async function postUnappliedRefund(
         amountPaise: input.amountPaise,
       },
       {
-        account: gatewayCashAccount(),
+        account: input.byBank ? { kind: "CASH" } : gatewayCashAccount(),
         direction: "CREDIT",
         amountPaise: input.amountPaise,
       },

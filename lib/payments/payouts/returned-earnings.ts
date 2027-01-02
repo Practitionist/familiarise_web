@@ -135,10 +135,7 @@ export async function returnOrgShares(
     where: linked,
     select: STANDING_SELECT,
   });
-  const back = {
-    orgPayoutId: null,
-    ...(from === "BATCHED" ? { releasedFromPayoutId: payoutId } : {}),
-  };
+  const back = { orgPayoutId: null, releasedFromPayoutId: payoutId };
   const fallen = rows.filter((r) => !stands(r)).map((r) => r.id);
   if (fallen.length > 0) {
     await tx.organizationEarnings.updateMany({

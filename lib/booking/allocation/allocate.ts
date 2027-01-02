@@ -33,6 +33,7 @@ import { autoAllocate } from "@/lib/booking/allocation/modes/auto";
 import { manualAllocate } from "@/lib/booking/allocation/modes/manual";
 import { useRequestedSlots } from "@/lib/booking/allocation/modes/use-requested";
 import { ownClashSentence } from "@/lib/booking/allocation/own-clash";
+import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { findIdempotentAllocation } from "@/lib/booking/allocation/idempotency";
 import { isUniqueViolationOn } from "@/lib/db/unique-violation";
 import prisma from "@/lib/prisma";
@@ -314,12 +315,7 @@ async function underAppointmentLock<T>(
     : underWrapper();
 }
 
-/**
- * What the event had before this run, read on the server so the recorded
- * scheduling choice never trusts a client flag: whether a confirmed session
- * ever existed (a returned, cancelled or tombstoned one still counts, so the
- * plan's first choice is durable), and released sessions awaiting a new time.
- */
+/** Sessions this run may replace, on the move before it: read on the server so the recorded choice trusts no client flag. */
 function releasedBefore(request: AllocationRequest): Promise<number> {
   const relation = `${request.eventType}Id`;
   return prisma.appointmentOccurrence.count({
@@ -329,8 +325,20 @@ function releasedBefore(request: AllocationRequest): Promise<number> {
         deletedAt: null,
       } as Prisma.AppointmentWhereInput,
       deletedAt: null,
-      isTentative: true,
-      completionStatus: "RESCHEDULED",
+      OR: [
+        { isTentative: true, completionStatus: "RESCHEDULED" },
+        {
+          completionStatus: "SCHEDULED",
+          appointment: {
+            rescheduleRequests: {
+              some: {
+                status: { in: RESCHEDULE_OPEN_STATUSES },
+                expiresAt: { gt: new Date() },
+              },
+            },
+          },
+        },
+      ],
     },
   });
 }

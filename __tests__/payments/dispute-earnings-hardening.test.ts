@@ -23,6 +23,9 @@
 
 import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, test, vi, type Mock } from "vitest";
+import { noDisputeEmails } from "../fixtures/no-dispute-emails";
+// The dispute notice email is its own suite's; here it stages nothing.
+vi.mock("../../lib/email/senders/money", () => noDisputeEmails());
 import { Prisma, type DisputeStatus, type EarningStatus } from "@prisma/client";
 import { createEarningsHoldStore } from "../fixtures/earnings-hold-store";
 import { matchesWhere, type Row, type Where } from "../fixtures/mem-db";

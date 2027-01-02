@@ -202,33 +202,59 @@ const mockDb = await vi.hoisted(async () => {
           ? mockRefunds
               .filter((r) => r.status === "FAILED" && !r.failedNotifiedAt)
               .map((r) => ({
-                createdAt: new Date(),
                 ...r,
-                currency: "INR",
                 metadata: null,
                 failureReason: null,
                 failedAt: null,
-                payment: {
-                  userId: "payer",
-                  organizationId: null,
-                  refundOwedKey:
-                    mockRows.get(r.paymentId)?.refundOwedKey ?? null,
-                  refundOwedAt: mockRows.get(r.paymentId)?.refundOwedAt ?? null,
-                },
+                payment: { userId: "payer", organizationId: null },
               }))
           : [],
       ),
+      // With its payment and every refund of it, newest last, as the failed-refund notice reads it.
       findUnique: vi.fn(
-        async ({ where }: { where: { dedupeKey?: string; id?: string } }) =>
-          mockRefunds.find((x) =>
+        async ({
+          where,
+          select,
+        }: {
+          where: { dedupeKey?: string; id?: string };
+          select?: { payment?: unknown };
+        }) => {
+          const row = mockRefunds.find((x) =>
             where.id ? x.id === where.id : x.dedupeKey === where.dedupeKey,
-          ) ?? null,
+          );
+          if (!row || !select?.payment) return row ?? null;
+          const dated = mockRefunds.map((r, i) => ({
+            createdAt: new Date(Date.now() + i),
+            purpose: null,
+            metadata: null,
+            ...r,
+          }));
+          const payment = mockRows.get(row.paymentId)!;
+          return {
+            ...dated.find((r) => r.id === row.id),
+            reason: null,
+            payment: {
+              ...view(payment),
+              description: null,
+              refunds: dated.filter((r) => r.paymentId === row.paymentId),
+            },
+          };
+        },
       ),
-      updateMany: vi.fn(async ({ where }: { where: { id: string } }) => {
-        const r = mockRefunds.find((x) => x.id === where.id);
-        if (r) r.failedNotifiedAt = new Date();
-        return { count: r ? 1 : 0 };
-      }),
+      updateMany: vi.fn(
+        async ({
+          where,
+          data,
+        }: {
+          where: { id: string };
+          data: { failedNotifiedAt?: Date };
+        }) => {
+          const r = mockRefunds.find((x) => x.id === where.id);
+          if (r && data.failedNotifiedAt)
+            r.failedNotifiedAt = data.failedNotifiedAt;
+          return { count: r ? 1 : 0 };
+        },
+      ),
     },
     // One tenured payee waiting on the stamp (no new-expert days).
     expertEarnings: {
@@ -679,6 +705,8 @@ describe("a drive's own refund confirmed FAILED", () => {
       );
       await failRow(mockRefunds[mockRefunds.length - 1]);
       freeKey();
+      // Each attempt is claimed silently; the payer hears once, when no try is left.
+      expect((await notifyFailedRefunds()).notified).toBe(cycle === 2 ? 1 : 0);
     }
     expect(mockRows.get("p1")).toMatchObject({
       refundOwedKey: "cancel:appt:p1",
@@ -687,9 +715,8 @@ describe("a drive's own refund confirmed FAILED", () => {
     });
     expect(mockRecordSystemError).toHaveBeenCalledTimes(1);
     expect((await retryAutoRefunds()).owed.scanned).toBe(0);
-    // Each failed attempt of a refund still owed is claimed silently: no notice per cycle.
     expect((await notifyFailedRefunds()).notified).toBe(0);
-    expect(mockSendRefundFailedEmail).not.toHaveBeenCalled();
+    expect(mockSendRefundFailedEmail).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -1174,27 +1201,35 @@ describe("a failed gateway attempt", () => {
         amountPaise: 5_000,
         status: "FAILED",
       },
-      // A failure from before the door stamped the marker is not its attempt.
+      // A failure from before the door stamped the marker is not its attempt: it waits for that refund to end.
       {
         id: "rf_earlier",
         paymentId: "p1",
-        dedupeKey: null,
+        dedupeKey: "admin-refund:earlier",
         amountPaise: 1_000,
         status: "FAILED",
         createdAt: new Date(Date.now() - 24 * 60 * 60_000),
       },
     );
 
-    const result = await notifyFailedRefunds();
-    expect(result.notified).toBe(1);
+    expect((await notifyFailedRefunds()).notified).toBe(0);
+    // Claimed silently, so a later success never sends a stale failure email.
+    expect(mockRefunds[0].failedNotifiedAt).toBeInstanceOf(Date);
+    expect(mockRefunds[1].failedNotifiedAt).toBeUndefined();
+
+    Object.assign(mockRows.get("p1")!, { refundOwedKey: null });
+    expect((await notifyFailedRefunds()).notified).toBe(1);
+    expect(mockRows.get("p1")).toMatchObject({
+      refundOwedKey: "refund-failed:rf_earlier",
+      refundOwedPaise: 1_000,
+      refundOwedAttempts: 3,
+    });
     expect(mockSendRefundFailedEmail).toHaveBeenCalledTimes(1);
     expect(mockSendRefundFailedEmail).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ amountPaise: 1_000 }),
       null,
     );
-    // Claimed silently, so a later success never sends a stale failure email.
-    expect(mockRefunds[0].failedNotifiedAt).toBeInstanceOf(Date);
   });
 });
 

@@ -250,6 +250,7 @@ function caseStatusFacts(
             ? iso(toDate(r.proposedStartsAt))
             : null,
           originalStartsAt: null,
+          releasedFirst: r.releasedFirst,
           expiresAt: r.expiresAt ? iso(toDate(r.expiresAt)) : null,
         }
       : null,

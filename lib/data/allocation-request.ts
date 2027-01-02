@@ -5,6 +5,8 @@ import { reportSentryError } from "@/lib/observability/report";
 import type { OccurrenceLike } from "@/lib/appointments/view-model";
 import type { AppointmentStatus } from "@prisma/client";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
+import { withMovingSessionsGivenUp } from "@/lib/appointments/open-move";
+import { OPEN_MOVE_READ } from "@/lib/booking/open-move";
 import {
   planWeekStartsAt,
   soldSessionMinutes,
@@ -148,14 +150,20 @@ async function readAllocationRequestOrThrow(
           },
         },
         appointment: {
-          select: { occurrences: slotSelect },
+          select: {
+            occurrences: slotSelect,
+            rescheduleRequests: OPEN_MOVE_READ,
+          },
         },
       },
     });
     if (!mentorship?.mentorshipPlan) return null;
 
     const plan = mentorship.mentorshipPlan;
-    const occurrences = mentorship.appointment?.occurrences ?? [];
+    // A session on the move waits for the time this page places.
+    const occurrences = mentorship.appointment
+      ? withMovingSessionsGivenUp(mentorship.appointment).occurrences
+      : [];
     const sold = {
       ...soldTermsOf(mentorship),
       occurrences,
@@ -185,10 +193,8 @@ async function readAllocationRequestOrThrow(
       entitlement,
       planWeeks: planWeeks(sold),
       cycleStartsAt: planWeekStartsAt(sold, entitlement.cycle.ordinal),
-      hasReleasedSlots:
-        mentorship.appointment?.occurrences.some(isReleasedForReschedule) ??
-        false,
-      slots: mentorship.appointment?.occurrences ?? [],
+      hasReleasedSlots: occurrences.some(isReleasedForReschedule),
+      slots: occurrences,
     });
   }
 
@@ -206,12 +212,20 @@ async function readAllocationRequestOrThrow(
           durationInHours: true,
         },
       },
-      appointment: { select: { occurrences: slotSelect } },
+      appointment: {
+        select: {
+          occurrences: slotSelect,
+          rescheduleRequests: OPEN_MOVE_READ,
+        },
+      },
     },
   });
   if (!consultation?.consultationPlan) return null;
 
   const plan = consultation.consultationPlan;
+  const occurrences = consultation.appointment
+    ? withMovingSessionsGivenUp(consultation.appointment).occurrences
+    : [];
   // The same money predicate the allocator and the approval CAS ride.
   const settled =
     (await prisma.consultation.count({
@@ -227,11 +241,8 @@ async function readAllocationRequestOrThrow(
     learnerUserId: consultation.requestedBy?.userId,
     learnerName: consultation.requestedBy?.user?.name,
     durationInHours:
-      (bookedSessionMinutes(consultation.appointment?.occurrences ?? []) ??
-        plan.durationInHours * 60) / 60,
-    hasReleasedSlots: (consultation.appointment?.occurrences ?? []).some(
-      isReleasedForReschedule,
-    ),
-    slots: consultation.appointment?.occurrences ?? [],
+      (bookedSessionMinutes(occurrences) ?? plan.durationInHours * 60) / 60,
+    hasReleasedSlots: occurrences.some(isReleasedForReschedule),
+    slots: occurrences,
   });
 }
