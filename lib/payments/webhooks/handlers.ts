@@ -683,17 +683,21 @@ export async function handlePaymentSuccess(
             }
             // Not keyed yet: the delivery that names the gateway payment parks it.
             if (notInr) return null;
+            // An order event with no payment, once its capture's delivery parked one on this order, is that answer.
+            const parked = await tx.parkedCapture.findFirst({
+              where: { gatewayOrderId: paymentIntentId },
+              select: { currency: true },
+            });
+            if (parked) {
+              return {
+                outcome:
+                  parked.currency === BOOKING_CAPTURE_CURRENCY
+                    ? "parked_unapplied"
+                    : "parked_not_inr",
+              };
+            }
           }
           if (!payment) {
-            // An order-level event names no payment; once the order's capture is parked it has nothing left to do.
-            if (
-              !gatewayPaymentId &&
-              (await tx.parkedCapture.count({
-                where: { gatewayOrderId: paymentIntentId },
-              })) > 0
-            ) {
-              return { outcome: "parked_unapplied" };
-            }
             // Thrown unreported: the door pages it, once per event and failure kind.
             throw new Error(
               `Payment record not found for intent: ${paymentIntentId}`,

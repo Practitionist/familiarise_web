@@ -29,7 +29,7 @@ const transaction = vi.hoisted(() =>
       $executeRaw: txExecuteRaw,
       $queryRaw: txQueryRaw,
       payment: { findUnique: txPaymentFindUnique },
-      parkedCapture: { count: async () => 0 },
+      parkedCapture: { findFirst: async () => null },
     }),
   ),
 );
