@@ -422,32 +422,24 @@ async function settleWithoutPurchase(
 
 async function settleCapture(
   tx: Tx,
-  orderId: string,
-  gatewayPaymentId: string | undefined,
-  notes: Record<string, string> | undefined,
-  capturedPaise: number | undefined,
-  method: string | undefined,
-  captureTime: CaptureTimeEvidence | undefined,
-  currency: string | undefined,
+  capture: Parameters<typeof settleWithoutPurchase>[1],
 ): Promise<
   CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
 > {
+  const {
+    orderId,
+    gatewayPaymentId,
+    notes,
+    capturedPaise,
+    method,
+    captureTime,
+  } = capture;
   const purchase: SettlingPurchase | null =
     await tx.digitalProductPurchase.findUnique({
       where: { gatewayOrderId: orderId },
       select: PURCHASE_SELECT,
     });
-  if (!purchase) {
-    return settleWithoutPurchase(tx, {
-      orderId,
-      gatewayPaymentId,
-      captureTime,
-      notes,
-      capturedPaise,
-      method,
-      currency,
-    });
-  }
+  if (!purchase) return settleWithoutPurchase(tx, capture);
 
   // Settle only on gateway truth; without a captured amount stay PENDING.
   if (capturedPaise === undefined) return null;
@@ -664,8 +656,7 @@ export async function handleDigitalProductPurchaseSuccess(
   }
 
   const { outcome, staged } = await prisma.$transaction(async (tx) => {
-    const settled = await settleCapture(
-      tx,
+    const settled = await settleCapture(tx, {
       orderId,
       gatewayPaymentId,
       notes,
@@ -673,7 +664,7 @@ export async function handleDigitalProductPurchaseSuccess(
       method,
       captureTime,
       currency,
-    );
+    });
     // The receipt obligation commits with the sale; a crash after commit leaves it staged.
     const emails: StagedRecipientEmail[] =
       settled?.kind === "settled"

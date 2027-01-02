@@ -93,7 +93,7 @@ function debtKeyOf(refund: FailedRefund): string {
 }
 
 /** The failed refund an owed key stands for, when this payment has one. */
-export async function failedRefundOfKey(
+export function failedRefundOfKey(
   tx: Pick<Tx, "refund">,
   paymentId: string,
   owedKey: string,

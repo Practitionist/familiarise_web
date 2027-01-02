@@ -308,7 +308,10 @@ function stuckRefundStep(
     row.refundOwedAt &&
     lastFailed.createdAt < row.refundOwedAt
   );
-  const failed = `${wasRetried ? `that failed ${row.refundOwedAttempts} times` : "that Razorpay did not send"}. Refund it by hand.`;
+  const what = wasRetried
+    ? `that failed ${row.refundOwedAttempts} times`
+    : "that Razorpay did not send";
+  const failed = `${what}. Refund it by hand.`;
   return canPayByBank
     ? `${failed} If Razorpay refuses it again, a${PAY_BY_BANK}`
     : failed;
