@@ -8,8 +8,8 @@ import { formatPercentage, type PricingBreakdown } from "../math";
 type TaxContextStatus = "loading" | "loaded" | "failed";
 
 /**
- * Tax, credits and the total depend on the server's GST regime, so they render only
- * once the checkout context has loaded; a failed load offers a retry, never a guess.
+ * Tax, credits and the total depend on the server's GST regime and the buyer's offers, so
+ * they render only once both have loaded; a failed load offers a retry, never a guess.
  */
 export function CheckoutTotals({
   pricing,
@@ -34,7 +34,7 @@ export function CheckoutTotals({
     return (
       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
         <p className="text-red-700">
-          We couldn&apos;t load tax for this booking.
+          We couldn&apos;t load the total for this booking.
         </p>
         <Button
           type="button"
