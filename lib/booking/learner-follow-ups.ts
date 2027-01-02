@@ -44,10 +44,10 @@ import { getAppUrl } from "@/lib/url";
 
 const DAY_MS = 86_400_000;
 /** A review is asked for from a day after the last session, when attendance is known, and never after a week. */
-const REVIEW_FROM_DAYS = 1;
-const REVIEW_UNTIL_DAYS = 7;
+export const REVIEW_FROM_DAYS = 1;
+export const REVIEW_UNTIL_DAYS = 7;
 /** The end is told from a week before it, and never in its last three days. */
-const ENDING_FROM_DAYS = 7;
+export const ENDING_FROM_DAYS = 7;
 const ENDING_UNTIL_DAYS = 3;
 /** A plan shorter than this would be told of its end as it starts. */
 const SHORTEST_TOLD_PLAN_DAYS = 14;

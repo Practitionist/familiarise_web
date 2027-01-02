@@ -34,7 +34,7 @@ Cancellation is one of the most architecturally nuanced flows in the booking sys
 2. **Nothing is deleted.** The appointment, its slots and its payment records are all preserved; the cancellation is a status change plus audit fields. `Payment.appointment` is `onDelete: Restrict`, so the database refuses to delete an appointment a payment points at; the app never tries, and the trail stays intact.
 3. **Refunds are automatic and policy-driven.** The cancellation flow computes a refund from the tiers frozen onto the booking at checkout and drives it through the payment operations, without an admin in the loop.
 
-> **Refreshed 2026-08-15 (#1013).** This chapter previously described an earlier design in which cancellation deleted the appointment, required no authentication and never touched money. All three statements were false against the route, and the walkthrough, the diagrams and the record tables below have now been rewritten against it: soft-cancel under a compare-and-set guard, participant/privileged/org-admin authorization, and automatic policy-driven refunds including the whole-event fan-out for webinars and classes (#1003). Learners leave group events via participant self-leave (#1005), not appointment cancel. The refund maths described here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
+> The refund maths here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
 
 Here is the complete decision tree for the cancellation endpoint, from the moment a request arrives to the final response:
 
@@ -1134,7 +1134,7 @@ const userIds = [
 ].filter((id): id is string => !!id);
 ```
 
-For webinars and classes the organiser is read off the plan and every paid attendee is gathered after the refund fan-out, so the `userIds` array carries the organiser plus the attendees. It was empty for group events before #1003, which is why cancelling a class used to tell nobody at all.
+**The notices commit with the cancel.** `stageCancelNotices` (`lib/booking/cancel-notice.ts`) writes every bell and email in the cancel's own transaction, and a required email that can't be written or rendered rolls the cancel back, so nobody is cancelled and left untold. An event's seat emails are rendered before the transaction, one group per thing to say about the money. The refund is only owed then, so the email says where the money goes ("Your ₹590.00 refund goes back to the card, bank account or UPI you paid with"), and the receipt follows once it has gone. A seat under a bank dispute reads that its refund waits. For webinars and classes the organiser, the co-hosts and every seat holder are told.
 
 **Notification payload**:
 

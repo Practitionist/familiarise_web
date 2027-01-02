@@ -8,9 +8,9 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-The rules and their numbers for each kind of booking, one table per product. Shared rules come first.
+The rules and their numbers for each kind of booking. Shared rules come first.
 
-**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
+**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test checks the numbers.
 
 A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
@@ -32,6 +32,7 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 | A12 | Taken times one learner may wait for                                                  | 3                                     | Code              | `BACKUP_INTEREST_CAP` (`lib/booking/interest/backup-interest-list.ts`)    | [After the sale](./25-rules-after-the-sale.md)          |
 | A13 | Accounts that can't book, request a session or take a product                         | Staff and admin                       | Code              | `refuseBackofficeBuyer` (`lib/auth/backoffice-buyer.ts`)                  | [Trials](./09-trials.md)                                |
 | A14 | No new bookings while the learner's account deletion request is open                  | Until it is taken back or refused     | Code              | `assertAccountTakesBookingsInTx` (`lib/booking/account-closing.ts`)       | [Trials](./09-trials.md)                                |
+| A15 | One email asks for a review                                                           | 1 to 7 days after it                  | Code              | `REVIEW_FROM_DAYS` (`lib/booking/learner-follow-ups.ts`)                  | [After the sale](./25-rules-after-the-sale.md)          |
 | A15 | Teams an expert may join while an organisation holds them exclusively                 | That organisation's plans             | Code              | `inviteCollaborator` (`lib/collaborators/service.ts`)                     | [Teams](../collaborators/02-permissions-and-roles.md)   |
 
 An expert who cancels a confirmed booking gets one strike; their organisation and our staff cause none.
@@ -100,8 +101,9 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 | M16 | A session has ended with no result yet when the plan is cancelled                                    | Its result decides: held, the expert is paid; not held, it is refunded | Code              | `resolveBookingRefundContext` (`lib/booking/cancellation-scope.ts`)         | [Cancelling](./08-cancellation-flow.md)                 |
 | M17 | Too few open hours never stop a sale: the buyer ticks that some first sessions have no time yet      | Counted over the first four weeks, or the whole of a shorter plan      | Code              | `assertMentorshipDemandRoom` (`lib/payments/checkout/mentorship-demand.ts`) | [Plans](./16-recurring-events-journey.md)               |
 | M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
+| M19 | The learner hears that the plan ends                                                                 | 7 days ahead                                                           | Code              | `ENDING_FROM_DAYS` (`lib/booking/learner-follow-ups.ts`)                    | [Plans](./16-recurring-events-journey.md)               |
 
-**M18** (owner, 1 January 2027). Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert hears it, weekly at most.
+**M18.** Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert is told.
 
 ## 4. Webinars
 
@@ -207,7 +209,3 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 
 - The test: `__tests__/booking/rules-at-a-glance.test.ts`
 - Every rule with its refusal and test: [up to the sale](./15-checklist.md) and [after the sale](./25-rules-after-the-sale.md)
-
-## Deprecated & Superseded Approaches
-
-- The numbers kept only in each topic page, with no list of who may change them.

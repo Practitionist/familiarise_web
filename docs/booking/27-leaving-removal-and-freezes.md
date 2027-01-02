@@ -74,7 +74,7 @@ A learner can also skip a make-up and take that session's unit back. **A session
 
 ## 3. Organiser removal
 
-The same `DELETE` with another user's id. It refunds at once: a webinar's balance, a class's balance when nothing was delivered, else every session not yet ended, in full. A co-host may not do it. The seat is marked `removedByUserId`, which blocks a rejoin, and the attendee is told.
+The same `DELETE` with another user's id. It refunds at once: a webinar's balance, a class's balance when nothing was delivered, else every session not yet ended, in full. A co-host may not do it. The seat is marked `removedByUserId`, which blocks a rejoin. The attendee's bell and email are written in the removal's own transaction (`stageSeatRemoved`), always, with where the refund goes; the receipt follows. Their bookings list then says that the host removed them.
 
 **Allow back** (`POST .../allow-back`) clears the mark and writes a `block_lifted` history row. It never re-seats anyone and records no support decision. The plan's own expert lifts only a removal they made themself (403 `LIFT_NOT_ALLOWED`); a conduct removal, and a seat released before seat history was kept, are support's. A price-free seat on a still-free event can register again; any other needs support.
 
