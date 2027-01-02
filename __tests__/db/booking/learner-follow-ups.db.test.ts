@@ -5,12 +5,14 @@
  */
 import "./harness-notice-commits";
 import { formatInTimeZone } from "date-fns-tz";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as deadline from "../../../lib/cron/run-deadline";
 import { sendLearnerFollowUps } from "../../../lib/booking/learner-follow-ups";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedHost, seedLearner, seedOneToOne } from "./harness";
 import { seedLivePlan } from "./harness-plan-sessions";
 import { settledRoomWithStay } from "./harness-verdicts";
+import { seedBookedTrial, seedOrgWithExpert } from "../enterprise/harness-org";
 
 const DAY_MS = 24 * HOUR_MS;
 /** Ten in the morning in India, on the day the suite runs. */
@@ -145,6 +147,44 @@ describe("the review email", () => {
     await run();
     expect(await asks(held.learner.userId)).toEqual([]);
   });
+});
+
+it("still asks after a trial that became a mentorship before the first run", async () => {
+  const { orgId, host } = await seedOrgWithExpert();
+  const trial = await seedBookedTrial(host, orgId, from(-31 * HOUR_MS));
+  await prisma.appointmentOccurrence.update({
+    where: { id: trial.occurrenceId },
+    data: { isTentative: false, completionStatus: "COMPLETED" },
+  });
+  await prisma.trial.update({
+    where: { id: trial.trialId },
+    data: { status: "CONVERTED" },
+  });
+  const { userId } = trial.learner;
+  await settledRoomWithStay(
+    trial.occurrenceId,
+    [host.userId, userId],
+    from(-23 * HOUR_MS),
+  );
+  await run();
+  expect(await asks(userId)).toHaveLength(1);
+});
+
+it("a run with no time left reads no page and says there is more", async () => {
+  const held = await heldConsultation();
+  const over = Object.assign(() => true, { until: 0 });
+  const spent = vi.spyOn(deadline, "startDeadlineShare").mockReturnValue(over);
+  const seats = vi.spyOn(prisma.appointmentParticipant, "findMany");
+  // Nobody is awake, so no notice is due and only a page read could stop it.
+  expect(await run(from(13 * HOUR_MS))).toMatchObject({
+    hasMore: true,
+    reviewsAsked: 0,
+  });
+  expect(seats).not.toHaveBeenCalled();
+  spent.mockRestore();
+  seats.mockRestore();
+  await run();
+  expect(await asks(held.learner.userId)).toHaveLength(1);
 });
 
 describe("the notice that a mentorship ends", () => {

@@ -577,6 +577,8 @@ export type MentorshipEndingPayload = NotificationScope & {
   expertName: string;
   /** The last day, as the reader's words name it. */
   endsOn: string;
+  /** When the plan ends; the bell is dropped if it could not be sent by then. */
+  endsAtIso: string;
   unplacedSessions: number;
   renewable: boolean;
   dashboardUrl: string;

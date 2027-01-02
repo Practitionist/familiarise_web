@@ -8,9 +8,9 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-Every rule and its number, one table per product.
+One table per product.
 
-**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test checks the numbers.
+**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: in their own pages. A test checks the numbers.
 
 A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
@@ -210,3 +210,7 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 
 - The test: `__tests__/booking/rules-at-a-glance.test.ts`
 - Every rule with its refusal and test: [up to the sale](./15-checklist.md) and [after the sale](./25-rules-after-the-sale.md)
+
+## Deprecated & Superseded Approaches
+
+- Numbers in topic pages only.

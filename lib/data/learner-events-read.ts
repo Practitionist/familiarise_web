@@ -35,6 +35,8 @@ import {
   parkedSessionIds,
   withParkedSessions,
 } from "@/lib/booking/awaiting-decision";
+import { isReleasedSeat } from "@/lib/appointments/status";
+import { readSeatReleases, type SeatRelease } from "@/lib/booking/seat-history";
 import { withLapsedRequestRestored } from "@/lib/appointments/lapsed-move";
 import { historyActorSide } from "@/lib/data/appointment-detail";
 import { expertPublicScalars } from "@/lib/data/expert-public";
@@ -170,23 +172,32 @@ function withEventCanceller<
   };
 }
 
-/** Says that the caller's seat was removed, never by whom. */
-function withSeatRemoval<
-  S extends { removedByUserId: string | null },
-  T extends { appointment: { participants: S[] } | null },
->(row: T) {
-  if (!row.appointment) return { ...row, appointment: null };
-  return {
-    ...row,
-    appointment: {
-      ...row.appointment,
-      participants: row.appointment.participants.map(
-        ({ removedByUserId, ...seat }) => ({
-          ...seat,
-          removed: removedByUserId !== null,
-        }),
-      ),
-    },
+/** When and how the caller's released seat ended; whose removal it was goes out as a side, never as an id. */
+function withSeatEnd(releases: ReadonlyMap<string, SeatRelease>) {
+  return <
+    S extends { id: string; updatedAt: Date; removedByUserId: string | null },
+    T extends { appointment: { participants: S[] } | null },
+  >(
+    row: T,
+  ) => {
+    if (!row.appointment) return { ...row, appointment: null };
+    return {
+      ...row,
+      appointment: {
+        ...row.appointment,
+        participants: row.appointment.participants.map(
+          ({ id, removedByUserId, ...seat }) => {
+            const release = releases.get(id);
+            const unnamed = removedByUserId ? ("OTHER" as const) : null;
+            return {
+              ...seat,
+              releasedAt: release?.at ?? seat.updatedAt,
+              removedBy: release ? release.removedBy : unnamed,
+            };
+          },
+        ),
+      },
+    };
   };
 }
 
@@ -397,6 +408,7 @@ export async function readLearnerEvents(
               participants: {
                 where: { userId },
                 select: {
+                  id: true,
                   status: true,
                   updatedAt: true,
                   removedByUserId: true,
@@ -471,6 +483,7 @@ export async function readLearnerEvents(
               participants: {
                 where: { userId },
                 select: {
+                  id: true,
                   status: true,
                   updatedAt: true,
                   sessionsSold: true,
@@ -552,6 +565,24 @@ export async function readLearnerEvents(
       : [],
   );
   const stamp = stampParked(await parkedSessionIds(prisma, withParked));
+  const seatsOf = (
+    row: {
+      appointment: { participants: { id: string; status: string }[] } | null;
+    },
+    expertUserId: string | undefined,
+  ) =>
+    (row.appointment?.participants ?? [])
+      .filter((seat) => isReleasedSeat(seat.status))
+      .map(({ id }) => ({ id, expertUserId }));
+  // Read only when one of the caller's seats was given back or taken.
+  const seatEnds = withSeatEnd(
+    await readSeatReleases(prisma, [
+      ...webinars.flatMap((w) =>
+        seatsOf(w, w.webinarPlan.expertProfile?.user.id),
+      ),
+      ...classes.flatMap((c) => seatsOf(c, c.classPlan.expertProfile?.user.id)),
+    ]),
+  );
   return toPlain({
     consultations: consultations
       .map(stamp)
@@ -561,11 +592,11 @@ export async function readLearnerEvents(
       .map((s) => withLapsedRequestRestored(s, now)),
     webinars: webinars
       .map((w) => withEventCanceller(w, w.webinarPlan.expertProfile?.user.id))
-      .map(withSeatRemoval)
+      .map(seatEnds)
       .map(stamp),
     classes: classes
       .map((c) => withEventCanceller(c, c.classPlan.expertProfile?.user.id))
-      .map(withSeatRemoval)
+      .map(seatEnds)
       .map(stamp),
     trials: trials.map(stamp),
   }) as unknown as TLearnerEventsResponse;

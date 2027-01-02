@@ -40,7 +40,7 @@ import { type AppointmentStatus, CancellationReason } from "@prisma/client";
 import {
   cancelMoneyText,
   eventAttendeesByRail,
-  prepareAttendeeEmails,
+  prepareEventEmails,
   stageCancelNotices,
   type CancelNoticeFacts,
   type NoticeCanceller,
@@ -984,7 +984,11 @@ export async function POST(
       organizationName,
       reason: reasonWithExtras(validatedData.reason || undefined, hadExtras),
     };
-    const preparedEmails = await prepareAttendeeEmails(noticeFacts);
+    const preparedEmails = await prepareEventEmails(
+      noticeFacts,
+      eventKind && eventId ? { kind: eventKind, id: eventId } : null,
+      cancellationData.cancelledAt,
+    );
     // Both lock tiers of a run share one deadline, minted when the run starts
     // and ending in time for the write to start before `commitBy`.
     const runCancel = async (captureLanded: boolean) => {

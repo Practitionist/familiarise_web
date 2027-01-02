@@ -104,12 +104,12 @@ it.each([
     "learner",
     { role: "LEARNER" },
     ["Bookings & sessions"],
-    ["Hold reminders", "Billing & payouts"],
+    ["Hold some notices", "Billing & payouts"],
   ],
   [
     "expert",
     { role: "USER", expertProfileId: "cp1" },
-    ["Bookings & sessions", "Hold reminders"],
+    ["Bookings & sessions", "Hold some notices"],
     ["Billing & payouts"],
   ],
   [
@@ -119,7 +119,7 @@ it.each([
       organizationMemberships: [{ organizationName: "Acme" }],
     },
     ["Bookings & sessions", "Support Cases", "Billing & payouts"],
-    ["Trial sessions", "Hold reminders"],
+    ["Trial sessions", "Hold some notices"],
   ],
 ])(
   "shows a %s only the categories it can receive",

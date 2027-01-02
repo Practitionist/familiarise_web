@@ -33,20 +33,29 @@ import {
   type PaidByMember,
 } from "@/lib/payments/billing/paid-by-member";
 import { REFUND_WAITS_FOR_DISPUTE_TEXT } from "@/lib/payments/dispute-guard";
-import { DISPUTE_INACTIVE_FOR_GATING } from "@/lib/payments/dispute-status";
+import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
 import {
   fundingRailForIntent,
   isPriceFreePayment,
 } from "@/lib/payments/funding-rail";
-import type { EventSeatPlan } from "@/lib/payments/operations/event-refunds";
+import {
+  classSeriesLedgers,
+  type EventSeatPlan,
+  previewEventSeats,
+} from "@/lib/payments/operations/event-refunds";
 import { outageRefundNote } from "@/lib/payments/operations/refund-cause";
 import type { RefundOwedMarker } from "@/lib/payments/operations/refund-owed";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
-import prisma, { type Tx } from "@/lib/prisma";
+import prisma, { type PrismaLike, type Tx } from "@/lib/prisma";
 
 export type NoticeCanceller = "expert" | "learner" | "system";
 
-type SeatMoney = { paymentId: string; userId: string };
+type SeatMoney = {
+  paymentId: string;
+  userId: string;
+  /** Every payment that holds the payer's money for the seat ({@link paidWithOf}). */
+  paidWith: string[];
+};
 
 /** An event's live seats by where their money goes back to. */
 export interface AttendeesByRail {
@@ -73,6 +82,17 @@ function railOf(
   if (rail === "CREDITS") return "credits";
   return rail === "INTERNAL" ? "internal" : "gateway";
 }
+
+/** The booking's own payment, and what a member paid beside it out of their own pocket. */
+export const paidWithOf = (
+  paymentId: string,
+  byMember: PaidByMember | null | undefined,
+): string[] => [
+  paymentId,
+  ...(byMember?.charges ?? []).flatMap((charge) =>
+    charge.paid ? [charge.paid.paymentId] : [],
+  ),
+];
 
 /** Read off the seats as well as the payments, so a free seat is told too. */
 export async function eventAttendeesByRail(
@@ -117,13 +137,30 @@ export async function eventAttendeesByRail(
     )
       continue;
     paid.add(p.userId);
-    out[railOf(p.paymentIntent, paidByMember.get(p.id))].push({
+    const byMember = paidByMember.get(p.id);
+    out[railOf(p.paymentIntent, byMember)].push({
       paymentId: p.id,
       userId: p.userId,
+      paidWith: paidWithOf(p.id, byMember),
     });
   }
   out.free = out.all.filter((id) => !paid.has(id));
   return out;
+}
+
+/** Seats whose member had not paid yet, by what each reads of the charge that ends. */
+function unpaidByLine(
+  seats: SeatMoney[],
+  plans: ReadonlyMap<string, EventSeatPlan>,
+): Map<string, SeatMoney[]> {
+  const byLine = new Map<string, SeatMoney[]>();
+  for (const seat of seats) {
+    const plan = plans.get(seat.paymentId);
+    const member = plan?.kind === "owe" ? plan.member : undefined;
+    const line = member ? unpaidChargeLine(member) : "";
+    byLine.set(line, [...(byLine.get(line) ?? []), seat]);
+  }
+  return byLine;
 }
 
 interface AttendeeGroup {
@@ -166,15 +203,11 @@ function attendeeGroups(
       userIds: ids(owed(a.internal)),
       refundText: owedRefundText("INTERNAL", refund),
     },
-    ...owed(a.unpaid).map((seat) => {
-      const plan = plans.get(seat.paymentId);
-      const member = plan?.kind === "owe" ? plan.member : undefined;
-      return {
-        name: `unpaid:${seat.paymentId}`,
-        userIds: [seat.userId],
-        refundText: (member && unpaidChargeLine(member)) || undefined,
-      };
-    }),
+    ...[...unpaidByLine(owed(a.unpaid), plans)].map(([line, seats]) => ({
+      name: `unpaid:${line}`,
+      userIds: ids(seats),
+      refundText: line || undefined,
+    })),
     {
       name: "disputed",
       userIds: ids(
@@ -339,52 +372,95 @@ const attendeeEmailArgs = (facts: CancelNoticeFacts, group: AttendeeGroup) =>
     dashboardUrl: namesOf(facts).listUrl,
   });
 
-export type PreparedAttendeeEmails = ReadonlyMap<string, PreparedSpecEmails>;
+/** Everybody who hears of the cancel without a seat in it: the expert, the co-hosts and a 1:1's learner. */
+const otherEmailArgs = (facts: CancelNoticeFacts, refundText?: string) =>
+  emailArgs(facts, {
+    userIds: namesOf(facts).others,
+    attendeeUserIds: [facts.learnerUserId],
+    refundText,
+    refundUserIds: facts.learnerUserId ? [facts.learnerUserId] : [],
+    dashboardUrl: appointmentItemHref(facts.appointmentId),
+  });
+const OTHERS = "others";
 
-/** Renders an event's seat emails before the cancel's transaction; one that then reads differently is rendered in it. */
-export async function prepareAttendeeEmails(
+export type PreparedEventEmails = ReadonlyMap<string, PreparedSpecEmails>;
+
+/**
+ * Renders a cancelled event's emails before its transaction, from the plan that transaction is about to make; only one
+ * that then reads differently, or was not ready, is rendered in it.
+ */
+export async function prepareEventEmails(
   facts: CancelNoticeFacts,
-): Promise<PreparedAttendeeEmails> {
+  event: { kind: "class" | "webinar"; id: string } | null,
+  cancelledAt: Date,
+): Promise<PreparedEventEmails> {
   const ready = new Map<string, PreparedSpecEmails>();
-  if (!facts.attendees) return ready;
-  const groups = attendeeGroups(
-    facts.attendees,
-    facts.plan?.kind === "class",
-    new Map(),
-    new Set(),
-  );
-  for (const group of groups) {
-    try {
-      ready.set(
-        group.name,
-        await prepareAppointmentCancelledEmail(attendeeEmailArgs(facts, group)),
-      );
-    } catch (error) {
-      console.warn("[cancel] seat emails render in the transaction:", error);
-    }
+  if (!event || !facts.attendees) return ready;
+  try {
+    await renderEventEmails(ready, facts, facts.attendees, event, cancelledAt);
+  } catch (error) {
+    console.warn("[cancel] the rest renders in the transaction:", error);
   }
   return ready;
 }
 
+async function renderEventEmails(
+  ready: Map<string, PreparedSpecEmails>,
+  facts: CancelNoticeFacts,
+  attendees: AttendeesByRail,
+  event: { kind: "class" | "webinar"; id: string },
+  releasedAt: Date,
+): Promise<void> {
+  const ledgers =
+    event.kind === "class"
+      ? await classSeriesLedgers(event.id, prisma, releasedAt)
+      : null;
+  const { plans } = await previewEventSeats(event.kind, event.id, ledgers, {
+    releasedAt,
+  });
+  const groups = attendeeGroups(
+    attendees,
+    event.kind === "class",
+    plans,
+    await disputedPayments(prisma, attendees),
+  );
+  const emails = [
+    ...groups.map(
+      (group) => [group.name, attendeeEmailArgs(facts, group)] as const,
+    ),
+    [OTHERS, otherEmailArgs(facts)] as const,
+  ];
+  for (const [name, args] of emails) {
+    if (args.userIds.length === 0) continue;
+    ready.set(name, await prepareAppointmentCancelledEmail(args));
+  }
+}
+
+/** The seats whose refund a dispute stops: one still open, or a lost one with no word yet of what the bank took. */
 async function disputedPayments(
-  tx: Tx,
+  db: Pick<PrismaLike, "dispute">,
   attendees: AttendeesByRail,
 ): Promise<Set<string>> {
-  const paymentIds = [
+  const seats = [
     ...attendees.gateway,
     ...attendees.credits,
     ...attendees.internal,
     ...attendees.unpaid,
-  ].map((seat) => seat.paymentId);
-  if (paymentIds.length === 0) return new Set();
-  const rows = await tx.dispute.findMany({
+  ];
+  if (seats.length === 0) return new Set();
+  const rows = await db.dispute.findMany({
     where: {
-      paymentId: { in: paymentIds },
-      status: { notIn: DISPUTE_INACTIVE_FOR_GATING },
+      paymentId: { in: seats.flatMap((seat) => seat.paidWith) },
+      ...BOOKING_FROZEN_DISPUTE_WHERE,
     },
     select: { paymentId: true },
   });
-  return new Set(rows.flatMap((row) => row.paymentId ?? []));
+  const stopped = new Set(rows.map((row) => row.paymentId));
+  return new Set(
+    seats
+      .filter((seat) => seat.paidWith.some((id) => stopped.has(id)))
+      .map((seat) => seat.paymentId),
+  );
 }
 
 /** Stages every notice of the cancel in `tx`; a required one that can't be written or rendered rolls the cancel back. */
@@ -392,7 +468,7 @@ export async function stageCancelNotices(
   tx: Tx,
   facts: CancelNoticeFacts,
   money: CancelNoticeMoney,
-  prepared: PreparedAttendeeEmails,
+  prepared: PreparedEventEmails,
 ): Promise<StagedNotificationBundle> {
   const { appointmentId, attendees } = facts;
   const names = namesOf(facts);
@@ -450,13 +526,8 @@ export async function stageCancelNotices(
     rows.push(
       ...(await stageAppointmentCancelledEmailOrAbort(
         tx,
-        emailArgs(facts, {
-          userIds: names.others,
-          attendeeUserIds: [facts.learnerUserId],
-          refundText: money.refundText,
-          refundUserIds: facts.learnerUserId ? [facts.learnerUserId] : [],
-          dashboardUrl: appointmentItemHref(appointmentId),
-        }),
+        otherEmailArgs(facts, money.refundText),
+        prepared.get(OTHERS),
       )),
     );
   }

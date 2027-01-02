@@ -170,6 +170,7 @@ export async function removeAttendeeForConduct(
           const notices = await stageSeatRemoved(tx, {
             appointmentId: input.appointmentId,
             attendeeUserId: input.targetUserId,
+            actorUserId: input.actorUserId,
             removal: {
               note: removalNote(
                 CONDUCT_REMOVAL_REASON_LABELS[input.reason],

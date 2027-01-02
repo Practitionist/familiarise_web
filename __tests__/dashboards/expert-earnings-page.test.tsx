@@ -57,33 +57,25 @@ it("sums the tiles, shows the hold date and the sponsor, and never a raw enum", 
   expect(html).not.toMatch(/\b(READY|BATCHED|PENDING_TRUST|PROCESSING|HELD)\b/);
 });
 
-it("says when class money is paid, to an expert with a class share pending", () => {
-  const withType = (appointmentType: string) => {
-    const pending = earning("e_class", "PENDING");
-    return render(
+it("says when class money clears, to an expert with a class share pending on any row, and promises no day", () => {
+  const withClassPay = (classPayPending: boolean) =>
+    render(
       <EarningsSummary
         expertId="c_1"
         data={{
           ...data,
-          earnings: [
-            {
-              ...pending,
-              payment: {
-                ...pending.payment,
-                appointment: { appointmentType },
-              } as typeof pending.payment,
-            },
-          ],
+          earnings: [earning("e_other", "PENDING")],
+          classPayPending,
         }}
         now={NOW}
         stats={{ rows: [], lifetimePaise: 0, waitingByEvent: {} }}
       />,
     );
-  };
   const line =
-    "A class pays you for each session after it is held and a 7-day hold";
-  expect(withType("CLASS")).toContain(line);
-  expect(withType("CONSULTATION")).not.toContain(line);
+    "A class pays you for each session after it is held and a 7-day hold.";
+  expect(withClassPay(true)).toContain(line);
+  expect(withClassPay(true)).not.toContain("the Tuesday payout after that");
+  expect(withClassPay(false)).not.toContain("A class pays you");
 });
 
 it("the Pending and Payouts segments carry the hold date, the sponsor and the walk", () => {

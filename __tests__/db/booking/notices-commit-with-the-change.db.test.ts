@@ -8,6 +8,9 @@ import { NextRequest } from "next/server";
 import { POST as cancelRoute } from "../../../app/api/appointments/[appointmentId]/cancel/route";
 import { removeAttendeeForConduct } from "../../../lib/booking/conduct-removal";
 import { leaveEventSeat } from "../../../lib/booking/seat-leave";
+import { liftBlockTx } from "../../../lib/booking/seat-removal-lift";
+import { mapLearnerEvents } from "../../../lib/appointments/map-learner";
+import { readLearnerEvents } from "../../../lib/data/learner-events-read";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -21,6 +24,7 @@ import { refundDoor, stageFault } from "./harness-edges";
 import { refundOnRowsEachTest } from "./harness-refunds";
 import { seedHeldSeat, seedWebinar } from "./harness-seats";
 import { sessionUser } from "./harness-session";
+import { seedUser } from "../seed";
 
 refundOnRowsEachTest();
 beforeEach(() => {
@@ -175,36 +179,68 @@ describe("a whole webinar's cancel", () => {
   });
 });
 
-it("a seat whose payer's bank is deciding a dispute reads that its refund waits for it", async () => {
-  const { webinar, buyer, paymentId } = await paidSeat();
-  await prisma.dispute.create({
+/** The two disputes that stop a refund: one the bank still decides, and a lost one whose figure has not come. */
+const STOPPING = [
+  ["the bank is deciding", { status: "NEEDS_RESPONSE" as const }],
+  [
+    "was lost, with no word yet of what the bank took",
+    { status: "LOST" as const, decidedAt: new Date() },
+  ],
+] as const;
+const dispute = (paymentId: string, as: (typeof STOPPING)[number][1]) =>
+  prisma.dispute.create({
     data: {
       paymentId,
       disputeId: `disp_${paymentId}`,
       amountPaise: BigInt(50_000),
       reason: "goods_not_received",
-      status: "NEEDS_RESPONSE",
       paymentGateway: "RAZORPAY",
+      ...as,
     },
   });
+const WAITS = "your refund waits for the bank";
 
-  expect((await expertCancels(webinar.appointmentId)).status).toBe(200);
+it.each(STOPPING)(
+  "a seat of a cancelled event whose payment dispute %s reads that its refund waits",
+  async (_when, as) => {
+    const { webinar, buyer, paymentId } = await paidSeat();
+    await dispute(paymentId, as);
 
-  const { emails } = await noticesOf(webinar.appointmentId);
-  expect(
-    emails.find((e) => e.deliveryUserId === buyer.userId)?.htmlBody,
-  ).toContain("your refund waits for the bank");
-});
+    expect((await expertCancels(webinar.appointmentId)).status).toBe(200);
+
+    const { emails } = await noticesOf(webinar.appointmentId);
+    const html = emails.find(
+      (e) => e.deliveryUserId === buyer.userId,
+    )?.htmlBody;
+    expect(html).toContain(WAITS);
+    expect(html).not.toContain("working days");
+  },
+);
 
 describe("a host's removal of a seat", () => {
-  const remove = (seat: Awaited<ReturnType<typeof paidSeat>>) =>
+  const remove = (
+    seat: Awaited<ReturnType<typeof paidSeat>>,
+    actorUserId = seat.webinar.host.userId,
+  ) =>
     leaveEventSeat({
       kind: "webinar",
       eventId: seat.webinar.webinarId,
       userId: seat.buyer.userId,
-      actorUserId: seat.webinar.host.userId,
+      actorUserId,
       isSelfLeave: false,
     });
+  /** What the learner's bookings list says of the seat. */
+  const listLine = async ({ buyer }: Awaited<ReturnType<typeof paidSeat>>) => {
+    const { id } = await prisma.learnerProfile.findUniqueOrThrow({
+      where: { userId: buyer.userId },
+      select: { id: true },
+    });
+    const rows = mapLearnerEvents(
+      await readLearnerEvents(id, { kind: "personal" }),
+      new Date(),
+    );
+    return rows[0]?.meta;
+  };
 
   it("does not stand when its notice can't be written", async () => {
     const seat = await paidSeat();
@@ -234,6 +270,51 @@ describe("a host's removal of a seat", () => {
         htmlBody: expect.stringContaining("Your ₹500.00 refund goes back"),
       },
     ]);
+  });
+
+  it.each(STOPPING)(
+    "whose payment dispute %s reads that its refund waits",
+    async (_when, as) => {
+      const seat = await paidSeat();
+      await dispute(seat.paymentId, as);
+
+      await remove(seat);
+
+      const { emails } = await noticesOf(seat.webinar.appointmentId);
+      expect(emails).toHaveLength(1);
+      expect(emails[0].htmlBody).toContain(WAITS);
+      expect(emails[0].htmlBody).not.toContain("working days");
+    },
+  );
+
+  it("by our own team names us, never the host, in the bell, the email and the list", async () => {
+    const seat = await paidSeat();
+    const staff = await seedUser("STAFF");
+    await remove(seat, staff.userId);
+
+    const { bells, emails } = await noticesOf(seat.webinar.appointmentId);
+    expect(bells[0].payload).toMatchObject({ cancelledBy: "The platform" });
+    expect(emails[0].htmlBody).toContain("Familiarise removed you from");
+    expect(emails[0].htmlBody).not.toContain("Database tier expert");
+    expect(await listLine(seat)).toMatch(
+      /^You were removed from this event on /,
+    );
+  });
+
+  it("is named in the list, and still is once the host allows them back", async () => {
+    const seat = await paidSeat();
+    await remove(seat);
+    const line = await listLine(seat);
+    expect(line).toMatch(/^The host removed you from this event on /);
+
+    await prisma.$transaction((tx) =>
+      liftBlockTx(tx, {
+        appointmentId: seat.webinar.appointmentId,
+        userId: seat.buyer.userId,
+        actorUserId: seat.webinar.host.userId,
+      }),
+    );
+    expect(await listLine(seat)).toBe(line);
   });
 
   it("for conduct does not stand when its notice can't be written, and tells the learner once", async () => {

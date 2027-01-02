@@ -5,16 +5,18 @@ import { notificationScope } from "@/lib/novu/workflows";
 import { notificationHref } from "@/lib/novu/resolve-href";
 import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
 import { stageAppointmentCancelledEmailOrAbort } from "@/lib/email/senders/booking";
+import { removedByOurTeam } from "./seat-history";
 
 /**
- * A host removed the seat: the attendee is told whatever their switches say, and where the refund owed goes. Staged in
- * the removal's transaction, which a notice that can't be written or rendered rolls back.
+ * The host's side or our own team removed the seat: the attendee is told whatever their switches say, by whom, and where
+ * the refund owed goes. Staged in the removal's transaction, which a notice that can't be written or rendered rolls back.
  */
 export async function stageSeatRemoved(
   tx: Tx,
   args: {
     appointmentId: string;
     attendeeUserId: string;
+    actorUserId: string;
     /** The money line while a refund is only owed; its settlement sends the receipt. */
     refundText?: string;
     /** A conduct removal: the host's reason and the support case, and the case page to open. */
@@ -38,13 +40,18 @@ export async function stageSeatRemoved(
     },
   });
   if (!appointment) return {};
-  const attendee = await tx.user.findUnique({
-    where: { id: args.attendeeUserId },
-    select: { name: true },
+  const people = await tx.user.findMany({
+    where: { id: { in: [args.attendeeUserId, args.actorUserId] } },
+    select: { id: true, name: true, role: true },
   });
+  const attendee = people.find((p) => p.id === args.attendeeUserId);
   const plan =
     appointment.webinar?.webinarPlan ?? appointment.class?.classPlan ?? null;
   const expertName = plan?.expertProfile?.user?.name || "The organiser";
+  const byOurTeam = removedByOurTeam(
+    people.find((p) => p.id === args.actorUserId),
+    plan?.expertProfile?.user?.id,
+  );
   const startsAt = appointment.occurrences[0]?.startsAt ?? null;
   const dashboardUrl =
     args.removal?.href ??
@@ -63,7 +70,7 @@ export async function stageSeatRemoved(
       ),
       dateTime: startsAt?.toISOString(),
       dashboardUrl,
-      cancelledBy: "expert",
+      cancelledBy: byOurTeam ? "system" : "expert",
       seatRemoved: true,
       ...(args.removal ? { removalNote: args.removal.note } : {}),
     },
@@ -91,7 +98,7 @@ export async function stageSeatRemoved(
       ),
     },
     startsAt,
-    cancelledBy: expertName,
+    cancelledBy: byOurTeam ? "Familiarise" : expertName,
     dashboardUrl,
   });
   return {
@@ -102,5 +109,5 @@ export async function stageSeatRemoved(
 
 const planSelect = {
   title: true,
-  expertProfile: { select: { user: { select: { name: true } } } },
+  expertProfile: { select: { user: { select: { id: true, name: true } } } },
 } as const;

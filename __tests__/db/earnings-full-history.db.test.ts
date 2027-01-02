@@ -14,7 +14,10 @@ import { GET as exportCsv } from "../../app/api/expert/earnings/export/route";
 import { getSession } from "../../lib/auth-server";
 import { newId } from "../../lib/ids/new-id";
 import prisma from "../../lib/prisma";
-import { readAttributionAndRepeatStats } from "../../lib/data/expert-earnings-analytics";
+import {
+  buildExpertEarningsPayload,
+  readAttributionAndRepeatStats,
+} from "../../lib/data/expert-earnings-analytics";
 import { readPersonalEarningsPage } from "../../lib/data/expert-earnings-history";
 import { seedLearner, seedHost } from "./booking/harness";
 
@@ -276,4 +279,27 @@ it("splits a financial year at 00:00 IST on 1 April, for both kinds of record", 
     "TDS_DEDUCTION,2026-27,Q1,20 Jun 2026",
   ]);
   expect(await lines("")).toHaveLength(6);
+});
+
+it("knows of a pending class share older than the rows it returns", async () => {
+  const host = await seedHost();
+  const { userId } = await seedLearner();
+  const day = 24 * 60 * 60_000;
+  const [classPayment] = await seedEarnings(host.expertProfileId, [
+    { userId, status: "PENDING", createdAt: new Date(Date.now() - 9 * day) },
+    { userId, status: "PENDING" },
+  ]);
+  const read = () =>
+    buildExpertEarningsPayload(host.expertProfileId, { limit: 1 });
+  expect(await read()).toMatchObject({ classPayPending: false });
+  const { id } = await prisma.appointment.create({
+    data: { appointmentType: "CLASS" },
+  });
+  await prisma.payment.update({
+    where: { id: classPayment },
+    data: { appointmentId: id },
+  });
+  const payload = await read();
+  expect(payload.earnings).toHaveLength(1);
+  expect(payload.classPayPending).toBe(true);
 });

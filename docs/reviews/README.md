@@ -4,7 +4,7 @@ Reviews are the public reputation rail: one review per client of an expert for 1
 
 This folder is the reference: how the subsystem works, what every column means, and the contracts the code keeps. The _decisions_ live in the ADRs, and the two link both ways.
 
-A learner is asked for a review once by email, 1 to 7 days after the last session they attended ([the follow-up job](../notifications/02-workflows-and-api.md)). Everybody is asked alike, and nobody who already left one.
+A learner who was at the last session of a booking is asked for a review once by email, 1 to 7 days later ([the follow-up job](../notifications/02-workflows-and-api.md)). One who missed it, disputed the payment, already left a review or switched feedback off is not asked.
 
 ## Recommended reading order
 

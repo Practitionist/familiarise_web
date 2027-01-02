@@ -25,9 +25,8 @@ import { fetchWithIdentity } from "@/lib/auth/identity-header";
 import { errorMessageFromBody, parseJsonResponse } from "@/lib/fetch-helpers";
 import { humanizeOrgError } from "@/lib/labels/org-errors";
 import { MemberRoleSchema, PersonaSchema } from "@/lib/labels/org-labels";
-import { formatDateLabel, formatDateTimeLabel } from "@/lib/time/display";
+import { formatDateLabel, formatZonedDateTime } from "@/lib/time/display";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { zoneLabel } from "@/lib/time/viewer-zone";
 import type { Tone } from "@/lib/ui/tone";
 import {
   InvitationDailyLimitRefusalSchema,
@@ -155,9 +154,7 @@ async function sendAllUnsent(orgId: string) {
 }
 
 const when = (iso: string | null, zone: string) =>
-  iso
-    ? `${formatDateTimeLabel(new Date(iso), { zone })} ${zoneLabel(iso, zone)}`
-    : "later";
+  iso ? formatZonedDateTime(new Date(iso), zone) : "later";
 
 function sendAllSummary(
   {

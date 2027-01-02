@@ -23,9 +23,8 @@ import { useToast } from "@/hooks/use-toast";
 import { createSubmissionKeys } from "@/lib/api/submission-key";
 import { errorMessageFromBody } from "@/lib/fetch-helpers";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
-import { formatDateTimeLabel } from "@/lib/time/display";
+import { formatDateTimeLabel, formatZonedDateTime } from "@/lib/time/display";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { zoneLabel } from "@/lib/time/viewer-zone";
 
 const ATOM_MS = 30 * 60_000;
 
@@ -243,8 +242,7 @@ export function AllocateOrgBookingDialog({
                         key={start}
                         className="flex items-center justify-between gap-2 rounded-md border px-3 py-1.5 text-sm"
                       >
-                        {formatDateTimeLabel(new Date(start), { zone })}{" "}
-                        {zoneLabel(start, zone)}
+                        {formatZonedDateTime(new Date(start), zone)}
                         <Button
                           type="button"
                           size="icon"

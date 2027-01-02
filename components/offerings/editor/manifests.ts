@@ -209,7 +209,7 @@ const priceField = (
 const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 /** When a class's expert is paid: for each session held, and the new-expert days on top. */
-const CLASS_PAY_NOTE = `You're paid for ${CLASS_PAY_COPY} ${newExpertHoldCopy()}`;
+const CLASS_PAY_NOTE = `You're paid for ${CLASS_PAY_COPY}, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",

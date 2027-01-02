@@ -144,7 +144,10 @@ describe("a released seat names what happened", () => {
     );
   });
 
-  it("a seat the host removed says so", () => {
+  it.each([
+    ["HOST", "The host removed you from this event on 13 Nov."],
+    ["OTHER", "You were removed from this event on 13 Nov."],
+  ] as const)("a seat removed by %s says so", (seatRemovedBy, line) => {
     expect(
       bookingStatus(
         {
@@ -152,12 +155,12 @@ describe("a released seat names what happened", () => {
           status: "SCHEDULED",
           seatStatus: "CANCELLED",
           seatReleasedAt: new Date("2026-11-13T10:00:00Z"),
-          seatRemoved: true,
+          seatRemovedBy,
         },
         "LEARNER",
         { zone: "UTC" },
       ).line,
-    ).toBe("The host removed you from this event on 13 Nov.");
+    ).toBe(line);
   });
 
   it("a cancelled event names who the notice named, and nobody when that is unknown", () => {

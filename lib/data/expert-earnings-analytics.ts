@@ -384,7 +384,11 @@ export async function readAttributionAndRepeatStats(
 async function getExpertBucketTotals(
   expertProfileId: string,
   organizationId: string | null | undefined,
-): Promise<{ sums: BucketSums; rowCounts: Record<EarningBucket, number> }> {
+): Promise<{
+  sums: BucketSums;
+  rowCounts: Record<EarningBucket, number>;
+  classPayPending: boolean;
+}> {
   const inScope = organizationId !== undefined ? { organizationId } : {};
   const grouped = (payment: Prisma.PaymentWhereInput) =>
     prisma.expertEarnings.groupBy({
@@ -445,7 +449,28 @@ async function getExpertBucketTotals(
   for (const g of [...byStatus, ...practiceByStatus]) {
     rowCounts[bucketOf(g.status)] += g._count;
   }
-  return { sums: { ...sums, paidOut }, rowCounts };
+  const waiting = byStatus
+    .map((g) => g.status)
+    .filter((s) => bucketOf(s) === "PENDING" && s !== "PENDING_TRUST");
+  const classPay =
+    waiting.length > 0 &&
+    (await prisma.expertEarnings.findFirst({
+      where: {
+        expertProfileId,
+        status: { in: waiting },
+        payment: {
+          ...inScope,
+          appointment: { appointmentType: "CLASS" },
+          AND: [realPaymentWhere()],
+        },
+      },
+      select: { id: true },
+    }));
+  return {
+    sums: { ...sums, paidOut },
+    rowCounts,
+    classPayPending: Boolean(classPay),
+  };
 }
 
 const noAttribution = () => ({
@@ -572,6 +597,7 @@ async function readEarningsParts(
     monthlyEarnings,
     totals: totals.sums,
     rowCounts: totals.rowCounts,
+    classPayPending: totals.classPayPending,
     payouts: payouts.map((p) =>
       toPayoutRow(p, recovered.get(p.id) ?? 0, failureLines.get(p.id) ?? null),
     ),
@@ -610,6 +636,8 @@ function shapeEarningsPayload(
     totals: parts.totals,
     /** Every earning in scope by bucket, past the rows returned here. */
     rowCounts: parts.rowCounts,
+    /** A class session's pay waits for its hold, on any row of the account. */
+    classPayPending: parts.classPayPending,
     feeSchedule: parts.feeSchedule,
     feeWaiver: view.accountExtras ? parts.feeWaiver : null,
     tdsRecords: view.accountExtras ? parts.tdsRecords : [],

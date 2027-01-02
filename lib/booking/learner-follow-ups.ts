@@ -101,7 +101,8 @@ function finishedInWindow(now: Date): Prisma.AppointmentWhereInput {
     OR: [
       { consultation: { status: "COMPLETED" } },
       { mentorship: { status: "COMPLETED" } },
-      { trial: { status: "COMPLETED" } },
+      // One that led to a mentorship was held all the same.
+      { trial: { status: { in: ["COMPLETED", "CONVERTED"] } } },
       { webinar: { status: "COMPLETED" } },
       { class: { status: "COMPLETED" } },
     ],
@@ -258,7 +259,7 @@ interface DueNotice {
 
 /**
  * Reads a cohort in id order, page by page, and sends what is due to everybody reachable now; answers how many went
- * out. It stops between two people once the run's time is up, and one failure never holds the others back.
+ * out. It starts no page and no person once the run's time is up, and one failure never holds the others back.
  */
 async function sendDue<Row extends { id: string }>(
   run: Run,
@@ -270,6 +271,10 @@ async function sendDue<Row extends { id: string }>(
   let after: string | undefined;
   let rows: Row[];
   do {
+    if (run.outOfTime()) {
+      run.result.hasMore = true;
+      return sent;
+    }
     rows = await read(after);
     const due = await dueOf(rows);
     const reachable = await reachableNow(due, run.now);
@@ -454,6 +459,7 @@ async function tellOfEnd(plan: EndingPlan): Promise<boolean> {
             planTitle: mentorshipPlan.title,
             expertName,
             endsOn,
+            endsAtIso: planEndsAt.toISOString(),
             unplacedSessions,
             renewable,
             dashboardUrl: href.startsWith("/") ? `${getAppUrl()}${href}` : href,

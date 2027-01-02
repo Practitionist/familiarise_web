@@ -61,7 +61,11 @@ import {
 } from "@/lib/stream/access-revocation";
 import { scheduleAfter } from "@/lib/api/after-safe";
 import { reportSeatSessionsUnknown } from "./seat-sessions-unknown";
-import { cancelMoneyText } from "./cancel-notice";
+import {
+  bookingIsFrozen,
+  REFUND_WAITS_FOR_DISPUTE_TEXT,
+} from "@/lib/payments/dispute-guard";
+import { cancelMoneyText, paidWithOf } from "./cancel-notice";
 import { stageSeatRemoved } from "./seat-removed-notice";
 import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { BookingRuleError } from "./booking-rule-error";
@@ -825,6 +829,7 @@ async function stageRemoval(
     isSelfLeave: boolean;
     appointmentId: string;
     userId: string;
+    actorUserId: string;
     payment: SeatPayment | null;
     owed: RefundOwedMarker | null;
   },
@@ -833,6 +838,7 @@ async function stageRemoval(
   return stageSeatRemoved(tx, {
     appointmentId: seat.appointmentId,
     attendeeUserId: seat.userId,
+    actorUserId: seat.actorUserId,
     refundText: await removedSeatMoneyText(tx, seat.payment, seat.owed),
   });
 }
@@ -844,6 +850,10 @@ async function removedSeatMoneyText(
   owed: RefundOwedMarker | null,
 ): Promise<string | undefined> {
   if (!payment || !owed) return undefined;
+  const paidWith = paidWithOf(payment.id, payment.paidByMember);
+  if (await bookingIsFrozen(tx, { id: { in: paidWith } })) {
+    return REFUND_WAITS_FOR_DISPUTE_TEXT;
+  }
   return cancelMoneyText(
     owed,
     { ...payment, paidByMember: payment.paidByMember ?? null },
