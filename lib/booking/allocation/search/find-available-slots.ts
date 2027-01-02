@@ -53,7 +53,10 @@ import {
   type AllocationWalkContext,
   type RowSpan,
 } from "@/lib/booking/allocation/search/constants";
+import { missingClassDates } from "@/lib/booking/allocation/search/missing-dates";
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import {
+  isWithinAvailability,
   projectableWeeklyRows,
   reportSearchBudgetSpent,
 } from "@/lib/booking/allocation/search/window-walk";
@@ -738,6 +741,37 @@ export async function findAvailableSlots(
   // a filter: everything it declined is reconsidered here.
   sweepPeriod(false);
 
+  /** What a class's search found, and the dates it could not fill, with other times for each. */
+  const shortClassPlan = (missing: number): ShortClassPlan => {
+    const placedNow = selectedSlots
+      .filter((_, i) => i % slotsPerCall === 0)
+      .sort((a, b) => a.getTime() - b.getTime());
+    const cohostClosed = new Set(heldSlotStarts);
+    const iso = (ms: number) => new Date(ms).toISOString();
+    return {
+      placedStarts: placedNow.map((start) => start.toISOString()),
+      missingDates: missingClassDates({
+        placed: [
+          ...survivingOccurrences.map((session) => new Date(session.startsAt)),
+          ...placedNow,
+        ],
+        missing,
+        sessionsPerWeek,
+        maxPerDay,
+        slotsPerCall,
+        timeZone:
+          config.schedulingTimezone ??
+          ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE,
+        from: now > startDate ? now : startDate,
+        until: endDate,
+        spans: [...rowSpansByUtcDay.values()].flat(),
+        isOpen: (ms) => isWithinAvailability(new Date(ms), expert, walk),
+        isCohostClosed: (ms) => cohostClosed.has(iso(ms)),
+        isBooked: (ms) => bookedSlots.has(iso(ms)),
+      }),
+    };
+  };
+
   if (selectedSlots.length < totalSlotsNeeded) {
     // A truncated sweep never saw the whole window, so neither a shortage nor a
     // partial plan is the truth: the expert retries or picks by hand.
@@ -777,6 +811,9 @@ export async function findAvailableSlots(
       `Only ${placeableSessions} of ${requiredSessions} sessions fit in the free times. Open up more availability, or schedule the ones that fit now.`,
       placeableSessions,
       requiredSessions,
+      eventType === "class" && placeableSessions > 0
+        ? shortClassPlan(requiredSessions - placeableSessions)
+        : undefined,
     );
   }
 

@@ -253,6 +253,8 @@ export async function handleAllocate(
             // dead end.
             placeableSessions: result.placeableSessions,
             requiredSessions: result.requiredSessions,
+            // The dates a class's search could not fill, with other times for each.
+            shortPlan: result.shortPlan,
             // Which picks another booking took, so the grid drops only those.
             takenSlotStarts: result.takenSlotStarts,
             retryAfterSeconds: result.retryAfterSeconds,

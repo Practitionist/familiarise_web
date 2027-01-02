@@ -9,6 +9,10 @@ import {
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { CalendarInterval } from "./calendarUtils";
 import { proposedTimesOf } from "@/lib/scheduling/proposed-times";
+import {
+  shortClassPlanSchema,
+  type ShortClassPlan,
+} from "@/lib/scheduling/missing-dates";
 import { gridQuotaSchema } from "./grid-quota";
 import { z } from "zod";
 import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
@@ -31,6 +35,12 @@ const takenStartsSchema = z.array(z.string().datetime());
 function codeOf(body: unknown): string | undefined {
   const parsed = z.object({ code: z.string() }).safeParse(body);
   return parsed.success ? parsed.data.code : undefined;
+}
+
+/** A class's `shortPlan` from a SLOT_SHORTAGE refusal. */
+function shortPlanOf(body: unknown): ShortClassPlan | undefined {
+  const parsed = z.object({ shortPlan: shortClassPlanSchema }).safeParse(body);
+  return parsed.success ? parsed.data.shortPlan : undefined;
 }
 
 /** `takenSlotStarts` from a TIMES_TAKEN refusal, top level or under `details`. */
@@ -146,6 +156,8 @@ export interface AllocationResponse {
   requiredSessions?: number;
   unplacedSessions?: number;
   placeableSessions?: number;
+  /** On a class's SLOT_SHORTAGE: what the search found, and the dates it could not fill. */
+  shortPlan?: ShortClassPlan;
   /** An auto-schedule that placed nothing: the plan is whole, or nothing more fits. */
   noChange?: boolean;
   /** The approval is waiting on a pay order. */
@@ -323,6 +335,7 @@ export class AllocationService {
           // a shortage the expert can still act on.
           placeableSessions: data.placeableSessions,
           requiredSessions: data.requiredSessions,
+          shortPlan: shortPlanOf(data),
         };
       }
 

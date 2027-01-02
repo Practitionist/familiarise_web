@@ -1392,6 +1392,14 @@ Nothing is renamed. Only the owning expert and platform staff receive the key; f
 | `GET /api/scheduling/availability-with-allocation/[expertId]` | qry | absent | `proposals=1`                                                                                               |
 | `GET /api/scheduling/availability-with-allocation/[expertId]` | res | absent | `proposals[]` of `startsAt`, `endsAt`, `title` and `with` (the learner's name or null), only when asked for |
 
+### 6.53 The dates a class's automatic search could not fill (`claude/calendar-and-offering-editor`)
+
+Nothing is renamed. The key comes only with a 400 `SLOT_SHORTAGE` of an automatic search that could place part of the class.
+
+| Route                                            | Dir | Old    | New                                                                                                                                                                                  |
+| ------------------------------------------------ | --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `PATCH /api/bookings/classes/[classId]/allocate` | res | absent | `shortPlan`: `placedStarts[]`, and `missingDates[]` of `startsAt`, `reason` (`taken`, `closed` or `cohost`) and `free[]`, up to three starts; one of each date can be saved together |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

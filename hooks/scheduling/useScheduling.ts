@@ -11,6 +11,7 @@ import {
   AllocationResult,
 } from "@/lib/scheduling/allocationAlgorithms";
 import { AllocationService } from "@/lib/scheduling/allocationService";
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import { isRecurringEventType } from "@/utils/scheduling-engine/types";
 import {
   ValidationResult,
@@ -341,10 +342,13 @@ export interface UseEventSlotAllocationReturn {
   /** Remove specific slots */
   removeSlots: (slots: CalendarInterval[]) => void;
 
-  /** Allocate using manually selected slots */
-  /** `allowPartial` once the expert confirmed placing fewer sessions than the plan. */
+  /**
+   * Saves the selected slots, or `slots` when given. `allowPartial` once the expert confirmed placing
+   * fewer sessions than the plan.
+   */
   manualAllocate: (allocateOptions?: {
     allowPartial?: boolean;
+    slots?: CalendarInterval[];
   }) => Promise<void>;
 
   /** Auto-allocate using available slots */
@@ -394,6 +398,8 @@ export interface PartialAllocationOffer {
   mode: "auto" | "manual";
   /** The search's own sentence, which says whether a co-host's hours were the limit. */
   reason?: string;
+  /** A class's search: what it found, and the dates it could not fill, with other times for each. */
+  shortPlan?: ShortClassPlan;
 }
 
 // ============================================================================
@@ -1116,8 +1122,13 @@ export function useEventSlotAllocation(
    * Allocate using manually selected slots
    */
   const manualAllocate = useCallback(
-    async (allocateOptions?: { allowPartial?: boolean }) => {
-      if (!isValid) {
+    async (allocateOptions?: {
+      allowPartial?: boolean;
+      slots?: CalendarInterval[];
+    }) => {
+      const slotsToSave = allocateOptions?.slots ?? selectedSlots;
+      // The server checked the slots it offered; only hand picks are judged here.
+      if (!allocateOptions?.slots && !isValid) {
         const errorMessage = validationErrors[0] || "Invalid slot selection";
         setAllocationError(errorMessage);
         onError?.(errorMessage);
@@ -1139,7 +1150,7 @@ export function useEventSlotAllocation(
           computeAttemptFingerprint(
             "manual",
             eventId,
-            selectedSlots,
+            slotsToSave,
             allocateOptions?.allowPartial ? "partial" : undefined,
             // The hook names the intent allowOverride; the fingerprint and the
             // wire call it override — mapped explicitly so the key separates
@@ -1176,7 +1187,7 @@ export function useEventSlotAllocation(
         };
 
         const result = await AllocationAlgorithms.manualAllocate(
-          selectedSlots,
+          slotsToSave,
           allocationOptions,
         );
 
@@ -1352,6 +1363,7 @@ export function useEventSlotAllocation(
               requiredSessions: required,
               mode: "auto",
               reason: response.error,
+              shortPlan: response.shortPlan,
             });
             return;
           }

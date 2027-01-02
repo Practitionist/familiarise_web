@@ -5,6 +5,7 @@
  * consistency and reduce duplication.
  */
 
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
 import type { ViewerZone } from "@/lib/time/viewer-zone";
@@ -317,6 +318,8 @@ export interface AllocationResult {
    * COULD have placed. Zero means offering a partial allocation is pointless.
    */
   placeableSessions?: number;
+  /** On a class's SLOT_SHORTAGE: what the search found, and the dates it could not fill. */
+  shortPlan?: ShortClassPlan;
   /**
    * The picked 30-minute interval starts (ISO) that are not free: held by
    * another writer on TIMES_TAKEN, already booked on a pre-save refusal, or the

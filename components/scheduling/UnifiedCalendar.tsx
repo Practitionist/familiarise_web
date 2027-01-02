@@ -115,6 +115,7 @@ import {
   proposedByAtom,
   proposedOutsideHoursNote,
 } from "@/lib/scheduling/proposed-times";
+import { sessionSlotsOf } from "@/lib/scheduling/session-atoms";
 import { ProposedOutsideHours } from "@/components/scheduling/ProposedOutsideHours";
 import {
   pickDraftKey,
@@ -2879,11 +2880,21 @@ export function UnifiedCalendar({
       <PartialOfferDialog
         offer={partialOffer}
         eventType={eventType}
+        zone={gridZone}
         busy={isAllocating}
         onDismiss={dismissPartialOffer}
-        onConfirm={(offer) => {
+        onConfirm={(offer, otherTimes) => {
           if (offer.mode === "manual") {
             void manualAllocate({ allowPartial: true });
+          } else if (offer.shortPlan && otherTimes.length > 0) {
+            // The times the dialog showed, not a second search's.
+            void manualAllocate({
+              allowPartial: true,
+              slots: sessionSlotsOf(
+                [...offer.shortPlan.placedStarts, ...otherTimes],
+                slotsPerSession,
+              ),
+            });
           } else {
             void autoAllocate(availableSlots, { allowPartial: true });
           }

@@ -25,6 +25,7 @@ import {
   UnifiedCalendar,
   type UnifiedCalendarProps,
 } from "@/components/scheduling/UnifiedCalendar";
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import {
   allocationAtRest,
   calendarAtRest,
@@ -57,6 +58,7 @@ function renderGrid(
     requiredSessions: number;
     mode: string;
     reason?: string;
+    shortPlan?: ShortClassPlan;
   },
 ) {
   allocation.partialOffer = offer;
@@ -143,5 +145,60 @@ describe("a class", () => {
     );
     expect(manualAllocate).toHaveBeenCalledWith({ allowPartial: true });
     expect(autoAllocate).not.toHaveBeenCalled();
+  });
+
+  it("names each date without a time, and one press takes another time for it", () => {
+    const shortPlan: ShortClassPlan = {
+      placedStarts: ["2030-06-03T22:00:00.000Z", "2030-06-10T22:00:00.000Z"],
+      missingDates: [
+        {
+          startsAt: "2030-06-17T22:00:00.000Z",
+          reason: "taken",
+          free: ["2030-06-18T22:00:00.000Z", "2030-06-20T21:00:00.000Z"],
+        },
+        { startsAt: "2030-06-24T22:00:00.000Z", reason: "closed", free: [] },
+      ],
+    };
+    const dialog = renderGrid("class", {
+      placeableSessions: 2,
+      requiredSessions: 4,
+      mode: "auto",
+      shortPlan,
+    });
+    const list = within(dialog).getByRole("list", {
+      name: "Dates without a time",
+    });
+    expect(list).toHaveTextContent("Mon, 17 Jun is taken. Free instead:");
+    expect(list).toHaveTextContent(
+      "Mon, 24 Jun is outside your open hours. No other time is free",
+    );
+    const other = (name: RegExp) => within(list).getByRole("button", { name });
+
+    // One date takes one time: a second press changes it, and the same one gives it back.
+    fireEvent.click(other(/^Tue, 18 Jun at 6:00 pm/));
+    fireEvent.click(other(/^Thu, 20 Jun at 5:00 pm/));
+    expect(other(/^Tue, 18 Jun/)).toHaveAttribute("aria-pressed", "false");
+    expect(other(/^Thu, 20 Jun/)).toHaveAttribute("aria-pressed", "true");
+    expect(dialog).toHaveTextContent(
+      "Schedule 3 now and add the other 1 later with Set times.",
+    );
+
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Schedule 3 now" }),
+    );
+    expect(autoAllocate).not.toHaveBeenCalled();
+    const { allowPartial, slots } = manualAllocate.mock.calls[0][0] as {
+      allowPartial: boolean;
+      slots: { startTime: Date }[];
+    };
+    expect(allowPartial).toBe(true);
+    expect(slots.map((slot) => slot.startTime.toISOString())).toEqual([
+      "2030-06-03T22:00:00.000Z",
+      "2030-06-03T22:30:00.000Z",
+      "2030-06-10T22:00:00.000Z",
+      "2030-06-10T22:30:00.000Z",
+      "2030-06-20T21:00:00.000Z",
+      "2030-06-20T21:30:00.000Z",
+    ]);
   });
 });

@@ -153,3 +153,19 @@ it("says nothing over the page when a whole session is picked; the tray counts i
   expect(api?.selectedSlots).toHaveLength(2);
   expect(mockToast).not.toHaveBeenCalled();
 });
+
+it("saves the times the server offered, whatever is picked on the grid", async () => {
+  const offered = picks.map((slot) => ({
+    ...slot,
+    startTime: new Date(slot.startTime.getTime() + 48 * ATOM),
+    endTime: new Date(slot.endTime.getTime() + 48 * ATOM),
+  }));
+  mockManualAllocate.mockResolvedValue({ success: true, selectedSlots: [] });
+  render(<Probe mentorship />);
+  // One loose half-hour is no session, so the picks alone could not be saved.
+  act(() => api?.setSelectedSlots(picks.slice(0, 1)));
+  await act(async () => {
+    await api?.manualAllocate({ allowPartial: true, slots: offered });
+  });
+  expect(mockManualAllocate.mock.calls[0][0]).toEqual(offered);
+});

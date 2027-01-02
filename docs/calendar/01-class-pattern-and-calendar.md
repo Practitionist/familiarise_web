@@ -28,6 +28,18 @@ The changes live in the form (`lib/booking/class-pattern-changes.ts`), and the s
 
 The line over the dates names the class's first and last session day and is read out after each change.
 
+## Auto-schedule finds too few times
+
+"Auto-schedule" in the calendar spreads a class at its plan's sessions a week. When some weeks have no free time, nothing is saved yet and the host is asked: "Only 9 of 12 sessions fit". Each week without a session is named by the day and time the class usually meets, with the reason and the nearest free time of three other days:
+
+> Mon, 25 Jan is taken. Free instead: Tue, 26 Jan at 6:00 pm · Wed, 27 Jan at 6:00 pm · Thu, 28 Jan at 5:00 pm
+
+- **One press takes a time** for that date, and a second press gives it back. "Schedule 12 now" saves the nine times the search showed and the three taken.
+- **An offered time is one the save accepts.** It is judged by the search's own rules (open hours, bookings, co-hosts, notice, the class's dates), and no two dates are offered the same time or a third session on one day. Only a booking made in between can still refuse it.
+- **A class may meet more often in one week than its plan says**, which is why a time in a week that already has its session is offered.
+
+`missingClassDates` (`lib/booking/allocation/search/missing-dates.ts`) finds them; `PartialOfferDialog` and `MissingDates` show them.
+
 ## Decisions
 
 ### Why both views stay mounted
@@ -41,7 +53,7 @@ They are two views of one job. Each is mounted when first opened and then only m
 - `app/dashboard/expert/[expertId]/(features)/appointments/[appointmentId]/timings/ManageTimingsClient.tsx`
 - `components/scheduling/ClassPatternScheduler.tsx`, `MovePatternDate.tsx`, `lib/booking/{class-pattern,class-pattern-open-hours,class-pattern-changes}.ts`
 
-Tests: `__tests__/schedule/timings-view-switch.test.tsx`, `__tests__/schedule/timings-view-switch-real-grid.test.tsx`, `__tests__/scheduling/class-pattern-open-hours.test.tsx`, `__tests__/scheduling/class-pattern-one-date.test.tsx`.
+Tests: `__tests__/schedule/timings-view-switch.test.tsx`, `__tests__/schedule/timings-view-switch-real-grid.test.tsx`, `__tests__/scheduling/class-pattern-open-hours.test.tsx`, `__tests__/scheduling/class-pattern-one-date.test.tsx`, `__tests__/booking-algorithm/missing-class-dates.test.ts`, `__tests__/db/booking/class-short-search.db.test.ts`.
 
 ## Deprecated & Superseded Approaches
 

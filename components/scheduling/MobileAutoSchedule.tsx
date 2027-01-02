@@ -173,6 +173,7 @@ export function MobileAutoSchedule({
       <PartialOfferDialog
         offer={offer}
         eventType={eventType}
+        zone={zone}
         busy={busy}
         onDismiss={() => setOffer(null)}
         onConfirm={() => void run(true)}
