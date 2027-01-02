@@ -31,7 +31,8 @@ import {
 } from "./event-waitlist";
 import { liveParticipant, releaseParticipant } from "./participants";
 import { syncExtraSeats } from "./extra-session-seats";
-import { notifySeatRemoved } from "./seat-removed-notice";
+import { stageSeatRemoved } from "./seat-removed-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { supportRequestHref } from "@/lib/novu/resolve-href";
 import { caseKeyOf } from "@/lib/support/case-key";
 import { CONDUCT_REMOVAL_REVIEW_HOURS } from "@/lib/support/conduct-removal-state";
@@ -166,7 +167,22 @@ export async function removeAttendeeForConduct(
             input.appointmentId,
             new Date(),
           );
+          const notices = await stageSeatRemoved(tx, {
+            appointmentId: input.appointmentId,
+            attendeeUserId: input.targetUserId,
+            removal: {
+              note: removalNote(
+                CONDUCT_REMOVAL_REASON_LABELS[input.reason],
+                note,
+                supportCase.referenceNumber,
+              ),
+              href: supportRequestHref(
+                caseKeyOf({ kind: "case", id: supportCase.id }),
+              ),
+            },
+          });
           return {
+            notices,
             supportCase,
             earningsHeld,
             seatOpened,
@@ -185,6 +201,7 @@ export async function removeAttendeeForConduct(
     throw isUniqueViolation(error) ? removalConflict() : error;
   });
   if (!done) return null;
+  await flushNotificationsAfter(done.notices, "conduct-removal.removed");
 
   await scheduleAfter(
     () => finishSeatOpenedNotices(done.seatOpened),
@@ -200,24 +217,6 @@ export async function removeAttendeeForConduct(
     input.appointmentId,
     [input.targetUserId],
     done.seatRevocation,
-  );
-  await scheduleAfter(
-    () =>
-      notifySeatRemoved({
-        appointmentId: input.appointmentId,
-        attendeeUserId: input.targetUserId,
-        removal: {
-          note: removalNote(
-            CONDUCT_REMOVAL_REASON_LABELS[input.reason],
-            note,
-            done.supportCase.referenceNumber,
-          ),
-          href: supportRequestHref(
-            caseKeyOf({ kind: "case", id: done.supportCase.id }),
-          ),
-        },
-      }),
-    "conduct-removal.removed-notice",
   );
   return {
     caseId: done.supportCase.id,

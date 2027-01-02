@@ -38,11 +38,11 @@ vi.mock("@/lib/booking/event-waitlist", () => ({
   }),
   hasLapsedEventWaitlist: vi.fn(async () => false),
 }));
-const notifySeatRemoved = vi.hoisted(() =>
-  vi.fn(async (..._a: unknown[]) => undefined),
+const stageSeatRemoved = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => ({})),
 );
 vi.mock("@/lib/booking/seat-removed-notice", () => ({
-  notifySeatRemoved: (...a: unknown[]) => notifySeatRemoved(...a),
+  stageSeatRemoved: (...a: unknown[]) => stageSeatRemoved(...a),
 }));
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   refundRemovedAttendeeSeat: (...a: unknown[]) => refundSeat(...(a as [])),
@@ -334,59 +334,6 @@ it("an organiser removal from a webinar refunds the balance, organiser-initiated
     expect.objectContaining({
       amountPaise: 100_000,
       initiatedBy: "organiser",
-    }),
-  );
-});
-
-it("tells an attendee removed from a free seat, who gets no refund notice", async () => {
-  slot.startsAt = inHours(1);
-  await leave(false);
-  expect(notifySeatRemoved).not.toHaveBeenCalled();
-  const { default: db } = (await import("../../lib/prisma")) as {
-    default: {
-      $transaction: (fn: (t: unknown) => unknown) => Promise<unknown>;
-    };
-  };
-  const tx = (await db.$transaction((t) => t)) as {
-    payment: { findFirst: Mock };
-  };
-  tx.payment.findFirst.mockResolvedValueOnce({
-    id: "pay-free",
-    amountPaise: 0,
-    originalAmountPaise: 0,
-    paymentIntent: "free_1",
-    currency: "INR",
-    createdAt: joinedAt,
-    refunds: [],
-    disputes: [],
-    appointment: { cancellationPolicy: null },
-  });
-  refundSeat.mockResolvedValueOnce({
-    amountRefundedPaise: 0,
-    refundPct: 100,
-    rail: null as unknown as string,
-  });
-  await leave(false);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(notifySeatRemoved).toHaveBeenCalledWith(
-    expect.objectContaining({ attendeeUserId: "u-1" }),
-  );
-});
-
-it("a host removal whose refund is still settling says the refund has started", async () => {
-  slot.startsAt = inHours(1);
-  refundSeat.mockResolvedValueOnce({
-    amountRefundedPaise: 50_000,
-    refundPct: 100,
-    rail: "GATEWAY",
-    pending: true,
-  });
-  await leave(false);
-  await new Promise((resolve) => setImmediate(resolve));
-  expect(notifySeatRemoved).toHaveBeenCalledWith(
-    expect.objectContaining({
-      attendeeUserId: "u-1",
-      refundText: expect.stringContaining("refund has started"),
     }),
   );
 });

@@ -150,6 +150,13 @@ vi.mock("../../lib/stream/access-revocation", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(),
+);
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
@@ -1718,7 +1725,7 @@ describe("Cancel Route Handler - POST", () => {
         appointmentType: "CONSULTATION",
         reason: "OTHER",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 
@@ -1978,7 +1985,9 @@ describe("Cancel Route Handler - POST", () => {
         cancelledBy: "expert",
       }),
       // The host side cancelled: the buyer hears it whatever their switches say.
-      { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },
+      expect.objectContaining({
+        required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] },
+      }),
     );
   });
 
@@ -2003,7 +2012,7 @@ describe("Cancel Route Handler - POST", () => {
       expect.objectContaining({
         cancelledBy: "learner",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 

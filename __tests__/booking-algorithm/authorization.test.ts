@@ -79,6 +79,13 @@ vi.mock("../../lib/payments/operations/event-refunds", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(),
+);
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));

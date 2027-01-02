@@ -52,7 +52,8 @@ const mockTrialEmail = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => [{ id: "email" }]),
 );
 vi.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: (...a: unknown[]) => mockCancelledEmail(...a),
+  stageAppointmentCancelledEmailOrAbort: (...a: unknown[]) =>
+    mockCancelledEmail(...a),
   stageTrialLifecycleEmailOrAbort: (...a: unknown[]) => mockTrialEmail(...a),
 }));
 const mockRescheduledEmail = vi.hoisted(() =>
@@ -72,7 +73,7 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
-import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
+import { stageSeatRemoved } from "@/lib/booking/seat-removed-notice";
 import {
   notifyLapsedProposalReleased,
   notifyRescheduleRestored,
@@ -83,6 +84,11 @@ import "@/lib/booking/conduct-removal";
 import type { Tx } from "@/lib/prisma";
 
 const party = (id: string) => ({ user: { id, name: id } });
+
+const tx = {
+  appointment: { findUnique: mockAppointmentFind },
+  user: { findUnique: mockUserFind },
+} as unknown as Tx;
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -96,10 +102,12 @@ it("a host removing a free seat reaches the attendee whatever their switches say
   });
   mockUserFind.mockResolvedValue({ name: "Attendee" });
 
-  await notifySeatRemoved({ appointmentId: "a1", attendeeUserId: "u1" });
+  await stageSeatRemoved(tx, { appointmentId: "a1", attendeeUserId: "u1" });
 
   expect(mockCancelledBell.mock.calls[0][2]).toEqual({
     required: { kind: "SEAT_RELEASED", recipients: ["u1"] },
+    tx,
+    entityRef: "appointment:a1",
   });
   // A removal, not a cancellation: the event goes ahead without this seat.
   expect(mockCancelledBell.mock.calls[0][1]).toMatchObject({
@@ -127,7 +135,7 @@ it("a conduct removal tells the attendee the host's reason, the case and the 72 
     href: "/dashboard/support/c_case-1",
   };
 
-  await notifySeatRemoved({
+  await stageSeatRemoved(tx, {
     appointmentId: "a1",
     attendeeUserId: "u1",
     removal,
