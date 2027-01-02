@@ -69,7 +69,10 @@ import { getAppUrl } from "../../lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { applyRefundCascade } from "../../lib/payments/operations/refund";
+import {
+  applyRefundCascade,
+  RefundValidationError,
+} from "../../lib/payments/operations/refund";
 import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { resendReservedRefund } from "../../lib/payments/operations/refund-resend";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
@@ -1261,6 +1264,10 @@ export async function notifyFailedRefunds(): Promise<FailedRefundNotifyResult> {
 const rotateFailedNotice = (refundRowId: string) =>
   prisma.$executeRaw`UPDATE "Refund" SET "lastReconciledAt" = now() WHERE id = ${refundRowId}`;
 
+const isSessionAlreadyRefunded = (error: unknown): boolean =>
+  error instanceof RefundValidationError &&
+  error.code === "SESSION_ALREADY_REFUNDED";
+
 /** A gateway's own reason, when the row's metadata carries one. */
 const GATEWAY_REASON = z.union([
   z.object({ failure_reason: z.string() }).transform((m) => m.failure_reason),
@@ -1323,18 +1330,22 @@ async function tellOfFailedRefund(
     },
   });
   if (claim.count === 0 || step.kind === "silent") return null;
-  if (
-    step.owedKey &&
-    !(await stampRefundOwed(tx, {
+  if (step.owedKey) {
+    const owed = await stampRefundOwed(tx, {
       paymentId: refund.paymentId,
       amountPaise: step.paise,
       key: step.owedKey,
       reason: row.reason ?? "a refund the bank refused",
       // No try is left for the job: a person pays it.
       attempts: MAX_REFUND_OWED_ATTEMPTS,
-    }))
-  ) {
-    throw new Error("the payment took another owed refund meanwhile");
+    }).catch((error: unknown) => {
+      // Its class session went back under another key.
+      if (isSessionAlreadyRefunded(error)) return null;
+      throw error;
+    });
+    if (owed === null) return null;
+    if (!owed)
+      throw new Error("the payment took another owed refund meanwhile");
   }
   const notice = await notifyRefundFailed(
     refund.payment.userId,

@@ -49,6 +49,7 @@ The email says that we will pay by bank if the money can't go back to the card. 
 
 - It owes what that refund failed to send, and never more than the payment has left.
 - A refund that was sent again meanwhile, or paid by bank, is not owed, and its payer is not told of the failure.
+- A cancel, a leave or a plan's end after the failure counts what really went back, so it pays this money too, and nothing more is owed.
 - One refund is owed at a time. While the payment owes another one, the failed one waits, and is told and owed once that one is done.
 - Money that bought nothing (`Auto-refund pending:`) waits for the job's own three tries first.
 

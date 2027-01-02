@@ -268,6 +268,38 @@ describe("a refund nobody owed before it failed", () => {
     }
   });
 
+  const leaves = (paymentId: string, amountPaise: number) =>
+    refundBookingPayment({
+      paymentId,
+      amountPaise,
+      reason: "the learner left the class",
+      initiatedByUserId: null,
+      dedupeKey: `seat-leave:${randomUUID()}`,
+      keepSeat: true,
+    });
+
+  it("is part of what a later leave gave back, and is not owed beside it", async () => {
+    const { paymentId, userId } = await paidDaysAgo(20);
+    gateway.answer = { refuses: LOW_BALANCE };
+    await expect(byHand(paymentId, OWED)).rejects.toThrow();
+    gateway.answer = { status: "processed" };
+    await leaves(paymentId, 300_000);
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual([]);
+    expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
+  });
+
+  it("is still owed when that leave counted it as sent", async () => {
+    const { paymentId, userId } = await paidDaysAgo(20);
+    gateway.answer = { status: "pending" };
+    await byHand(paymentId, OWED);
+    gateway.answer = { status: "processed" };
+    await leaves(paymentId, 200_000);
+    await failAtGateway(paymentId);
+    await reconcilePendingRefunds();
+    expect(await toldOfFailure(userId)).toEqual(["₹1,000.00"]);
+  });
+
   it("is never more than the payment has left", async () => {
     const { paymentId, userId } = await paidDaysAgo(20);
     gateway.answer = { refuses: LOW_BALANCE };

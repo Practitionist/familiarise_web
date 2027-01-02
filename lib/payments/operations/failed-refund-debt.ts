@@ -26,8 +26,9 @@ import {
   goodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   owedKeyBase,
+  restoredOwedKeyOwner,
 } from "./owed-refund-failure";
-import { namesKnownObligation } from "./refund-purpose";
+import { closesBooking, namesKnownObligation } from "./refund-purpose";
 import { handRecordedPaise } from "./top-up-record";
 
 export const FAILED_REFUND_DEBT_SELECT = {
@@ -35,6 +36,9 @@ export const FAILED_REFUND_DEBT_SELECT = {
   dedupeKey: true,
   amountPaise: true,
   createdAt: true,
+  updatedAt: true,
+  failedAt: true,
+  lastReconciledAt: true,
   reason: true,
   purpose: true,
   metadata: true,
@@ -124,6 +128,24 @@ function coveredBy(refund: FailedRefund, later: OtherRefund): number {
   return Math.max(0, later.amountPaise - handRecordedPaise(later.metadata));
 }
 
+/**
+ * Whether a later refund closed the booking after this one had failed: it was counted from what had really gone back,
+ * so it pays this one's money too. One the payment already owed while this one waited was counted before, and does not.
+ */
+function closedSince(refund: FailedRefund, later: OtherRefund): boolean {
+  const failedAt = refund.failedAt ?? refund.updatedAt;
+  const hasWaited =
+    refund.lastReconciledAt !== null && refund.lastReconciledAt > failedAt;
+  return (
+    !hasWaited &&
+    refund.purpose !== "GOODWILL" &&
+    later.createdAt > failedAt &&
+    later.dedupeKey !== null &&
+    restoredOwedKeyOwner(later.dedupeKey) !== refund.id &&
+    closesBooking(later.dedupeKey)
+  );
+}
+
 /** Whether a later refund settled the very debt this one was an attempt of. */
 function settledSameDebt(refund: FailedRefund, later: OtherRefund): boolean {
   const settled = factsOf(later.metadata).settledOwed?.key;
@@ -158,7 +180,8 @@ export function failedRefundStep(refund: FailedRefund): FailedRefundStep {
   // Its key went to a retry, which speaks for it.
   if (!automatic && !refund.dedupeKey && later.length > 0) return SILENT;
   const sent = later.filter((r) => RETURNED_REFUND_STATUSES.has(r.status));
-  if (sent.some((r) => settledSameDebt(refund, r))) return SILENT;
+  if (sent.some((r) => settledSameDebt(refund, r) || closedSince(refund, r)))
+    return SILENT;
   const restPaise =
     refund.amountPaise -
     (factsOf(refund.metadata).settledOwedRestoredPaise ?? 0) -

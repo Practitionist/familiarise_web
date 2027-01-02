@@ -106,6 +106,8 @@ it("a refund Razorpay answers at once with a status we don’t know is listed fr
   gateway.answer = { status: "reversed", reference: { arn: "74332744007" } };
   await refundPayment({ paymentId, amountPaise: 50_000, reason: "asked" });
   const [item] = await listed(paymentId);
-  expect(item.message).toContain("Razorpay calls it “reversed”");
-  expect(item.details).toContain("bank reference 74332744007");
+  expect(item).toMatchObject({
+    message: expect.stringContaining("Razorpay calls it “reversed”"),
+    details: expect.stringContaining("bank reference 74332744007"),
+  });
 });
