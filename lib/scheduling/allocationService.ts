@@ -8,6 +8,7 @@ import {
 } from "@/lib/fetch-helpers";
 import { isEventIdFormat } from "@/schemas/slotAllocation/validationSchemas";
 import { CalendarInterval } from "./calendarUtils";
+import { proposedTimesOf } from "@/lib/scheduling/proposed-times";
 import { gridQuotaSchema } from "./grid-quota";
 import { z } from "zod";
 import type { SlotConflictResult } from "@/utils/scheduling-engine/types";
@@ -59,6 +60,8 @@ export interface AvailabilityContext {
   mentorshipId?: string;
   /** Comma-separated occurrence ids a reschedule would release. */
   releasing?: string;
+  /** Adds the times this expert has proposed for a move; the route answers them to the expert and staff only. */
+  proposals?: boolean;
   /** Whose lead time the cells honour (`leadMsFor`); the route defaults to book. */
   lead?: GridLead;
 }
@@ -643,6 +646,7 @@ export class AllocationService {
       params.set("mentorshipId", options.mentorshipId);
       if (options.releasing) params.set("releasing", options.releasing);
     }
+    if (options?.proposals) params.set("proposals", "1");
     if (options?.lead && options.lead.purpose !== "book") {
       params.set("purpose", options.lead.purpose);
       if (options.lead.unpaid) params.set("unpaid", "1");
@@ -771,6 +775,7 @@ export class AllocationService {
         custom: allSlots.filter((s) => s.type === "CUSTOM"),
         quota: quota.success ? quota.data : null,
         leadMs: typeof result.leadMs === "number" ? result.leadMs : null,
+        proposals: proposedTimesOf(result.proposals),
         etag: response.headers.get("ETag"),
         notModified: false as const,
       };

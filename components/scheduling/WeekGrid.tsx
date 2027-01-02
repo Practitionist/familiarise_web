@@ -20,14 +20,17 @@ import {
 } from "@/components/ui/tooltip";
 import {
   FIT_COUNT_TEXT_CLASS,
+  isFreeStatusKey,
   paintKeyFor,
+  PROPOSED_OUTLINE_CLASS,
   REQUESTED_OUTLINE,
   SLOT_STATUS_TOKENS,
   slotCellClassName,
   type SlotAudience,
   type SlotStatusKey,
 } from "@/lib/scheduling/interval-status-tokens";
-import type { GridBlock } from "@/lib/scheduling/grid-blocks";
+import type { GridBlock, ProposedPiece } from "@/lib/scheduling/grid-blocks";
+import { PROPOSED_HINT } from "@/lib/scheduling/proposed-times";
 import { GRID_COLS } from "@/lib/scheduling/week-grid-geometry";
 import {
   atomIsClosedStart,
@@ -173,6 +176,8 @@ interface SlotCellProps {
   isFocusTarget: boolean;
   /** Fraction down the cell where the now-line sits, or null. */
   nowFraction: number | null;
+  /** What a click here picks, or why it picks nothing. */
+  pickNote?: string;
   readOnly: boolean;
   tooltip: CellTooltip | null;
   /** Called with the atom start; the host resolves its live cell. */
@@ -218,6 +223,8 @@ function sameCellProps(
     a.cell.isStaying === b.cell.isStaying &&
     atomIsClosedStart(a.cell) === atomIsClosedStart(b.cell) &&
     a.cell.isRequested === b.cell.isRequested &&
+    a.cell.proposed === b.cell.proposed &&
+    a.pickNote === b.pickNote &&
     a.dayIndex === b.dayIndex &&
     a.rowKey === b.rowKey &&
     a.zone === b.zone &&
@@ -248,6 +255,7 @@ const SlotCell = memo(function SlotCell({
   joinBottom,
   isFocusTarget,
   nowFraction,
+  pickNote,
   readOnly,
   tooltip,
   onActivate,
@@ -264,21 +272,25 @@ const SlotCell = memo(function SlotCell({
   const label = [
     cell.stateLabel,
     cell.isRequested ? REQUESTED_OUTLINE.label : null,
+    cell.proposed,
     formatDateTimeLabel(new Date(cell.startMs), { zone }),
   ]
     .filter(Boolean)
     .join(" · ");
+  const hint = [
+    pickNote ? `${pickNote}.` : token.hint,
+    closedStart && "For this booking only.",
+    cell.proposed && isFreeStatusKey(cell.statusKey) && PROPOSED_HINT,
+  ]
+    .filter(Boolean)
+    .join(" ");
   const button = (
     <button
       type="button"
       tabIndex={isFocusTarget ? 0 : -1}
-      aria-label={label}
+      aria-label={pickNote ? `${label}. ${pickNote}` : label}
       aria-disabled={interactive ? undefined : true}
-      title={
-        tooltip
-          ? undefined
-          : `${label}. ${closedStart ? "Click to place a session here, for this booking only." : token.hint}`
-      }
+      title={tooltip ? undefined : `${label}. ${hint}`}
       data-day-index={dayIndex}
       data-row-key={rowKey}
       data-slot-start={new Date(cell.startMs).toISOString()}
@@ -406,10 +418,12 @@ function trackSpan(
  */
 function BlockLayer({
   blocks,
+  proposed,
   ghost,
   tracks,
 }: Readonly<{
   blocks: readonly GridBlock[];
+  proposed: readonly ProposedPiece[];
   ghost: readonly GhostPiece[];
   tracks: readonly GridTrack[];
 }>) {
@@ -466,6 +480,29 @@ function BlockLayer({
               <span className="font-medium">{block.label}</span>
               {` · ${block.timeLabel}`}
             </span>
+          </div>
+        );
+      })}
+      {proposed.map((piece) => {
+        const style = place(piece.dayIndex, piece.fromRow, piece.toRow);
+        if (!style) return null;
+        const underGhost = ghost.some(
+          (over) =>
+            over.dayIndex === piece.dayIndex &&
+            over.fromRow < piece.toRow &&
+            over.toRow > piece.fromRow,
+        );
+        return (
+          <div
+            key={`proposed:${piece.key}`}
+            data-proposed
+            style={style}
+            className={cn(
+              "m-px min-w-0 overflow-hidden rounded-md px-1.5 py-0.5 text-xs font-medium leading-tight text-foreground",
+              PROPOSED_OUTLINE_CLASS,
+            )}
+          >
+            {underGhost ? null : piece.label}
           </div>
         );
       })}
@@ -576,6 +613,8 @@ export interface WeekGridProps {
   onReveal: (position: HiddenPosition) => void;
   /** Busy and picked runs, drawn as one labelled overlay each. */
   blocks: readonly GridBlock[];
+  /** Times proposed for a move and not answered yet, drawn as outlines. */
+  proposed?: readonly ProposedPiece[];
   /** Per day, the whole sessions its free time holds ("N fit"). Absent on a read-only grid. */
   dayFits?: readonly number[];
   /** The hover preview; empty when there is nothing to place. */
@@ -595,6 +634,8 @@ export interface WeekGridProps {
   audience?: SlotAudience;
   refreshing: boolean;
   tooltipOf: (cell: CellView) => CellTooltip | null;
+  /** What a click on a free cell picks, or why it picks nothing, by the cell's start. */
+  pickNotes?: ReadonlyMap<number, string>;
   onActivate: (startMs: number) => void;
   onFocusChange: (focus: GridFocus) => void;
   onPageWeek: (direction: -1 | 1) => void;
@@ -659,6 +700,7 @@ export function WeekGrid({
   tracks,
   onReveal,
   blocks,
+  proposed = [],
   dayFits,
   ghost,
   onPreview,
@@ -672,6 +714,7 @@ export function WeekGrid({
   audience = "host",
   refreshing,
   tooltipOf,
+  pickNotes,
   onActivate,
   onFocusChange,
   onPageWeek,
@@ -1112,6 +1155,7 @@ export function WeekGrid({
                       }
                       readOnly={readOnly}
                       tooltip={tooltipOf(cell)}
+                      pickNote={pickNotes?.get(cell.startMs)}
                       onActivate={handleActivate}
                       onKeyDown={handleKeyDown}
                       onFocusCell={handleFocusCell}
@@ -1123,7 +1167,12 @@ export function WeekGrid({
             );
           })}
         </div>
-        <BlockLayer blocks={blocks} ghost={ghost} tracks={tracks} />
+        <BlockLayer
+          blocks={blocks}
+          proposed={proposed}
+          ghost={ghost}
+          tracks={tracks}
+        />
       </div>
     </TooltipProvider>
   );

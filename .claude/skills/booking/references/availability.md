@@ -223,8 +223,8 @@ live hold's `expiresAt`, unpaid trial's `paymentDueAt` or unanswered request's h
 changes the tag; the lead time and its bucket (`leadMs`, `leadTimeBucket`), so a
 cell that enters the lead time, or a grid drawn for another purpose, changes it;
 and, when the overlay is asked for, the mentorship quota fold. The change
-marker (`MARKER_VERSION` `av9`) reads what a learner who is an expert hosts and
-co-hosts beside the grid's expert, and also reads the newest seat row
+marker (`MARKER_VERSION`) reads what a learner who is an expert hosts and
+co-hosts beside the grid's expert, and the newest seat row
 (`AppointmentParticipant.updatedAt`) of the expert and the learner on the
 window's appointments, because a free seat given up or taken back writes no
 other row, and the horizon bucket (`horizonBucket`) when the window reaches past
@@ -248,17 +248,16 @@ a request awaiting an answer, an unpaid trial) or any row of an
 `APPROVED_PENDING_PAYMENT` request. A confirmed row of a booking being moved is
 not a hold, nor is one an older build released for a move, and a half-hour that the
 learner being booked for or a co-host also occupies stays "Booked": their rows
-are busy time and nothing more, so the route never reads whether they are
-holds. The same viewer's `overlappingAppointments` entry carries `draft: true`
+are busy time and nothing more. The same viewer's `overlappingAppointments` entry carries `draft: true`
 when the booking is a webinar or class still in `DRAFT` whose plan the grid's
 expert owns (`isOwnDraftEvent` in `lib/booking/overlap-meta.ts`); a draft the
 expert only co-hosts is an ordinary entry. For every other viewer
-(the public, a learner, an organisation operator, who gets the busy/free grid
-without detail) the body carries none of these keys, so a draft is busy time
-and nothing more, pinned in
+(the public, a learner, an organisation operator) the body carries none of
+these keys, pinned in
 `__tests__/scheduling/grid-route-flags.test.ts`. Adding a field to the
 body moves `MARKER_VERSION`, so a cached body of the older shape is never
-revalidated into place. A free cell outside an accepted co-host's published hours is flagged
+revalidated into place. `proposals=1` adds the times
+proposed for a move (`docs/calendar/02-picking-a-session.md`). A free cell outside an accepted co-host's published hours is flagged
 `outsideCoHostHours` (with `outsideCoHostHoursOf`, first names, for a viewer who
 may see names): it is labelled and not selectable, because the allocator
 refuses a webinar or class time a co-host has not published
@@ -396,7 +395,7 @@ and the mode comes from the body, not the URL: `useRequestedSlots` wins, else
 of ISO datetimes. `AllocationMode` is the union `"auto" | "manual" |
 "requested"` in `utils/scheduling-engine/types.ts`.
 
-As of wave 5 (#1329), `allowPartial` lets the expert say "place what fits
+`allowPartial` lets the expert say "place what fits
 now, the rest later". It defaults to false, is honoured only for the event's
 expert or a privileged caller (`body.allowPartial === true && canOverride`),
 reaches the `auto` and `manual` paths, and applies only to recurring event

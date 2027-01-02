@@ -25,11 +25,8 @@ import {
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import {
   buildExpertOccupancyWhere,
-  buildOccupiedAppointmentFilter,
-  lapsedTrialHold,
   LIVE_OCCUPANCY_READ,
   OCCUPYING_OCCURRENCE_WHERE,
-  timeHoldingParticipant,
 } from "@/utils/scheduling-engine/occupancyPolicy";
 import {
   MAX_CLASS_SESSIONS_PER_DAY,
@@ -268,24 +265,22 @@ export async function findAvailableSlots(
       ),
   );
 
-  // #898 follow-up — also fold the LEARNER's existing bookings into
-  // bookedSlots so auto-allocate avoids slots where the learner is already
-  // busy with ANOTHER expert. Without this, selection picks
-  // expert-free slots that then fail validateNoConflicts' learner check
-  // (a graceful 400, but no placement and no retry). Mirrors the expert
-  // query above, scoped to the learner's seats — bounded to
-  // live intervals for the same reason.
+  // The learner's own time is taken out too, as the validator judges it: the
+  // seats they hold with anyone and, when they are an expert, what they host and
+  // co-host. A time picked over one of those would be refused, not retried.
   if (learnerUserId) {
+    const learnerProfile = await db.expertProfile.findUnique({
+      where: { userId: learnerUserId },
+      select: { id: true },
+    });
     const learnerAppointments = await db.appointment.findMany({
       where: {
         AND: [
-          { OR: buildOccupiedAppointmentFilter() },
-          { NOT: lapsedTrialHold(occupancyClock) },
-          {
-            participants: {
-              some: timeHoldingParticipant(occupancyClock, learnerUserId),
-            },
-          },
+          buildExpertOccupancyWhere(
+            learnerProfile?.id,
+            learnerUserId,
+            occupancyClock,
+          ),
           {
             occurrences: {
               some: {
