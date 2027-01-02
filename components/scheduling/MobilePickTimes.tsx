@@ -90,6 +90,11 @@ export function MobilePickTimes({
   // Released sessions get new times all together; an open week may be filled in parts.
   const canSavePart = eventType === "mentorship" && !releasing;
 
+  const saveLabel =
+    missing > 0 && picks.length > 0
+      ? `Save ${picks.length} of ${needed}`
+      : "Save times";
+
   const submit = async () => {
     const { response, keep } = await save(picks, {
       initialAllocation: !releasing,
@@ -202,11 +207,7 @@ export function MobilePickTimes({
             }
             onClick={() => void submit()}
           >
-            {busy
-              ? "Saving…"
-              : missing > 0 && picks.length > 0
-                ? `Save ${picks.length} of ${needed}`
-                : "Save times"}
+            {busy ? "Saving…" : saveLabel}
           </Button>
         </div>
       )}

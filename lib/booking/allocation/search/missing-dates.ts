@@ -97,10 +97,10 @@ function failingDates(
   const failing: { startMs: number; reason: MissingClassDate["reason"] }[] = [];
   const day = calendarDayOf(search.from, timeZone);
   const lengthMs = search.slotsPerCall * SCHEDULING_INTERVAL_MS;
-  for (;;) {
-    if (failing.length >= search.missing) break;
-    const dayStartMs = cellInstant(day, 0, 0, timeZone).getTime();
-    if (!(dayStartMs < search.until.getTime())) break;
+  while (
+    failing.length < search.missing &&
+    cellInstant(day, 0, 0, timeZone).getTime() < search.until.getTime()
+  ) {
     const row = rows.find((r) => r.weekday === day.getDay());
     if (row) {
       const startMs = cellInstant(
@@ -114,12 +114,11 @@ function failingDates(
         startMs >= search.from.getTime() &&
         startMs + lengthMs <= search.until.getTime() &&
         startMs % ATOM_MS === 0;
-      const reason =
-        inPeriod &&
+      const lacksSession =
         (perWeek.get(week) ?? 0) < search.sessionsPerWeek &&
-        !heldDays.has(dayKeyOf(startMs, timeZone))
-          ? reasonAt(startMs, search)
-          : null;
+        !heldDays.has(dayKeyOf(startMs, timeZone));
+      const reason =
+        inPeriod && lacksSession ? reasonAt(startMs, search) : null;
       if (reason) {
         failing.push({ startMs, reason });
         perWeek.set(week, (perWeek.get(week) ?? 0) + 1);

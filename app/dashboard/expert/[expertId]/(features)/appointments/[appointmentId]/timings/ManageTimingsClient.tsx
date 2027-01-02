@@ -45,6 +45,11 @@ function TimingsView({
   );
 }
 
+const allScheduledLine = (sessions: number) =>
+  sessions === 1
+    ? "The one session is scheduled"
+    : `All ${sessions} sessions are scheduled`;
+
 /** What a save in the shown view does to the sessions a class already has. */
 function savedSessionsLine({
   scheduled,
@@ -173,9 +178,7 @@ export function ManageTimingsClient({
       <p className="font-medium text-foreground">
         {partly
           ? classScheduledLine(partly.scheduled, partly.total)
-          : planned.scheduled === 1
-            ? "The one session is scheduled"
-            : `All ${planned.scheduled} sessions are scheduled`}
+          : allScheduledLine(planned.scheduled)}
       </p>
       {!partly && scheduledRun && (
         <p className="text-muted-foreground">{scheduledRun}</p>

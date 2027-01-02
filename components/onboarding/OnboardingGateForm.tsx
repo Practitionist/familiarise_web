@@ -67,9 +67,9 @@ export function OnboardingGateForm({
       }
       if (result.field === "dateOfBirth") setDobError(result.error);
       else setError(result.error);
-    } catch (caught) {
+    } catch (error_) {
       setError(
-        isStaleDeployError(caught)
+        isStaleDeployError(error_)
           ? "The app was updated while this page was open. Refresh the page to continue."
           : "We couldn't save that. Check your connection and try again.",
       );
