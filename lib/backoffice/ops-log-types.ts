@@ -21,6 +21,8 @@ export interface OpsLogRow {
 export interface OpsLogPage {
   rows: OpsLogRow[];
   total: number;
+  /** What the listed staff refunds add up to; null on any other list, and when there are too many to add. */
+  refundPaise: number | null;
   page: number;
   pageSize: number;
   /** When the page was read, so a seeded snapshot ages honestly. */

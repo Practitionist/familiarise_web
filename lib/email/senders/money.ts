@@ -956,7 +956,7 @@ interface ReferralBonusEmailBase {
   dashboardUrl?: string;
 }
 
-/** A reward is keyed by its referral, a redemption by the payment that used it, a removal by its person. */
+/** A reward is keyed by its referral, a redemption by the payment that used it, a removal by its person, a warning by its month. */
 export type ReferralBonusEmailArgs = ReferralBonusEmailBase &
   (
     | {
@@ -964,6 +964,8 @@ export type ReferralBonusEmailArgs = ReferralBonusEmailBase &
         referralId: string;
       }
     | { kind: "PRACTICE_CREDIT_REMOVED" }
+    | { kind: "VOIDED"; referralId: string }
+    | { kind: "CREDIT_EXPIRING"; expiresAt: Date; month: string }
     | { kind: "CREDITS_APPLIED"; paymentId: string }
   );
 
@@ -973,6 +975,8 @@ function referralEmailRef(args: ReferralBonusEmailArgs): string {
       return `payment:${args.paymentId}:referral-credits-applied`;
     case "PRACTICE_CREDIT_REMOVED":
       return `user:${args.userId}:practice-credit-removed`;
+    case "CREDIT_EXPIRING":
+      return `user:${args.userId}:credit-expiring:${args.month}`;
     default:
       return `referral:${args.referralId}:${args.kind.toLowerCase()}`;
   }
@@ -1003,7 +1007,12 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
       category: "PAYMENTS",
       from: SENDERS.payments,
       entityRef: referralEmailRef(args),
-      subject: () => referralBonusSubject({ kind: args.kind, amountText }),
+      subject: () =>
+        referralBonusSubject({
+          kind: args.kind,
+          amountText,
+          counterpartyName: args.counterpartyName,
+        }),
       render: (r: EmailRecipient): ReactElement =>
         ReferralBonusEmail({
           kind: args.kind,
@@ -1012,6 +1021,10 @@ function buildReferralBonusEmail(args: ReferralBonusEmailArgs): {
           amountText,
           remainingText,
           appointmentType: args.appointmentType,
+          expiresOn:
+            args.kind === "CREDIT_EXPIRING"
+              ? dateText(args.expiresAt, r.zone)
+              : undefined,
           dashboardUrl,
           unsubscribeUrl: r.unsubscribeUrl,
         }),

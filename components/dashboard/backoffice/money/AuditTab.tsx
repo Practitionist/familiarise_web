@@ -79,6 +79,7 @@ export const opsLogPageSchema = z.object({
     }),
   ),
   total: z.number().int().nonnegative(),
+  refundPaise: z.number().nullable(),
   page: z.number().int().positive(),
   pageSize: z.number().int().positive(),
   fetchedAt: z.string(),
@@ -129,9 +130,13 @@ function selectOptions(
   ];
 }
 
-function refundActionsLine(total: number, viewerIsAdmin: boolean): string {
+function refundActionsLine(
+  { total, refundPaise }: z.infer<typeof opsLogPageSchema>,
+  viewerIsAdmin: boolean,
+): string {
   const noun = total === 1 ? "refund action" : "refund actions";
-  return `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
+  const line = `${total.toLocaleString("en-IN")} ${noun} by ${viewerIsAdmin ? "staff" : "you"}`;
+  return refundPaise === null ? line : `${line}, ${rupees(refundPaise)} in all`;
 }
 
 function actorLine(row: AuditRow): string {
@@ -287,7 +292,7 @@ export function AuditTab({
         title="Activity log"
         description={
           presetActive && data
-            ? refundActionsLine(data.total, viewerIsAdmin)
+            ? refundActionsLine(data, viewerIsAdmin)
             : aboutLog
         }
       />

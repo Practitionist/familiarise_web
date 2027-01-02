@@ -424,6 +424,7 @@ describe("the form's request bodies", () => {
   it("an edit submits only what changed, so an untouched field is never written back", () => {
     expect(editDiscountBody(row, { ...opened, maxUses: "50" }, NOW)).toEqual({
       maxUses: 50,
+      seen: { maxUses: row.maxUses },
       reason,
     });
     expect(
@@ -432,7 +433,15 @@ describe("the form's request bodies", () => {
         { ...opened, cap: "", description: "Extended" },
         NOW,
       ),
-    ).toEqual({ maxDiscountPaise: null, description: "Extended", reason });
+    ).toEqual({
+      maxDiscountPaise: null,
+      description: "Extended",
+      seen: {
+        maxDiscountPaise: row.maxDiscountPaise,
+        description: row.description,
+      },
+      reason,
+    });
   });
 
   it("an edit that changes the type submits the new value and clears the old one and the cap", () => {
@@ -447,10 +456,17 @@ describe("the form's request bodies", () => {
       percentBps: null,
       amountPaise: 20_000,
       maxDiscountPaise: null,
+      seen: {
+        discountType: row.discountType,
+        percentBps: row.percentBps,
+        amountPaise: row.amountPaise,
+        maxDiscountPaise: row.maxDiscountPaise,
+      },
       reason,
     });
     expect(editDiscountBody(row, { ...opened, value: "15" }, NOW)).toEqual({
       percentBps: 1500,
+      seen: { percentBps: row.percentBps },
       reason,
     });
   });
@@ -461,7 +477,7 @@ describe("the form's request bodies", () => {
     expect(values.value).toBe("21.5");
     expect(
       editDiscountBody(fractional, { ...values, maxUses: "50" }, NOW),
-    ).toEqual({ maxUses: 50, reason });
+    ).toEqual({ maxUses: 50, seen: { maxUses: row.maxUses }, reason });
     // Typed again, the field takes a whole percent only.
     expect(
       editDiscountBody(fractional, { ...values, value: "22.5" }, NOW),
@@ -480,7 +496,7 @@ describe("the form's request bodies", () => {
         { ...opened, code: "OTHER", value: "50", maxUses: "" },
         NOW,
       ),
-    ).toEqual({ maxUses: null, reason });
+    ).toEqual({ maxUses: null, seen: { maxUses: row.maxUses }, reason });
     expect(
       editDiscountBody({ ...row, referencedByPayment: true }, opened, NOW),
     ).toBe("Nothing has changed.");

@@ -1,5 +1,6 @@
 import type { Prisma } from "@prisma/client";
 
+import { normaliseLookupQuery } from "@/lib/backoffice/lookup-query";
 import { searchId } from "@/schemas/common/id";
 
 /**
@@ -7,8 +8,8 @@ import { searchId } from "@/schemas/common/id";
  *
  * - text with `@` is the payer's email, matched exactly and only for a viewer
  *   who may read payer emails;
- * - `pay_…`, `order_…`, `rfnd_…` and `disp_…` are complete gateway ids, matched
- *   exactly on their unique column;
+ * - `pay_…`, `order_…`, `rfnd_…` and `disp_…`, the prefix in any case, are
+ *   complete gateway ids, matched exactly on their unique column;
  * - a number is an exact amount in rupees;
  * - an id-shaped text is a row id, matched exactly;
  * - anything else, from `PARTIAL_SEARCH_MIN` characters, is a fragment of a
@@ -75,7 +76,7 @@ export function paymentSearch(
   /** False for a viewer who may not read payer emails: an email then matches nothing. */
   { email = true }: { email?: boolean } = {},
 ): MoneySearch<Prisma.PaymentWhereInput> {
-  const search = raw.trim();
+  const search = normaliseLookupQuery(raw);
   // Before the id prefixes: "pay_asha@example.com" is an email.
   if (search.includes("@")) {
     return exact(email ? { user: emailIs(search) } : NOTHING);
@@ -104,7 +105,7 @@ export function paymentSearch(
  * bank reference (UTR) pasted whole, or part of the expert's name or email.
  */
 export function payoutSearchWhere(raw: string): Prisma.ExpertPayoutWhereInput {
-  const search = raw.trim();
+  const search = normaliseLookupQuery(raw);
   if (search.startsWith("pout_")) return { providerPayoutId: search };
   const id = searchId(search);
   if (id) return { id };
@@ -125,7 +126,7 @@ export function payoutSearchWhere(raw: string): Prisma.ExpertPayoutWhereInput {
 export function refundSearch(
   raw: string,
 ): MoneySearch<Prisma.RefundWhereInput> {
-  const search = raw.trim();
+  const search = normaliseLookupQuery(raw);
   if (search.includes("@")) {
     return exact({ payment: paymentSearch(search).where });
   }
@@ -148,7 +149,7 @@ export function disputeSearch(
   raw: string,
   options: { email?: boolean } = {},
 ): MoneySearch<Prisma.DisputeWhereInput> {
-  const search = raw.trim();
+  const search = normaliseLookupQuery(raw);
   if (search.includes("@")) {
     return exact({ payment: paymentSearch(search, options).where });
   }

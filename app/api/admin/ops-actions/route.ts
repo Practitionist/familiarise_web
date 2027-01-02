@@ -94,7 +94,7 @@ export async function GET(req: NextRequest) {
     }
   }
   const result = await readOpsLog({ viewer, filters, page });
-  return NextResponse.json(result, {
+  return NextResponse.json(withAmountCurrency(result), {
     headers: { "Cache-Control": "no-store" },
   });
 }

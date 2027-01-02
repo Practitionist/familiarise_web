@@ -27,7 +27,6 @@ export {
   REQUEST_PAYOUT_RUN_BOUNDS,
   handlePayoutWebhook,
   markExpertPayoutReversed,
-  getPayoutStats,
 } from "./payout-service";
 export type { PayoutResult } from "./payout-service";
 

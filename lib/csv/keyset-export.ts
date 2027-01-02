@@ -15,8 +15,8 @@
 
 const PLAIN_NUMBER = /^-?\d+(\.\d+)?$/;
 // A spreadsheet skips leading whitespace before it reads a formula, and a leading
-// tab, carriage return or line feed is itself a trigger.
-const FORMULA_START = /^(?:[\t\r\n]|\s*[=+\-@])/;
+// tab, carriage return or line feed is itself a trigger. It reads the full-width forms as the plain ones.
+const FORMULA_START = /^(?:[\t\r\n]|\s*[=+\-@＝＋－＠])/;
 
 /**
  * A cell a spreadsheet would run as a formula gets a leading quote, so it shows

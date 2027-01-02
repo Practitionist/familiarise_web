@@ -257,8 +257,11 @@ const ORG_INVOICE_CSV_COLUMNS: CsvColumn<OrgInvoiceListItem>[] = [
     cell: (inv) =>
       csvRupees(inv.creditTaken.reduce((sum, use) => sum + use.amountPaise, 0)),
   },
-  // What the invoice still owes, beside the total it was raised for.
-  { header: "Outstanding", cell: (inv) => csvRupees(inv.outstandingPaise) },
+  // What the invoice still owes, beside the total it was raised for; a draft asks for nothing yet.
+  {
+    header: "Outstanding",
+    cell: (inv) => csvRupees(inv.status === "DRAFT" ? 0 : inv.outstandingPaise),
+  },
   currencyColumn<OrgInvoiceListItem>(),
   { header: "Status", cell: (inv) => orgInvoiceBadge(inv).label },
   { header: "Due (IST)", cell: (inv) => csvOperatorTime(inv.dueDate) },

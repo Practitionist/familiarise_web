@@ -82,6 +82,24 @@ export async function stagePracticeCreditRemoved(
   };
 }
 
+/**
+ * Tells a referrer that one of their referrals won't pay. It never says why: the reason is their friend's own
+ * purchase, or how we spot abuse.
+ */
+export async function stageReferralVoided(
+  tx: Tx,
+  args: { referralId: string; userId: string; counterpartyName: string },
+): Promise<StagedNotificationBundle> {
+  const list = await stageReferralBonusEmail(tx, {
+    kind: "VOIDED",
+    ...args,
+    amountPaise: 0,
+    currency: "INR",
+    dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+  });
+  return { emails: [{ list, emailType: "REFERRAL_VOIDED" }] };
+}
+
 export interface CreditsApplied {
   userId: string;
   paymentId: string;

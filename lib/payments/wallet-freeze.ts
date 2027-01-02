@@ -40,6 +40,11 @@ const freezeKey = (billingAccountId: string) =>
   `${FREEZE_KEY_PREFIX}${billingAccountId}`;
 /** Marks a FREEZE written by the reconcile drift response; only these auto-release. */
 const DRIFT_FREEZE_SOURCE = "reconcile-drift";
+/** Two events of one millisecond are told apart by their id, in every read of the state. */
+const LATEST_EVENT_FIRST = [
+  { createdAt: "desc" },
+  { id: "desc" },
+] satisfies Prisma.SystemEventOrderByWithRelationInput[];
 const freezeContextSchema = z.object({ source: z.string().optional() });
 
 export class WalletFrozenError extends Error {
@@ -63,7 +68,7 @@ export async function isWalletFrozen(
       correlationId: freezeKey(billingAccountId),
       category: { in: [FREEZE_CATEGORY, UNFREEZE_CATEGORY] },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: LATEST_EVENT_FIRST,
     select: { category: true },
   });
   return latest?.category === FREEZE_CATEGORY;
@@ -71,28 +76,21 @@ export async function isWalletFrozen(
 
 /** Every billing account whose latest freeze event is a FREEZE, as `isWalletFrozen` reads one. */
 export async function frozenWalletAccountIds(
-  db: Pick<typeof prisma, "systemEvent">,
+  db: Pick<typeof prisma, "$queryRaw">,
 ): Promise<string[]> {
-  const events = await db.systemEvent.findMany({
-    where: {
-      correlationId: { startsWith: FREEZE_KEY_PREFIX },
-      category: { in: [FREEZE_CATEGORY, UNFREEZE_CATEGORY] },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
-    select: { correlationId: true, category: true },
-  });
-  const seen = new Set<string>();
-  const frozen: string[] = [];
-  for (const event of events) {
-    if (!event.correlationId || seen.has(event.correlationId)) continue;
-    seen.add(event.correlationId);
-    // The correlation id is text: only an id-shaped tail may reach an id filter.
-    const accountId = event.correlationId.slice(FREEZE_KEY_PREFIX.length);
-    if (event.category === FREEZE_CATEGORY && isId(accountId)) {
-      frozen.push(accountId);
-    }
-  }
-  return frozen;
+  const rows = await db.$queryRaw<{ key: string }[]>`
+    SELECT "key" FROM (
+      SELECT DISTINCT ON ("correlationId") "correlationId" AS "key", "category"
+      FROM "SystemEvent"
+      WHERE "correlationId" LIKE ${`${FREEZE_KEY_PREFIX}%`}
+        AND "category" IN (${FREEZE_CATEGORY}, ${UNFREEZE_CATEGORY})
+      ORDER BY "correlationId", "createdAt" DESC, "id" DESC
+    ) latest
+    WHERE "category" = ${FREEZE_CATEGORY}`;
+  // The correlation id is text: only an id-shaped tail may reach an id filter.
+  return rows
+    .map(({ key }) => key.slice(FREEZE_KEY_PREFIX.length))
+    .filter(isId);
 }
 
 interface FreezeWriteParams {
@@ -267,7 +265,7 @@ export async function latestDriftFreezeIds(
       correlationId: { in: billingAccountIds.map(freezeKey) },
       category: { in: [FREEZE_CATEGORY, UNFREEZE_CATEGORY] },
     },
-    orderBy: { createdAt: "desc" },
+    orderBy: LATEST_EVENT_FIRST,
     select: { id: true, correlationId: true, category: true, context: true },
   });
   const seen = new Set<string>();

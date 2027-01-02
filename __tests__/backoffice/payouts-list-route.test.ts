@@ -31,9 +31,7 @@ vi.mock("../../lib/auth-helpers", () => ({
     session: { user: { id: "op-1", role: "ADMIN" } },
   }),
 }));
-vi.mock("../../lib/payments/payouts", () => ({
-  getPayoutStats: async () => ({}),
-}));
+vi.mock("../../lib/payments/payouts", () => ({}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

@@ -95,6 +95,13 @@ async function pricedIntoAPayment(tx: Tx, codeId: string): Promise<boolean> {
   return payment !== null;
 }
 
+const changedMeanwhile = () =>
+  new OpsRefusal(
+    "CODE_CHANGED",
+    "This code was changed by someone else. Reload and try again.",
+    409,
+  );
+
 /** Why the edited row may not be saved, as the refusal to answer with, or null. */
 function editRefusal(
   next: Editable,
@@ -124,30 +131,36 @@ function editRefusal(
   return null;
 }
 
+const TERMS_SHAPE = {
+  code: discountCodeTextSchema.optional(),
+  description: z.string().trim().max(200).optional(),
+  discountType: z.enum(DISCOUNT_TYPES).optional(),
+  percentBps: z.number().int().positive().nullable().optional(),
+  amountPaise: z.number().int().positive().safe().nullable().optional(),
+  isActive: z.boolean().optional(),
+  expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
+  maxUses: z
+    .number()
+    .int()
+    .positive()
+    .max(INT_COLUMN_MAX)
+    .nullable()
+    .optional(),
+  maxDiscountPaise: z.number().int().positive().safe().nullable().optional(),
+};
+
 export const PATCH = withOpsAction(
   "discounts.manage",
   "discountCode.update",
   {
-    code: discountCodeTextSchema.optional(),
-    description: z.string().trim().max(200).optional(),
-    discountType: z.enum(DISCOUNT_TYPES).optional(),
-    percentBps: z.number().int().positive().nullable().optional(),
-    amountPaise: z.number().int().positive().safe().nullable().optional(),
-    isActive: z.boolean().optional(),
-    expiresAt: z.string().datetime({ offset: true }).nullable().optional(),
-    maxUses: z
-      .number()
-      .int()
-      .positive()
-      .max(INT_COLUMN_MAX)
-      .nullable()
-      .optional(),
-    maxDiscountPaise: z.number().int().positive().safe().nullable().optional(),
+    ...TERMS_SHAPE,
+    /** What the form showed for each field it changes, so an edit never replaces one its admin did not see. */
+    seen: z.object(TERMS_SHAPE).strict().optional(),
   },
   {
     mode: "tx",
     run: async (tx, { body, params }) => {
-      const { reason: _reason, ...edits } = body;
+      const { reason: _reason, seen, ...edits } = body;
       const id = params.codeId ?? "";
       const current: CodeRow | null = isId(id)
         ? await tx.discountCode.findUnique({
@@ -163,6 +176,12 @@ export const PATCH = withOpsAction(
       const changed = new Set(
         EDITABLE_KEYS.filter((key) => !sameValue(next[key], stored[key])),
       );
+      if (seen) {
+        const shown = withEdits(stored, seen);
+        if (EDITABLE_KEYS.some((key) => !sameValue(shown[key], stored[key]))) {
+          throw changedMeanwhile();
+        }
+      }
       // No change, no audit row: the refusal rolls the transaction back.
       if (changed.size === 0) {
         throw new OpsRefusal(
@@ -208,11 +227,7 @@ export const PATCH = withOpsAction(
           throw err;
         });
       if (count === 0) {
-        throw new OpsRefusal(
-          "CODE_CHANGED",
-          "This code was changed by someone else. Reload and try again.",
-          409,
-        );
+        throw changedMeanwhile();
       }
       return {
         target: { kind: "DiscountCode", id },

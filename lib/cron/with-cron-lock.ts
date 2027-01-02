@@ -56,7 +56,14 @@ const sweptResultSchema = z.object({
   reason: z.string().optional(),
   takenOverBy: z.string().optional(),
   checkpoint: z.string().nullable().optional(),
+  tickId: z.string().optional(),
 });
+
+/** The tick that sent a run, as its row has held it since the start; empty for a run no tick sent. */
+const tickOf = (result: unknown): { tickId?: string } => {
+  const tickId = sweptResultSchema.safeParse(result).data?.tickId;
+  return tickId ? { tickId } : {};
+};
 
 /** Handed to a locked job; `signal` aborts once this run no longer owns its lease. */
 export interface CronLease {
@@ -169,7 +176,7 @@ async function recordJobFinish(
       data: {
         status: statusOfOutcome(outcome),
         outcome,
-        result: { ...(checkpoint ?? {}) },
+        result: { ...(checkpoint ?? {}), ...tickOf(currentRun()) },
         endedAt: now,
         durationMs: Math.max(0, now.getTime() - acquiredAtMs),
         errorLog:
@@ -240,6 +247,7 @@ export async function withCronLock<T>(
   fn: (lease: CronLease) => Promise<T>,
 ): Promise<T> {
   const ttlMs = effectiveLeaseTtlMs(opts.ttlMs ?? DEFAULT_TTL_MS);
+  const sentBy = tickOf(currentRun());
   let delegate: SystemJobExecutionDelegate;
 
   let executionId: string;
@@ -276,6 +284,7 @@ export async function withCronLock<T>(
           outcome: "FAILED",
           result: {
             ...checkpointOf(running.result),
+            ...tickOf(running.result),
             reason: "lease-expired",
             takenOverBy: rowId,
           },
@@ -293,6 +302,8 @@ export async function withCronLock<T>(
         trigger: currentRun()?.trigger ?? schedulerTrigger(),
         triggeredByUserId: currentRun()?.triggeredByUserId,
         environment: jobEnvironment(),
+        // Written at the start, so a run that dies still names the tick that sent it.
+        ...(sentBy.tickId && { result: sentBy }),
       },
       select: { id: true },
     });
@@ -341,7 +352,7 @@ export async function withCronLock<T>(
         status: "RUNNING",
         startedAt: { gt: new Date(Date.now() - ttlMs) },
       },
-      data: { result: { checkpoint } },
+      data: { result: { checkpoint, ...sentBy } },
     });
     if (kept.count === 0) throw await leaseLost();
     saved.current = { checkpoint };

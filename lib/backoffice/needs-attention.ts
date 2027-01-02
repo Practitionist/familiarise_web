@@ -41,6 +41,11 @@ import {
   consoleRefundStep,
   type ConsoleRefundStep,
 } from "@/lib/payments/parked-capture-retry";
+import {
+  AUTO_REFUND_STUCK_PREFIX,
+  MANUAL_RECOVERY_PREFIX,
+  OVER_CAPTURE_NOTE,
+} from "@/lib/payments/webhooks/auto-refund-marker";
 import { UNAPPLIED_CAPTURE_STATE } from "@/lib/payments/webhooks/unapplied-capture";
 
 /** Rows on one page of a queue. */
@@ -51,6 +56,7 @@ const LAST_ERROR_MAX_CHARS = 200;
 const UNGAUGED_LIMITS_MS = {
   refundedLiveBookings: 0,
   stuckAutoRefunds: 0,
+  partlyReturned: 0,
   unappliedCaptures: 0,
   uncreditedTopUps: 0,
 } as const;
@@ -309,6 +315,59 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
         AND s.status IN ('CANCELLED', 'REFUNDED'))
   GROUP BY p.id
   HAVING sum(r."amountPaise") >= p."amountPaise"`;
+
+/**
+ * Captures left to a person, or whose own refund gave up, of which only part went back: the two lists above drop them
+ * at the first refund. A capture above the price keeps its surplus even when the whole price went back.
+ */
+const PARTLY_RETURNED = Prisma.sql`
+  SELECT p.id, max(r."createdAt") AS "refundedAt",
+    sum(r."amountPaise")::bigint AS "returnedPaise"
+  FROM "Payment" p
+  JOIN "Refund" r ON r."paymentId" = p.id
+    AND r.status IN ('PENDING', 'SUCCEEDED') AND r."deletedAt" IS NULL
+  WHERE p."paymentStatus" = 'SUCCEEDED' AND p."deletedAt" IS NULL
+    AND p."refundOwedKey" IS NULL
+    AND (p.description LIKE ${`${MANUAL_RECOVERY_PREFIX}%`}
+      OR p.description LIKE ${`${AUTO_REFUND_STUCK_PREFIX}%`})
+    AND NOT EXISTS (
+      SELECT 1 FROM "Dispute" d WHERE d."paymentId" = p.id
+        AND d.status NOT IN ('WON', 'CLOSED', 'WARNING_CLOSED'))
+  GROUP BY p.id
+  HAVING sum(r."amountPaise") < p."amountPaise"
+    OR (sum(r."amountPaise") = p."amountPaise"
+      AND p.description LIKE ${`${MANUAL_RECOVERY_PREFIX} ${OVER_CAPTURE_NOTE}%`})`;
+
+const partlyReturnedRowsSchema = z.array(
+  z.object({
+    id: z.string(),
+    refundedAt: z.date(),
+    returnedPaise: z.bigint().transform(Number),
+  }),
+);
+
+/** One page of the selection, oldest refund first, with what each payment was for. */
+async function readPartlyReturned(skip: number, take: number) {
+  const selected = partlyReturnedRowsSchema.parse(
+    await prisma.$queryRaw(
+      Prisma.sql`${PARTLY_RETURNED} ORDER BY "refundedAt" ASC, p.id ASC LIMIT ${take} OFFSET ${skip}`,
+    ),
+  );
+  if (selected.length === 0) return [];
+  const payments = await prisma.payment.findMany({
+    where: { id: { in: selected.map((s) => s.id) } },
+    select: {
+      id: true,
+      amountPaise: true,
+      appointmentId: true,
+      description: true,
+    },
+  });
+  return selected.flatMap((s) => {
+    const payment = payments.find((p) => p.id === s.id);
+    return payment ? [{ ...s, payment }] : [];
+  });
+}
 
 const refundedLiveRowsSchema = z.array(
   z.object({
@@ -630,6 +689,33 @@ const SOURCES: readonly AttentionSource[] = [
         ],
       }),
     }),
+  },
+  {
+    key: "partlyReturned",
+    label: "Only part of the money went back",
+    todo: "Open the payment. Refund the rest, or check that we should keep it.",
+    runbook: "1-a-buyer-paid-but-has-no-booking",
+    counts: () => [
+      prisma.$queryRaw(
+        Prisma.sql`SELECT count(*)::int AS total FROM (${PARTLY_RETURNED}) q`,
+      ),
+    ],
+    rows: async (now, _limitMs, skip, take) =>
+      (await readPartlyReturned(skip, take)).map(
+        ({ payment: p, refundedAt, returnedPaise }) => ({
+          id: p.id,
+          state: `${formatCurrencyAmount(returnedPaise, "INR")} of ${formatCurrencyAmount(p.amountPaise, "INR")} went back, ${
+            p.appointmentId ? "booking exists" : "no booking"
+          }`,
+          ageMs: now.getTime() - refundedAt.getTime(),
+          attempts: null,
+          lastError: lastError(p.description),
+          links: [
+            { label: "Payment", path: `payments/${encodeURIComponent(p.id)}` },
+            tracePayment(p.id),
+          ],
+        }),
+      ),
   },
   {
     key: "refundedLiveBookings",

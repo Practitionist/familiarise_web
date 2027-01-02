@@ -4,6 +4,7 @@ import { withoutOldAddress } from "@/lib/auth/company-address-record";
 import prisma from "@/lib/prisma";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import { renderMemo } from "@/lib/render-memo";
+import { sumCountedRefunds } from "@/lib/support/money-policy";
 import {
   DIRECT_REFUND_ACTIONS,
   SESSION_REFUND_ACTIONS,
@@ -128,6 +129,26 @@ async function withTargets(
   }));
 }
 
+/** Staff refunds added up for one page header; more than this in the chosen days shows the count alone. */
+const REFUND_SUM_ROWS = 2_000;
+
+/** What the filtered staff refunds moved or hold reserved, by the same count as the staff limit. */
+async function staffRefundPaise(
+  filters: OpsLogFilters,
+  where: Prisma.OpsActionLogWhereInput,
+): Promise<number | null> {
+  if (filters.preset !== "staff-refunds") return null;
+  const rows = await prisma.opsActionLog.findMany({
+    where,
+    take: REFUND_SUM_ROWS + 1,
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    select: { action: true, targetId: true, after: true },
+  });
+  return rows.length > REFUND_SUM_ROWS
+    ? null
+    : sumCountedRefunds(rows).totalPaise;
+}
+
 /** One page of the audit log, newest first, scoped to what the viewer may read. */
 export async function readOpsLog(args: {
   viewer: OpsLogViewer;
@@ -136,16 +157,18 @@ export async function readOpsLog(args: {
 }): Promise<OpsLogPage> {
   const where = opsLogWhere(args.viewer, args.filters);
   const page = Math.max(1, Math.floor(args.page) || 1);
-  const [rows, total] = await Promise.all([
+  const [rows, total, refundPaise] = await Promise.all([
     readRows(where, {
       skip: (page - 1) * OPS_LOG_PAGE_SIZE,
       take: OPS_LOG_PAGE_SIZE,
     }),
     prisma.opsActionLog.count({ where }),
+    staffRefundPaise(args.filters, where),
   ]);
   return {
     rows: await withTargets(rows),
     total,
+    refundPaise,
     page,
     pageSize: OPS_LOG_PAGE_SIZE,
     fetchedAt: new Date().toISOString(),

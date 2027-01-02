@@ -54,8 +54,11 @@ export async function GET(req: NextRequest) {
       ...(query.status ? { status: query.status } : {}),
       ...(orgId ? { organizationId: orgId } : {}),
       ...(orgId === null ? { id: { in: [] } } : {}),
-      ...(query.waitingFor ? WAITING_FOR_US_WHERE : {}),
-      ...(query.needsReconciliation ? PARKED_PAYOUT_WHERE : {}),
+      // Joined, so that neither replaces a status the request names.
+      AND: [
+        query.waitingFor ? WAITING_FOR_US_WHERE : {},
+        query.needsReconciliation ? PARKED_PAYOUT_WHERE : {},
+      ],
     };
     const [rows, total, organization] = await Promise.all([
       prisma.organizationPayout.findMany({

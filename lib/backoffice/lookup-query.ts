@@ -54,7 +54,7 @@ export type LookupQueryKind =
   | "text";
 
 const CASE_REFERENCE = /^FAM-\d{4}-\d{6,}$/i;
-const GATEWAY_ID_PREFIX = /^(?:pay|order|rfnd|disp)_/i;
+const GATEWAY_ID_PREFIX = /^(?:pay|order|rfnd|disp|pout)_/i;
 
 /**
  * The query as it is looked up: trimmed, with a gateway id's prefix in the lower

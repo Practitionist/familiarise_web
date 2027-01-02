@@ -174,7 +174,8 @@ function MoneyToday() {
       {
         label: "Refunded",
         value: rupees(refunded.amountPaise),
-        hint: counted(refunded.count, "refund"),
+        // A refund has no time of arrival, so its day is the day it was started.
+        hint: `${counted(refunded.count, "refund")} started today`,
         path: `money/refunds${lists.refunds}`,
       },
       {

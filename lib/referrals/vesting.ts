@@ -7,7 +7,8 @@ import {
   flushNotificationsAfter,
   type StagedNotificationBundle,
 } from "@/lib/novu/stage-then-attempt";
-import { stageReferralReward } from "./referral-notify";
+import { stageReferralReward, stageReferralVoided } from "./referral-notify";
+import { warnOfExpiringCredit } from "./expiring-credit";
 import { reportSentryMessage } from "@/lib/observability/report";
 import { postLedgerTxn } from "@/lib/payments/ledger/post";
 import { isPracticePayment, passedGoLive } from "@/lib/payments/go-live";
@@ -623,6 +624,58 @@ async function vestExpertReferral(
   return "VESTED";
 }
 
+/** What one QUALIFYING referral comes to; `stage` takes the notice of a vested one. */
+async function judgeQualifying(
+  tx: Tx,
+  r: VestReferral,
+  now: Date,
+  stage: (notices: StagedNotificationBundle) => void,
+): Promise<VestOutcome> {
+  const cfg = await readReferralProgramConfig(tx);
+  if (!cfg) return "DEFERRED";
+  const state = await deliveryState(tx, r, cfg, now);
+  const pay = r.qualifyingPayment;
+  const isExpertReferral = !!pay && pay.userId !== r.referredUserId;
+  if (state.kind === "refunded") {
+    return isExpertReferral || state.byBuyer
+      ? voidReferral(tx, r.id, "REFUNDED", now)
+      : reopenReferral(tx, r.id, state.paymentId, now);
+  }
+  if (state.kind === "void") {
+    return voidReferral(tx, r.id, state.reason, now);
+  }
+
+  const sellerUserId = pay?.earnings[0]?.expertProfile.userId;
+  const referrerUserId = r.referralCode.userId;
+  if (
+    isExpertReferral
+      ? pay.userId === referrerUserId
+      : sellerUserId === referrerUserId
+  ) {
+    return voidReferral(tx, r.id, "SELF_DEALING", now);
+  }
+  if (pay && (await paidWithReferrerInstrument(tx, pay, referrerUserId))) {
+    return voidReferral(tx, r.id, "SHARED_PAYER", now);
+  }
+  if (state.kind === "wait" || !isProgramLive(cfg)) return "DEFERRED";
+  const hold = await reviewHoldReason(tx, r, cfg, now);
+  if (hold) return holdReferral(tx, r.id, hold, now);
+  return isExpertReferral
+    ? vestExpertReferral(tx, r, cfg, state, now)
+    : vestConsumerReferral(tx, r, cfg, state, now, async (bonus) => {
+        stage(
+          await stageReferralReward(tx, {
+            kind: "BONUS_EARNED",
+            userId: bonus.referrerUserId,
+            referralId: r.id,
+            signedUpAt: r.signedUpAt,
+            counterpartyName: bonus.refereeName,
+            amountPaise: bonus.rewardPaise,
+          }),
+        );
+      });
+}
+
 /** One QUALIFYING referral → VESTED, VOID, or left for a later run. */
 export async function settleQualifyingReferral(
   referralId: string,
@@ -647,57 +700,28 @@ export async function settleQualifyingReferral(
           ) {
             return voidReferral(tx, r.id, "PRACTICE_PURCHASE", now);
           }
-          const cfg = await readReferralProgramConfig(tx);
-          if (!cfg) return "DEFERRED";
-          const state = await deliveryState(tx, r, cfg, now);
-          const pay = r.qualifyingPayment;
-          const isExpertReferral = !!pay && pay.userId !== r.referredUserId;
-          if (state.kind === "refunded") {
-            return isExpertReferral || state.byBuyer
-              ? voidReferral(tx, r.id, "REFUNDED", now)
-              : reopenReferral(tx, r.id, state.paymentId, now);
+          const outcome = await judgeQualifying(tx, r, now, (bundle) => {
+            notices = bundle;
+          });
+          // Only a referral with a purchase showed its referrer a credit on the way.
+          if (outcome === "VOIDED" && r.qualifyingPayment) {
+            notices = await stageReferralVoided(tx, {
+              referralId: r.id,
+              userId: r.referralCode.userId,
+              counterpartyName: r.referredUser.name ?? "a friend",
+            });
           }
-          if (state.kind === "void") {
-            return voidReferral(tx, r.id, state.reason, now);
-          }
-
-          const sellerUserId = pay?.earnings[0]?.expertProfile.userId;
-          const referrerUserId = r.referralCode.userId;
-          if (
-            isExpertReferral
-              ? pay.userId === referrerUserId
-              : sellerUserId === referrerUserId
-          ) {
-            return voidReferral(tx, r.id, "SELF_DEALING", now);
-          }
-          if (
-            pay &&
-            (await paidWithReferrerInstrument(tx, pay, referrerUserId))
-          ) {
-            return voidReferral(tx, r.id, "SHARED_PAYER", now);
-          }
-          if (state.kind === "wait" || !isProgramLive(cfg)) return "DEFERRED";
-          const hold = await reviewHoldReason(tx, r, cfg, now);
-          if (hold) return holdReferral(tx, r.id, hold, now);
-          return isExpertReferral
-            ? vestExpertReferral(tx, r, cfg, state, now)
-            : vestConsumerReferral(tx, r, cfg, state, now, async (bonus) => {
-                notices = await stageReferralReward(tx, {
-                  kind: "BONUS_EARNED",
-                  userId: bonus.referrerUserId,
-                  referralId,
-                  signedUpAt: r.signedUpAt,
-                  counterpartyName: bonus.refereeName,
-                  amountPaise: bonus.rewardPaise,
-                });
-              });
+          return outcome;
         },
         { isolationLevel: "Serializable", timeout: 15_000 },
       );
     });
 
-    if (txOutcome === "VESTED") {
-      await flushNotificationsAfter(notices, "referral.bonus_earned");
+    if (txOutcome === "VESTED" || txOutcome === "VOIDED") {
+      await flushNotificationsAfter(
+        notices,
+        txOutcome === "VESTED" ? "referral.bonus_earned" : "referral.voided",
+      );
     }
 
     return txOutcome;
@@ -926,7 +950,7 @@ export async function expireReferralCredits(opts: {
 /** The `expire-referral-credits` registry job; failures are reported once per run. */
 export async function runExpireReferralCredits(opts: {
   limit: number;
-}): Promise<BreakageRunResult> {
+}): Promise<BreakageRunResult & { warned: number }> {
   return withCronLock(
     "expire-referral-credits",
     { failMode: "closed", ttlMs: LONG_JOB_TTL_MS },
@@ -945,7 +969,10 @@ export async function runExpireReferralCredits(opts: {
           },
         });
       }
-      return result;
+      const warned = signal.aborted
+        ? 0
+        : await warnOfExpiringCredit(new Date());
+      return { ...result, warned };
     },
   );
 }

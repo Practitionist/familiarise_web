@@ -53,7 +53,7 @@ const SESSION_ACTIONS: ReadonlySet<string> = new Set(SESSION_REFUND_ACTIONS);
 
 /**
  * What this actor's bounded rows of the trailing 24 hours count, leaving out `exceptOpsActionId`: the total, and
- * the part each session holds. A session decided more than once counts its largest figure once.
+ * the part each session holds.
  */
 async function countedRefunds(
   db: Pick<Tx, "opsActionLog">,
@@ -72,6 +72,17 @@ async function countedRefunds(
     },
     select: { action: true, targetId: true, after: true },
   });
+  return sumCountedRefunds(rows);
+}
+
+/** What bounded refund rows add up to: a session decided more than once counts its largest figure once. */
+export function sumCountedRefunds(
+  rows: readonly {
+    action: string;
+    targetId: string;
+    after: Prisma.JsonValue | null;
+  }[],
+): { totalPaise: number; bySession: ReadonlyMap<string, number> } {
   const bySession = new Map<string, number>();
   let totalPaise = 0;
   for (const row of rows) {

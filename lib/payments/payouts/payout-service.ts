@@ -4699,50 +4699,6 @@ export async function markExpertPayoutReversed(
   return result;
 }
 
-export async function getPayoutStats() {
-  const [pending, processing, completed, failed] = await Promise.all([
-    prisma.expertPayout.aggregate({
-      where: { status: PayoutStatus.PENDING },
-      _sum: { amountPaise: true },
-      _count: true,
-    }),
-    prisma.expertPayout.aggregate({
-      where: { status: PayoutStatus.PROCESSING },
-      _sum: { amountPaise: true },
-      _count: true,
-    }),
-    prisma.expertPayout.aggregate({
-      where: { status: PayoutStatus.COMPLETED },
-      _sum: { amountPaise: true },
-      _count: true,
-    }),
-    prisma.expertPayout.aggregate({
-      where: { status: PayoutStatus.FAILED },
-      _sum: { amountPaise: true },
-      _count: true,
-    }),
-  ]);
-
-  return {
-    pending: {
-      count: pending._count,
-      amountPaise: sumPaise(pending._sum.amountPaise),
-    },
-    processing: {
-      count: processing._count,
-      amountPaise: sumPaise(processing._sum.amountPaise),
-    },
-    completed: {
-      count: completed._count,
-      amountPaise: sumPaise(completed._sum.amountPaise),
-    },
-    failed: {
-      count: failed._count,
-      amountPaise: sumPaise(failed._sum.amountPaise),
-    },
-  };
-}
-
 /** Expert-safe payout projection excluding internal gateway and dedupe identifiers. */
 export const EXPERT_PAYOUT_SELECT = {
   id: true,

@@ -46,6 +46,9 @@ export const DIGITAL_PRODUCT_SALE_PREFIX = "Digital product sale:";
 /** A row no sweep can settle; it leaves every sweep's cohort until an operator acts. */
 export const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 
+/** How the reason of a capture above the price begins; its surplus stays with us until a person refunds it. */
+export const OVER_CAPTURE_NOTE = "Over-capture surplus";
+
 /** A capture the pipeline gives back: it funds no booking. */
 const AUTO_REFUND_PREFIXES = [
   AUTO_REFUND_PENDING_PREFIX,
@@ -172,7 +175,7 @@ function swapPrefix(pending: string, prefix: string): string {
  */
 export function settledAutoRefundDescription(pending: string): string {
   if (
-    pending.startsWith(`${AUTO_REFUND_PENDING_PREFIX} Over-capture surplus`)
+    pending.startsWith(`${AUTO_REFUND_PENDING_PREFIX} ${OVER_CAPTURE_NOTE}`)
   ) {
     return swapPrefix(pending, MANUAL_RECOVERY_PREFIX);
   }

@@ -258,8 +258,8 @@ function changedTerms(
 
 /**
  * The body `PATCH /api/admin/discount-codes/[codeId]` takes: only the fields
- * that differ from the stored code, so an edit never writes back a value
- * another admin changed meanwhile. A message when a field is wrong or nothing differs.
+ * that differ from the stored code, each with the value the form showed, so an
+ * edit never writes over one another admin changed meanwhile. A message when a field is wrong or nothing differs.
  */
 export function editDiscountBody(
   row: DiscountCodeRow,
@@ -288,5 +288,9 @@ export function editDiscountBody(
   if (Object.keys(changes).length === 0) return "Nothing has changed.";
   const reason = readReason(values);
   if (!reason.ok) return reason.error;
-  return { ...changes, reason: reason.value };
+  const shown: Body = { ...row };
+  const seen = Object.fromEntries(
+    Object.keys(changes).map((key) => [key, shown[key]]),
+  );
+  return { ...changes, seen, reason: reason.value };
 }
