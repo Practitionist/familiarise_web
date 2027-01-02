@@ -2034,7 +2034,7 @@ async function practiceOrgPayoutIds(
   return new Set(rows.map((r) => r.id));
 }
 
-/** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within the total its balance check summed. */
+/** `limit` caps the claims plus failures per pass; an unclaimable row does not count, and what the pass claims stays within a total its balance read covers. */
 export async function processPendingOrgPayouts(
   opts: {
     limit?: number;
@@ -2074,18 +2074,37 @@ export async function processPendingOrgPayouts(
 
   // Account refusals and shortfalls are reported once per run; each payout keeps its own reason.
   const refusals = createRunFailureReporter("payments");
-  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the total the balance check summed.
+  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass a total the balance read covers.
   let claimedPaise = 0;
+  let coveredPaise = checkedPaise;
   let started = 0;
   const run = [
     ...pending.filter((p) => practiceIds.has(p.id)),
     ...(balance.ok ? payable : []),
   ];
-  for (const p of run) {
+  for (const [index, p] of run.entries()) {
     if (opts.signal?.aborted) break;
     const practice = practiceIds.has(p.id);
     if (!practice && opts.limit !== undefined && started >= opts.limit) break;
-    if (!practice && claimedPaise + p.amountPaise > checkedPaise) continue;
+    if (!practice && claimedPaise + p.amountPaise > coveredPaise) {
+      // A row the check summed that was not claimed gives its share back: what the pass can still claim is
+      // summed again and checked against the balance already read, with no new call.
+      const left = opts.limit === undefined ? undefined : opts.limit - started;
+      const wantedPaise =
+        claimedPaise +
+        run
+          .slice(index)
+          .filter((r) => !practiceIds.has(r.id))
+          .slice(0, left)
+          .reduce((s, r) => s + r.amountPaise, 0);
+      if (
+        typeof balance.balancePaise !== "number" ||
+        wantedPaise > balance.balancePaise
+      ) {
+        continue;
+      }
+      coveredPaise = wantedPaise;
+    }
     try {
       const out = await processOrgPayoutClaim(p.id, opts.signal);
       if (out.claimed || out.accountRefusal) {
