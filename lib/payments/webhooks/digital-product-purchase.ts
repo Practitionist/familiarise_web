@@ -52,6 +52,11 @@ import {
   type StageRefundInput,
   type StandaloneCharge,
 } from "@/lib/payments/webhooks/standalone-sale-capture";
+import { gatewayCurrencyCode } from "@/lib/payments/validation/currency-guards";
+import {
+  parkUnappliedCapture,
+  type ParkedCaptureOutcome,
+} from "@/lib/payments/webhooks/unapplied-capture";
 import { isId } from "@/schemas/common/id";
 
 const RAIL = "digital-product-purchase";
@@ -381,34 +386,60 @@ async function settleProductSale(
   return { kind: "settled", paymentId: payment.id };
 }
 
+/** A capture whose purchase is gone goes back to the buyer its notes name; with nobody to name, a person finds them. */
+async function settleWithoutPurchase(
+  tx: Tx,
+  input: Parameters<typeof refundOrphanCapture>[1] & {
+    currency: string | undefined;
+  },
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
+  const { orderId, gatewayPaymentId, capturedPaise, currency } = input;
+  Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
+    level: "error",
+    tags: { subsystem: "payments" },
+  });
+  const back = await refundOrphanCapture(tx, input);
+  if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
+  // An overlapping delivery recorded this capture first, and its refund has it.
+  const recorded = await tx.payment.findFirst({
+    where: { OR: [{ paymentIntent: orderId }, { gatewayPaymentId }] },
+    select: { id: true },
+  });
+  if (recorded) return null;
+  return {
+    kind: "parked",
+    outcome: await parkUnappliedCapture(tx, {
+      gatewayPaymentId,
+      orderId,
+      amount: capturedPaise,
+      currency: gatewayCurrencyCode(currency),
+      order: null,
+    }),
+  };
+}
+
 async function settleCapture(
   tx: Tx,
-  orderId: string,
-  gatewayPaymentId: string | undefined,
-  notes: Record<string, string> | undefined,
-  capturedPaise: number | undefined,
-  method: string | undefined,
-  captureTime: CaptureTimeEvidence | undefined,
-): Promise<CaptureOutcome | null> {
+  capture: Parameters<typeof settleWithoutPurchase>[1],
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
+  const {
+    orderId,
+    gatewayPaymentId,
+    notes,
+    capturedPaise,
+    method,
+    captureTime,
+  } = capture;
   const purchase: SettlingPurchase | null =
     await tx.digitalProductPurchase.findUnique({
       where: { gatewayOrderId: orderId },
       select: PURCHASE_SELECT,
     });
-  if (!purchase) {
-    Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
-      level: "error",
-      tags: { subsystem: "payments" },
-    });
-    return refundOrphanCapture(tx, {
-      orderId,
-      gatewayPaymentId,
-      captureTime,
-      notes,
-      capturedPaise,
-      method,
-    });
-  }
+  if (!purchase) return settleWithoutPurchase(tx, capture);
 
   // Settle only on gateway truth; without a captured amount stay PENDING.
   if (capturedPaise === undefined) return null;
@@ -592,7 +623,9 @@ export async function handleDigitalProductPurchaseSuccess(
   method?: string,
   /** What the door knows of when the gateway took the money. */
   captureTime?: CaptureTimeEvidence,
-): Promise<void> {
+  /** The capture's currency as the gateway reported it; the dispatcher parks a foreign one before this rail. */
+  currency?: string,
+): Promise<ParkedCaptureOutcome | void> {
   // The receipt renders alongside the settled check; once settled it is null after one read.
   const [existing, receipt] = await Promise.all([
     prisma.payment.findUnique({
@@ -623,15 +656,15 @@ export async function handleDigitalProductPurchaseSuccess(
   }
 
   const { outcome, staged } = await prisma.$transaction(async (tx) => {
-    const settled = await settleCapture(
-      tx,
+    const settled = await settleCapture(tx, {
       orderId,
       gatewayPaymentId,
       notes,
       capturedPaise,
       method,
       captureTime,
-    );
+      currency,
+    });
     // The receipt obligation commits with the sale; a crash after commit leaves it staged.
     const emails: StagedRecipientEmail[] =
       settled?.kind === "settled"
@@ -640,6 +673,7 @@ export async function handleDigitalProductPurchaseSuccess(
     return { outcome: settled, staged: emails };
   });
   if (!outcome) return;
+  if (outcome.kind === "parked") return outcome.outcome;
   // Post-commit and best effort, as the booking confirmation mints it.
   if (outcome.kind === "settled") {
     // Independent and both best effort, so neither waits on the other.

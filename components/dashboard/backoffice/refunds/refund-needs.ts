@@ -28,6 +28,7 @@ export const refundNeedsSchema = z.object({
           "stuck-owed-refund",
           "owed-already-held",
           "support-recommendation",
+          "slow-refund",
         ])
         .optional(),
       occurrenceId: z.string().nullish(),
@@ -55,6 +56,14 @@ export const refundNeedsSchema = z.object({
       orgCredit: z
         .object({
           organizationId: z.string(),
+          name: z.string(),
+          amountPaise: z.number(),
+        })
+        .nullish(),
+      /** An owed refund Razorpay has no try left for, which staff may pay to the payer's own account. */
+      byBank: z
+        .object({
+          paymentId: z.string(),
           name: z.string(),
           amountPaise: z.number(),
         })
@@ -106,6 +115,8 @@ export interface TransferToRecord {
   door: string;
   /** What the door is told beside the transfer. */
   payee: Record<string, string>;
+  /** A refund goes only to an account the payer asked for, which the admin confirms. */
+  payerAsks?: true;
 }
 
 export function transferToRecord(item: RefundNeed): TransferToRecord | null {
@@ -125,6 +136,16 @@ export function transferToRecord(item: RefundNeed): TransferToRecord | null {
       amountPaise,
       door: "/api/admin/invoice-credits",
       payee: { organizationId },
+    };
+  }
+  if (item.byBank) {
+    const { paymentId, name, amountPaise } = item.byBank;
+    return {
+      name,
+      amountPaise,
+      door: "/api/admin/refunds/by-bank",
+      payee: { paymentId },
+      payerAsks: true,
     };
   }
   return null;
@@ -168,6 +189,7 @@ const NO_REFUND_KINDS = new Set<RefundNeed["kind"]>([
   "dispute-awaiting-figure",
   "fee-credit",
   "org-credit",
+  "slow-refund",
 ]);
 
 const CASH_REFUND_KINDS = new Set<RefundNeed["kind"]>([

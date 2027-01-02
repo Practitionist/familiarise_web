@@ -337,11 +337,12 @@ export const B2C_TEMPLATES: WorkflowTemplate[] = [
   {
     workflowId: W.REFUND_FAILED,
     name: "Refund failed",
-    description: "The payer, when the gateway rejects a refund (#779).",
+    description:
+      "The payer, when a refund can’t be sent and a person takes it over.",
     category: "PAYMENTS",
     inApp: {
       subject: "Refund needs attention",
-      body: "The refund of {{payload.amountFormatted}} could not be completed. Our team will retry it — please contact support if it has not arrived in a few days.",
+      body: "We could not send your refund of {{payload.amountFormatted}} back to the card or UPI you paid with. Our team has it now. If it can’t go back there, we will ask you for a bank account or UPI ID in your own name and pay it within 5 working days of your answer.",
       redirect: "dashboardUrl",
     },
   },

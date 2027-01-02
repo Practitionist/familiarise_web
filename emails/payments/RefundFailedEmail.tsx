@@ -17,8 +17,7 @@ export interface RefundFailedEmailProps {
   unsubscribeUrl?: string | null;
 }
 
-// #1653 — REFUND_FAILED. The team retries; the CTA is the only inbox that
-// can receive mail on the domain (#1649).
+// The CTA is the only inbox that can receive mail on the domain.
 export const RefundFailedEmail = ({
   recipientName,
   amountText,
@@ -33,13 +32,14 @@ export const RefundFailedEmail = ({
     <Text style={heading}>We couldn&apos;t complete your refund</Text>
     <Text style={paragraph}>Hi {recipientName},</Text>
     <Text style={paragraph}>
-      The refund of <strong>{amountText}</strong> could not be completed by the
-      payment provider. Our team will retry it, and you do not need to do
-      anything right now.
+      We could not send your refund of <strong>{amountText}</strong> back to the
+      card or UPI you paid with. Our team has it now, and the money is still
+      yours.
     </Text>
     <Text style={paragraph}>
-      If the money has not arrived in a few days, write to us and we will sort
-      it out.
+      If it can&apos;t go back there, we will ask you for a bank account or UPI
+      ID in your own name, and pay it within 5 working days of your answer. We
+      never ask for your PIN, a one-time code or your card number.
     </Text>
     <Section style={buttonContainer}>
       <Button style={button} href={`mailto:${supportEmail}`}>

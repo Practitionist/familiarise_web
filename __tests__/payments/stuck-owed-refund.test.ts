@@ -352,6 +352,10 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         refundOwedPaise: 15_000_000,
         refundOwedAt: at,
         refundOwedAttempts: MAX_REFUND_OWED_ATTEMPTS,
+        amountPaise: 20_000_000,
+        paymentIntent: "order_1",
+        paymentStatus: "SUCCEEDED",
+        refunds: [],
         disputes: [],
         user: { name: "Priya Shah" },
         appointment: {
@@ -370,7 +374,18 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
         refundOwedPaise: null,
         refundOwedAt: at,
         refundOwedAttempts: 0,
-        disputes: [{ id: "dsp-1" }],
+        amountPaise: 50_000,
+        paymentIntent: "order_2",
+        paymentStatus: "SUCCEEDED",
+        refunds: [],
+        disputes: [
+          {
+            id: "dsp-1",
+            amountPaise: 50_000,
+            status: "NEEDS_RESPONSE",
+            deductedAmountPaise: null,
+          },
+        ],
         user: { name: null },
         appointment: null,
       },
@@ -384,6 +399,11 @@ describe("needs-human lists stuck markers from the payments that hold them", () 
       /^Priya Shah is owed a refund of ₹1,50,000\.00 on Weekly coaching/,
     );
     expect(items[0].message).not.toContain("pay-1");
+    // Only a refund with no try left and nothing in its way may be paid by bank.
+    expect(items.map((i) => i.byBank)).toEqual([
+      { paymentId: "pay-1", name: "Priya Shah", amountPaise: 15_000_000 },
+      null,
+    ]);
     expect(items[0].message).not.toContain("plan-end:");
     expect(items[1].message).toContain("live dispute");
     expect(items[1].message).toContain("the full balance");

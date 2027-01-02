@@ -100,7 +100,7 @@ describe("U2 — failed refund line", () => {
       <FailedRefundNote status="FAILED" {...props} />,
     );
     expect(html).toContain("We couldn&#x27;t return ₹1,200.00");
-    expect(html).toContain("3 working days");
+    expect(html).toContain("a bank account or UPI ID in your own name");
     expect(html).toContain('href="/dashboard/x/support"');
     expect(html).toContain("Contact support");
   });

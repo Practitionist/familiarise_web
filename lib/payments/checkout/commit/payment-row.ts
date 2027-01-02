@@ -83,10 +83,7 @@ export async function writeCheckoutPayment(
   let hostOrganizationId: string | null = null;
   if (ENABLE_HOST_ORGS) {
     const planOwnerOrgId = bookedPlan?.organizationId ?? null;
-    if (
-      bookedPlan?.expertProfileId &&
-      typeof tx.orgMembership?.findFirst === "function"
-    ) {
+    if (bookedPlan?.expertProfileId) {
       const ownerMembership = planOwnerOrgId
         ? await tx.orgMembership.findFirst({
             where: {
