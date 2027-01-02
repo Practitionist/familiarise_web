@@ -16,6 +16,7 @@ import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { keysetCsvStream, keysetWhere } from "@/lib/csv/keyset-export";
 import { formatInvoiceDate } from "@/lib/time/invoice-date";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 
 const INVOICE_EXPORT_COLUMNS = 14;
 // Issue and due dates are India calendar dates; paid_at is the payment's UTC instant.
@@ -114,7 +115,7 @@ export async function GET(
       };
     },
     rowToCells: (r) => [
-      r.invoiceNumber,
+      invoiceNumberText(r.invoiceNumber),
       r.status,
       SETTLEMENT_CURRENCY,
       r.subtotalPaise.toString(),

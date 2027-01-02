@@ -17,6 +17,7 @@ import { requireBackofficeSurface } from "@/lib/auth-helpers";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
 import { sessionRole } from "@/lib/auth/session-role";
 import { readOffsetParams } from "@/lib/backoffice/list-paging";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { BOOKING_TITLE_SELECT, bookingRefOf } from "@/lib/data/booking-title";
 import { searchId } from "@/schemas/common/id";
 import { withAmountCurrency } from "@/lib/payments/settlement-currency";
@@ -209,6 +210,16 @@ export async function GET(req: NextRequest) {
       },
     }));
 
+    // A filter that leaves one expert's earnings opens that expert's; a list of several people's does not.
+    const experts = new Set(rows.map((r) => r.expertProfile.userId));
+    if ((expert || paymentId) && experts.size === 1) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "earnings",
+        customerUserIds: [...experts],
+      });
+    }
     return NextResponse.json(
       withAmountCurrency({
         earnings,

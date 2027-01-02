@@ -9,7 +9,13 @@ last-reviewed: 2026-12-27
 
 # Ended places and closing on a licence
 
-What is billed when a person's place ends in the middle of a licence period, and what has to be billed before the organisation closes? The licence clock, its fee and its invoices are on [contract lifecycle](07-contract-lifecycle.md#licence-fee-and-the-term), and a seat's states are on [cycle engine and rollover](08-cycle-engine-and-rollover.md). A **place** is one seat, a `ProgramAssignment` row.
+What is billed when a person joins or leaves in the middle of a licence period, and what has to be billed before the organisation closes? The licence clock, its fee and its invoices are on [contract lifecycle](07-contract-lifecycle.md#licence-fee-and-the-term), and a seat's states are on [cycle engine and rollover](08-cycle-engine-and-rollover.md). A **place** is one seat, a `ProgramAssignment` row.
+
+## One rule for joining and leaving
+
+A per-person licence is billed by the day. A person who held a place for the whole period costs the whole rate; one who joined or left partway costs `rate × days held ÷ days in the period`. Days are India days. **The day someone joins counts, the day they leave does not**, and someone who does both on one day is billed for that day.
+
+**Example.** The rate is ₹600.00 a month and someone joins on 16 January. They held a place for 16 of 31 days, so January costs ₹309.68 before GST and February ₹600.00. Had they left on 16 January instead, January would cost 15 of 31 days, ₹290.32.
 
 ## A place that ends partway
 
@@ -20,13 +26,13 @@ On a per-person licence the days a place was held are billed once, on the invoic
 | Cancelled; its member is removed, leaves or is erased; its programme is cancelled | Ends now, or on its own end if that has passed | The days before that day                                       |
 | Its last day passes and it is not renewed                                         | Its own end                                    | The days before that day                                       |
 | It is past its last day, but the cycle job has not closed it yet                  | Its own end                                    | The days before that day, unless the job is due to carry it on |
-| Its contract ends                                                                 | Ends now, or on its own end if that has passed | The last invoice still counts it as a person                   |
+| Its contract ends                                                                 | Ends now, or on its own end if that has passed | The last invoice bills the days it was held                    |
 | It rolls over, or its programme is replaced                                       | Its days pass to the next row                  | Nothing apart: the next row is counted, or bills its own       |
 | Deleted, which is allowed only before it starts                                   | No row                                         | Nothing                                                        |
 
-- **The amount** is `rate × days held ÷ days in the period`, added up over the people who left, rounded once, on a line of its own. Days are India days, and the day a place ends is not charged.
+- **The amount** is the days of everyone who joined or left partway added up, rounded once, on a line of its own. The people who were there for the whole period are on their own line.
 - **A day is billed once per person and programme**, however many rows cover it. Places on two programmes are two places.
-- **A person still on the licence never pays twice.** Someone who still has a place, or got a new one, is already charged the whole period for it, so only days they held more places than that are added.
+- **A person never pays twice for a day.** Two places that follow each other are one run of days, and only days on which someone held more places than that are added.
 - **Days nobody held are not billed.** A place given today with a start in the past counts from today, and keeps that day through every roll and replacement, however late the cycle job makes them. A place cancelled on an earlier day can't be brought back on its old start (409 `ASSIGNMENT_NOT_ACTIVE`), because its row would cover the days between; the person is added again from today.
 - **A started place can't lose its days.** Deleting it, moving its first day, or ending it before today answers 409 `PLACE_STARTED`. Cancel it instead.
 - **Dates can't add days nobody had.** Moving a place that hasn't started to a day before today answers 409 `PLACE_START_PAST`, and lengthening one that ended on an earlier day answers 409 `PLACE_OVER`.
@@ -37,9 +43,9 @@ A place still counted after its own end is the one the licence job may meet befo
 
 ### A period nobody held a place in
 
-It costs nothing, so the licence job moves the clock past it without an invoice, one period a run, and the day of the month stays. The rows decide, not the count, so someone who joins before a late job has run is not billed for it either. They pay from the period they join in, whole. An invoice raised by hand for only the days someone held leaves the rest of that period owed. A term that ends in such a period leaves nothing open, and no renewal reminder is sent while nothing is owed.
+It costs nothing, so the licence job moves the clock past it without an invoice, one period a run, and the day of the month stays. The rows decide, not the count, so someone who joins before a late job has run is not billed for it either. They pay from the day they join. An invoice raised by hand for only the days someone held leaves the rest of that period owed. A term that ends in such a period leaves nothing open, and no renewal reminder is sent while nothing is owed.
 
-**Example.** Everyone leaves in January and one person joins on 10 April. January's invoice has the days used, February and March have none, and April is billed whole.
+**Example.** Everyone leaves in January and one person joins on 10 April. January's invoice has the days used, February and March have none, and April is billed for 21 of 30 days.
 
 ### Why the days wait for the period's invoice
 
@@ -68,9 +74,9 @@ The runs are listed apart because an invoice that covers days already invoiced i
 | Raises an invoice          | One whole run of open days, from its first to its last, at the amount the server works out. The refusal names each run, and the invoice window starts from the first one |
 | Sends a draft made earlier | Any draft that names licence days, once the last of them is over. Its amount is not worked out again: the count and the contract may have changed since it was made      |
 
-A part of a run is refused because the period someone joins in is charged whole, so two parts priced alone need not add up to it. No open day lies before the billing clock: the clock only passes days that are on an invoice, cost nothing, or were written off with a voided one.
+A part of a run is refused because each invoice rounds on its own, so two parts priced alone need not add up to the run. No open day lies before the billing clock: the clock only passes days that are on an invoice, cost nothing, or were written off with a voided one.
 
-The organisation's status, its public pages and its own doors do not change. So its owners are told of the invoice but can't pay it online, and the platform notes their bank transfer.
+The organisation's status and its public pages do not change. Its owners are told of the invoice and [can pay it by card](../00-foundations/05-organization-lifecycle.md#what-a-suspended-organisation-can-still-do), or by bank transfer, which the platform notes.
 
 **An invoice and a closing never cross.** Both take the licence clock, then the organisation's row, and the invoice doors read the status last. So a closing that got there first is seen and the invoice is rolled back, whatever it was for.
 
@@ -82,7 +88,7 @@ Today is never one of those days, as when a contract is ended.
 
 | What                             | Where                                                                                               |
 | -------------------------------- | --------------------------------------------------------------------------------------------------- |
-| Days of ended places             | `lib/payments/billing/licence-places.ts`, `usedLicence()` in `lib/payments/billing/used-licence.ts` |
+| Days of every place              | `lib/payments/billing/licence-places.ts`, `usedLicence()` in `lib/payments/billing/used-licence.ts` |
 | Cancel, delete, change the dates | `app/api/organizations/[orgId]/programs/[programId]/assignments/[assignmentId]/route.ts`            |
 | Removal, leaving, erasure        | `endMemberPlaces()` in `lib/api/organizations/seat-count.ts`                                        |
 | The closing check                | `lib/enterprise/licence-closing.ts`, `lib/enterprise/closing-blockers.ts`                           |
@@ -90,5 +96,6 @@ Today is never one of those days, as when a contract is ended.
 
 ## Deprecated & Superseded Approaches
 
+- Charging the whole period for anyone who joined in it. Someone who left was already billed by the day, so joining and leaving had two rules.
 - Dropping an ended place from a per-person bill. Only the people still on the licence were charged, so the days a leaver had used were never billed.
 - Deleting a place at any time while it had no booking. On a per-person licence that erased days already used.

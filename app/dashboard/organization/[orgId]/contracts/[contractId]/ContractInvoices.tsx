@@ -11,6 +11,7 @@ import {
   SETTLED_BY_CREDIT_NOTE_LABEL,
 } from "@/lib/labels/org-labels";
 import type { Tone } from "@/lib/ui/tone";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 import type { ContractPage } from "../contract-api";
 
 type Invoice = NonNullable<ContractPage["invoices"]>[number];
@@ -52,7 +53,7 @@ export function ContractInvoices({
             <LinkRow
               key={i.id}
               href={`${billing}/invoices/${i.id}`}
-              title={i.invoiceNumber}
+              title={invoiceNumberText(i.invoiceNumber)}
               detail={
                 i.issuedAt
                   ? `Sent ${longDay(i.issuedAt)}, due ${longDay(i.dueDate)}`

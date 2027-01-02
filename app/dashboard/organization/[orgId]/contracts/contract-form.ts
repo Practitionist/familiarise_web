@@ -46,6 +46,7 @@ export function renewalTerms(c: Contract, replaced: Replaced | null): Terms {
       effectiveFrom: new Date(replaced.effectiveFrom),
       effectiveTo: replaced.effectiveTo ? new Date(replaced.effectiveTo) : null,
     },
+    c.subscription?.startsAt ? new Date(c.subscription.startsAt) : null,
   );
   return {
     ...now,

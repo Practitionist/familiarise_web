@@ -10,6 +10,7 @@ import {
   dialog,
   press,
   reads,
+  readsEachOpen,
   refusal,
   renderConsole,
   reply,
@@ -17,6 +18,7 @@ import {
   serve,
   toast,
   type,
+  expectLinksToKeepCase,
 } from "./console-page";
 import { bodyNaming, bodyOf } from "./route-body";
 
@@ -74,6 +76,16 @@ async function open(
   renderConsole(<DisputeDetailPage disputeId="d1" />, { role });
   await screen.findByRole("heading", { level: 1, name: /Priya Anderson/ });
 }
+
+it("each opening reads the dispute, so that it is logged", () =>
+  readsEachOpen(<DisputeDetailPage disputeId="d1" />, PATH, detail()));
+
+it("passes on the case it was opened for, to the payment, the person and the trace", async () => {
+  serve({ [PATH]: detail() });
+  renderConsole(<DisputeDetailPage disputeId="d1" />, { path: "?case=case-1" });
+  await screen.findByRole("heading", { level: 1, name: /Priya Anderson/ });
+  expectLinksToKeepCase("case-1", 3);
+});
 
 describe("what it says", () => {
   it("names who and how much, the deadline once, the payment in words, and what losing costs", async () => {

@@ -29,15 +29,24 @@ import {
 const ALL = "all";
 const FILTER_KEYS = ["actorUserId"] as const;
 
-const WHERE: Record<PaymentViewScreen, string> = {
-  person: "On the person’s page",
-  search: "In the payments list",
-  payment: "On one payment’s page",
-  trace: "In the money trace",
-  case: "In the support case",
+/** What each screen shows of the person, and where. */
+const SCREENS: Record<PaymentViewScreen, { what: string; where: string }> = {
+  person: { what: "the payments", where: "On the person’s page" },
+  search: { what: "the payments", where: "In the payments list" },
+  payment: { what: "the payments", where: "On one payment’s page" },
+  trace: { what: "the payments", where: "In the money trace" },
+  case: { what: "the payments", where: "In the support case" },
+  dispute: { what: "a payment dispute", where: "On the dispute’s page" },
+  expert: { what: "the earnings", where: "On the person’s page" },
+  earnings: { what: "the earnings", where: "In the earnings list" },
+  payouts: { what: "the payouts", where: "In the payouts list" },
+  payout: { what: "a payout", where: "On the payout’s page" },
 };
-const whereLine = (screen: string): string =>
-  Object.entries(WHERE).find(([key]) => key === screen)?.[1] ?? screen;
+const screenWords = (screen: string) =>
+  Object.entries(SCREENS).find(([key]) => key === screen)?.[1] ?? {
+    what: "the payments",
+    where: screen,
+  };
 
 function toRequest({ q, filters }: MoneyListParams): URLSearchParams {
   const params = new URLSearchParams();
@@ -46,7 +55,7 @@ function toRequest({ q, filters }: MoneyListParams): URLSearchParams {
   return params;
 }
 
-/** Who of our staff opened a customer's payments, whose and for which case, newest first. Administrators only. */
+/** Who of our staff opened one person's payments or earnings, whose and for which case, newest first. Administrators only. */
 export function PaymentViewsTab({
   operators,
 }: Readonly<{ operators: OpsLogOperator[] }>) {
@@ -70,15 +79,15 @@ export function PaymentViewsTab({
     <>
       <PageHeader
         title="Activity log"
-        description="Each time someone on the team opened a customer’s payments, newest first. Kept for one year."
+        description="Each time someone on the team opened one person’s payments or an expert’s earnings, newest first. Kept for one year."
       />
       <ActivityLogTabs current="opened" />
       <ListPanel
         filters={
           <FilterBar
             search={{
-              label: "Search by customer",
-              placeholder: "The customer’s whole email or number",
+              label: "Search by person",
+              placeholder: "The person’s whole email or number",
               value: list.q,
               onChange: list.setQ,
             }}
@@ -112,7 +121,7 @@ export function PaymentViewsTab({
             <NoResults onClear={views.clear} />
           ) : (
             <EmptyState
-              title="Nobody has opened a customer’s payments yet"
+              title="Nobody has opened anyone’s payments or earnings yet"
               description="Each time someone on the team does, it shows here."
             />
           )
@@ -131,10 +140,10 @@ export function PaymentViewsTab({
             href={personHref(row)}
             current={row.id === views.currentRowId}
             lead={<When at={row.viewedAt} />}
-            title={`${formatPerson(row.staff).primary} opened the payments of ${formatPerson(row.customer).primary}`}
+            title={`${formatPerson(row.staff).primary} opened ${screenWords(row.screen).what} of ${formatPerson(row.customer).primary}`}
             detail={
               <>
-                {whereLine(row.screen)}
+                {screenWords(row.screen).where}
                 {row.supportCase && (
                   <>
                     {" · "}

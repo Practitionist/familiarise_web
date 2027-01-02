@@ -37,6 +37,7 @@ vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingSubscription: {
+      fields: {},
       findMany: (...a: unknown[]) => findMany(...a),
       updateMany: (...a: unknown[]) => reminderClaim(...a),
     },

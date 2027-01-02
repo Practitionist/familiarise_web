@@ -18,7 +18,7 @@ import { z } from "zod";
 import { CreatePurchaseOrderBodySchema } from "@/schemas/purchase-orders";
 import { Prisma } from "@prisma/client";
 import prisma from "@/lib/prisma";
-import { requireOrgAccess } from "@/lib/auth-helpers";
+import { orgNotActiveResponse, requireOrgAccess } from "@/lib/auth-helpers";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { visibleInvoiceWhere } from "@/lib/enterprise/invoice-visibility";
 import { formatCurrencyAmount } from "@/utils/formatting";
@@ -75,9 +75,13 @@ export async function POST(
   const access = await requireOrgAccess(orgId, {
     permission: "purchaseOrders.manage",
     canSponsor: true,
-    requireActive: true,
   });
   if (access.error) return access.error;
+  const { status, requiresPO } = access.org;
+  // A suspended organisation that needs an order on every invoice may add one, so that what it owes can be invoiced.
+  if (status !== "ACTIVE" && !(status === "SUSPENDED" && requiresPO)) {
+    return orgNotActiveResponse(status);
+  }
 
   const raw = await req.json().catch(() => null);
   const parsed = CreatePurchaseOrderBodySchema.safeParse(raw);

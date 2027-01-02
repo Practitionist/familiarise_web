@@ -11,6 +11,7 @@ import {
   ResponsiveTable,
   type ResponsiveColumn,
 } from "@/components/ui/responsive-table";
+import { useCaseLink } from "@/hooks/usePaymentView";
 import { bookingHref } from "@/lib/backoffice/booking-href";
 import type {
   EntityTrace,
@@ -200,6 +201,7 @@ function PaymentIds({
   ids,
   basePath,
 }: Readonly<{ ids: string[]; basePath: string }>) {
+  const keepCase = useCaseLink();
   if (ids.length === 0) return <>None</>;
   return (
     <span className="flex flex-col gap-1">
@@ -207,7 +209,7 @@ function PaymentIds({
         <RecordId
           key={id}
           id={id}
-          href={`${basePath}/payments/${id}`}
+          href={keepCase(`${basePath}/payments/${id}`)}
           open="Open payment"
         />
       ))}
@@ -218,6 +220,7 @@ function PaymentIds({
 /** One payment's or booking's life: what it is, then every recorded event, oldest first. */
 export function TraceTimeline({ trace }: Readonly<{ trace: EntityTrace }>) {
   const { basePath } = useBackofficeCapability();
+  const keepCase = useCaseLink();
   const ofPayment = trace.kind === "payment";
   // A payment trace names its own payment in the first row; the rest are its side charges.
   const listedPayments = ofPayment
@@ -236,7 +239,7 @@ export function TraceTimeline({ trace }: Readonly<{ trace: EntityTrace }>) {
               value: ofPayment ? (
                 <RecordId
                   id={trace.id}
-                  href={`${basePath}/payments/${trace.id}`}
+                  href={keepCase(`${basePath}/payments/${trace.id}`)}
                   open="Open payment"
                 />
               ) : (
@@ -268,7 +271,7 @@ export function TraceTimeline({ trace }: Readonly<{ trace: EntityTrace }>) {
               label: "Customer",
               value: trace.customer ? (
                 <Link
-                  href={`${basePath}/users/${trace.customer.id}`}
+                  href={keepCase(`${basePath}/users/${trace.customer.id}`)}
                   className="block underline-offset-4 hover:underline"
                 >
                   <PersonCell person={trace.customer} />

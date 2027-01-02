@@ -11,6 +11,7 @@ import {
   DISPUTE_RECEIPT_SELECT,
   disputeReceiptOf,
 } from "@/lib/backoffice/dispute-receipt";
+import { logPaymentView, paymentViewOf } from "@/lib/backoffice/payment-views";
 import { withOpsAction } from "@/lib/backoffice/ops-action-log";
 import { OpsRefusal } from "@/lib/backoffice/ops-refusal-error";
 import { hasBackofficePermission } from "@/lib/auth/backoffice-permissions";
@@ -236,6 +237,15 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
       parkedCapture: _parkedCapture,
       ...facts
     } = dispute;
+    // A dispute of an organisation's top-up or invoice is no one person's.
+    if (dispute.payment) {
+      logPaymentView({
+        ...paymentViewOf(req.headers),
+        actorUserId: auth.session.user.id,
+        screen: "dispute",
+        customerUserIds: [dispute.payment.user.id],
+      });
+    }
     const figures = dispute.organization
       ? (await readDisputeFigures(prisma, dispute.organization.id))(dispute)
       : { walletHeldPaise: 0, walletOwedPaise: 0 };

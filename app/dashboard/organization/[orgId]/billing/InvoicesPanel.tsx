@@ -16,6 +16,7 @@ import { TablePagination } from "@/components/dashboard/TablePagination";
 import { Button } from "@/components/ui/button";
 import { useListParams } from "@/hooks/useListParams";
 import { rupees } from "@/lib/dashboard/org-commerce/days";
+import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
 import {
   fetchInvoices,
   invoicesKey,
@@ -43,11 +44,8 @@ const STATES = [
   { value: "ended", label: "Cancelled or refunded" },
 ];
 
-/** Why the Pay button is off; the server refuses the same organisations. */
+/** Why the Pay button is off. A suspended organisation can still pay what it owes. */
 export function payBlockedReason(status: string | undefined): string | null {
-  if (status === "SUSPENDED") {
-    return "Paying is off while the organisation is suspended.";
-  }
   if (status === "PENDING_VERIFICATION") {
     return "Paying opens once we’ve checked your organisation.";
   }
@@ -186,7 +184,7 @@ export function InvoicesPanel({
           <LinkRow
             key={inv.id}
             href={`/dashboard/organization/${orgId}/billing/invoices/${inv.id}`}
-            title={inv.invoiceNumber}
+            title={invoiceNumberText(inv.invoiceNumber)}
             detail={<InvoiceDetailLine inv={inv} />}
           >
             <span className="flex items-center justify-between gap-3 sm:justify-end">

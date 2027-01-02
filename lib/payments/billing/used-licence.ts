@@ -29,13 +29,11 @@ import {
   orgInvoiceGst,
 } from "@/lib/payments/billing/invoice-parties";
 import {
-  anyoneHeld,
-  endedPlaceDays,
   licencePlaces,
+  placesHeld,
   type LicencePlace,
 } from "@/lib/payments/billing/licence-places";
 import {
-  licenceFeePaise,
   hasLicencePrice,
   licenceTermsAsRead,
   mintLicenceInvoice,
@@ -64,7 +62,7 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export interface LicenceBill {
   from: string;
   lastDay: string;
-  /** People billed on a per-person licence, those whose place ended included; null on a flat fee. */
+  /** Everyone who held a place on a per-person licence in those days; null on a flat fee. */
   people: number | null;
   subtotalPaise: number;
   taxPaise: number;
@@ -147,19 +145,18 @@ function resumeFrom(at: Date, invoiced: InvoicedDays[]): Date {
 const daysIn = (spans: Span[]) =>
   spans.reduce((sum, span) => sum + indiaDays(span.from, span.to), 0);
 
-/**
- * PURE. The lines of one period's `spans`: the fee, then the places that ended;
- * `left` is who held those. `held` is false for a period nobody held a place in,
- * so someone who joins after it is not billed for it.
- */
+/** PURE. The lines of one period's `spans`: whole places or the flat fee, then the places held for part of them. */
 function periodLines(
   sub: LicenceTerms,
-  { daysInPeriod, held }: { daysInPeriod: number; held: boolean },
+  daysInPeriod: number,
   spans: Span[],
   places: LicencePlace[],
-): { lines: LicenceLine[]; counted: boolean; left: string[] } {
+): { lines: LicenceLine[]; people: string[] } {
   const lines: LicenceLine[] = [];
-  const fee = held ? licenceFeePaise(sub) : 0;
+  const perSeat = sub.model === "PER_SEAT";
+  const held = placesHeld(places, spans);
+  const whole = wholePeriodLine(sub, held.whole);
+  const fee = whole.quantity * whole.unitPricePaise;
   const days = daysIn(spans);
   const dates = spans
     .map(({ from, to }) => {
@@ -167,7 +164,6 @@ function periodLines(
       return `${formatInvoiceDate(from)} to ${lastDay}`;
     })
     .join(", ");
-  const whole = wholePeriodLine(sub);
   if (fee > 0 && days === daysInPeriod) {
     lines.push(whole);
   } else if (fee > 0 && days > 0) {
@@ -177,21 +173,20 @@ function periodLines(
       unitPricePaise: prorate(fee, days, daysInPeriod, "round"),
     });
   }
-  const ended = endedPlaceDays(places, spans);
-  if (ended.days > 0) {
-    const n = ended.people.length;
+  if (perSeat && held.partDays > 0) {
+    const n = held.partPeople;
     lines.push({
-      description: `Per-seat license, ${n} ${n === 1 ? "seat" : "seats"} that ended, ${ended.days} seat-days of a ${daysInPeriod}-day period (${dates})`,
+      description: `Per-seat license, ${n} ${n === 1 ? "person" : "people"} who joined or left partway, ${held.partDays} seat-days of a ${daysInPeriod}-day period (${dates})`,
       quantity: 1,
       unitPricePaise: prorate(
         sub.ratePerSeatPaise ?? 0,
-        ended.days,
+        held.partDays,
         daysInPeriod,
         "round",
       ),
     });
   }
-  return { lines, counted: fee > 0 && days > 0, left: ended.people };
+  return { lines, people: held.people };
 }
 
 /** PURE. Spans that touch, joined into one. */
@@ -211,36 +206,25 @@ function joined(spans: Span[]): Span[] {
  * terms' first, or the one the licence or its term ended on. Each period is its
  * fee times the days billed over the days in it, rounded half up to a paisa
  * once, before tax. A period no job reached in time is billed whole. On a
- * per-person licence a place that ended is billed for the days it was held, on a
- * line of its own.
+ * per-person licence each person is billed for the days they held a place.
  */
 export function usedLicence(
-  read: LicenceTerms,
+  sub: LicenceTerms,
   to: Date,
   invoiced: InvoicedDays[] = [],
   places: LicencePlace[] = [],
 ): UsedLicence | null {
-  const lapsed = places.filter((place) => place.state === "lapsed").length;
-  const sub = {
-    ...read,
-    activeSeatCount: Math.max(0, read.activeSeatCount - lapsed),
-  };
   const lines: LicenceLine[] = [];
   const billed: Span[] = [];
-  const left = new Set<string>();
-  let people = 0;
+  const people = new Set<string>();
   let start = sub.currentCycleStart;
   let end = sub.currentCycleEnd;
   while (indiaDays(start, to) > 0) {
     const until = end < to ? end : to;
     const spans = uninvoicedSpans(start, until, invoiced);
-    // Asked of the whole period, so an invoice for the days held leaves the rest owed.
-    const held = sub.model === "FLAT_FEE" || anyoneHeld(places, start, until);
-    const daysInPeriod = indiaDays(start, end);
-    const period = periodLines(sub, { daysInPeriod, held }, spans, places);
+    const period = periodLines(sub, indiaDays(start, end), spans, places);
     lines.push(...period.lines);
-    if (period.counted) people = sub.activeSeatCount;
-    for (const person of period.left) left.add(person);
+    for (const person of period.people) people.add(person);
     billed.push(...spans);
     start = end;
     end = nextPeriodEnd(end, sub.cycle, istDayOfMonth(sub.startsAt));
@@ -258,7 +242,7 @@ export function usedLicence(
       0,
     ),
     spans: joined(billed),
-    people: sub.model === "PER_SEAT" ? people + left.size : null,
+    people: sub.model === "PER_SEAT" ? people.size : null,
   };
 }
 
@@ -523,7 +507,9 @@ export async function settleUsedLicence(
       actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_GENERATED,
-      description: `${invoice.heldFor ? "Drafted" : "Issued"} invoice ${invoice.invoiceNumber} for the licence days used`,
+      description: invoice.heldFor
+        ? "Drafted an invoice for the licence days used"
+        : `Issued invoice ${invoice.invoiceNumber} for the licence days used`,
       details: {
         invoiceId: invoice.invoiceId,
         invoiceNumber: invoice.invoiceNumber,
@@ -679,7 +665,7 @@ export async function reportHeldLicenceInvoice(
         ? "SUBSCRIPTION_PO_NOT_COVERED: 1 subscription invoice(s) held as DRAFT because no active purchase order covers them"
         : "SUBSCRIPTION_ADDRESS_MISSING: 1 subscription invoice(s) held as DRAFT because the organisation has no complete registered address",
     context: {
-      invoices: [{ organizationId, invoiceNumber: invoice.invoiceNumber }],
+      invoices: [{ organizationId, invoiceId: invoice.invoiceId }],
     },
   });
 }

@@ -263,6 +263,21 @@ describe("tax details", () => {
       fields: { msmeStatus: "MICRO" },
     });
   });
+  it("sends the whole address with a new state while the organisation is suspended, and only then", () => {
+    const moved = { ...was, gstStateCode: "29" };
+    expect(taxChanges(moved, was)).toEqual({ fields: { gstStateCode: "29" } });
+    expect(taxChanges(moved, was, true)).toEqual({
+      fields: {
+        registeredAddressLine1: "14 Hill Road",
+        registeredAddressLine2: null,
+        registeredCity: "Ooty",
+        registeredRegion: null,
+        registeredPostalCode: "643001",
+        registeredCountryCode: "IN",
+        gstStateCode: "29",
+      },
+    });
+  });
   it("asks for the state again when the GSTIN that set it is removed", () => {
     expect(
       taxChanges(

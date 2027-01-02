@@ -23,6 +23,9 @@ vi.mock("@/lib/cron/with-cron-lock", () => ({
   ) => fn({ signal: new AbortController().signal }),
 }));
 vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  numberForNewInvoice: vi.fn(async function () {
+    return { invoiceNumber: "WIPRO-2026-001", fiscalYear: 2026 };
+  }),
   // The draft fixtures carry this year, so issuing one keeps its number.
   indianFiscalYear: () => 2026,
   generateOrgInvoiceNumber: vi.fn(async function () {
@@ -122,14 +125,17 @@ const findMany = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    billingSubscription: { findMany: (...a: unknown[]) => findMany(...a) },
+    billingSubscription: {
+      fields: {},
+      findMany: (...a: unknown[]) => findMany(...a),
+    },
     $transaction: (fn: (t: typeof tx) => unknown) => fn(tx),
   },
 }));
 
 import { runGenerateSubscriptionInvoices } from "@/jobs/billing/generate-subscription-invoices";
 import { issueDraftOrgInvoice } from "@/lib/payments/billing/create-org-invoice";
-import { generateOrgInvoiceNumber } from "@/lib/payments/billing/invoice-numbering";
+import { numberForNewInvoice } from "@/lib/payments/billing/invoice-numbering";
 import type { Tx } from "@/lib/prisma";
 import { COMPANY_INFO } from "@/lib/company";
 
@@ -386,8 +392,8 @@ describe("an export buyer's licence renewal", () => {
       });
       // The fiscal year in the invoice number is the one it is issued in.
       expect(
-        vi.mocked(generateOrgInvoiceNumber, { deep: true }).mock.calls[0][2],
-      ).toEqual(afterMidnight);
+        vi.mocked(numberForNewInvoice, { deep: true }).mock.calls[0][2],
+      ).toEqual({ issue: true, at: afterMidnight });
     } finally {
       vi.useRealTimers();
     }

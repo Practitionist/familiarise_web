@@ -30,6 +30,9 @@ import {
   type Mock,
 } from "vitest";
 import { NextRequest } from "next/server";
+import { runAsRegisteredPlatform } from "../fixtures/gst-registered";
+
+runAsRegisteredPlatform();
 
 // ---- Mocks ------------------------------------------------------------
 
@@ -75,14 +78,10 @@ vi.mock("../../lib/auth-helpers", () => ({
   orgRoleSatisfies: () => true,
 }));
 
-// Invoiced as a GST-registered platform.
-vi.mock("../../lib/pdf/supplier", async () => ({
-  ...(await vi.importActual<typeof import("../../lib/pdf/supplier")>(
-    "../../lib/pdf/supplier",
+vi.mock("../../lib/compliance/gst", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/compliance/gst")>(
+    "../../lib/compliance/gst",
   )),
-  isPlatformGstRegistered: () => true,
-}));
-vi.mock("../../lib/compliance/gst", () => ({
   orgBuyerCountry: () => "IN",
   // Why: we don't want the GST math to be the test surface — invoke
   // with the totalPaise the test asks for so the assertions read like
@@ -113,6 +112,9 @@ vi.mock("../../lib/compliance/gst", () => ({
 }));
 
 vi.mock("../../lib/payments/billing/invoice-numbering", () => ({
+  numberForNewInvoice: vi.fn(async function () {
+    return { invoiceNumber: "ACME-2026-00001", fiscalYear: 2026 };
+  }),
   generateOrgInvoiceNumber: vi.fn(async function () {
     return {
       invoiceNumber: "ACME-2026-00001",
@@ -220,6 +222,10 @@ function setupOrg() {
       gstStateCode: "06",
       gstin: "06ABCDE1234F1Z5",
       hsnDefault: "9982",
+      registeredAddressLine1: "Plot 4, Sector 18",
+      registeredCity: "Gurugram",
+      registeredPostalCode: "122001",
+      registeredCountryCode: "IN",
     },
     dataResidencyRegion: "IN",
     requiresPO: false,
@@ -256,6 +262,7 @@ describe("createOrgInvoice — PO balance enforcement", () => {
       id: "inv-1",
       invoiceNumber: "ACME-2026-00001",
       totalPaise: 0,
+      dueDate: new Date("2026-06-30"),
     });
   });
 
@@ -267,6 +274,7 @@ describe("createOrgInvoice — PO balance enforcement", () => {
       purchaseOrderId: "po-1",
       items: [{ description: "seats", quantity: 1, unitPrice: 5000 }],
       dueDate: "2026-06-30",
+      issueImmediately: true,
     });
 
     expect(mockedPrisma.purchaseOrder.updateMany).toHaveBeenCalledWith({
@@ -290,7 +298,14 @@ describe("createOrgInvoice — PO balance enforcement", () => {
       purchaseOrderId: "po-1",
       items: [{ description: "wrap-up", quantity: 1, unitPrice: 5000 }],
       dueDate: "2026-06-30",
+      issueImmediately: true,
     });
+    expect(mockedPrisma.purchaseOrder.updateMany).toHaveBeenCalledTimes(1);
+    expect(mockedPrisma.purchaseOrder.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: { remainingAmountPaise: { decrement: 5000 } },
+      }),
+    );
     expect(mockedPrisma.organizationInvoice.create).toHaveBeenCalled();
   });
 
@@ -304,6 +319,7 @@ describe("createOrgInvoice — PO balance enforcement", () => {
         purchaseOrderId: "po-1",
         items: [{ description: "overshoot", quantity: 1, unitPrice: 5001 }],
         dueDate: "2026-06-30",
+        issueImmediately: true,
       }),
     ).rejects.toMatchObject({
       message: "PurchaseOrder balance insufficient or no longer ACTIVE",

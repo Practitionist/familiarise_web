@@ -23,16 +23,21 @@ import {
 import {
   generateOrgInvoiceNumber,
   indianFiscalYear,
+  numberForNewInvoice,
 } from "@/lib/payments/billing/invoice-numbering";
 import {
   hasTestNumber,
   isTestDocumentAt,
 } from "@/lib/payments/billing/test-documents";
 import { isPracticePayment } from "@/lib/payments/go-live";
+import { isDraftNumber } from "@/lib/payments/billing/draft-number";
 import { postInvoiceIssuedJournal } from "@/lib/payments/billing/org-invoice-journal";
 import { transitionOrgInvoice } from "@/lib/enterprise/transitions";
 import { assertDraftEqualsBookings } from "@/lib/payments/billing/invoice-bookings-release";
-import { drawPurchaseOrder } from "@/lib/payments/billing/purchase-order-draw";
+import {
+  drawCoveringPurchaseOrder,
+  drawPurchaseOrder,
+} from "@/lib/payments/billing/purchase-order-draw";
 import {
   getPlatformSupplier,
   isPlatformGstRegistered,
@@ -275,18 +280,8 @@ export async function createOrgInvoice(
     );
   }
 
-  // The counter row reserves the next seq under (org, fiscal year).
-  const { invoiceNumber, fiscalYear } = await generateOrgInvoiceNumber(
-    tx,
-    {
-      id: org.id,
-      slug: org.slug,
-      invoiceNumberPrefix: org.invoiceNumberPrefix,
-    },
-    issuedAt,
-  );
-
-  if (input.purchaseOrderId) {
+  // A draft only names its purchase order; the issue draws it.
+  if (input.purchaseOrderId && input.issueImmediately) {
     const drawn = await drawPurchaseOrder(tx, {
       purchaseOrderId: input.purchaseOrderId,
       organizationId: orgId,
@@ -300,6 +295,16 @@ export async function createOrgInvoice(
       );
     }
   }
+
+  const { invoiceNumber, fiscalYear } = await numberForNewInvoice(
+    tx,
+    {
+      id: org.id,
+      slug: org.slug,
+      invoiceNumberPrefix: org.invoiceNumberPrefix,
+    },
+    { issue: input.issueImmediately, at: issuedAt },
+  );
 
   const created = await tx.organizationInvoice.create({
     data: {
@@ -347,7 +352,9 @@ export async function createOrgInvoice(
       actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_GENERATED,
-      description: `${input.issueImmediately ? "Issued" : "Drafted"} invoice ${invoiceNumber}`,
+      description: input.issueImmediately
+        ? `Issued invoice ${invoiceNumber}`
+        : "Drafted an invoice",
       details: {
         invoiceId: created.id,
         invoiceNumber,
@@ -556,41 +563,73 @@ function issueDayTaxHeads(
   );
 }
 
-/**
- * The new number a draft takes at issue, or null when it keeps its own. Rule 46 numbers run per financial year, so one
- * drafted in an earlier year takes the next number of the year it is issued in; so does one that holds a test number
- * once sales are real. A draft that bills a test booking can't be issued then.
- */
-async function renumberAtIssue(
-  tx: Tx,
-  draft: {
-    invoiceNumber: string;
-    fiscalYear: number;
-    lineItems: {
-      payment: { capturedAt: Date | null; createdAt: Date } | null;
-    }[];
-  },
-  org: { id: string; slug: string; invoiceNumberPrefix: string | null },
+/** Once sales are real, a draft that bills a test booking can't be issued. */
+function assertBillsNoTestBooking(
+  lineItems: {
+    payment: { capturedAt: Date | null; createdAt: Date } | null;
+  }[],
   issuedAt: Date,
-): Promise<{ invoiceNumber: string; fiscalYear: number } | null> {
-  if (isTestDocumentAt(issuedAt)) return null;
-  if (draft.lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
+): void {
+  if (isTestDocumentAt(issuedAt)) return;
+  if (lineItems.some((l) => l.payment && isPracticePayment(l.payment))) {
     throw new OpsRefusal(
       "INVOICE_BILLS_TEST_BOOKINGS",
       "This draft bills test bookings from before we took real payments, so it can’t be issued. Cancel it.",
     );
   }
-  return hasTestNumber(draft.invoiceNumber) ||
+}
+
+/**
+ * The number a draft takes at issue, or null when it keeps its own: one made while drafts took a number keeps it, unless
+ * that is from an earlier financial year, or is a test number and sales are real now.
+ */
+async function renumberAtIssue(
+  tx: Tx,
+  draft: { invoiceNumber: string; fiscalYear: number },
+  org: { id: string; slug: string; invoiceNumberPrefix: string | null },
+  issuedAt: Date,
+): Promise<{ invoiceNumber: string; fiscalYear: number } | null> {
+  const unnumbered = isDraftNumber(draft.invoiceNumber);
+  if (isTestDocumentAt(issuedAt)) {
+    return unnumbered ? generateOrgInvoiceNumber(tx, org, issuedAt) : null;
+  }
+  return unnumbered ||
+    hasTestNumber(draft.invoiceNumber) ||
     draft.fiscalYear !== indianFiscalYear(issuedAt)
     ? generateOrgInvoiceNumber(tx, org, issuedAt)
     : null;
 }
 
 /**
- * Issue a DRAFT org invoice, drawing a PO when one is given; an org that
- * requires a PO must name one unless the draft already drew it. The due date
- * keeps the draft's payment terms, counted from now. A draft numbered in an
- * earlier financial year takes the next number of the year it is issued in.
+ * Draws the oldest purchase order that covers a draft a job made, as the job would have at once: for a bill of bookings
+ * always, for a licence only when the organisation needs an order. Null when none is drawn.
+ */
+async function drawForJobDraft(
+  tx: Tx,
+  organizationId: string,
+  draft: {
+    autoGenerated: boolean;
+    contractId: string | null;
+    totalPaise: number;
+    organization: { requiresPO: boolean };
+  },
+  now: Date,
+): Promise<string | null> {
+  const draws =
+    draft.autoGenerated && (!draft.contractId || draft.organization.requiresPO);
+  return draws
+    ? drawCoveringPurchaseOrder(tx, {
+        organizationId,
+        amountPaise: draft.totalPaise,
+        now,
+      })
+    : null;
+}
+
+/**
+ * Issue a DRAFT org invoice: it takes its number and draws its purchase order
+ * now, the one given, else the one it names. An org that requires one must have
+ * one. The due date keeps the draft's payment terms, counted from now.
  */
 export async function issueDraftOrgInvoice(
   tx: Tx,
@@ -611,6 +650,7 @@ export async function issueDraftOrgInvoice(
       fiscalYear: true,
       totalPaise: true,
       purchaseOrderId: true,
+      autoGenerated: true,
       dueDate: true,
       createdAt: true,
       contractId: true,
@@ -653,18 +693,22 @@ export async function issueDraftOrgInvoice(
     );
   }
   await assertDraftEqualsBookings(tx, invoiceId);
-  if (
-    invoice.purchaseOrderId &&
-    args.purchaseOrderId &&
-    args.purchaseOrderId !== invoice.purchaseOrderId
-  ) {
+  const issuedAt = new Date();
+  // A draft made while drafts drew their purchase order has drawn it.
+  const drawn = isDraftNumber(invoice.invoiceNumber)
+    ? null
+    : invoice.purchaseOrderId;
+  if (drawn && args.purchaseOrderId && args.purchaseOrderId !== drawn) {
     throw new OpsRefusal(
       "PO_ALREADY_DRAWN",
       "This draft already draws on another purchase order.",
     );
   }
-  const drawNew = !invoice.purchaseOrderId && args.purchaseOrderId !== null;
-  const purchaseOrderId = invoice.purchaseOrderId ?? args.purchaseOrderId;
+  const toDraw = drawn
+    ? null
+    : (args.purchaseOrderId ?? invoice.purchaseOrderId);
+  const purchaseOrderId =
+    drawn ?? toDraw ?? (await drawForJobDraft(tx, orgId, invoice, issuedAt));
   if (invoice.organization.requiresPO && !purchaseOrderId) {
     throw new OpsRefusal(
       "PO_REQUIRED",
@@ -674,7 +718,32 @@ export async function issueDraftOrgInvoice(
 
   const parties = await snapshotInvoiceParties(tx, orgId);
   assertIssuableParties(parties, orgBuyerCountry(invoice.organization));
-  const issuedAt = new Date();
+  assertBillsNoTestBooking(invoice.lineItems, issuedAt);
+  const taxHeads = issueDayTaxHeads(
+    invoice,
+    parties,
+    invoice.organization,
+    issuedAt,
+  );
+  if (toDraw) {
+    await assertInvoiceablePurchaseOrder(tx, {
+      orgId,
+      purchaseOrderId: toDraw,
+    });
+    const covered = await drawPurchaseOrder(tx, {
+      purchaseOrderId: toDraw,
+      organizationId: orgId,
+      amountPaise: invoice.totalPaise,
+      now: issuedAt,
+    });
+    if (!covered) {
+      throw new OpsRefusal(
+        "PO_BALANCE_EXCEEDED",
+        "PurchaseOrder balance insufficient or no longer ACTIVE",
+      );
+    }
+  }
+
   const renumbered = await renumberAtIssue(
     tx,
     invoice,
@@ -686,30 +755,6 @@ export async function issueDraftOrgInvoice(
     issuedAt,
   );
   const invoiceNumber = renumbered?.invoiceNumber ?? invoice.invoiceNumber;
-  const taxHeads = issueDayTaxHeads(
-    invoice,
-    parties,
-    invoice.organization,
-    issuedAt,
-  );
-  if (drawNew && purchaseOrderId) {
-    await assertInvoiceablePurchaseOrder(tx, {
-      orgId,
-      purchaseOrderId,
-    });
-    const drawn = await drawPurchaseOrder(tx, {
-      purchaseOrderId,
-      organizationId: orgId,
-      amountPaise: invoice.totalPaise,
-      now: issuedAt,
-    });
-    if (!drawn) {
-      throw new OpsRefusal(
-        "PO_BALANCE_EXCEEDED",
-        "PurchaseOrder balance insufficient or no longer ACTIVE",
-      );
-    }
-  }
 
   const dueDate = new Date(
     issuedAt.getTime() +
@@ -739,9 +784,10 @@ export async function issueDraftOrgInvoice(
       actorOrgMembershipId: args.actorOrgMembershipId,
       category: "INVOICE",
       action: AUDIT_ACTIONS.INVOICE.INVOICE_ISSUED,
-      description: renumbered
-        ? `Issued draft invoice ${invoice.invoiceNumber} as ${invoiceNumber}, numbered when it was issued`
-        : `Issued draft invoice ${invoiceNumber}`,
+      description:
+        renumbered && !isDraftNumber(invoice.invoiceNumber)
+          ? `Issued draft invoice ${invoice.invoiceNumber} as ${invoiceNumber}, numbered when it was issued`
+          : `Issued invoice ${invoiceNumber} from its draft`,
       details: {
         invoiceId,
         purchaseOrderId,

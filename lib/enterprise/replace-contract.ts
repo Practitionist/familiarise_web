@@ -53,6 +53,7 @@ function resolveEffectiveWindow(
   old: { effectiveFrom: Date; effectiveTo: Date | null },
   body: SupersedeBody,
   replaced: { effectiveFrom: Date; effectiveTo: Date | null } | null,
+  licenceStartsAt: Date | null,
   now: Date,
 ): { effectiveFrom: Date; effectiveTo: Date | null } {
   // The old contract closes now, so the successor may not wait to start.
@@ -76,6 +77,7 @@ function resolveEffectiveWindow(
     defaultTo = renewedEnd(
       { effectiveFrom: old.effectiveFrom, effectiveTo: old.effectiveTo },
       replaced,
+      licenceStartsAt,
     );
   }
   const effectiveTo =
@@ -239,10 +241,14 @@ export async function replaceContractInTx(
           },
         })
       : null;
+  const oldSubscription = await tx.billingSubscription.findUnique({
+    where: { contractId: old.id },
+  });
   const { effectiveFrom, effectiveTo } = resolveEffectiveWindow(
     old,
     body,
     replaced?.supersessionReason === "RENEWAL" ? replaced : null,
+    oldSubscription?.startsAt ?? null,
     now,
   );
 
@@ -252,9 +258,6 @@ export async function replaceContractInTx(
     body.licenseFeePaise !== undefined ||
     body.licenseRatePerSeatPaise !== undefined;
 
-  const oldSubscription = await tx.billingSubscription.findUnique({
-    where: { contractId: old.id },
-  });
   // An organisation keeps the fee, model and cycle it has, and can't add one.
   if (
     !args.setsLicenceFee &&

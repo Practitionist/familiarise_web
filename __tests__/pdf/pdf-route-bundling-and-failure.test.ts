@@ -27,6 +27,7 @@ vi.mock("../../lib/prisma", () => ({
         pdfGeneratedAt: null,
         buyerGstin: "29AABCW1234K1Z5",
         buyerLegalName: "Wipro Limited",
+        invoiceNumber: "WIPRO-2026-0001",
         buyerAddressLine1: "Doddakannelli, Sarjapur Road",
         buyerAddressLine2: null,
         buyerCity: "Bengaluru",

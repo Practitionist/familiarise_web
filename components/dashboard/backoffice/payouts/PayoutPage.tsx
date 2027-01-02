@@ -22,7 +22,12 @@ import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
+import { useCaseLink, usePaymentView } from "@/hooks/usePaymentView";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
+import {
+  paymentViewHeaders,
+  type PaymentViewRequest,
+} from "@/lib/backoffice/payment-view-request";
 import {
   payoutDetailSchema,
   type PayoutDetail,
@@ -49,8 +54,14 @@ import { SkipDailyLimitDialog } from "./SkipDailyLimitDialog";
 type Earning = PayoutDetail["earnings"][number];
 type Asking = PayoutDecision | "settle" | "skip-limit" | "pause" | "resume";
 
-async function fetchPayout(payoutId: string): Promise<PayoutDetail> {
-  const res = await fetch(`/api/admin/payouts/${encodeURIComponent(payoutId)}`);
+async function fetchPayout(
+  payoutId: string,
+  view: PaymentViewRequest,
+): Promise<PayoutDetail> {
+  const res = await fetch(
+    `/api/admin/payouts/${encodeURIComponent(payoutId)}`,
+    { headers: paymentViewHeaders(view) },
+  );
   return readListBody(
     res,
     payoutDetailSchema,
@@ -262,6 +273,7 @@ function WhatsInIt({
   basePath: string;
   children?: React.ReactNode;
 }>) {
+  const keepCase = useCaseLink();
   const { recoveredPaise, tdsPaise, tdsCreditPaise, sentPaise } = payout;
   const groups = groupEarnings(payout.earnings);
   const left = payout.earningsTotal - payout.earnings.length;
@@ -272,7 +284,7 @@ function WhatsInIt({
           <ListRow
             roomy
             key={group.key}
-            href={`${basePath}/${group.path}`}
+            href={keepCase(`${basePath}/${group.path}`)}
             title={group.title}
             detail={group.detail}
             meta={
@@ -396,6 +408,7 @@ function ExpertSoFar({
   /** Absent for a viewer who may not pause payouts. */
   onPause?: (pause: boolean) => void;
 }>) {
+  const keepCase = useCaseLink();
   const { expert } = payout;
   return (
     <Panel
@@ -417,7 +430,7 @@ function ExpertSoFar({
             "Person",
             <Link
               key="person"
-              href={`${basePath}/users/${expert.userId}`}
+              href={keepCase(`${basePath}/users/${expert.userId}`)}
               className="font-medium underline underline-offset-4"
             >
               Open their page
@@ -446,9 +459,10 @@ export function PayoutPage({
   const { basePath, can } = useBackofficeCapability();
   const canManage = can("payouts.manage");
   const [asking, setAsking] = useState<Asking | null>(null);
+  const view = usePaymentView();
   const query = useQuery({
-    queryKey: payoutQueryKey(payoutId),
-    queryFn: () => fetchPayout(payoutId),
+    queryKey: [...payoutQueryKey(payoutId), view.viewId],
+    queryFn: () => fetchPayout(payoutId, view),
     staleTime: 15_000,
   });
   const payout = query.data;

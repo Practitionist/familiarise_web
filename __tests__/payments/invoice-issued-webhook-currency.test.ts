@@ -32,6 +32,9 @@ vi.mock("@/lib/payments/billing/consumer-invoice", () => ({
   SupplierStateMismatchError: class extends Error {},
 }));
 vi.mock("@/lib/payments/billing/invoice-numbering", () => ({
+  numberForNewInvoice: vi.fn(async function () {
+    return { invoiceNumber: "INV-2026-0007", fiscalYear: "2026-27" };
+  }),
   // The draft fixtures carry this year, so issuing one keeps its number.
   indianFiscalYear: () => 2026,
   generateOrgInvoiceNumber: vi.fn(async function () {
@@ -112,6 +115,7 @@ vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
     billingSubscription: {
+      fields: {},
       findMany: (...a: unknown[]) => mockSubscriptions(...a),
     },
     $transaction: (fn: (tx: unknown) => unknown) => fn(mockTx),

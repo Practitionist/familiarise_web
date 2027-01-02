@@ -14,6 +14,7 @@ import type { OrgSurface } from "@/lib/auth/org-permissions";
 
 let mockRole: OrgRole = vi.hoisted(() => "MANAGER");
 let mockUnusedCredit = vi.hoisted(() => 0);
+const mockOrg = vi.hoisted(() => ({ orgActive: true, requiresPO: false }));
 
 // The real permission matrix, with the viewer's role swapped per test.
 vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", async () => {
@@ -24,6 +25,7 @@ vi.mock("../../app/dashboard/organization/[orgId]/useOrgRole", async () => {
     useOrgRole: () => ({
       role: mockRole,
       isLoading: false,
+      ...mockOrg,
       can: (surface: OrgSurface) =>
         hasOrgPermission({ role: mockRole }, surface),
     }),
@@ -195,5 +197,23 @@ describe("Purchase orders for a reader without purchaseOrders.manage", async () 
     expect(text).not.toContain("Caller-issued");
     expect(text).not.toContain("Cancel one to retire it");
     expect(text).not.toContain("Add one");
+  });
+
+  it("a suspended organisation can only add an order, and only when its invoices need one", async () => {
+    mockRole = "OWNER";
+    const text = await render(<PurchaseOrdersPanel orgId="org-1" />);
+    expect(text).toContain("Add one");
+    act(() => root.unmount());
+    mockOrg.orgActive = false;
+    expect(await render(<PurchaseOrdersPanel orgId="org-1" />)).not.toContain(
+      "Add one",
+    );
+    act(() => root.unmount());
+    mockOrg.requiresPO = true;
+    expect(await render(<PurchaseOrdersPanel orgId="org-1" />)).toContain(
+      "Add one",
+    );
+    expect(container.querySelector("[aria-label^='More for']")).toBeNull();
+    Object.assign(mockOrg, { orgActive: true, requiresPO: false });
   });
 });
