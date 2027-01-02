@@ -22,10 +22,6 @@ function liveSlotsOf(appointment: TAppointment): TAppointment["occurrences"] {
 // Collaborator Types
 // =============================================================================
 
-/**
- * Collaborator shape from Prisma when included with expertProfile.user.
- * Not all queries include collaborators, so access requires a runtime guard.
- */
 // =============================================================================
 // Collaborator Role Helpers
 // =============================================================================
