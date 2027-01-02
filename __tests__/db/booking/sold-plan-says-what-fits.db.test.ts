@@ -121,8 +121,15 @@ async function told(expertUserId: string, workflowId: string, email: string) {
 }
 const sale = (expertUserId: string) =>
   told(expertUserId, "appointment-booked", "APPOINTMENT_BOOKED");
-const reminder = (expertUserId: string) =>
-  told(expertUserId, "new-booking-request", "MENTORSHIP_UNSCHEDULED_NUDGE");
+/** The reminders by the hour; another suite's run can add the weekly one, which uses the same bell. */
+const reminder = async (expertUserId: string) => {
+  const all = await told(
+    expertUserId,
+    "new-booking-request",
+    "MENTORSHIP_UNSCHEDULED_NUDGE",
+  );
+  return { ...all, bells: all.bells.filter((bell) => "nudgeHours" in bell) };
+};
 
 describe("a mentorship sold with too few open hours", () => {
   it("by card: counted again when the payment lands, in the bell and the email", async () => {
