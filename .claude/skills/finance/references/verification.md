@@ -56,3 +56,7 @@ Earlier guidance treated a deploy preview and test gateway keys as sufficient is
 ## Sources
 
 `AGENTS.md`, `__tests__/db/guard.ts`, `lib/prisma.ts`, `prisma/schema.prisma`, `prisma/sql/reconciliation-cursors.sql`, `docs/jobs/02-cron-and-reconciliation-reference.md`, `docs/finance/70-operations/07-go-live-checklist.md`, and the owning domain’s fixtures and worker implementation.
+
+## A list of stuck money
+
+A row leaves the list only when all of its money is settled. "Has a refund" is not "was refunded": compare the sums, or half of a payment disappears from view. Test it with a part of the money back, then all of it.

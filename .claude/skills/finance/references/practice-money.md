@@ -12,3 +12,10 @@ Before launch a platform takes test payments that look like real ones in its own
 - **Never undo a statutory number.** One that a practice sale took stays, is left out of the register and goes to the accountant.
 
 Detail: [practice money and the go-live moment](../../../../docs/finance/40-payouts/11-practice-money-and-the-go-live-moment.md).
+
+## Where a money setting lives
+
+- Settled: code, with no switch.
+- Changes often: a row an admin edits with a reason, sent with what the form showed, so a second edit never overwrites the first.
+- Waits for an outside answer, or must need a deploy: one host variable that reads one exact word, the same everywhere it is read.
+- How to change one: `docs/finance/70-operations/09-turning-a-money-setting-on-or-off.md`. Before turning one on, ask what happens to work that is already waiting.
