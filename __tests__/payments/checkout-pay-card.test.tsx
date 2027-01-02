@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  *
- * What the price card does around the press: the button waits for the tax, its
+ * What the price card does around the press: the button waits for the tax and the buyer's offers, its
  * words follow who pays, and a refusal stays beside it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 
 const session = vi.hoisted(() => ({
@@ -93,16 +94,26 @@ const CONTEXT = {
 };
 const REFUSAL = "Payments aren't working right now.";
 
+/** A referred buyer's offers: 10 % off up to ₹300.00, and credit up to 20 % of the price. */
+const OFFERS = {
+  welcomeDiscount: { bps: 1_000, maxPaise: 30_000, minOrderPaise: 50_000 },
+  creditCapBps: 2_000,
+  promoFeeBps: 2_000,
+};
+
 let context: () => Promise<ReturnType<typeof json>>;
+let offers: () => Promise<ReturnType<typeof json>>;
 
 beforeEach(() => {
   session.data = null;
   mockToast.mockClear();
   context = async () => json(200, CONTEXT);
+  offers = async () => json(200, OFFERS);
   vi.spyOn(console, "error").mockImplementation(() => {});
   globalThis.fetch = vi.fn(async (input: RequestInfo | URL) => {
     const url = String(input);
     if (url === "/api/checkout/context") return context();
+    if (url.startsWith("/api/checkout/referral-pricing")) return offers();
     if (url === "/api/checkout") return json(400, { error: REFUSAL });
     return json(404, {});
   }) as unknown as typeof fetch;
@@ -115,7 +126,11 @@ afterEach(() => {
 
 const renderShell = (adapter: CheckoutPlanAdapter) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
       <PlanCheckoutShell
         useAdapter={() => adapter}
         planId="plan-1"
@@ -162,6 +177,63 @@ describe("the pay button waits for the tax", () => {
     renderShell(PAID);
     await screen.findByRole("button", { name: "Pay ₹1,000.00" });
     expect(screen.queryByText(/GST \(|Tax \(/)).toBeNull();
+  });
+});
+
+describe("the offers the server charges with are in the total", () => {
+  /** With an expert, whose sale the buyer's offers belong to; its footer names who a refund goes back to. */
+  const OFFERED: CheckoutPlanAdapter = {
+    ...PAID,
+    expertProfileId: "cp-1",
+    renderFooter: ({ purchaseFunding }) => `Refund to: ${purchaseFunding.kind}`,
+  };
+  // ₹900.00 plus 18 % GST, then ₹50.00 of credit.
+  const WITH_WELCOME = "Pay ₹1,062.00";
+  const WITH_BOTH = "Pay ₹1,012.00";
+  const CREDITS = "Use referral credits";
+  const inCard = (text: string) =>
+    within(screen.getByRole("region", { name: "Class pricing" })).getByText(
+      text,
+    );
+
+  it("names no total while the offers load or when they failed, and a retry brings it", async () => {
+    offers = async () => json(500, {});
+    renderShell(OFFERED);
+    const [retry] = await screen.findAllByRole("button", { name: "Try again" });
+    expect(screen.getByRole("button", { name: "Pay" })).toBeDisabled();
+    expect(screen.queryByText("₹1,180.00")).toBeNull();
+
+    offers = async () => json(200, OFFERS);
+    fireEvent.click(retry);
+    expect(
+      await screen.findByRole("button", { name: WITH_WELCOME }),
+    ).toBeEnabled();
+  });
+
+  it("keeps the welcome discount and the credit for a buyer who pays with their own card and names an organisation for its reports", async () => {
+    context = async () =>
+      json(200, { ...CONTEXT, referralCreditsPaise: 5_000 });
+    session.data = member("PERSONAL");
+    renderShell(OFFERED);
+    await screen.findByRole("button", { name: WITH_WELCOME });
+    fireEvent.click(screen.getByText("Bill the organisation"));
+    expect(screen.getByRole("button", { name: WITH_WELCOME })).toBeEnabled();
+    fireEvent.click(await screen.findByRole("switch", { name: CREDITS }));
+    expect(screen.getByRole("button", { name: WITH_BOTH })).toBeEnabled();
+    expect(screen.getByText("Refund to: split")).toBeTruthy();
+  });
+
+  it("drops both once the organisation pays", async () => {
+    context = async () =>
+      json(200, { ...CONTEXT, referralCreditsPaise: 5_000 });
+    session.data = member("WALLET");
+    renderShell(OFFERED);
+    await screen.findByRole("button", { name: WITH_WELCOME });
+    fireEvent.click(await screen.findByRole("switch", { name: CREDITS }));
+    fireEvent.click(screen.getByText("Bill the organisation"));
+    expect(inCard("₹1,180.00")).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: CREDITS })).toBeNull();
+    expect(screen.getByText("Refund to: organization")).toBeTruthy();
   });
 });
 

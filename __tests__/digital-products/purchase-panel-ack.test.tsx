@@ -1,6 +1,6 @@
 /**
  * A paid product's Buy button waits for the refund-window acknowledgement and
- * sends it in the body the purchase route parses; a free claim asks nothing.
+ * sends it, with the total on the button, in the body the purchase route parses; a free claim asks nothing.
  */
 import { expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
@@ -48,7 +48,7 @@ const ACK =
   "I understand the refund window ends when I first play or download a file";
 const quote = { basePaise: 50_000, taxPaise: 9_000, totalPaise: 59_000 };
 
-it("holds Buy until the box is ticked, then sends the acknowledgement", async () => {
+it("holds Buy until the box is ticked, then sends the acknowledgement and the total on the button", async () => {
   render(
     <ProductPurchasePanel
       productId="dp_1"
@@ -73,9 +73,8 @@ it("holds Buy until the box is ticked, then sends the acknowledgement", async ()
   const [url, init] = mockFetch.mock.calls[0];
   expect(url).toBe("/api/digital-products/dp_1/purchase");
   expect(
-    purchaseDigitalProductSchema.safeParse(JSON.parse(String(init?.body)))
-      .success,
-  ).toBe(true);
+    purchaseDigitalProductSchema.parse(JSON.parse(String(init?.body))),
+  ).toEqual({ refundWindowAcknowledged: true, shownTotalPaise: 59_000 });
 });
 
 it("asks a free claim for no acknowledgement", () => {

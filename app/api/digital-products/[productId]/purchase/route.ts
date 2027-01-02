@@ -36,6 +36,7 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 import { resolveExpertSource } from "@/lib/referrals/attribution";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
@@ -98,6 +99,18 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           }).then((source) => source ?? "MARKETPLACE")
         : null,
     ]);
+
+    // The page showed our own whole-paise quote, so even one paisa more is a new price.
+    const { shownTotalPaise } = acknowledged.data;
+    if (shownTotalPaise !== undefined && derived.amount > shownTotalPaise) {
+      return NextResponse.json(
+        {
+          error: `The price is now ${formatCurrencyAmount(derived.amount, "INR")}. You have not been charged.`,
+          code: "PRICE_CHANGED",
+        },
+        { status: 409 },
+      );
+    }
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
     const outcome = await lockDigitalProductPurchase(
@@ -239,7 +252,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           error:
-            "The price of this product just changed. Reload the page to see the new price.",
+            "The price of this product just changed. You have not been charged. Check the new price and press Buy again.",
           code: "PRICE_CHANGED",
         },
         { status: 409 },
