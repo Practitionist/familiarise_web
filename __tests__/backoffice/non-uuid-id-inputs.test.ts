@@ -217,15 +217,10 @@ describe("a filter typed into the URL", () => {
 describe("an id cut out of stored text", () => {
   it("a wallet-freeze event whose tail is not an id names no billing account", async () => {
     const db = {
-      systemEvent: {
-        findMany: async () => [
-          { correlationId: `wallet-freeze:${UUID}`, category: "WALLET_FREEZE" },
-          {
-            correlationId: "wallet-freeze:legacy-account",
-            category: "WALLET_FREEZE",
-          },
-        ],
-      },
+      $queryRaw: async () => [
+        { key: `wallet-freeze:${UUID}` },
+        { key: "wallet-freeze:legacy-account" },
+      ],
     };
     const frozen = await frozenWalletAccountIds(
       db as unknown as Parameters<typeof frozenWalletAccountIds>[0],

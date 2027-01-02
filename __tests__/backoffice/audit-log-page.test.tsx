@@ -41,6 +41,7 @@ const pageOf = (rows: object[], total = rows.length) => ({
   total,
   page: 1,
   pageSize: 50,
+  refundPaise: null,
   fetchedAt: new Date().toISOString(),
 });
 const open = (

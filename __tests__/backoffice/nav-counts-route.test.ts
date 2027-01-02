@@ -355,6 +355,7 @@ describe("the Home call (detail=1)", () => {
       "parkedCapture",
       "payment",
       "$queryRaw",
+      "$queryRaw",
       "expertPayout",
       "organizationPayout",
       "organizationInvoice",
@@ -370,11 +371,11 @@ describe("the Home call (detail=1)", () => {
     expect(counts[3].args.where).toEqual({
       status: { in: ["OPEN", "REFUND_PENDING"] },
     });
-    expect(counts[10].args.where).toEqual({
+    expect(counts[11].args.where).toEqual({
       isProcessed: false,
       receivedAt: { lte: new Date(NOW.getTime() - 60 * 60 * 1000) },
     });
-    expect(body.queues?.systemBacklog).toEqual({ count: 10, oldestAt: null });
+    expect(body.queues?.systemBacklog).toEqual({ count: 13, oldestAt: null });
     expect(QUEUES.systemBacklog.path).toBe("system-jobs?tab=backlog");
     // It is a Home tile only: no badge counts it.
     expect(QUEUES.systemBacklog.badge).toBeUndefined();

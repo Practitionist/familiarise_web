@@ -97,7 +97,10 @@ const mockDb = vi.hoisted(() =>
     notificationOutbox: mockEmpty("notificationOutbox"),
     parkedCapture: mockEmpty("parkedCapture"),
     walletTopUp: mockEmpty("walletTopUp"),
-    $queryRaw: vi.fn(async () => mockSelected),
+    // Two queues are selected in SQL; this one alone reads what was refunded outside the app.
+    $queryRaw: vi.fn(async (query: { sql: string }) =>
+      query.sql.includes("outsidePaise") ? mockSelected : [],
+    ),
   }),
 );
 vi.mock("@/lib/prisma", () => ({

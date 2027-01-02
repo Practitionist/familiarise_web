@@ -15,6 +15,9 @@ vi.mock("@/lib/referrals/referral-notify", () => ({
   stageCreditsApplied: vi.fn(async function () {
     return {};
   }),
+  stageReferralVoided: vi.fn(async function () {
+    return {};
+  }),
   stageReferralReward: vi.fn(async function () {
     return {};
   }),
