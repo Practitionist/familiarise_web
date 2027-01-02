@@ -28,7 +28,7 @@ vi.mock("../../../lib/payments/index", async () =>
 );
 
 import { seatLedger } from "../../../lib/booking/class-series";
-import { hostedBookingsForUser } from "../../../lib/compliance/erasure/scrub-user";
+import { hostedBookingsForUser } from "../../../lib/booking/hosted-bookings";
 import { SOLD_SESSIONS_HELD_WHERE } from "../../../lib/booking/extra-sessions";
 
 refundOnRowsEachTest();

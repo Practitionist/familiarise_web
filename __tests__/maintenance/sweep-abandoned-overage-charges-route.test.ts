@@ -51,7 +51,7 @@ describe("POST /api/cleanup/sweep-abandoned-overage-charges", () => {
   });
 
   it("forwards ?limit=7 to the sweep", async () => {
-    mockSweep.mockResolvedValue({ success: true, scanned: 0, failed: 0 });
+    mockSweep.mockResolvedValue({ scanned: 0, writtenOff: 0, failed: 0 });
     const headers = new Headers({ authorization: `Bearer ${SECRET}` });
     const nextUrl = new URL(
       "http://localhost/api/cleanup/sweep-abandoned-overage-charges?limit=7",
@@ -63,5 +63,33 @@ describe("POST /api/cleanup/sweep-abandoned-overage-charges", () => {
 
     expect(res.status).toBe(200);
     expect(mockSweep).toHaveBeenCalledWith({ limit: 7 });
+  });
+
+  it("answers 207, not success, when a charge's claim threw and it stays pending", async () => {
+    mockSweep.mockResolvedValue({ scanned: 3, writtenOff: 2, failed: 1 });
+    const headers = new Headers({ authorization: `Bearer ${SECRET}` });
+    const nextUrl = new URL(
+      "http://localhost/api/cleanup/sweep-abandoned-overage-charges",
+    );
+
+    const res = await POST({ headers, nextUrl } as never, {
+      params: Promise.resolve({ job: "sweep-abandoned-overage-charges" }),
+    });
+
+    expect(res.status).toBe(207);
+  });
+
+  it("answers 200 when every charge it took was written off", async () => {
+    mockSweep.mockResolvedValue({ scanned: 2, writtenOff: 2, failed: 0 });
+    const headers = new Headers({ authorization: `Bearer ${SECRET}` });
+    const nextUrl = new URL(
+      "http://localhost/api/cleanup/sweep-abandoned-overage-charges",
+    );
+
+    const res = await POST({ headers, nextUrl } as never, {
+      params: Promise.resolve({ job: "sweep-abandoned-overage-charges" }),
+    });
+
+    expect(res.status).toBe(200);
   });
 });

@@ -75,35 +75,38 @@ export interface HoursOnTheWire {
   availabilityWindowsCustom?: ReturnType<typeof formatSlotsForApi>;
 }
 
-export type SettingsSaveBody = Omit<ExpertSettingsSave, "availability"> & {
-  availability?: HoursOnTheWire;
-};
+export type SettingsSaveBody =
+  | (Omit<ExpertSettingsSave, "availability"> & { availability?: undefined })
+  | { availability: HoursOnTheWire };
 
 /**
- * The settings PUT body. The Profile page sends no `hours`, so its save never
- * touches the schedule; the Availability page sends them with their digest.
+ * The settings PUT body: the profile fields from the Profile page, the hours with
+ * their digest and nothing else from the Availability page, so neither page's save
+ * touches what only the other shows.
  */
 export const settingsSavePayload = (
   formData: FormData,
   hours?: HoursOnTheWire,
-): SettingsSaveBody => ({
-  description: formData.description,
-  experience: formData.experience,
-  domainId: formData.domainId,
-  subDomainIds: formData.subDomainIds,
-  tagIds: formData.tagIds,
-  headline: formData.headline || null,
-  websiteUrl: formData.websiteUrl || null,
-  twitterUrl: formData.twitterUrl || null,
-  githubUrl: formData.githubUrl || null,
-  linkedinUrl: formData.linkedinUrl || null,
-  videoIntroUrl: formData.videoIntroUrl || null,
-  languages: formData.languages || [],
-  toolsAndTechnologies: formData.toolsAndTechnologies || [],
-  mentoringStyle: formData.mentoringStyle || null,
-  offeringFormats: formData.offeringFormats || [],
-  ...(hours ? { availability: hours } : {}),
-});
+): SettingsSaveBody =>
+  hours
+    ? { availability: hours }
+    : {
+        description: formData.description,
+        experience: formData.experience,
+        domainId: formData.domainId,
+        subDomainIds: formData.subDomainIds,
+        tagIds: formData.tagIds,
+        headline: formData.headline || null,
+        websiteUrl: formData.websiteUrl || null,
+        twitterUrl: formData.twitterUrl || null,
+        githubUrl: formData.githubUrl || null,
+        linkedinUrl: formData.linkedinUrl || null,
+        videoIntroUrl: formData.videoIntroUrl || null,
+        languages: formData.languages || [],
+        toolsAndTechnologies: formData.toolsAndTechnologies || [],
+        mentoringStyle: formData.mentoringStyle || null,
+        offeringFormats: formData.offeringFormats || [],
+      };
 
 /**
  * The zone an expert's schedule is shown and typed in, weekly hours and

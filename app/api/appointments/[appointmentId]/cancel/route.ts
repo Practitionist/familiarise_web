@@ -94,6 +94,7 @@ import {
   recordActForOrg,
 } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isSuspendedInFundingOrg,
@@ -770,10 +771,20 @@ const uniq = (ids: string[]) => Array.from(new Set(ids));
 
 type NoticeCanceller = "expert" | "learner" | "system";
 
-// The name the cancellation email gives the canceller; a platform/org actor reads "Familiarise".
+/** Whose cancel the booked people are always told of. */
+function cancelNoticeKind(
+  byStaff: boolean,
+  byPayer: boolean,
+): RequiredNoticeKind {
+  if (byStaff) return "CANCELLED_BY_STAFF";
+  return byPayer ? "CANCELLED_BY_ORGANISATION" : "CANCELLED_BY_HOST";
+}
+
+// The name the cancellation email gives the canceller; an organisation is named, the platform reads "Familiarise".
 function cancellerName(
   canceller: NoticeCanceller,
   names: { expertName?: string; learnerName?: string },
+  organizationName?: string,
 ): string {
   if (canceller === "expert") {
     return names.expertName || "The expert";
@@ -781,7 +792,7 @@ function cancellerName(
   if (canceller === "learner") {
     return names.learnerName || "The learner";
   }
-  return "Familiarise";
+  return organizationName || "Familiarise";
 }
 
 export async function POST(
@@ -906,6 +917,13 @@ export async function POST(
     });
     if (doorRefusal) return doorRefusal;
 
+    // A stranger gets the unknown id's answer, so a status never says an id exists.
+    if (!actor.knowsBooking) {
+      return NextResponse.json(
+        { error: "Appointment not found", code: "NOT_FOUND" },
+        { status: 404 },
+      );
+    }
     if (!actor.authorized) {
       return NextResponse.json(
         {
@@ -915,6 +933,16 @@ export async function POST(
         { status: 403 },
       );
     }
+
+    // A paying organisation's cancel names the organisation, not the platform. Read before anything
+    // is cancelled: a read that failed after it would leave the learner untold.
+    const cancellingOrganization = actor.sponsorOrganizationId
+      ? await prisma.organization.findUnique({
+          where: { id: actor.sponsorOrganizationId },
+          select: { name: true },
+        })
+      : null;
+    const organizationName = cancellingOrganization?.name ?? undefined;
 
     if (orgActor) {
       await refusePayerBeforeVerdict(
@@ -1762,7 +1790,7 @@ export async function POST(
     // their switches say; a staff cancel reaches every party but the actor.
     let toldAlways: (string | undefined)[] = [];
     if (staffCancel) toldAlways = userIds;
-    else if (isExpertInitiated) {
+    else if (isExpertInitiated || actor.sponsorOrganizationId) {
       toldAlways = [learnerUserId, ...attendeeUserIds];
     }
     const bookedUserIds = toldAlways.filter(
@@ -1804,12 +1832,16 @@ export async function POST(
         dateTime: notificationMeta.dateTime,
         reason: shownReason,
         cancelledBy: canceller,
+        ...(organizationName ? { organizationName } : {}),
       };
       const requiredBell: TriggerOptions | undefined =
         bookedUserIds.length > 0
           ? {
               required: {
-                kind: staffCancel ? "CANCELLED_BY_STAFF" : "CANCELLED_BY_HOST",
+                kind: cancelNoticeKind(
+                  staffCancel,
+                  actor.sponsorOrganizationId !== null,
+                ),
                 recipients: bookedUserIds,
               },
             }
@@ -1835,7 +1867,11 @@ export async function POST(
         appointmentId,
         startsAt,
         ...endedPlan,
-        cancelledBy: cancellerName(canceller, notificationMeta),
+        cancelledBy: cancellerName(
+          canceller,
+          notificationMeta,
+          organizationName,
+        ),
         reason: shownReason,
         dashboardUrl: listUrl,
       };
@@ -1909,7 +1945,11 @@ export async function POST(
           startsAt,
           ...endedPlan,
           onCalendar: true,
-          cancelledBy: cancellerName(canceller, notificationMeta),
+          cancelledBy: cancellerName(
+            canceller,
+            notificationMeta,
+            organizationName,
+          ),
           reason: shownReason,
           refundText: outageNote
             ? `${refundText.replace(/\.$/, "")}. ${outageNote}`

@@ -18,6 +18,7 @@ import {
 } from "./outbox";
 import { bellRecipientZones, resolveRecipientBellPolicy } from "./policy";
 import type { NovuWorkflowId } from "./templates/types";
+import { planShortfallLine } from "@/schemas/plan-feasibility";
 import { shownMoves } from "@/lib/booking/session-moves";
 import {
   REQUIRED_NOTICE_FIELD,
@@ -95,6 +96,7 @@ import {
   groupRecipientsByTimezone,
   refundReasonLabel,
   resolveRecipientTimezones,
+  releasedEndsText,
 } from "./humanize";
 
 // ============================================================================
@@ -396,11 +398,15 @@ function bookedWire(
   input: AppointmentBookedInput,
   timezone: string,
 ): AppointmentBookedPayload {
-  const { paidBy, subscribed, ...appointment } = input;
+  const { paidBy, subscribed, shortfall, ...appointment } = input;
+  const refundAt = formatNotificationDateTime(shortfall?.refundAt, timezone);
   return {
     ...appointmentWire(appointment, timezone),
     ...(paidBy ? { paidBy } : {}),
     ...(subscribed ? { subscribed } : {}),
+    ...(shortfall && refundAt
+      ? { shortfallText: planShortfallLine(shortfall, refundAt) }
+      : {}),
   };
 }
 
@@ -463,6 +469,10 @@ function rescheduledWire(
     input.outcome === "PROPOSED"
       ? formatNotificationDateTime(rawRespondBy, timezone)
       : undefined;
+  const endsText =
+    input.outcome === "RELEASED"
+      ? releasedEndsText(input.appointmentType)
+      : undefined;
   const movesText =
     input.outcome === "MOVED" && moves && moves.length > 1
       ? sessionMovesText(moves, timezone)
@@ -472,6 +482,7 @@ function rescheduledWire(
     outcome: input.outcome,
     ...(oldDateTime ? { oldDateTime, oldDateTimeIso: rawOld } : {}),
     newDateTime: newDateTime ?? RESCHEDULE_AWAITING_TIME[input.outcome],
+    ...(endsText ? { endsText } : {}),
     ...(newDateTime ? { newDateTimeIso } : {}),
     ...(leaveBy ? { leaveBy, leaveByIso: rawLeaveBy } : {}),
     ...(respondBy ? { respondBy, respondByIso: rawRespondBy } : {}),

@@ -48,6 +48,8 @@ export function requestDoorDb(
         return { id: "cs_1", user: {} };
       }),
     },
+    // The requester's own sessions then.
+    appointment: { findMany: vi.fn(async () => []) },
     expertProfile: {
       findUnique: vi.fn(async function () {
         return {

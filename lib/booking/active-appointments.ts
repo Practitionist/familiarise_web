@@ -5,7 +5,8 @@ import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 /**
  * Which bookings count. `scheduleSwitch`: only those that still need the
  * expert's hours (a session ahead, or nothing placed yet on a paid or approved
- * booking or a class). `removal`: every open booking, for profile and account deletion.
+ * booking or a class). `removal`: every open booking; `hostedBookingsForUser` adds the
+ * sessions that have started, so a deletion asks it, not this.
  */
 export type ActiveAppointmentsRule = "scheduleSwitch" | "removal";
 

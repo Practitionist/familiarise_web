@@ -53,6 +53,7 @@ const base: CaseResolution = {
   decisions: [],
   recommendations: [recommendation],
   holds: [],
+  memberCharges: [],
   evidenceRequests: [],
   recipients: [],
   canManage: true,
@@ -165,6 +166,7 @@ const paymentOf = (id: string) => ({
   status: "SUCCEEDED",
   createdAt: LONG_AGO,
   rail: "GATEWAY" as const,
+  buyerId: "buyer-1",
   payerName: "Meera Iyer",
 });
 

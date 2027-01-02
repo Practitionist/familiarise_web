@@ -28,6 +28,9 @@ const mockRefundBookingPayment = vi.hoisted(() => vi.fn());
 const mockRecordSystemError = vi.hoisted(() => vi.fn());
 const mockGetSession = vi.hoisted(() => vi.fn());
 const mockMembershipFindUnique = vi.hoisted(() => vi.fn());
+const mockPayerNameRead = vi.hoisted(() =>
+  vi.fn(async () => ({ name: "Acme Learning" })),
+);
 
 /** The committed request a retried click reads back. */
 const mockConsultationFindUnique = vi.hoisted(() => vi.fn());
@@ -114,6 +117,10 @@ const txStub = await vi.hoisted(async () => {
   };
 });
 
+// Who is tied to the booking is proven on Postgres (`stranger-answers.db.test.ts`); here everyone is.
+vi.mock("../../lib/booking/knows-booking", () => ({
+  knowsBooking: vi.fn(async () => true),
+}));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
@@ -167,6 +174,10 @@ vi.mock("../../lib/prisma", () => ({
     // #1166 — what `isOrgAdminOfAppointment` reads.
     orgMembership: {
       findUnique: (...a: unknown[]) => mockMembershipFindUnique(...a),
+    },
+    // The paying organisation its cancel notices name.
+    organization: {
+      findUnique: () => mockPayerNameRead(),
     },
   },
 }));
@@ -1031,7 +1042,8 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     return { ...consultationAppointment(), organizationId: "org-1" };
   }
 
-  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+  /** The funding org's OWNER cancels a session one hour out. */
+  async function cancelAsFundingOwner() {
     mockGetSession.mockResolvedValue({
       user: {
         id: "org-owner-1",
@@ -1053,11 +1065,14 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     mockAppointmentFindMany.mockImplementation(async () =>
       bookingRows({ liveSlotHours: [1] }),
     );
-
-    const res = await cancelHandler(
+    return cancelHandler(
       makeRequest({ expectedRefundPaise: 0 }),
       makeParams(APPT),
     );
+  }
+
+  it("lets an OWNER of the funding org cancel, and tiers them as the buyer", async () => {
+    const res = await cancelAsFundingOwner();
     const body = await res.json();
 
     expect(res.status).toBe(200);
@@ -1070,6 +1085,36 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
         action: "APPOINTMENT_CANCELLED_FOR_ORG",
       }),
     });
+  });
+
+  it("the funding org's cancel names the organisation, and the learner hears it whatever their switches say", async () => {
+    const res = await cancelAsFundingOwner();
+
+    expect(res.status).toBe(200);
+    expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+      expect.arrayContaining([LEARNER_USER]),
+      expect.objectContaining({
+        cancelledBy: "system",
+        organizationName: "Acme Learning",
+      }),
+      expect.objectContaining({
+        required: {
+          kind: "CANCELLED_BY_ORGANISATION",
+          recipients: [LEARNER_USER],
+        },
+      }),
+    );
+    expect(mockStageCancelledEmail).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ cancelledBy: "Acme Learning" }),
+    );
+  });
+
+  it("cancels nothing when the organisation's name can't be read, so a retry still tells the learner", async () => {
+    mockPayerNameRead.mockRejectedValueOnce(new Error("connection lost"));
+
+    expect((await cancelAsFundingOwner()).status).toBe(500);
+    expect(txCommitted).toBe(false);
   });
 
   it("refuses an EXPERT of the same org", async () => {

@@ -1,7 +1,7 @@
 /**
- * What each settings page's save sends, parsed by the route's own schema: the
- * Profile page sends no hours, the Availability page sends them with the digest
- * it loaded; an hours save answered AVAILABILITY_CHANGED reloads the latest
+ * What each settings page's save sends, parsed as the route parses it: the
+ * Profile page sends no hours, the Availability page sends only them, with the
+ * digest it loaded; an hours save answered AVAILABILITY_CHANGED reloads the latest
  * hours into the form and says so, or says the reload failed, keeps saving
  * blocked and offers it again.
  */
@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { TExpertProfile } from "@/types/expert";
 import {
   AVAILABILITY_CHANGED,
-  expertSettingsSaveSchema,
+  parseExpertSettingsSave,
 } from "@/schemas/expert-settings";
 
 /** Each toast hands back its own handle, as the real `toast()` does. */
@@ -138,6 +138,13 @@ const submit = (form: FormHandle) =>
 
 const puts = () => calls.filter((call) => call.method === "PUT");
 
+/** The body as the route takes it; a refused one fails the test. */
+function asTheRouteReads(body: unknown) {
+  const parsed = parseExpertSettingsSave(body);
+  if (!parsed.success) throw parsed.error;
+  return parsed.data;
+}
+
 it("the Profile page sends the profile and no hours", async () => {
   const form = renderForm({ content: true });
   await waitFor(() => expect(form.result.current.isContentLoading).toBe(false));
@@ -145,7 +152,8 @@ it("the Profile page sends the profile and no hours", async () => {
   await submit(form);
 
   expect(puts().map((call) => call.url)).toEqual(["/api/user/experts/cp-1"]);
-  const parsed = expertSettingsSaveSchema.parse(puts()[0].body);
+  const parsed = asTheRouteReads(puts()[0].body);
+  expect(parsed).toMatchObject({ domainId: expect.any(String) });
   expect(parsed.availability).toBeUndefined();
 });
 
@@ -162,7 +170,8 @@ it("the Availability page sends its hours with the digest it loaded, to the prev
     "/api/user/experts/cp-1",
   ]);
   for (const call of puts()) {
-    const parsed = expertSettingsSaveSchema.parse(call.body);
+    const parsed = asTheRouteReads(call.body);
+    expect(Object.keys(parsed)).toEqual(["availability"]);
     expect(parsed.availability?.digest).toBe(LOADED);
     expect(parsed.availability?.scheduleType).toBe("WEEKLY");
     expect(parsed.availability?.weeklyTimezone).toBe("Asia/Kolkata");
@@ -203,7 +212,7 @@ async function nextSaveSends(form: FormHandle) {
   saveAnswer = { status: 200, body: { data: { id: "cp-1" } } };
   previewSessions = [];
   await submit(form);
-  return expertSettingsSaveSchema.parse(puts().at(-1)?.body).availability;
+  return asTheRouteReads(puts().at(-1)?.body).availability;
 }
 
 it("a refused save whose reload fails says so, sends nothing, and the retry installs the latest hours and digest", async () => {
@@ -518,9 +527,7 @@ it("a refetch under an edited form keeps the draft and the digest it was made fr
   // The save carries the draft with the digest of the hours it was made from, and is refused.
   saveAnswer = HOURS_CHANGED_409;
   await submit(form);
-  const refused = expertSettingsSaveSchema.parse(
-    puts().at(-1)?.body,
-  ).availability;
+  const refused = asTheRouteReads(puts().at(-1)?.body).availability;
   expect(refused?.digest).toBe(LOADED);
   expect(refused?.availabilityWindowsWeekly).toEqual(DRAFT_WEEKLY_ON_THE_WIRE);
   await waitFor(() =>
@@ -602,7 +609,7 @@ it("a save refused over one custom date names its date and time, not its place i
 
   await submit(form);
 
-  const sent = expertSettingsSaveSchema.parse(puts().at(-1)?.body).availability
+  const sent = asTheRouteReads(puts().at(-1)?.body).availability
     ?.availabilityWindowsCustom;
   expect(sent).toHaveLength(1);
   const day = new Date(sent![0].startsAt).toLocaleDateString("en-US", {

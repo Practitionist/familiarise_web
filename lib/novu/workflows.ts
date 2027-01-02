@@ -4,6 +4,7 @@
  */
 
 import type { RefundReturnedTo } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 
 // ============================================================================
 // Workflow ID Constants
@@ -216,9 +217,12 @@ export type EventSeatsSoldPayload = NotificationScope & {
   dashboardUrl: string;
 };
 
-export type AppointmentBookedPayload = AppointmentPayload & BookedFields;
+export type AppointmentBookedPayload = AppointmentPayload &
+  BookedFields & { shortfallText?: string };
 
-export type AppointmentBookedInput = AppointmentPayloadInput & BookedFields;
+/** `shortfall` is written in the expert's zone, for a `subscribed` plan whose first sessions do not all fit. */
+export type AppointmentBookedInput = AppointmentPayloadInput &
+  BookedFields & { shortfall?: PlanShortfall | null };
 
 export type AppointmentPartiallyScheduledPayload = AppointmentPayload & {
   placedSessions: number;
@@ -301,6 +305,8 @@ export type AppointmentCancelledPayload = AppointmentPayload & {
 export type AppointmentCancelledInput = AppointmentPayloadInput & {
   reason?: string;
   cancelledBy: "expert" | "learner" | "system";
+  /** An organisation cancelled: the notice names it in place of the platform. */
+  organizationName?: string;
   seatRemoved?: boolean;
   removalNote?: string;
   declined?: boolean;
@@ -364,6 +370,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   /** "old → new" per moved session, at most ten, then "and N more". */
   movesText?: string;
   movedCount?: number;
+  /** RELEASED with no one to set a new time (a trial): how the booking ends. */
+  endsText?: string;
 };
 
 export type PaymentSuccessPayload = NotificationScope & {

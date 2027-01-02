@@ -1,7 +1,12 @@
 import prisma from "@/lib/prisma";
 import { isPrivileged } from "@/lib/auth-helpers";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
-import { resolveOrgActor, type OrgActor } from "@/lib/booking/org-actor";
+import { knowsBooking } from "@/lib/booking/knows-booking";
+import {
+  isOrgFundedByOrg,
+  resolveOrgActor,
+  type OrgActor,
+} from "@/lib/booking/org-actor";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 
 type CancelActorPlan = {
@@ -17,6 +22,7 @@ type CancelActorRequest = {
 
 /** The booking facts the cancel actor reads; both the preview and the POST load at least this. */
 export type CancelActorAppointment = {
+  id: string;
   organizationId: string | null;
   consultationId?: string | null;
   mentorshipId?: string | null;
@@ -44,6 +50,8 @@ export type CancelActor = {
   orgActor: OrgActor | null;
   /** May cancel at all (a privileged non-party still needs the back-office door). */
   authorized: boolean;
+  /** Tied to the booking (`knowsBooking`): a refusal is a 403, and not the unknown id's 404. */
+  knowsBooking: boolean;
   /** The buyer of a 1:1 booking, held to the suspended-member refusal. */
   isLearner: boolean;
   expertUserId: string | null;
@@ -55,6 +63,8 @@ export type CancelActor = {
   isExpertSideCancel: boolean;
   /** Acts for the plan's or the paying organisation, not as a side of the booking. */
   forOrganisation: boolean;
+  /** The paying organisation the actor cancels for, which the notices name; on its own plan it is also the host. */
+  sponsorOrganizationId: string | null;
 };
 
 function planOf(appointment: CancelActorAppointment): CancelActorPlan {
@@ -129,14 +139,28 @@ export async function resolveCancelActor(
       : null;
 
   const isBuyer = user.id === learnerUserId;
+  const hostOrganizationId = plan?.organizationId ?? null;
+  const hostActorPaid =
+    isHostOrgOperator &&
+    !isBuyer &&
+    !isPlanExpert &&
+    hostOrganizationId !== null &&
+    hostOrganizationId === appointment.organizationId &&
+    (await isOrgFundedByOrg(appointment, hostOrganizationId));
+  const payerOrganizationId = hostActorPaid
+    ? hostOrganizationId
+    : (orgActor?.organizationId ?? null);
   // True also after they left the plan's organisation; alone it sets only the refund tier.
   const isNamedOnPlan = !!user.expertProfileId && expertUserId === user.id;
+  const authorized = isParticipant || isPrivilegedUser || orgActor !== null;
   return {
     isParticipant,
     isPrivilegedUser,
     isHostOrgOperator,
     orgActor,
-    authorized: isParticipant || isPrivilegedUser || orgActor !== null,
+    authorized,
+    knowsBooking:
+      authorized || (await knowsBooking(prisma, user.id, appointment.id)),
     isLearner,
     expertUserId,
     learnerUserId,
@@ -151,5 +175,6 @@ export async function resolveCancelActor(
     isExpertSideCancel: isNamedOnPlan && isPlanExpert,
     forOrganisation:
       !isBuyer && !isPlanExpert && (isHostOrgOperator || orgActor !== null),
+    sponsorOrganizationId: isBuyer || isPlanExpert ? null : payerOrganizationId,
   };
 }

@@ -145,6 +145,7 @@ export async function handleMentorshipCheckout(
     appointment,
     mentorship,
     plan,
+    room,
     amount: plan.pricePaise,
     isSchedulingPeriodRequest: !!isSchedulingPeriodRequest,
   };

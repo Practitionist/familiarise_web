@@ -68,7 +68,7 @@ export function ErrorsDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }>) {
-  const errors = useUser360Section(userId, "errors", open);
+  const errors = useUser360Section(userId, "errors", { enabled: open });
   const configured = errors.data?.configured ?? true;
   return (
     <ResponsiveModal open={open} onOpenChange={onOpenChange}>

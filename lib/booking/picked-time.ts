@@ -4,6 +4,8 @@
  * the request door need the availability row the time was cut from.
  */
 
+import { z } from "zod";
+
 import type { AvailabilityWindowRef } from "@/lib/scheduling/single-session-options";
 
 export interface PickedTime {
@@ -56,6 +58,7 @@ export function requestForApprovalBody(args: {
   expertProfileId: string;
   consultationPlanId: string;
   pick: PickedTime;
+  acceptSeatClash?: boolean;
 }) {
   return {
     expertProfileId: args.expertProfileId,
@@ -63,8 +66,18 @@ export function requestForApprovalBody(args: {
     startsAt: args.pick.startsAt,
     endsAt: args.pick.endsAt,
     ...pickedWindowFields(args.pick),
+    acceptSeatClash: args.acceptSeatClash,
   };
 }
+
+/** The request door's 409 body when the learner holds a seat then: which event, and when it starts. */
+export const seatClashAnswerSchema = z.object({
+  seat: z.object({
+    event: z.enum(["webinar", "class"]),
+    startsAt: z.string().datetime(),
+  }),
+});
+export type ClashingSeat = z.infer<typeof seatClashAnswerSchema>["seat"];
 
 export function trialCreateBody(args: {
   /** Omitted before the buyer has one: the route creates it. */

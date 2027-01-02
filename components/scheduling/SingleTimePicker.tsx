@@ -76,6 +76,8 @@ export interface SingleTimePickerProps {
   fullDays?: FullDays;
   /** The writer refuses a time outside the host's published hours, so none is offered. */
   ownHoursOnly?: boolean;
+  /** The viewer is the expert, so each time they have proposed to a learner says so. */
+  proposals?: boolean;
   /** Times the moving event's other sessions keep. */
   staying?: readonly { startMs: number; endMs: number }[];
   /** The viewer as a learner, so their own busy times read taken. */
@@ -229,6 +231,7 @@ export function SingleTimePicker({
   latestStart,
   fullDays,
   ownHoursOnly,
+  proposals = audience === "host",
   staying,
   learnerUserId,
   overOwnSeats,
@@ -341,6 +344,7 @@ export function SingleTimePicker({
     overOwnSeats,
     event,
     lead,
+    proposals,
     bypassRef,
   });
   // A refusal overrides only a grid answer read before it.
@@ -771,7 +775,12 @@ export function SingleTimePicker({
                             type="button"
                             aria-pressed={selected}
                             aria-disabled={!option.selectable || undefined}
-                            aria-label={`${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`}
+                            aria-label={[
+                              `${timeInWords(option, zone)}, ${STATE_WORDS[audience][option.state]}`,
+                              option.proposed,
+                            ]
+                              .filter(Boolean)
+                              .join(". ")}
                             data-state={option.state}
                             onClick={() => pick(option)}
                             className={timeClass(option, selected)}
@@ -783,6 +792,11 @@ export function SingleTimePicker({
                               tag && <span className="text-xs">{tag}</span>
                             )}
                           </button>
+                          {option.proposed && (
+                            <p className={cn("text-xs", tokens.muted)}>
+                              {option.proposed}, not held
+                            </p>
+                          )}
                         </div>
                       );
                     })}

@@ -37,6 +37,11 @@ vi.mock("../../lib/rate-limit", () => ({
   checkoutLimiter: { limit: vi.fn() },
 }));
 
+const tellExpert = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/no-free-time-notice", () => ({
+  tellExpertNoFreeTime: tellExpert,
+}));
+
 const handleCheckout = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/payments/checkout", () => ({
   handleCheckout: (...args: unknown[]) => handleCheckout(...args),
@@ -94,6 +99,7 @@ import { getErrorToast } from "../../lib/errors/mapping/payment-error-toast-map"
 import { replayByIdempotencyKey } from "../../lib/payments/operations/checkout-replay";
 import {
   BookingRuleError,
+  NoFreeTimeError,
   PlanStartMovedError,
   RoomUnconfirmedError,
   SlotTakenError,
@@ -229,6 +235,27 @@ describe("a business-coded refusal leaves POST /api/checkout as an answer", () =
       ...room,
     });
   });
+
+  it.each([
+    ["AT_ALL", 1],
+    ["FROM_START", 0],
+  ] as const)(
+    "tells the expert when none of their time is free (%s), and the buyer's answer stays",
+    async (reach, times) => {
+      handleCheckout.mockRejectedValue(
+        new NoFreeTimeError("plan-1", reach, "This expert has no free time."),
+      );
+      const res = await POST(checkoutRequest());
+      expect(res.status).toBe(409);
+      expect(await res.json()).toMatchObject({
+        code: "EXPERT_NO_FREE_TIME",
+        error: "This expert has no free time.",
+      });
+      expect(tellExpert.mock.calls).toEqual(
+        times > 0 ? [["plan-1", { id: "user_1" }]] : [],
+      );
+    },
+  );
 
   it("answers a full first week with the start the checkout page then shows", async () => {
     const later = {
@@ -617,5 +644,49 @@ it("a schema refusal out of handleCheckout answers 400 naming the field", async 
   expect(await res.json()).toMatchObject({
     error: "Select your billing state.",
     field: "consumerStateCode",
+  });
+});
+
+describe("one log line per refused checkout", () => {
+  const asked = {
+    appointmentType: "CONSULTATION",
+    planId: "plan_1",
+    startsAt: "2027-01-10T04:30:00.000Z",
+  };
+  const logged = () =>
+    vi
+      .mocked(console.warn)
+      .mock.calls.flatMap(([line]) =>
+        typeof line === "string" && line.includes("checkout_refused")
+          ? [JSON.parse(line)]
+          : [],
+      );
+
+  it("names the code, the plan and the time, and nobody", async () => {
+    handleCheckout.mockRejectedValueOnce(new SlotTakenError());
+    const taken = await POST(checkoutRequest({ ...asked, notes: "Private" }));
+    expect(taken.status).toBe(409);
+    handleCheckout.mockRejectedValueOnce(
+      new BookingRuleError("PLAN_CLIENTS_FULL", "Full"),
+    );
+    await POST(checkoutRequest({ ...asked, startsAt: undefined }));
+    const line = {
+      event: "checkout_refused",
+      status: 409,
+      appointmentType: "CONSULTATION",
+      planId: "plan_1",
+      timestamp: expect.any(String),
+    };
+    expect(logged()).toEqual([
+      { ...line, code: "SLOT_TAKEN", startsAt: asked.startsAt },
+      { ...line, code: "PLAN_CLIENTS_FULL" },
+    ]);
+  });
+
+  it("is not written for a checkout that goes through or is malformed", async () => {
+    handleCheckout.mockResolvedValueOnce({ success: true });
+    await POST(checkoutRequest(asked));
+    await POST(checkoutRequest({ ...asked, clientIdempotencyKey: "" }));
+    expect(logged()).toEqual([]);
   });
 });

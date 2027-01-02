@@ -81,7 +81,7 @@ A persona is the existence of a profile row, never a role value. `personasOf()` 
 
 | Delete                                                                      | Answer                                                                               |
 | --------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
-| Either profile with active or upcoming bookings                             | `400 ACTIVE_APPOINTMENTS_BLOCK_DELETE`                                               |
+| Either profile with active or upcoming bookings, or a session under way     | `400 ACTIVE_APPOINTMENTS_BLOCK_DELETE`                                               |
 | Expert profile with booking or money history, even if a membership holds it | Deactivated, not deleted; it still counts as the persona and the membership keeps it |
 | Expert profile with no history, held by a membership                        | `409 PROFILE_IN_MEMBERSHIP`                                                          |
 | Expert profile booked while it is being deleted                             | `409 BOOKING_HISTORY_BLOCKS_DELETE`                                                  |

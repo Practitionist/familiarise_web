@@ -36,6 +36,8 @@ export const C_ID = "0193b2c4-fe9e-747c-8bf2-c90a177ef274";
 vi.mock("../../lib/prisma", () => {
   const db: Record<string, unknown> = {
     consultation: {
+      // Everyone here is tied to the request; a stranger is in stranger-requests.db.test.ts.
+      findFirst: async () => ({ id: "tied" }),
       findUnique: vi.fn().mockResolvedValue(null),
       updateMany: vi.fn().mockResolvedValue({ count: 0 }),
     },

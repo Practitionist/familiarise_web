@@ -54,7 +54,9 @@ flowchart TD
     J --> K{Appointment found?}
     K -->|No| L[404 Appointment not found]
     K -->|Yes| AUTH{"Participant, privileged,\nor org admin of the funder?"}
-    AUTH -->|No| AUTH403[403 Not authorized]
+    AUTH -->|No| KNOWS{"Tied to it?"}
+    KNOWS -->|No| L
+    KNOWS -->|Yes| AUTH403[403 Not authorized]
     AUTH -->|Yes| DISP{"1:1 booking with an\nactive payment dispute?"}
     DISP -->|Yes| DISP409["409 DISPUTE_ACTIVE"]
     DISP -->|No| M["Extract notification data\n(user IDs, names, plan title, dateTime)"]
@@ -116,7 +118,7 @@ Cancellation is authorized at the API layer, not merely hidden in the UI. Here i
 
 **The expert of an organisation's plan.** The expert named on an organisation's plan, whether 1:1, mentorship, webinar or class, is a party to its bookings only while an `ACTIVE` member of that organisation with the `EXPERT` persona. `resolveCancelActor` (`lib/booking/cancel-actor.ts`) asks `isNamedExpertOfPlan` (`lib/enterprise/membership-guards.ts`) for the cancel and its preview, and `resolveEventHostActor` (`lib/auth-helpers.ts`) asks it for the per-session class cancel and make-up. A removed or suspended expert gets 403 `FORBIDDEN` from each, the answer any other non-party gets, unless they are separately an operator of the host organisation or hold the paying organisation's cancel grant; admitted that way they cancel for that organisation: the refund is still the expert's tier, never the learner's, and the cancel is not the expert's own.
 
-**A cancel for an organisation.** When an operator of the host organisation, or a holder of the paying organisation's cancel grant, cancels a booking (`forOrganisation` on the cancel actor), nobody gets a strike. The booking's own history edge carries the reason `CANCELLED_FOR_ORGANISATION` beside the member who did it, so the booking page does not name the expert; the reason given with the click stays on the session edges and, for a 1:1, on the booking. The bell and the email name the expert only for the expert's own cancel; for an organisation they say "The platform" and "Familiarise". For the host organisation, the refund and who hears it whatever their switches say are the same as for the expert's cancel; the paying organisation's tier is described below. A trial's cancel follows the same rule ([trials](./09-trials.md#cancellation-behaviour)).
+**A cancel for an organisation.** When an operator of the host organisation, or a holder of the paying organisation's cancel grant, cancels a booking (`forOrganisation` on the cancel actor), nobody gets a strike. The booking's history edge carries the reason `CANCELLED_FOR_ORGANISATION` beside the member who did it, so the booking page does not name the expert; the click's reason stays on the session edges and, for a 1:1, on the booking. The bell and the email name the expert for the expert's own cancel, and the organisation that paid for a 1:1, its own plan included; a host that did not pay reads "The platform" and "Familiarise". For the host, the refund and who always hears it are the same as for the expert's cancel; the paying organisation's tier is described below. A trial's cancel follows the same rule ([trials](./09-trials.md#cancellation-behaviour)).
 
 **Around the parties.** Leaving a seat of their own goes through the seat routes, which do not read this check. An independent expert's plan reads no membership. A 1:1 or mentorship booking whose expert has left stays cancellable by its learner, by an operator of the host organisation and by the paying organisation's cancel-grant holder.
 
@@ -247,8 +249,8 @@ A credit-funded booking reports `REFUNDED` with an `amountRefundedPaise` of zero
 | ------ | ----------------------------------------- | ------------------------------------------------------------------ | -------------------------------------------------------------------------- |
 | 401    | No session / expired session              | `{ "error": "Unauthorized" }`                                      | `getSession()` returns null or no user                                     |
 | 400    | Zod validation fails on a valid JSON body | `{ "error": "Validation failed", "details": [<ZodIssue[]>] }`      | Body is valid JSON but fails schema validation                             |
-| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | Not a participant, not privileged, not an org admin of the funder          |
-| 404    | Appointment not found in database         | `{ "error": "Appointment not found" }`                             | ID does not match any appointment row                                      |
+| 403    | Caller is not entitled to cancel          | `{ "error": "You are not authorized to cancel this appointment" }` | A refused caller named on the booking, on a seat, or in its organisations  |
+| 404    | Appointment not found                     | `{ "error": "Appointment not found" }`                             | No such row, or a caller with no tie to it (preview too)                   |
 | 409    | Open payment dispute                      | `{ "error": "...", "code": "DISPUTE_ACTIVE" }`                     | A dispute is live on this consultation or plan                             |
 | 409    | Booking is no longer cancellable          | `{ "error": "...", "code": "NOT_CANCELLABLE" }`                    | The CAS update matched zero rows — already cancelled, completed or expired |
 | 423    | Lock held, or out of the request budget   | `{ "error": "...", "code": "APPOINTMENT_BUSY" }`                   | Another writer holds the booking, or the cancel could not commit by 16 s   |

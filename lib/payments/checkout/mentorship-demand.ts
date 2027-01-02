@@ -15,6 +15,7 @@ import {
 } from "@/schemas/plan-feasibility";
 import {
   BookingRuleError,
+  NoFreeTimeError,
   PlanStartMovedError,
   RoomUnconfirmedError,
 } from "@/lib/booking/booking-rule-error";
@@ -316,8 +317,9 @@ async function assertPlanStartAndRoom(
       zone,
       isRenewal: priorMentorship !== null,
     });
-    throw new BookingRuleError(
-      "EXPERT_NO_FREE_TIME",
+    throw new NoFreeTimeError(
+      plan.id,
+      noFreeTime,
       `${notice} You have not been charged.`,
     );
   }

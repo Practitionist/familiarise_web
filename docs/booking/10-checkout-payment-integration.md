@@ -77,6 +77,10 @@ Confirmation is `confirmExistingAppointment` (`lib/payments/webhooks/handlers.ts
 
 **Example.** Priya books Hannah's consultation on Monday 11 January 2027 at 10:00 IST at 09:00 on Sunday 10 January, for ₹1,180.00 (118,000 paise). Her hold runs to 09:30 IST. A UPI capture at 09:12 confirms it. Had she not paid, the time would be free at 09:30, and a card capture at 09:50 after the sweep would be refunded in full.
 
+### Why two checkouts racing for a lock are a warning
+
+When two buyers check out the same time at once, one may wait too long for a lock or find that its hold went to the other. Nothing is charged and nothing is broken, so `handleCheckout` files one Sentry warning, grouped as `checkout-lock-race`, and not an error. The buyer still reads the payment sentence with its event reference. A conflict that exhausts its retries is answered as 409 `SERIALIZATION_CONFLICT` instead.
+
 ## 4. What releases a hold
 
 Every exit is a compare-and-set from `PENDING`, so a capture that committed first wins. Each also returns the referral credit, discount use and organisation engagement the checkout consumed ([every exit](../finance/10-money-in/06-holds-retries-and-deadlines.md#5-how-an-unpaid-order-ends)). The booking side of each:
@@ -90,6 +94,8 @@ Every exit is a compare-and-set from `PENDING`, so a capture that committed firs
 | `payment.failed` inside the window                               | Nothing: the buyer may pay again                                                                                                                                   |
 | Time tentative 24 hours after its last write                     | `tentative-occurrences` cancels it ([sweeps](./13-cron-jobs-and-background-tasks.md#b-cleanup-tentative-slots))                                                    |
 
+What the buyer reads when Checkout reports `payment.failed` comes from `gatewayFailureMessage` (`lib/payments/gateway-failure-message.ts`), keyed on Razorpay's error `reason` and then its `code`, never on the wording of `description`. The booking checkout, the page that pays an approved request, the overage page, invoice payment, wallet top-up and digital products all use it. A reason it does not word gets a neutral sentence with the gateway payment id for support, and one Sentry warning grouped by reason (`reportUnmappedGatewayFailure`); an expected decline is not reported, because the `payment.failed` webhook keeps its whole payload, reason and code included, on `WebhookEvent` for a year.
+
 Nothing is deleted. A payment points at the appointment and the database refuses to delete it, so a released time is a `CANCELLED` row with `deletedAt`, and a late capture always finds the row it belongs to.
 
 A webinar or class buyer has one payment per shared appointment, so a second purchase finds the first: an `EXPIRED` or `FAILED` one is reused, an open one answers `PAYMENT_ALREADY_EXISTS`, a free seat the buyer left may be rejoined, and any other released seat answers `SEAT_REBUY_UNSUPPORTED` ([seats](../finance/10-money-in/01-checkout-and-pricing.md#6-seats-and-late-joiners)).
@@ -102,7 +108,7 @@ The page also sends the terms it shows (`planTermsShown`: sessions a week, their
 
 ## 5. Notices for a booking no capture will announce
 
-A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
+A card booking is announced at capture. A booking checkout confirms itself (the no-gateway rails) stages its booked bell and email on the same transaction (`lib/payments/checkout/booked-notice.ts`), so a committed booking always has them owed. A mentorship has no session yet, so only its expert hears that sessions need scheduling, and how many of the first ones fit their open hours when not all do ([requests](./11-requests-and-approval.md#5-expiry)), keyed `mentorship-bought:<paymentId>` on either rail. On an organisation rail the learner's notice names the organisation that paid, unless the booking is over the programme's limit and an extra charge is due.
 
 ## 6. The free-order page
 

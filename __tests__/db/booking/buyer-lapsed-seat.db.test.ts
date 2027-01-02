@@ -18,9 +18,11 @@ vi.mock("../../../lib/novu", () => {
 import prisma from "../../../lib/prisma";
 import { seedLearner, seedDualRole, seedHost, seedOneToOne } from "./harness";
 import { seedWebinar } from "./harness-seats";
-import { learnerClashRefusal } from "../../../lib/payments/checkout/occupancy-validate";
+import {
+  findLearnerClashes,
+  learnerClashRefusal,
+} from "../../../lib/payments/checkout/occupancy-validate";
 import { randomUUID } from "node:crypto";
-import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
 import { confirmExistingAppointment } from "../../../lib/payments/webhooks/handlers";
 import { findAvailableSlots } from "../../../lib/booking/allocation/search/find-available-slots";
 import { SlotShortageError } from "../../../utils/scheduling-engine/errors";
@@ -160,25 +162,24 @@ async function learnerWithSeat(shape: SeatShape) {
   return { webinar, learner };
 }
 
-describe("seat liveness in the production validator", () => {
+describe("seat liveness at the request door", () => {
   it.each(SEATS)(
     "%s: held against the learner's time only while it is live",
     async (_label, shape, blocks) => {
       const { webinar, learner } = await learnerWithSeat(shape());
-      const expert = await seedHost();
-      const slots = [
-        webinar.startsAt,
-        new Date(webinar.startsAt.getTime() + 30 * 60_000),
-      ];
-      const result = await new ScheduleValidationService(
-        prisma,
-      ).checkSlotAvailability(
-        slots,
-        expert.userId,
-        expert.expertProfileId,
-        learner.userId,
+      const clashes = await prisma.$transaction((tx) =>
+        findLearnerClashes(tx, {
+          userId: learner.userId,
+          windows: [
+            {
+              startsAt: webinar.startsAt,
+              endsAt: new Date(webinar.startsAt.getTime() + 60 * 60_000),
+            },
+          ],
+          selfHoldAppointmentIds: [],
+        }),
       );
-      expect(result.isValid).toBe(!blocks);
+      expect(clashes.length > 0).toBe(blocks);
     },
   );
 });
@@ -270,4 +271,63 @@ describe("seat liveness in the allocator search", () => {
       expect(found).toEqual(blocks ? "shortage" : [webinar.startsAt.getTime()]);
     },
   );
+});
+
+// ---------------------------------------------------------------------------
+// A learner who is an expert too is busy with what they host and co-host, so the
+// search leaves that time out instead of picking it and being refused.
+// ---------------------------------------------------------------------------
+
+describe("the learner's own hosted time in the allocator search", () => {
+  /** A webinar the learner hosts, or co-hosts for someone else, and the learner. */
+  async function learnerOnStage(as: "host" | "co-host" | "invited") {
+    const learner = await seedDualRole();
+    const host = as === "host" ? learner : await seedHost();
+    const webinar = await seedWebinar({ capacity: 5, host });
+    // Not every event carries a seat row for its host, so the plan decides.
+    await prisma.appointmentParticipant.deleteMany({
+      where: { appointmentId: webinar.appointmentId },
+    });
+    if (as !== "host") {
+      const { webinarPlanId } = await prisma.webinar.findFirstOrThrow({
+        where: { appointment: { id: webinar.appointmentId } },
+        select: { webinarPlanId: true },
+      });
+      const invitation = await prisma.collaborator.create({
+        data: {
+          expertProfileId: learner.expertProfileId,
+          collaboratorType: "WEBINAR",
+          webinarPlanId,
+          role: "CO_HOST",
+          tier: "PRESENTER",
+          revenueShareBps: 1000,
+        },
+      });
+      if (as === "co-host") {
+        await prisma.collaborator.update({
+          where: { id: invitation.id },
+          data: { status: "ACCEPTED" },
+        });
+      }
+    }
+    return { learner, webinar };
+  }
+
+  it.each([
+    ["host", true],
+    ["co-host", true],
+    ["invited", false],
+  ] as const)("a webinar the learner %ss", async (as, busy) => {
+    const { learner, webinar } = await learnerOnStage(as);
+    const expert = await seedHost();
+    const nextHour = new Date(webinar.endsAt.getTime() + 60 * 60_000);
+    const found = await search(
+      expert,
+      { startsAt: webinar.startsAt, endsAt: nextHour },
+      learner.userId,
+    );
+    expect(found).toEqual([
+      (busy ? webinar.endsAt : webinar.startsAt).getTime(),
+    ]);
+  });
 });

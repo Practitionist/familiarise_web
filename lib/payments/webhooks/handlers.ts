@@ -119,6 +119,8 @@ import {
   HOLD_RELEASED_NOTE,
   DOUBLE_BOOKING_BLOCKED_NOTE,
   autoRefundPendingDescription,
+  autoRefundedDescription,
+  manualRecoveryDescription,
   refusedConfirmationNote,
   notSettledElsewhereWhere,
   NO_BOOKING_NOTE,
@@ -180,12 +182,14 @@ import {
   isFreeCreditIntent,
   isInternalFundedIntent,
 } from "@/lib/payments/funding-rail";
+import type { PlanShortfall } from "@/schemas/plan-feasibility";
 import { markChatDirty } from "@/lib/stream/chat-channel/dirty-mark";
 import { isStreamConfigured } from "@/lib/stream-client";
 import { getAppUrl } from "@/lib/url";
 import {
   loadAppointmentForEmails,
   prepareBookedEmails,
+  readCaptureShortfall,
   preparePaymentFailedEmail,
   preparePaymentSuccessEmail,
   resolveAppointmentNotificationContext,
@@ -536,6 +540,7 @@ export async function handlePaymentSuccess(
 
   let preRenderedSuccessEmail: RenderedEmail | null | undefined;
   let preRenderedBookedEmails: PreparedSpecEmails | null = null;
+  let shortfall: PlanShortfall | null = null;
   // Checkout already noticed mock, free_ and org_ credits.
   const noticeCredits =
     !isMockPaymentId(paymentIntentId) &&
@@ -593,8 +598,10 @@ export async function handlePaymentSuccess(
             preApptForEmails,
             preApptType,
           );
+          // Counted here: the confirming transaction stays short, and the same count goes in the bell and the email.
+          shortfall = await readCaptureShortfall(preApptForEmails, preApptType);
           preRenderedBookedEmails = await prepareBookedEmails(
-            prePayment,
+            { ...prePayment, shortfall },
             preApptForEmails,
             preApptType,
           );
@@ -650,6 +657,14 @@ export async function handlePaymentSuccess(
             ) {
               return { outcome: "parked_not_inr" };
             }
+          }
+          // A re-bought seat's closed order keeps no marker, so a late delivery of its parked capture is known by its row.
+          if (
+            payment?.paymentStatus === "EXPIRED" &&
+            gatewayPaymentId &&
+            (await isCaptureParked(tx, gatewayPaymentId, { notInr: true }))
+          ) {
+            return { outcome: "parked_not_inr" };
           }
           // A capture on an order no row names, or not in INR, is parked once and left; it never books.
           if (!payment || notInr) {
@@ -715,7 +730,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: await stampCapture(),
-                description: `Auto-refund pending: capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}. Booking NOT confirmed.`,
+                description: autoRefundPendingDescription(
+                  `capture landed on a ${payment.paymentStatus} payment ${HOLD_RELEASED_NOTE}`,
+                ),
               },
             });
             if (claimed.count === 0) {
@@ -923,7 +940,9 @@ export async function handlePaymentSuccess(
                 paymentStatus: PaymentStatus.SUCCEEDED,
                 ...capturedGatewayId,
                 capturedAt: await stampCapture(),
-                description: `REQUIRES_MANUAL_RECOVERY: ${reason}. Customer charged but booking NOT confirmed.`,
+                description: manualRecoveryDescription(
+                  `${reason}. Customer charged but booking NOT confirmed.`,
+                ),
               },
             });
             if (parked.count === 0) {
@@ -1101,7 +1120,9 @@ export async function handlePaymentSuccess(
                 await tx.payment.update({
                   where: { id: payment.id },
                   data: {
-                    description: `Auto-refund pending: capture landed on a ${trial?.status ?? "missing"} trial. Booking NOT confirmed.`,
+                    description: autoRefundPendingDescription(
+                      `capture landed on a ${trial?.status ?? "missing"} trial`,
+                    ),
                   },
                 });
                 await parkCapture();
@@ -1273,7 +1294,7 @@ export async function handlePaymentSuccess(
           const bookedEmails = appointmentForEmails
             ? await stageBookedEmails(
                 tx,
-                payment,
+                { ...payment, shortfall },
                 appointmentForEmails,
                 metadata.appointmentType,
                 preRenderedBookedEmails,
@@ -1286,7 +1307,7 @@ export async function handlePaymentSuccess(
             stageBellsRan && appointmentForEmails
               ? await stagePaymentSuccessBells(
                   tx,
-                  payment,
+                  { ...payment, shortfall },
                   appointmentForEmails,
                   metadata.appointmentType,
                 )
@@ -1469,8 +1490,12 @@ export async function handlePaymentSuccess(
         const { gatewayAmountPaise: capturedPaise, expectedAmount } = txResult;
         await replacePendingAutoRefundMarker(txResult.paymentId, () =>
           surplusPaise > 0
-            ? `REQUIRES_MANUAL_RECOVERY: Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`
-            : `Auto-refunded: capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p. Booking NOT confirmed.`,
+            ? manualRecoveryDescription(
+                `Over-capture surplus of ${surplusPaise}p on ${paymentIntentId} (refunded ${refundablePaise}p of ${capturedPaise}p captured). Booking NOT confirmed.`,
+              )
+            : autoRefundedDescription(
+                `capture amount ${capturedPaise}p ≠ expected ${expectedAmount}p`,
+              ),
         );
       }
     } catch (refundError) {

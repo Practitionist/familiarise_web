@@ -67,7 +67,7 @@ It never expires a request with a live reschedule proposal or a released session
 
 ### e. Reschedule proposals
 
-`reschedule-proposals` expires a proposal nobody answered, at the earlier of 72 hours and 24 hours before the earliest released session. It restores the original times and the request's earlier status under the appointment lock and tells both parties. If the original time was booked meanwhile, the proposal expires without the restore, the sessions stay released for the expert to re-place, and the run counts it as unrestored.
+`reschedule-proposals` expires a proposal nobody answered, at the earlier of 72 hours and 24 hours before the earliest released session. It restores the original times and the request's earlier status under the appointment lock and tells both parties. If the original time was booked meanwhile, the proposal expires without the restore, the sessions stay released for the expert to re-place (a trial ends after 7 days instead), both parties are told, and the run counts it as unrestored.
 
 ### f. Reminders
 

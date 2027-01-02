@@ -8,7 +8,7 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-The rules and their numbers for each kind of booking, one table per product. Shared rules come first.
+The rules and their numbers, one table per product. Shared rules come first.
 
 **Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
 
@@ -87,7 +87,7 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 | M3  | Length of the plan                                                                                   | 1 to 24 months, or 1 to 52 weeks                                       | Expert            | `MentorshipPlanSchema` (`schemas/plans.ts`)                                 | [Offerings](./02-event-types-and-validation.md)         |
 | M4  | How far ahead a plan may start                                                                       | 90 days                                                                | Code              | `PLAN_START_HORIZON_DAYS` (`lib/booking/lead-time.ts`)                      | [Plans](./16-recurring-events-journey.md)               |
 | M5  | Who sets the times                                                                                   | The expert, one plan week at a time                                    | Code              | `mentorshipEntitlement` (`lib/booking/entitlement.ts`)                      | [Plans](./16-recurring-events-journey.md)               |
-| M6  | First sessions must have times after payment, or the plan is refunded in full                        | 48 hours                                                               | Code              | `PAID_UNALLOCATED_HOURS` (`scripts/appointments/expire-stale-requests.ts`)  | [Requests](./11-requests-and-approval.md)               |
+| M6  | First sessions must have times after payment, or the plan is refunded in full                        | 48 hours                                                               | Code              | `PAID_UNALLOCATED_HOURS` (`lib/booking/lead-time.ts`)                       | [Requests](./11-requests-and-approval.md)               |
 | M7  | Reminders to the expert before that                                                                  | 12, 24 and 36 hours                                                    | Code              | `MENTORSHIP_NUDGE_HOURS` (`scripts/appointments/expire-stale-requests.ts`)  | [Requests](./11-requests-and-approval.md)               |
 | M8  | Reminders to set a later week's times, after it starts                                               | 0, 1 and 3 days                                                        | Code              | `WEEK_NUDGE_DAYS` (`lib/booking/week-nudge.ts`)                             | [Plans](./16-recurring-events-journey.md)               |
 | M9  | Clients an expert takes on plans                                                                     | No limit until set, then 1 to 500                                      | Expert            | `MAX_ACTIVE_PLAN_CLIENTS_RANGE` (`schemas/plan-clients.ts`)                 | [Plans](./16-recurring-events-journey.md)               |
@@ -101,7 +101,7 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 | M17 | Too few open hours never stop a sale: the buyer ticks that some first sessions have no time yet      | Counted over the first four weeks, or the whole of a shorter plan      | Code              | `assertMentorshipDemandRoom` (`lib/payments/checkout/mentorship-demand.ts`) | [Plans](./16-recurring-events-journey.md)               |
 | M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
 
-**M18, example** (owner, 1 January 2027). Full until 7 January: picked on 1 January, it starts on 8 January. Full until 1 April: not sold.
+**M18** (owner, 1 January 2027). Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert hears it, weekly at most.
 
 ## 4. Webinars
 
@@ -121,7 +121,7 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 
 ## 5. Classes
 
-Seats, time to pay, waiting lists and the free leave after a move follow W1, W5, W8 and W10.
+Seats, time to pay, waiting lists and a free leave follow W1, W5, W8 and W10.
 
 | Id  | Rule                                                         | Number                                                                                           | Who can change it | Enforced by                                                                 | Why                                                     |
 | --- | ------------------------------------------------------------ | ------------------------------------------------------------------------------------------------ | ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -188,8 +188,9 @@ A paid trial is paid for as in C8, and the learner's refund follows C14.
 | O17 | Its limit refuses a member                                                                | It is told once a period                                                                                                        | Code              | `tellSponsorLimitRefused`                                                                                   | [Refusals](../finance/50-b2b/01-funding-rails-and-permutations.md#the-sponsor-hears-of-a-refusal)                 |
 | O18 | An unpaid invoice credited to ₹0                                                          | Closes by itself                                                                                                                | Code              | `settleCreditedInvoices`                                                                                    | [Invoices](../finance/50-b2b/07-credit-on-a-paid-invoice.md#an-unpaid-invoice-credited-in-full)                   |
 | O19 | It only pays: when it sees attendance, or a no-show case                                  | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
+| O20 | A member's unpaid extra charge, once support refunds all or waives it                     | Nobody owes it                                                                                                                  | Our team          | `waiveMemberCharge`                                                                                         | [Given up](../finance/50-b2b/08-charges-we-give-up.md)                                                            |
 
-Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600, ₹1,500 in all. If the ₹600 is on an invoice and the booking is then refunded in full, that invoice is credited ₹600 at once.
+Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600. Once invoiced, a full refund credits that ₹300.
 
 Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,000. O13: 4 sessions, limit 3, 3 held: the sponsor gets the 4th's price back, or only its GST if the member paid.
 

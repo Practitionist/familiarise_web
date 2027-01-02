@@ -197,7 +197,9 @@ export async function writeCheckoutPayment(
       data: {
         ...paymentData,
         gatewayPaymentId: null,
-        // A seat confirmed here is sold now; the row's createdAt is the lapsed attempt's.
+        // A new order: the payment pages, the orphan age and the allocation clock date it from now.
+        createdAt: new Date(),
+        // A seat confirmed here is sold now.
         capturedAt: skipPayment ? new Date() : null,
         deletedAt: null,
         description: null,

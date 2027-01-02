@@ -25,7 +25,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import {
   AVAILABILITY_CHANGED,
-  expertSettingsSaveSchema,
+  parseExpertSettingsSave,
 } from "@/schemas/expert-settings";
 import {
   availabilityDigest,
@@ -34,6 +34,7 @@ import {
 } from "@/lib/scheduling/availability-digest";
 import { maxActivePlanClientsSchema } from "@/schemas/plan-clients";
 import { checkActiveAppointments } from "@/lib/booking/active-appointments";
+import { hostedBookingsForUser } from "@/lib/booking/hosted-bookings";
 import { getSession } from "@/lib/auth-server";
 import {
   purgeExpertSurfaces,
@@ -345,7 +346,7 @@ export async function PUT(
     if (read.error) return read.error;
     const requestData = await withoutUnchangedLinks(id, read.body);
 
-    const validationResult = expertSettingsSaveSchema.safeParse(requestData);
+    const validationResult = parseExpertSettingsSave(requestData);
     if (!validationResult.success) {
       const link = validationResult.error.issues.find(({ path }) =>
         SITE_LINK_FIELDS.some((field) => field === path[0]),
@@ -360,27 +361,29 @@ export async function PUT(
     }
 
     const data = validationResult.data;
-    const {
-      description,
-      experience,
-      domainId,
-      subDomainIds,
-      tagIds,
-      availability,
-      headline,
-      websiteUrl,
-      twitterUrl,
-      githubUrl,
-      videoIntroUrl,
-      languages,
-      toolsAndTechnologies,
-      mentoringStyle,
-      offeringFormats,
-      // User-level field
-      linkedinUrl,
-    } = data;
+    const { availability } = data;
 
+    // A save of the hours alone carries no profile field, and writes none.
     const writeProfile = async (tx: Tx) => {
+      if (!("domainId" in data)) return;
+      const {
+        description,
+        experience,
+        domainId,
+        subDomainIds,
+        tagIds,
+        headline,
+        websiteUrl,
+        twitterUrl,
+        githubUrl,
+        videoIntroUrl,
+        languages,
+        toolsAndTechnologies,
+        mentoringStyle,
+        offeringFormats,
+        // User-level field
+        linkedinUrl,
+      } = data;
       await tx.expertProfile.update({
         where: { id },
         data: {
@@ -815,14 +818,14 @@ export async function DELETE(
       return NextResponse.json({ error: "Not found" }, { status: 404 });
     }
 
-    const active = await checkActiveAppointments(id, prisma, "removal");
-    if (active.hasActive) {
+    const hosted = await hostedBookingsForUser(prisma, session.user.id);
+    if (hosted?.hasActive) {
       return NextResponse.json(
         {
           error:
             "Cannot delete expert profile while active or upcoming appointments exist.",
           code: "ACTIVE_APPOINTMENTS_BLOCK_DELETE",
-          details: active.details,
+          details: hosted.details,
         },
         { status: 400 },
       );
