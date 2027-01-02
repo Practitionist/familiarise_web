@@ -84,9 +84,18 @@ export function promiseOf(args: {
   const perWeek = Math.max(1, args.perWeek);
   const weekdays = starts.map((start) => weeklyTimeOf(start, zone).weekday);
   if (new Set(weekdays).size <= perWeek) {
-    return toPromisedTimes(
-      usualTimes(starts, zone, { perWeek, sessionMinutes }),
+    // Each weekday the page names comes first; a day's second hour only fills the week up.
+    const per = { perWeek, sessionMinutes };
+    const days = usualTimes(starts, zone, { ...per, perDay: 1 });
+    const second = usualTimes(starts, zone, per).filter(
+      (row) =>
+        !days.some(
+          (day) =>
+            day.weekday === row.weekday &&
+            day.startMinutes === row.startMinutes,
+        ),
     );
+    return toPromisedTimes([...days, ...second].slice(0, perWeek));
   }
   const promised = new Set(fromPromisedTimes(stored).map((r) => r.weekday));
   const keeping = weekdays.filter((day) => promised.has(day)).length;

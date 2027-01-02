@@ -39,6 +39,12 @@ describe("what a class promises", () => {
     ]);
   });
 
+  it("keeps every weekday its page names, also beside a day it meets twice on", () => {
+    const twice = mondays.flatMap((_, i) => [at(4 + 7 * i, 10), at(4 + 7 * i)]);
+    const withThursday = [...twice.slice(0, -1), at(28)];
+    expect(promise(withThursday, 2).map((row) => row.weekday)).toEqual([1, 4]);
+  });
+
   it("is nothing when its days vary, as its page says", () => {
     expect(promise([at(4), at(12), at(20)])).toEqual([]);
   });
