@@ -6,7 +6,10 @@
 // typed 400 that says so, before it takes the slot batch or writes anything.
 
 import { expect, it, vi } from "vitest";
-vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
+vi.mock("../../lib/prisma", () => ({
+  __esModule: true,
+  default: { appointment: { findMany: vi.fn(async () => []) } },
+}));
 vi.mock("../../lib/booking/allocation/idempotency", () => ({
   findIdempotentAllocation: vi.fn(async () => null),
 }));

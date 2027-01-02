@@ -18,12 +18,6 @@ vi.mock("../../lib/prisma", () => ({
   default: {
     appointment: { findUnique: (...a: unknown[]) => mockAppointmentFind(...a) },
     user: { findUnique: (...a: unknown[]) => mockUserFind(...a) },
-    rescheduleRequest: {
-      findUnique: (...a: unknown[]) => mockRescheduleFind(...a),
-    },
-    appointmentOccurrence: {
-      findFirst: (...a: unknown[]) => mockOccurrenceFind(...a),
-    },
   },
 }));
 const mockCancelledBell = vi.hoisted(() =>
@@ -39,9 +33,9 @@ const mockTrialBell = vi.hoisted(() =>
 );
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: (...a: unknown[]) => mockCancelledBell(...a),
-  notifyAppointmentRescheduled: (...a: unknown[]) => mockRescheduledBell(...a),
 }));
 vi.mock("../../lib/novu/service", () => ({
+  notifyAppointmentRescheduled: (...a: unknown[]) => mockRescheduledBell(...a),
   notifyTrialCompleted: (ids: string[], payload: unknown, ...rest: unknown[]) =>
     mockTrialBell(ids, payload, ...rest),
 }));
@@ -54,29 +48,18 @@ const mockTrialEmail = vi.hoisted(() =>
 vi.mock("../../lib/email/senders/booking", () => ({
   stageAppointmentCancelledEmail: (...a: unknown[]) => mockCancelledEmail(...a),
   stageTrialLifecycleEmailOrAbort: (...a: unknown[]) => mockTrialEmail(...a),
-}));
-const mockRescheduledEmail = vi.hoisted(() =>
-  vi.fn(async function (..._a: unknown[]) {
-    return {
-      sent: 1,
-      skipped: 0,
-      failed: 0,
-    };
-  }),
-);
-vi.mock("../../lib/email", () => ({
-  sendAppointmentRescheduledEmail: (...a: unknown[]) =>
+  stageAppointmentRescheduledEmail: (...a: unknown[]) =>
     mockRescheduledEmail(...a),
 }));
+const mockRescheduledEmail = vi.hoisted(() =>
+  vi.fn(async (..._a: unknown[]) => []),
+);
 vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
-import {
-  notifyLapsedProposalReleased,
-  notifyRescheduleRestored,
-} from "@/lib/booking/reschedule-outcome-notice";
+import { stageMoveEnding } from "@/lib/booking/reschedule-outcome-notice";
 import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
 // Loaded up front so that transforming its module graph does not count against a test's timeout.
 import "@/lib/booking/conduct-removal";
@@ -153,10 +136,21 @@ it("the removed-seat bell template prints the removal note", async () => {
   expect(template).toContain("payload.removalNote");
 });
 
-/** A consultation of "c" with expert "e" whose one session a proposal released. */
-function movedConsultation() {
+/** The reads a move's ending makes on its own transaction. */
+const endingTx = {
+  rescheduleRequest: {
+    findUnique: (...a: unknown[]) => mockRescheduleFind(...a),
+  },
+  appointmentOccurrence: {
+    findFirst: (...a: unknown[]) => mockOccurrenceFind(...a),
+  },
+} as unknown as Tx;
+
+/** A consultation of "c" with expert "e" whose one session someone asked to move. */
+function movedConsultation(initiatedById = "c", initiatorRole = "LEARNER") {
   mockRescheduleFind.mockResolvedValue({
-    initiatedById: "c",
+    initiatedById,
+    initiatorRole,
     releasedOccurrenceIds: ["o1"],
     appointment: {
       id: "a1",
@@ -176,27 +170,46 @@ function movedConsultation() {
 }
 
 it.each([
-  ["EXPIRED", { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] }],
-  ["WITHDRAWN", { kind: "PROPOSAL_WITHDRAWN", recipients: ["e"] }],
+  ["EXPIRED", undefined, { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] }],
+  ["WITHDRAWN", undefined, { kind: "PROPOSAL_WITHDRAWN", recipients: ["e"] }],
+  ["DECLINED", "e", { kind: "REQUEST_DECLINED", recipients: ["c"] }],
 ] as const)(
-  "a %s proposal's restored notice: required %j",
-  async (outcome, required) => {
+  "a %s move (declined by %s) leaves the session on: required %j",
+  async (outcome, declinedById, required) => {
     movedConsultation();
 
-    await notifyRescheduleRestored("r1", outcome, 1);
+    await stageMoveEnding(endingTx, { requestId: "r1", outcome, declinedById });
 
-    expect(mockRescheduledBell.mock.calls[0][2]).toEqual({ required });
-    const email = mockRescheduledEmail.mock.calls[0][0] as {
+    expect(mockRescheduledBell.mock.calls[0][1]).toMatchObject({
+      outcome,
+      oldDateTime: "2026-12-01T04:30:00.000Z",
+    });
+    expect(mockRescheduledBell.mock.calls[0][2]).toMatchObject({ required });
+    const email = mockRescheduledEmail.mock.calls[0][1] as {
       requiredFor?: string[];
     };
     expect(email.requiredFor).toEqual(required?.recipients);
   },
 );
 
-it("a lapsed proposal whose original time was taken: both parties hear the session was released, required", async () => {
+it("a decline of a move support opened reaches the learner, never the operator", async () => {
+  movedConsultation("staff-1", "OPERATOR");
+
+  await stageMoveEnding(endingTx, {
+    requestId: "r1",
+    outcome: "DECLINED",
+    declinedById: "e",
+  });
+
+  const [userIds, , options] = mockRescheduledBell.mock.calls[0];
+  expect(userIds).toEqual(["e", "c"]);
+  expect(options).toMatchObject({ required: { recipients: ["c"] } });
+});
+
+it("a lapsed move of a released session whose original time was taken: both parties hear the session was released, required", async () => {
   movedConsultation();
 
-  await notifyLapsedProposalReleased("r1", 1);
+  await stageMoveEnding(endingTx, { requestId: "r1", outcome: "RELEASED" });
 
   expect(mockOccurrenceFind.mock.calls.at(-1)?.[0]).toMatchObject({
     where: { completionStatus: "RESCHEDULED" },
@@ -207,10 +220,10 @@ it("a lapsed proposal whose original time was taken: both parties hear the sessi
     outcome: "RELEASED",
     oldDateTime: "2026-12-01T04:30:00.000Z",
   });
-  expect(options).toEqual({
+  expect(options).toMatchObject({
     required: { kind: "PROPOSAL_LAPSED", recipients: ["c", "e"] },
   });
-  expect(mockRescheduledEmail.mock.calls.at(-1)?.[0]).toMatchObject({
+  expect(mockRescheduledEmail.mock.calls.at(-1)?.[1]).toMatchObject({
     outcome: "RELEASED",
     requiredFor: ["c", "e"],
   });

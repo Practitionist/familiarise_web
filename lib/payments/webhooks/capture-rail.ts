@@ -4,6 +4,7 @@
  * app's own rows can name.
  */
 import type { PrismaLike } from "@/lib/prisma";
+import type { TopUpNotes } from "@/schemas/top-up-notes";
 
 export type CaptureRail =
   | { rail: "booking" }
@@ -92,7 +93,7 @@ export async function resolveCaptureRail(
         organizationId: topUp.billingAccount.ownerOrgId,
         billingAccountId: topUp.billingAccountId,
         amountPaise: String(topUp.amountPaise),
-      },
+      } satisfies TopUpNotes,
     };
   }
 

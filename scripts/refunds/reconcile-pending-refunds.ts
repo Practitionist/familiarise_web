@@ -19,8 +19,21 @@ import prisma, { type Tx } from "../../lib/prisma";
 import {
   failRefund,
   resettleOwedOnLateSuccess,
+  stampRefundOwed,
 } from "@/lib/payments/operations/refund-owed";
-import { mapGatewayRefundStatus } from "@/lib/payments/refund-status";
+import {
+  FAILED_REFUND_DEBT_SELECT,
+  failedRefundStep,
+} from "@/lib/payments/operations/failed-refund-debt";
+import {
+  mapGatewayRefundStatus,
+  withGatewayFacts,
+} from "@/lib/payments/refund-status";
+import { BANK_REFUND_PREFIX } from "@/lib/payments/refund-window";
+import {
+  SLOW_REFUND_WORKING_DAYS,
+  slowRefundWhere,
+} from "@/lib/backoffice/slow-refunds";
 import { PaymentGateway, Prisma, RefundStatus } from "@prisma/client";
 import { z } from "zod";
 import { getRefund, listRefunds } from "../../lib/payments";
@@ -56,7 +69,11 @@ import { getAppUrl } from "../../lib/url";
 import { goHref } from "@/lib/dashboard/go";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { withSerializableRetry } from "@/lib/db/serializable-retry";
-import { applyRefundCascade } from "../../lib/payments/operations/refund";
+import {
+  applyRefundCascade,
+  RefundValidationError,
+} from "../../lib/payments/operations/refund";
+import { MAX_REFUND_OWED_ATTEMPTS } from "@/lib/payments/operations/owed-refund-failure";
 import { resendReservedRefund } from "../../lib/payments/operations/refund-resend";
 import { settleRefundSeatTx } from "../../lib/payments/operations/refund-seat";
 import {
@@ -116,7 +133,12 @@ export interface RefundReconciliationResult {
   timestamp: string;
 }
 
-const SYNTHETIC_PREFIXES = ["pending_", "internal_", "credits_"];
+const SYNTHETIC_PREFIXES = [
+  "pending_",
+  "internal_",
+  "credits_",
+  BANK_REFUND_PREFIX,
+];
 
 /** Pass 1 placeholders. */
 function placeholderRefundWhere(createdBefore: Date): Prisma.RefundWhereInput {
@@ -657,8 +679,9 @@ async function reconcilePendingRefundsUnlocked(
         );
         failedCount++;
       } else {
-        // Still settling at the gateway (normal refunds take 5–7 business
-        // days) — the webhook or a later poll completes it. Never age out.
+        // Still settling at the gateway: the webhook or a later poll completes it. Never aged out; a slow one is a
+        // person's (`slowRefundWhere`).
+        await noteGatewayFacts(refund, gatewayRefund);
         skippedCount++;
       }
     } catch (error) {
@@ -763,6 +786,14 @@ async function reconcilePendingRefundsUnlocked(
     );
   }
 
+  try {
+    await reportSlowRefunds();
+  } catch (error) {
+    errors.push(
+      `Slow refunds: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+
   if (ambiguousPlaceholders.length > 0) {
     const message = `Ambiguous placeholder refund(s) skipped in reconcile-pending-refunds (${ambiguousPlaceholders.length}): a same-amount gateway refund carries no reservation id`;
     await reportStandingFinding(
@@ -806,6 +837,56 @@ async function reconcilePendingRefundsUnlocked(
   };
 }
 
+/** Keeps what a ticket about a pending refund needs: the bank's reference, and a status we don't know in the gateway's word. */
+async function noteGatewayFacts(
+  refund: { id: string; metadata: Prisma.JsonValue },
+  gateway: RefundResult,
+): Promise<void> {
+  const stored = refundMetadataObject(refund.metadata);
+  if (
+    (stored.unknownStatus ?? null) === (gateway.unknownStatus ?? null) &&
+    (!gateway.bankReference || stored.bankReference === gateway.bankReference)
+  ) {
+    return;
+  }
+  const { unknownStatus, bankReference } = gateway;
+  await prisma.refund.updateMany({
+    where: { id: refund.id, status: RefundStatus.PENDING },
+    data: {
+      metadata: withGatewayFacts(stored, { unknownStatus, bankReference }),
+    },
+  });
+}
+
+/** A slow refund is reported once, however long it stays; the list shows it until it is finished. */
+const SLOW_REFUND_REPORT_WINDOW_MS = 365 * 24 * 60 * 60 * 1000;
+
+async function reportSlowRefunds(): Promise<void> {
+  const slow = await prisma.refund.findMany({
+    where: slowRefundWhere(new Date()),
+    select: { id: true },
+  });
+  if (slow.length === 0) return;
+  const ids = slow.map((r) => r.id);
+  const message = `reconcile-pending-refunds: ${ids.length} refund(s) Razorpay has not finished after ${SLOW_REFUND_WORKING_DAYS} working days, or holds in a status we don't know; open a ticket for each from Refunds`;
+  await reportStandingFinding(
+    {
+      key: "reconcile-pending-refunds:slow",
+      ids,
+      message,
+      windowMs: SLOW_REFUND_REPORT_WINDOW_MS,
+    },
+    () =>
+      reportSentryMessage(message, {
+        subsystem: "payments",
+        op: "refund-reconcile.slow",
+        level: "warning",
+        tags: { provider: "razorpay" },
+        extra: { refundIds: ids },
+      }),
+  );
+}
+
 /**
  * Bind a matched gateway refund onto a placeholder row. P2002-tolerant: the
  * `refund.created` webhook may have already created its own row under the
@@ -833,11 +914,10 @@ async function bindGatewayRefundToPlaceholder(
   },
 ): Promise<"bound" | "superseded"> {
   const nextStatus = mapGatewayRefundStatus(gatewayRefund.status);
-  const mergedMetadata = {
-    ...existingMetadata,
-    ...(gatewayRefund.metadata ?? {}),
-    reconciled_at: new Date().toISOString(),
-  } as Prisma.InputJsonValue;
+  const mergedMetadata = withGatewayFacts(
+    { ...existingMetadata, reconciled_at: new Date().toISOString() },
+    gatewayRefund,
+  );
 
   let bell: StagedTrigger | null = null;
   let emails: StagedRecipientEmail[] = [];
@@ -1180,6 +1260,113 @@ export async function notifyFailedRefunds(): Promise<FailedRefundNotifyResult> {
   );
 }
 
+/** Puts a notice that could not go now behind the others. */
+const rotateFailedNotice = (refundRowId: string) =>
+  prisma.$executeRaw`UPDATE "Refund" SET "lastReconciledAt" = now() WHERE id = ${refundRowId}`;
+
+const isSessionAlreadyRefunded = (error: unknown): boolean =>
+  error instanceof RefundValidationError &&
+  error.code === "SESSION_ALREADY_REFUNDED";
+
+/** A gateway's own reason, when the row's metadata carries one. */
+const GATEWAY_REASON = z.union([
+  z.object({ failure_reason: z.string() }).transform((m) => m.failure_reason),
+  z
+    .object({ error_description: z.string() })
+    .transform((m) => m.error_description),
+]);
+
+interface UntoldRefund {
+  id: string;
+  paymentId: string;
+  amountPaise: number;
+  metadata: Prisma.JsonValue;
+  failureReason: string | null;
+  failedAt: Date | null;
+  payment: { userId: string; organizationId: string | null };
+}
+
+const failedEmailArgs = (refund: UntoldRefund, amountPaise: number) => ({
+  userId: refund.payment.userId,
+  paymentId: refund.paymentId,
+  amountPaise,
+  currency: SETTLEMENT_CURRENCY,
+});
+
+/**
+ * Tells the payer once what became of a failed refund, and in the same transaction owes it, so a person can pay what
+ * the email promises. Null when nobody is to be told; "wait" leaves it for a later run.
+ */
+async function tellOfFailedRefund(
+  tx: Tx,
+  refund: UntoldRefund,
+  now: Date,
+  /** The email for the refund's whole amount. */
+  whole: Awaited<ReturnType<typeof prepareRefundFailedEmail>> | null,
+): Promise<
+  { bell: StagedTrigger | null; emails: StagedRecipientEmail[] } | "wait" | null
+> {
+  const row = await tx.refund.findUnique({
+    where: { id: refund.id },
+    select: FAILED_REFUND_DEBT_SELECT,
+  });
+  if (!row) return null;
+  const step = failedRefundStep(row);
+  if (step.kind === "wait") return "wait";
+  const failureReason =
+    refund.failureReason ??
+    GATEWAY_REASON.safeParse(refund.metadata).data ??
+    REFUND_FAILED_DEFAULT_REASON;
+  const claim = await tx.refund.updateMany({
+    where: {
+      id: refund.id,
+      status: RefundStatus.FAILED,
+      failedNotifiedAt: null,
+    },
+    data: {
+      failedNotifiedAt: now,
+      failureReason,
+      failedAt: refund.failedAt ?? now,
+    },
+  });
+  if (claim.count === 0 || step.kind === "silent") return null;
+  if (step.owedKey) {
+    const owed = await stampRefundOwed(tx, {
+      paymentId: refund.paymentId,
+      amountPaise: step.paise,
+      key: step.owedKey,
+      reason: row.reason ?? "a refund the bank refused",
+      // No try is left for the job: a person pays it.
+      attempts: MAX_REFUND_OWED_ATTEMPTS,
+    }).catch((error: unknown) => {
+      // Its class session went back under another key.
+      if (isSessionAlreadyRefunded(error)) return null;
+      throw error;
+    });
+    if (owed === null) return null;
+    if (!owed)
+      throw new Error("the payment took another owed refund meanwhile");
+  }
+  const notice = await notifyRefundFailed(
+    refund.payment.userId,
+    {
+      ...notificationScope(refund.payment.organizationId),
+      refundRowId: refund.id,
+      amount: step.paise,
+      currency: SETTLEMENT_CURRENCY,
+      reason: failureReason,
+      dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
+    },
+    { tx, entityRef: `refund:${refund.id}` },
+  );
+  const emails = await stageRefundFailedEmail(
+    tx,
+    failedEmailArgs(refund, step.paise),
+    step.paise === refund.amountPaise ? whole : null,
+  );
+  return { bell: notice?.staged ?? null, emails };
+}
+
 async function notifyFailedRefundsUnlocked(
   limit = 10,
   pastDeadline = startDeadline(),
@@ -1188,15 +1375,14 @@ async function notifyFailedRefundsUnlocked(
   const failed =
     (await prisma.refund.findMany({
       where: FAILED_REFUND_NOTICE_WHERE,
-      include: {
-        payment: {
-          select: {
-            userId: true,
-            organizationId: true,
-            refundOwedKey: true,
-            refundOwedAt: true,
-          },
-        },
+      select: {
+        id: true,
+        paymentId: true,
+        amountPaise: true,
+        metadata: true,
+        failureReason: true,
+        failedAt: true,
+        payment: { select: { userId: true, organizationId: true } },
       },
       orderBy: [LEAST_RECENTLY_RECONCILED, { id: "asc" }],
       take: limit,
@@ -1207,79 +1393,29 @@ async function notifyFailedRefundsUnlocked(
   for (const refund of failed) {
     if (pastDeadline()) break;
     try {
-      // An attempt of the refund the payment still owes is retried by the owed
-      // sweep, so it is claimed silently; a spent marker pages ops instead.
-      const owedAt = refund.payment.refundOwedAt;
-      if (
-        refund.payment.refundOwedKey &&
-        owedAt &&
-        refund.createdAt >= owedAt
-      ) {
-        await prisma.refund.updateMany({
-          where: { id: refund.id, failedNotifiedAt: null },
-          data: { failedNotifiedAt: now, failedAt: refund.failedAt ?? now },
-        });
+      // Rendered first, so the transaction stays short; one for another amount is rendered inside it.
+      const whole = await prepareRefundFailedEmail(
+        failedEmailArgs(refund, refund.amountPaise),
+      ).catch(() => null);
+      const told = await withSerializableRetry(() =>
+        prisma.$transaction(
+          (tx) => tellOfFailedRefund(tx, refund, now, whole),
+          {
+            isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+            maxWait: 10_000,
+            timeout: 15_000,
+          },
+        ),
+      );
+      if (told === "wait") {
+        await rotateFailedNotice(refund.id);
         continue;
       }
-      // Prefer a gateway-supplied reason carried in metadata; fall back to the
-      // existing operator `reason` only as failure context, else default copy.
-      const meta = refundMetadataObject(refund.metadata);
-      const gatewayReason =
-        typeof meta.failure_reason === "string"
-          ? meta.failure_reason
-          : typeof meta.error_description === "string"
-            ? meta.error_description
-            : null;
-      const failureReason =
-        refund.failureReason ?? gatewayReason ?? REFUND_FAILED_DEFAULT_REASON;
-
-      const failedArgs = {
-        userId: refund.payment.userId,
-        paymentId: refund.paymentId,
-        amountPaise: refund.amountPaise,
-        currency: SETTLEMENT_CURRENCY,
-      };
-      const failedNotice = await prepareRefundFailedEmail(failedArgs).catch(
-        () => null,
-      );
-      const staged = await prisma.$transaction(async (tx) => {
-        const claim = await tx.refund.updateMany({
-          where: {
-            id: refund.id,
-            status: RefundStatus.FAILED,
-            failedNotifiedAt: null,
-          },
-          data: {
-            failedNotifiedAt: now,
-            failureReason: refund.failureReason ?? failureReason,
-            failedAt: refund.failedAt ?? now,
-          },
-        });
-        if (claim.count === 0) return null;
-        const notice = await notifyRefundFailed(
-          refund.payment.userId,
-          {
-            ...notificationScope(refund.payment.organizationId),
-            refundRowId: refund.id,
-            amount: refund.amountPaise,
-            currency: SETTLEMENT_CURRENCY,
-            reason: failureReason,
-            dashboardUrl: `${getAppUrl()}${goHref("client", "payments")}`,
-          },
-          { tx, entityRef: `refund:${refund.id}` },
-        );
-        const emails = await stageRefundFailedEmail(
-          tx,
-          failedArgs,
-          failedNotice,
-        );
-        return { bell: notice?.staged ?? null, emails };
-      });
-      if (!staged) continue;
+      if (!told) continue;
       notified++;
-      if (staged.bell) await attemptTrigger(staged.bell);
+      if (told.bell) await attemptTrigger(told.bell);
       await attemptStagedEmails(
-        staged.emails,
+        told.emails,
         MONEY_EMAIL_TYPES.REFUND_FAILED,
         EMAIL_BUDGET_MS.JOB,
       );
@@ -1288,7 +1424,7 @@ async function notifyFailedRefundsUnlocked(
         `${refund.id}: ${error instanceof Error ? error.message : String(error)}`,
       );
       try {
-        await prisma.$executeRaw`UPDATE "Refund" SET "lastReconciledAt" = now() WHERE id = ${refund.id}`;
+        await rotateFailedNotice(refund.id);
       } catch (stampError) {
         failures.push(
           `${refund.id} cursor: ${stampError instanceof Error ? stampError.message : String(stampError)}`,

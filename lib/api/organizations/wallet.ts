@@ -594,6 +594,23 @@ async function settleTopUp(
   });
 }
 
+/** Keeps what the gateway took for a top-up on its row; until it is credited or refunded it is stuck work for a person. */
+export async function noteTopUpCapture(
+  prisma: Db,
+  capture: Pick<TopUpCapture, "clientIdempotencyKey" | "gatewayPaymentId">,
+): Promise<void> {
+  await prisma.walletTopUp.updateMany({
+    where: {
+      clientIdempotencyKey: capture.clientIdempotencyKey,
+      capturedAt: null,
+    },
+    data: {
+      capturedAt: new Date(),
+      gatewayPaymentId: capture.gatewayPaymentId,
+    },
+  });
+}
+
 /**
  * Confirm a top-up from a webhook. Idempotent: if the same clientIdempotencyKey
  * is confirmed twice, the second call is a no-op. A FAILED (abandoned) row's
@@ -615,22 +632,8 @@ export async function confirmTopUp(
   /** Set when a late capture goes back to the card; `refundIssued` once the gateway holds the refund. */
   lateCaptureRefund?: { reason: LateTopUpRefundReason; refundIssued: boolean };
 }> {
-  // #785 — record the gateway capture OUTSIDE the tx below so it survives a
-  // ledger-post rollback. The whole confirm body is one $transaction, so a
-  // walletCredit/postLedgerTxn failure reverts the CONFIRMED claim back to
-  // PENDING; without this the abandoned-cleanup cron reaps the row and the
-  // captured money's only trace is lost. capturedAt + gatewayPaymentId persist
-  // so the cleanup skips it and sweep-orphaned-topup-captures can re-credit it.
-  await prisma.walletTopUp.updateMany({
-    where: {
-      clientIdempotencyKey: params.clientIdempotencyKey,
-      capturedAt: null,
-    },
-    data: {
-      capturedAt: new Date(),
-      gatewayPaymentId: params.gatewayPaymentId,
-    },
-  });
+  // Outside the transaction below, so a failed credit keeps the capture's trace for the sweep.
+  await noteTopUpCapture(prisma, params);
 
   const credited = await settleTopUp(prisma, params, null);
   if (credited) return credited;

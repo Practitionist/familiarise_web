@@ -111,7 +111,7 @@ describe("TimePicker for a mentorship reschedule", () => {
     expect(await screen.findByTestId("week-grid")).toBeInTheDocument();
     expect(screen.getByText("What is moving?")).toBeInTheDocument();
     expect(
-      screen.getByText("All 3 sessions are released."),
+      screen.getByText("All 3 sessions move; each keeps its time until then."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Pick 3 times\./)).toBeInTheDocument();
     // The notice rule rides the grid's context row, not a banner above it.

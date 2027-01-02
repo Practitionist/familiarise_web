@@ -8,6 +8,7 @@ import {
   type ParticipantStatus,
   type PaymentStatus,
 } from "@prisma/client";
+import { buildPaymentMetadata } from "../../../lib/payments/checkout/schema";
 import prisma, { type Tx } from "../../../lib/prisma";
 import { seedUser } from "../seed";
 
@@ -196,14 +197,24 @@ export async function seedOneToOne(
     mentorshipId,
     planId,
     payment,
-    /** The metadata the gateway order carries, as the capture reads it. */
-    captureMetadata: {
-      appointmentType: kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
-      userId: learner.userId,
-      planId,
-      startsAt: window.startsAt.toISOString(),
-      endsAt: window.endsAt.toISOString(),
-    },
+    /** The notes checkout sends to the gateway for this booking, as the capture reads them back. */
+    captureMetadata: buildPaymentMetadata(
+      {
+        planId,
+        paymentGateway: "RAZORPAY",
+        ...(kind === "consultation"
+          ? {
+              appointmentType: "CONSULTATION",
+              startsAt: window.startsAt.toISOString(),
+              endsAt: window.endsAt.toISOString(),
+            }
+          : {
+              appointmentType: "MENTORSHIP",
+              schedulingPeriodStartsAt: window.startsAt.toISOString(),
+            }),
+      },
+      learner.userId,
+    ),
   };
 }
 

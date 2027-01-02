@@ -112,6 +112,29 @@ describe("assertNotInMaintenance", () => {
     await expect(assertNotInMaintenance(PLAIN_JOB)).resolves.toBeUndefined();
   });
 
+  it("a money job that may run logs the money switches it sees; a plain job and a held one log none", async () => {
+    const log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const moneyLines = () =>
+      log.mock.calls.filter(([line]) => String(line).includes("money flags"));
+    windowSays("OFF");
+
+    await assertNotInMaintenance(FINANCIAL_JOB);
+    expect(moneyLines()).toEqual([
+      [
+        expect.stringMatching(
+          /^\[process-payouts\] money flags: ENABLE_LIVE_PAYOUTS=/,
+        ),
+      ],
+    ]);
+
+    log.mockClear();
+    await assertNotInMaintenance(PLAIN_JOB);
+    resetMaintenancePhaseCacheForTesting();
+    windowSays("DEGRADED");
+    await assertNotInMaintenance(FINANCIAL_JOB).catch(() => undefined);
+    expect(moneyLines()).toEqual([]);
+  });
+
   it("follows the Postgres window over a Redis mirror that disagrees, and rewrites the mirror", async () => {
     mockPostgresState.mockResolvedValue({ phase: "OFFLINE" });
     mockMget.mockResolvedValue(["OFF", null]);

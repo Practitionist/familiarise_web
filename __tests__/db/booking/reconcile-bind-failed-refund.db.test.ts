@@ -143,9 +143,15 @@ const earningStatus = async (id: string) =>
     })
   ).status;
 
-beforeEach(() => {
+beforeEach(async () => {
   mockListRefunds.mockReset();
   mockGetRefund.mockReset();
+  // Only this case's reservation is in the job's bounded read: a PENDING refund another suite left in the
+  // shared database would reach this suite's gateway stand-in, which has no answer for it.
+  await prisma.refund.updateMany({
+    where: { status: "PENDING" },
+    data: { status: "CANCELLED" },
+  });
 });
 
 it("a failed hand refund that had cleared the owed marker restores it, so the earning stays held; a second run changes nothing", async () => {

@@ -313,16 +313,18 @@ it("words a toast for every outcome a session can be given", () => {
   }
 });
 
-it("Release for rescheduling opens the release dialog and posts the session and reason to the reschedule route", async () => {
+it("Ask for a new time opens the dialog and posts the session and reason to the reschedule route", async () => {
   renderPage();
   fireEvent.click(
-    await screen.findByRole("button", { name: "Release for rescheduling" }),
+    await screen.findByRole("button", { name: "Ask for a new time" }),
   );
   const dialog = await screen.findByRole("dialog");
-  expect(dialog).toHaveTextContent("Release session #2 for rescheduling");
-  expect(dialog).toHaveTextContent("Nothing is refunded now");
+  expect(dialog).toHaveTextContent("Ask for a new time for session #2");
+  expect(dialog).toHaveTextContent("Nothing is refunded, and");
   typeReason("Expert asked to move it");
-  fireEvent.click(within(dialog).getByRole("button", { name: "Release" }));
+  fireEvent.click(
+    within(dialog).getByRole("button", { name: "Ask for a new time" }),
+  );
 
   const sent = await posted(`/api/staff/appointments/${ID}/reschedule`);
   expect(sent.body).toEqual({
@@ -331,11 +333,11 @@ it("Release for rescheduling opens the release dialog and posts the session and 
   });
   await waitFor(() => expect(mockToast).toHaveBeenCalledTimes(1));
   expect(mockToast).toHaveBeenCalledWith({
-    title: "Session released for rescheduling",
+    title: "The expert was asked for a new time",
   });
 });
 
-it("Release booking for rescheduling posts no session list", async () => {
+it("for a whole booking, Ask for a new time posts no session list", async () => {
   fetchMock.mockImplementation(async (_input, init?: RequestInit) => ({
     ok: true,
     json: async () =>
@@ -346,16 +348,16 @@ it("Release booking for rescheduling posts no session list", async () => {
   renderPage();
   fireEvent.click(
     await screen.findByRole("button", {
-      name: "Release booking for rescheduling",
+      name: "Ask for a new time",
     }),
   );
   typeReason("Expert is away all week");
-  fireEvent.click(screen.getByRole("button", { name: "Release" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a new time" }));
   const sent = await posted(`/api/staff/appointments/${ID}/reschedule`);
   expect(sent.body).toEqual({ reason: "Expert is away all week" });
   await waitFor(() =>
     expect(mockToast).toHaveBeenCalledWith({
-      title: "Booking released for rescheduling",
+      title: "The expert was asked for a new time",
     }),
   );
 });

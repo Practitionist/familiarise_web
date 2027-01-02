@@ -84,6 +84,10 @@ From [Official Razorpay Refund Entity Docs](https://razorpay.com/docs/api/refund
 | `speed_requested` | Refund entity response & webhook              | `"normal"` \| `"optimum"`                | Echoes requested mode. Never `"instant"`.                                                                                                                                                                                                  |
 | `speed_processed` | Refund entity response & webhook              | `"normal"` \| `"instant"` \| `"optimum"` | Actual execution rail (`"optimum"` may echo transiently before bank rail downgrade); triggers `refund.speed_changed` when `"optimum"` falls back to `"normal"` (persisted on `Refund.metadata`).                                           |
 
+**When `"optimum"` is sent.** Only for a payment over six months old (`isPastRefundWindow`), once. Razorpay refuses its normal refund with `BAD_REQUEST_ERROR` ("the payment is more than 6 months old") and [suggests an instant one](https://razorpay.com/docs/payments/refunds/errors/); the same text for the instant try means the bank can't take it, and we map it to `REFUND_TOO_OLD`. The speed is stored in `Refund.metadata.speedRequested`, so a resend sends the same bytes.
+
+**Statuses.** The entity documents `pending`, `processed` and `failed`; the [FAQ](https://razorpay.com/docs/payments/refunds/faqs/) also names "Reversed" and defines it nowhere. `unknownRefundStatus` keeps an unmapped word on the row, which stays `PENDING` and is listed for a person at once. `acquirer_data` holds the bank's ARN, RRN or UTR.
+
 ---
 
 ## 6. Two-Phase Reservation, Placeholder Adoption & 3-Pass Reconciliation
@@ -101,7 +105,7 @@ From [Official Razorpay Refund Entity Docs](https://razorpay.com/docs/api/refund
 ### 3-Pass Reconciler (`scripts/refunds/reconcile-pending-refunds.ts`)
 
 1. **Pass 1 (`pending_<uuid>` Placeholders > 1h old)**: Pages through the refunds of the captured gateway payment (`count: 100`, `skip`, at most 5 pages) and binds only on `gr.metadata?.reservationId === refund.id` (or deletes the placeholder on `P2002` if a concurrent webhook already bound it). When the listing ended on a short page with no match and no same-amount refund without a note, and `payments.fetch` of the captured payment under the same keys returns it as `captured`, the gateway never took the refund: `resendReservedRefund` (`lib/payments/operations/refund-resend.ts`) sends the same bytes under the same key while the row is 1 to 23 hours old, and the row is marked `FAILED` once it is over 24h old. Change what a refund request sends only in `reservedRefundRequest` (`lib/payments/operations/refund-request.ts`) or `postRefund`, and never from anything the stored row does not hold.
-2. **Pass 2 (Real `rfnd_...` `PENDING` Rows > 1h old)**: Polls `getRazorpayRefund(refund.refundId)` without artificial local aging while bank rails report `"pending"`; marks `FAILED` only on gateway `"failed"`.
+2. **Pass 2 (Real `rfnd_...` `PENDING` Rows > 1h old)**: Polls `getRazorpayRefund(refund.refundId)` without artificial local aging while bank rails report `"pending"`, and lists one still pending after 7 working days for a person (`slowRefundWhere`); marks `FAILED` only on gateway `"failed"`.
 
 An unknown-id or 404 answer (`isRazorpayUnknownRefundIdError`, `isRazorpayUnknownOrderError`) never fails a row in either pass, because an id of the other key mode gets the same answer: the row stays `PENDING` and the run raises one standing finding.
 

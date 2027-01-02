@@ -457,7 +457,8 @@ export function landingInboxType(
 
 /**
  * A row `countRequestsToAnswer` counts: a PENDING request or unplaced paid
- * plan, not a checkout still being paid and not the expert's own move with times.
+ * plan, or a move to answer; not a checkout still being paid and not the
+ * expert's own move with times.
  */
 export function isRequestToAnswer(row: {
   kind: InboxRowKind;
@@ -476,7 +477,9 @@ export function isRequestToAnswer(row: {
     own.proposedTimes.length > 0;
   return (
     (row.kind === "consultation" || row.kind === "mentorship") &&
-    row.presentation.request?.status === "PENDING" &&
+    // A booking keeps its status while someone asks to move it.
+    (row.presentation.request?.status === "PENDING" ||
+      own?.status === "PENDING_REVIEW") &&
     !row.checkoutHold &&
     !ownMoveWithTimes
   );

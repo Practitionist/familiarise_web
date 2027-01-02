@@ -225,7 +225,8 @@ const MODE_OPTIONS: {
     value: "entire",
     icon: CalendarRange,
     label: "Every session",
-    hint: (count) => `All ${count} sessions are released.`,
+    hint: (count) =>
+      `All ${count} sessions move; each keeps its time until then.`,
   },
 ];
 

@@ -177,7 +177,11 @@ export async function assertPlanSettled(
   disputeMessage: string,
 ): Promise<void> {
   const openReschedule = await tx.rescheduleRequest.findFirst({
-    where: { openForAppointmentId: appointmentId },
+    // Past its deadline a move is over, closed by the job or not yet.
+    where: {
+      openForAppointmentId: appointmentId,
+      expiresAt: { gt: new Date() },
+    },
     select: { id: true },
   });
   if (openReschedule) throw rescheduleOpen;

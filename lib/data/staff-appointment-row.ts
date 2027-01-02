@@ -213,6 +213,8 @@ export function formatStaffAppointment(
           status: apt.rescheduleRequests[0].status,
           initiatorRole: apt.rescheduleRequests[0].initiatorRole,
           expiresAt: apt.rescheduleRequests[0].expiresAt.toISOString(),
+          // Only an earlier build's move, which gave the time up, stored this.
+          releasedFirst: apt.rescheduleRequests[0].originStatus !== null,
         }
       : null,
     createdAt: apt.createdAt.toISOString(),

@@ -60,6 +60,19 @@ export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 export const goodwillOwedKey = (refundRowId: string) =>
   `${GOODWILL_OWED_KEY_PREFIX}${refundRowId}`;
 
+/** The key a failed refund is owed under when its own key names nothing it paid: `<prefix><refundRowId>`. */
+export const FAILED_REFUND_KEY_PREFIX = "refund-failed:";
+
+/** Every key a refund's own debt can be owed under, its give-backs aside. */
+export const debtKeysOf = (refund: {
+  id: string;
+  dedupeKey: string | null;
+}): string[] => [
+  ...(refund.dedupeKey ? [refund.dedupeKey] : []),
+  `${FAILED_REFUND_KEY_PREFIX}${refund.id}`,
+  goodwillOwedKey(refund.id),
+];
+
 /** The refusal of a hand refund that would send that money together with more. */
 export const GOODWILL_OWED_FIRST = "GOODWILL_OWED_FIRST";
 
@@ -313,6 +326,28 @@ const COUNTED_FAILURE = z
   .object({ owedDriveFailureCounted: z.boolean().optional() })
   .passthrough();
 
+const LAST_TRY = refundMetadataSchema.pick({
+  refusedForGood: true,
+  speedRequested: true,
+});
+
+/**
+ * Whether this failed refund was the last that could work: the gateway said so, or it took the one instant try a
+ * payment over six months old gets and then failed it. A refund it never took has no number of its own, and may be
+ * tried again.
+ */
+export function wasLastTry(refund: {
+  refundId: string;
+  metadata: unknown;
+}): boolean {
+  const facts = LAST_TRY.safeParse(refund.metadata ?? {}).data;
+  return (
+    facts?.refusedForGood === true ||
+    (facts?.speedRequested === "optimum" &&
+      !refund.refundId.startsWith("pending_"))
+  );
+}
+
 /**
  * A marker's own refund confirmed FAILED (a refusal, or reconcile failing an
  * ambiguous answer) is one failed drive: counted by CAS in the failing
@@ -329,11 +364,13 @@ export async function countOwedDriveFailure(
     select: {
       paymentId: true,
       dedupeKey: true,
+      refundId: true,
       metadata: true,
       updatedAt: true,
     },
   });
   if (!refund?.dedupeKey) return;
+  const lastTry = wasLastTry(refund);
   const meta = COUNTED_FAILURE.safeParse(refund.metadata ?? {});
   if (!meta.success || meta.data.owedDriveFailureCounted) return;
   const claimed = await tx.refund.updateMany({
@@ -356,13 +393,15 @@ export async function countOwedDriveFailure(
     paymentId: refund.paymentId,
     key: refund.dedupeKey,
     attempts,
-    permanent: false,
+    permanent: lastTry,
   });
   if (!bumped.counted || !bumped.stuck) return;
   await recordSystemError({
     organizationId: null,
     category: "PAYMENT",
-    summary: `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
+    summary: lastTry
+      ? `Refund owed on payment ${refund.paymentId} can't be sent by the gateway — pay it by bank`
+      : `Refund owed on payment ${refund.paymentId} failed ${bumped.next} times — refund by hand`,
     err: new Error("OWED_REFUND_ATTEMPTS_SPENT"),
     context: {
       paymentId: refund.paymentId,

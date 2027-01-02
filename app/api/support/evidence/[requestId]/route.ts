@@ -1,3 +1,4 @@
+import { LIVE_ROW_FIRST } from "@/lib/appointments/occurrences";
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import prisma from "@/lib/prisma";
@@ -76,7 +77,7 @@ export async function GET(_req: NextRequest, context: Context) {
           ...PLAN_TITLE_SELECT,
           organization: { select: { name: true } },
           occurrences: {
-            orderBy: { startsAt: "asc" },
+            orderBy: [LIVE_ROW_FIRST, { startsAt: "asc" }],
             take: 1,
             select: { startsAt: true },
           },

@@ -1,6 +1,6 @@
 /**
- * Decline is for requests. A paid, confirmed booking that a reschedule put
- * back to PENDING answers 409 on every decline door (detail and list, 1:1 and
+ * Decline is for requests. A paid, confirmed booking someone asked to move,
+ * and one an older build put back to PENDING for it, answers 409 on every decline door (detail and list, 1:1 and
  * plan) and nothing moves: no cancel, no refund marker, the proposal stays open.
  */
 import { describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { HOUR_MS, seedLearner, seedHost, seedOneToOne } from "./harness";
 import { publishEveryHour } from "./harness-host";
+import { asReleasedFirst } from "./harness-moves";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -65,7 +66,10 @@ const json = (url: string, method: string, body?: unknown) =>
         }),
   });
 
-async function movingBooking(kind: "consultation" | "mentorship") {
+async function movingBooking(
+  kind: "consultation" | "mentorship",
+  build: "this build" | "an older build" = "an older build",
+) {
   const host = await seedHost();
   const buyer = await seedLearner();
   const startsAt = hoursAhead(24 * 5);
@@ -87,7 +91,7 @@ async function movingBooking(kind: "consultation" | "mentorship") {
     expertProfileId: null,
     name: "Buyer",
   };
-  // "Any time works": a whole-booking release that re-enters PENDING.
+  // "Any time works" for the whole booking.
   const released = await reschedule(
     json(
       `http://localhost/api/appointments/${booking.appointmentId}/reschedule`,
@@ -96,6 +100,7 @@ async function movingBooking(kind: "consultation" | "mentorship") {
     { params: Promise.resolve({ appointmentId: booking.appointmentId }) },
   );
   expect(released.status).toBe(200);
+  if (build === "an older build") await asReleasedFirst(booking.appointmentId);
   sessionUser.current = {
     id: host.userId,
     role: "EXPERT",
@@ -134,48 +139,54 @@ describe.each([
   ["mentorship", "detail"],
   ["mentorship", "list"],
 ] as const)("declining a %s being moved (%s door)", (kind, door) => {
-  it("answers 409 USE_RESCHEDULE_RESPOND and leaves the booking intact", async () => {
-    const booking = await movingBooking(kind);
-    const id = (booking.consultationId ?? booking.mentorshipId)!;
+  it.each([
+    ["this build", "APPROVED", "SCHEDULED"],
+    ["an older build", "PENDING", "RESCHEDULED"],
+  ] as const)(
+    "answers 409 USE_RESCHEDULE_RESPOND and leaves the move %s opened intact",
+    async (build, parent, session) => {
+      const booking = await movingBooking(kind, build);
+      const id = (booking.consultationId ?? booking.mentorshipId)!;
 
-    const res = await decline(kind, door, id);
-    expect(res.status).toBe(409);
-    expect((await res.json()).code).toBe("USE_RESCHEDULE_RESPOND");
+      const res = await decline(kind, door, id);
+      expect(res.status).toBe(409);
+      expect((await res.json()).code).toBe("USE_RESCHEDULE_RESPOND");
 
-    const status =
-      kind === "consultation"
-        ? (
-            await prisma.consultation.findUniqueOrThrow({
-              where: { id },
-              select: { status: true },
-            })
-          ).status
-        : (
-            await prisma.mentorship.findUniqueOrThrow({
-              where: { id },
-              select: { status: true },
-            })
-          ).status;
-    expect(status).toBe("PENDING");
-    const occurrences = await prisma.appointmentOccurrence.findMany({
-      where: { appointmentId: booking.appointmentId },
-      select: { completionStatus: true, deletedAt: true },
-    });
-    expect(occurrences).toEqual([
-      { completionStatus: "RESCHEDULED", deletedAt: null },
-    ]);
-    const open = await prisma.rescheduleRequest.count({
-      where: {
-        appointmentId: booking.appointmentId,
-        status: "PENDING_REVIEW",
-      },
-    });
-    expect(open).toBe(1);
-    const refunds = await prisma.refund.count({
-      where: { payment: { appointmentId: booking.appointmentId } },
-    });
-    expect(refunds).toBe(0);
-  });
+      const status =
+        kind === "consultation"
+          ? (
+              await prisma.consultation.findUniqueOrThrow({
+                where: { id },
+                select: { status: true },
+              })
+            ).status
+          : (
+              await prisma.mentorship.findUniqueOrThrow({
+                where: { id },
+                select: { status: true },
+              })
+            ).status;
+      expect(status).toBe(parent);
+      const occurrences = await prisma.appointmentOccurrence.findMany({
+        where: { appointmentId: booking.appointmentId },
+        select: { completionStatus: true, deletedAt: true },
+      });
+      expect(occurrences).toEqual([
+        { completionStatus: session, deletedAt: null },
+      ]);
+      const open = await prisma.rescheduleRequest.count({
+        where: {
+          appointmentId: booking.appointmentId,
+          status: "PENDING_REVIEW",
+        },
+      });
+      expect(open).toBe(1);
+      const refunds = await prisma.refund.count({
+        where: { payment: { appointmentId: booking.appointmentId } },
+      });
+      expect(refunds).toBe(0);
+    },
+  );
 });
 
 describe.each(["consultation", "mentorship"] as const)(
@@ -207,7 +218,7 @@ describe.each(["consultation", "mentorship"] as const)(
   },
 );
 
-describe("a stranded booking (released, no open proposal)", () => {
+describe("a booking an older build left stranded (released, no open proposal)", () => {
   // The proposal lapsed without a restore: the session stays released.
   async function strandedBooking() {
     const booking = await movingBooking("consultation");

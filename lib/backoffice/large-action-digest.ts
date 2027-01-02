@@ -234,6 +234,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     label: "Unused invoice credit sent back",
     amount: sentTransferPaise,
   },
+  "refund.sentByBank": {
+    label: "Refund paid by bank",
+    refund: true,
+    amount: sentTransferPaise,
+  },
   "expertDebt.writeOff": {
     label: "Expert debt written off",
     amount: (row) =>

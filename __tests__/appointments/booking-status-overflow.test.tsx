@@ -11,6 +11,9 @@ import { renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   NOW,
+  expert,
+  later,
+  occurrence,
   storedConsultation,
   storedSeat,
   storedTrial,
@@ -70,7 +73,10 @@ const mockFind = await vi.hoisted(async () => {
 vi.mock("@/lib/prisma", () => ({
   __esModule: true,
   default: {
-    appointment: { findMany: (a: Row) => mockFind("appointment")(a) },
+    appointment: {
+      findMany: (a: Row) => mockFind("appointment")(a),
+      findUnique: async (a: Row) => (await mockFind("appointment")(a))[0],
+    },
     learnerProfile: { findUnique: () => Promise.resolve({ userId: "u-l" }) },
     consultation: { findMany: (a: Row) => mockFind("consultation")(a) },
     mentorship: { findMany: () => Promise.resolve([]) },
@@ -86,6 +92,8 @@ vi.mock("@/lib/appointments/report-anomalies", () => ({
 
 import { readLearnerEvents } from "@/lib/data/learner-events-read";
 import { readExpertAppointmentsPage } from "@/lib/data/expert-appointments";
+import { readAppointmentDetail } from "@/lib/data/appointment-detail";
+import { mapAppointmentDetail } from "@/lib/appointments/map-detail";
 import { mapLearnerEvents } from "@/lib/appointments/map-learner";
 import { mapExpertAppointments } from "@/lib/appointments/map-expert";
 import { appointmentStatusChip } from "@/lib/appointments/occurrences";
@@ -199,6 +207,64 @@ describe("a row that reads Cancelled offers only neutral actions", () => {
     expect(row.bucket).toBe("cancelled");
     expect(row.primary).toBe("view");
     expect(row.menu.filter((key) => !NEUTRAL.has(key))).toEqual([]);
+  });
+});
+
+describe("the booking page offers one move at a time", () => {
+  const DAY = 86_400_000;
+  /** The menu of the page of a paid 1:1 four days out, with or without a move someone opened. */
+  async function pageMenu(role: "learner" | "expert", moving: boolean) {
+    reset();
+    const { consultation, appointment } = storedConsultation(
+      "APPROVED",
+      "paid",
+    );
+    mockRows.appointment = [
+      {
+        ...appointment,
+        appointmentType: "CONSULTATION",
+        consultationId: "c-1",
+        consultation,
+        participants: [],
+        occurrences: [
+          {
+            ...occurrence(false),
+            startsAt: later(4 * DAY),
+            endsAt: later(4 * DAY + 3_600_000),
+            isTentative: false,
+            completionStatus: "SCHEDULED",
+          },
+        ],
+        rescheduleRequests: moving
+          ? [
+              {
+                id: "rr-1",
+                status: "PENDING_REVIEW",
+                expiresAt: later(DAY),
+                initiatorRole: "EXPERT",
+                initiatedById: expert.userId,
+                releasedOccurrenceIds: ["occ-1"],
+                proposedTimes: [],
+              },
+            ]
+          : [],
+      },
+    ];
+    const detail = await readAppointmentDetail("appt-1");
+    const { vm } = mapAppointmentDetail(detail!, role);
+    const { result } = renderHook(
+      () => ({
+        learner: useLearnerAppointmentsAdapter(),
+        expert: useExpertAppointmentsAdapter("cp-1"),
+      }),
+      { wrapper },
+    );
+    return offered(result.current[role], vm).menu;
+  }
+
+  it.each(["learner", "expert"] as const)("the %s", async (role) => {
+    expect(await pageMenu(role, false)).toContain("reschedule");
+    expect(await pageMenu(role, true)).not.toContain("reschedule");
   });
 });
 
