@@ -72,6 +72,8 @@ export interface AvailabilityContext {
   releasing?: string;
   /** Adds the times this expert has proposed for a move; the route answers them to the expert and staff only. */
   proposals?: boolean;
+  /** Adds the time the event's co-hosts have closed beyond the host's own hours. */
+  coHostClosed?: boolean;
   /** Whose lead time the cells honour (`leadMsFor`); the route defaults to book. */
   lead?: GridLead;
 }
@@ -660,6 +662,7 @@ export class AllocationService {
       if (options.releasing) params.set("releasing", options.releasing);
     }
     if (options?.proposals) params.set("proposals", "1");
+    if (options?.coHostClosed) params.set("coHostClosed", "1");
     if (options?.lead && options.lead.purpose !== "book") {
       params.set("purpose", options.lead.purpose);
       if (options.lead.unpaid) params.set("unpaid", "1");

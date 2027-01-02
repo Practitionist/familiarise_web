@@ -99,6 +99,7 @@ beforeEach(() => {
   calendarData = {
     expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: openDays(),
+    coHostClosedStarts: new Set(),
     cellsWindow: null,
     availableSlots: [],
     eventSlots: [],
@@ -1101,6 +1102,26 @@ describe("UnifiedCalendar ways forward", () => {
         LUNCH,
         LUNCH + ATOM,
       ]);
+    });
+
+    it("on a class, leaves alone the closed time a co-host has not opened either", () => {
+      calendarData.coHostClosedStarts = new Set([LUNCH, LUNCH + ATOM]);
+      renderGrid({
+        ...PLAN_WEEK,
+        eventType: "class",
+        eventId: "class-1",
+        outsideHoursAllowed: true,
+      });
+      expect(calendarOptions.showCoHostClosed).toBe(true);
+      fireEvent.click(outside() as HTMLElement);
+
+      const lunch = cellButton(LUNCH);
+      expect(lunch).toHaveAttribute("aria-disabled", "true");
+      fireEvent.click(lunch);
+      expect(allocation.toggleSlot).not.toHaveBeenCalled();
+      expect(toastMock).toHaveBeenLastCalledWith(
+        expect.objectContaining({ title: "Outside a co-host's hours" }),
+      );
     });
 
     describe("the override", () => {

@@ -433,11 +433,10 @@ request keeps its time for every approver. `manualAllocate` computes
 new times, unless the caller may and does set `override` (the expert or
 staff), which skips that check for new times too. The override covers the
 host's own hours only: an accepted co-host's published hours and busy time are
-checked whether or not it is set. On the grid it is set only by the allocate
-page's "Place outside my hours", which places a 1:1 or a mentorship
-(`TimePickerPolicy.placesOutsideHours`) and sends it only while a pick sits on
-closed time; the grid behind "Set times" never offers or sends it, and the
-class weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
+checked whether or not it is set. On a grid it is set only by "Place outside my
+hours" (`TimePickerPolicy.placesOutsideHours`: the allocate page and "Set
+times"), which sends it only while a pick sits on closed time; the class
+weekly-pattern form always sends it. `useRequestedSlots` passes its requested times as `heldSlotStarts`
 and takes no `override` argument. Do not add a re-check of held times against
 published hours at approval, and do not read an unchecked request door as
 acceptable. A consultation validator has no same-day rule: one consecutive

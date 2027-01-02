@@ -28,6 +28,10 @@ The changes live in the form (`lib/booking/class-pattern-changes.ts`), and the s
 
 The line over the dates names the class's first and last session day and is read out after each change.
 
+## A class that already has sessions
+
+Above the form each view says what its save does to them (`savedSessionsLine`): a weekly pattern replaces the sessions still to come, the calendar adds the missing ones, and once every session is scheduled both replace. Sessions given or starting within 24 hours stay.
+
 ## Auto-schedule finds too few times
 
 "Auto-schedule" in the calendar spreads a class at its plan's sessions a week. When some weeks have no free time, nothing is saved yet and the host is asked: "Only 9 of 12 sessions fit". Each week without a session is named by the day and time the class usually meets, with the reason and the nearest free time of three other days:

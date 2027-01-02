@@ -756,6 +756,7 @@ export function UnifiedCalendar({
   const {
     expertDetails,
     serverCells,
+    coHostClosedStarts,
     cellsWindow,
     availableSlots,
     eventSlots,
@@ -792,6 +793,7 @@ export function UnifiedCalendar({
     // Only the expert's own allocate surface may ask for overlap detail.
     includeAppointmentDetails: mode === "allocate",
     showProposals: audience === "host",
+    showCoHostClosed: outsideHoursAllowed,
   });
 
   const effectiveSchedulingTz =
@@ -1073,11 +1075,12 @@ export function UnifiedCalendar({
 
   const allowedStartMs = allowedStart?.getTime();
   const allowedEndMs = allowedEnd?.getTime();
-  // Closed time may be taken only where the plan's own limits leave room.
+  // Closed time may be taken only where the plan's own limits leave room and every co-host is open.
   const closedHasRoom = useCallback(
     (startMs: number, endMs: number) =>
+      !coHostClosedStarts.has(startMs) &&
       !(quota && cellLimitReached(quota, startMs, endMs)),
-    [quota],
+    [quota, coHostClosedStarts],
   );
   // Only a 1:1 is bound by the booking horizon, and only where it starts.
   const closedBeyondHorizon =
@@ -1876,6 +1879,14 @@ export function UnifiedCalendar({
         toast(outsidePublishedHours());
         return;
       }
+      if (placingOutside && coHostClosedStarts.has(cell.startMs)) {
+        toast({
+          title: SLOT_STATUS_TOKENS.outsideCoHostHours.label,
+          description:
+            "A co-host's available hours don't cover this time. Pick another time.",
+        });
+        return;
+      }
       if (
         !cell.isThisEvent &&
         !cell.isClosedPickable &&
@@ -1919,6 +1930,7 @@ export function UnifiedCalendar({
       holdStarts,
       outsideHoursAllowed,
       placingOutside,
+      coHostClosedStarts,
       classAdds,
       keptSessions,
       canAddSlot,
