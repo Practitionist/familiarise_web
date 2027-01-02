@@ -27,6 +27,7 @@ import prisma from "@/lib/prisma";
 import { requireOrgAccess } from "@/lib/auth-helpers";
 import { initiateTopUp } from "@/lib/api/organizations/wallet";
 import { holdFundingSource } from "@/lib/enterprise/funding-switch";
+import type { TopUpNotes } from "@/schemas/top-up-notes";
 import { Prisma } from "@prisma/client";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
@@ -375,13 +376,13 @@ export async function POST(
       metadata: {
         appointmentId: "",
         appointmentType: "",
-        type: "credit_purchase",
-        walletEntryOrderId,
-        organizationId: orgId,
-        billingAccountId: ba.id,
-        // amountPaise duplicated in notes so the webhook can pass it
-        // to confirmTopUp without a separate DB lookup.
-        amountPaise: String(effectiveAmountPaise),
+        ...({
+          type: "credit_purchase",
+          walletEntryOrderId,
+          organizationId: orgId,
+          billingAccountId: ba.id,
+          amountPaise: String(effectiveAmountPaise),
+        } satisfies TopUpNotes),
       },
     });
     razorpayOrderId = order.id;

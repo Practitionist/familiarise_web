@@ -2,8 +2,9 @@
  * @vitest-environment node
  */
 
-// Invariant: every booking page and its API read through readAppointmentDetail,
-// which ends a move past its deadline and reads the booking again.
+// Invariant: every booking page and its API read through readAppointmentDetail.
+// A move past its deadline is over there without a write; only a session an
+// older build released is put back first, and the booking read again.
 
 import { expect, it, vi } from "vitest";
 const settle = vi.hoisted(() => vi.fn(async (_appointmentId: string) => true));
@@ -18,17 +19,36 @@ vi.mock("../../lib/prisma", () => ({
 
 import { readAppointmentDetail } from "@/lib/data/appointment-detail";
 
-it("ends a lapsed move and returns the booking as it now stands", async () => {
+const withLapsedMove = (session: object) => ({
+  id: "appt-1",
+  occurrences: [{ id: "occ-1", deletedAt: null, ...session }],
+  payments: [],
+  participants: [],
+  statusHistory: [],
+  _count: { occurrences: 0 },
+  rescheduleRequests: [
+    {
+      expiresAt: new Date(Date.now() - 60_000),
+      releasedOccurrenceIds: ["occ-1"],
+    },
+  ],
+});
+
+it("shows a booking without its lapsed move, and writes nothing", async () => {
+  findUnique.mockResolvedValueOnce(
+    withLapsedMove({ isTentative: false, completionStatus: "SCHEDULED" }),
+  );
+  const detail = await readAppointmentDetail("appt-1");
+  expect(detail?.appointment.rescheduleRequests).toEqual([]);
+  expect(settle).not.toHaveBeenCalled();
+});
+
+it("puts a session an older build released back, and returns the booking as it now stands", async () => {
   findUnique
-    .mockResolvedValueOnce({
-      id: "appt-1",
-      occurrences: [],
-      payments: [],
-      participants: [],
-      statusHistory: [],
-      _count: { occurrences: 0 },
-      rescheduleRequests: [{ expiresAt: new Date(Date.now() - 60_000) }],
-    })
+    .mockReset()
+    .mockResolvedValueOnce(
+      withLapsedMove({ isTentative: true, completionStatus: "RESCHEDULED" }),
+    )
     .mockResolvedValueOnce(null);
   await readAppointmentDetail("appt-1");
   expect(settle).toHaveBeenCalledWith("appt-1");

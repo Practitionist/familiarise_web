@@ -541,7 +541,7 @@ describe("what a learner receives over a mentorship's life", () => {
       { params: Promise.resolve({ appointmentId: plan.appointmentId }) },
     );
     expect(released.status).toBe(200);
-    expect(await statusOf(plan)).toBe("PENDING");
+    expect(await statusOf(plan)).toBe("APPROVED");
 
     succeeded(await placeByHand(plan, 8));
 

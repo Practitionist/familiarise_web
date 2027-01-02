@@ -1,5 +1,6 @@
 /**
- * A move nobody answered whose original time was taken meanwhile, on real rows:
+ * A move an older build opened by releasing its session, which nobody answered
+ * and whose original time was taken meanwhile, on real rows:
  * the learner and the expert each get the bell and the email whatever their
  * switches say, and a trial, which no one can place again, says how it ends.
  */
@@ -200,14 +201,16 @@ it("says nothing when no session is left without a time", async () => {
     data: { completionStatus: "CANCELLED" },
   });
 
-  const { notifyLapsedProposalReleased } =
+  const { stageMoveEnding } =
     await import("../../../lib/booking/reschedule-outcome-notice");
   const request = await prisma.rescheduleRequest.update({
     where: { openForAppointmentId: booking.appointmentId },
     data: { status: "EXPIRED", openForAppointmentId: null },
     select: { id: true },
   });
-  await notifyLapsedProposalReleased(request.id, 5_000);
+  await prisma.$transaction((tx) =>
+    stageMoveEnding(tx, { requestId: request.id, outcome: "RELEASED" }),
+  );
 
   const { bells, emails } = await told(booking);
   expect({ bells, emails }).toEqual({ bells: [], emails: [] });

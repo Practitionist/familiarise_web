@@ -40,23 +40,23 @@ const REMOVAL_WORDS = {
 } as const;
 
 const RESCHEDULE_COPY =
-  "This only releases the time: the expert places the new time, and both parties are notified. If no new time is placed within 72 hours, or before the session if that is sooner, the original time is put back where it is still free. Nothing is refunded now, and a session within 24 hours cannot be moved.";
+  "This asks the expert for a new time, and both parties are notified. Until one is set the session keeps its time and can be held. If no new time is set within 72 hours, or 24 hours before the session if that is sooner, nothing changes. Nothing is refunded, and a session within 24 hours cannot be moved.";
 
 /** Why a kind has no release here, and who moves it instead. */
 const NO_RELEASE: Partial<Record<BookingOpsView["type"], string>> = {
   TRIAL:
-    "This trial can't be released from here: only its expert or learner can move it.",
+    "This trial can't be moved from here: only its expert or learner can move it.",
   CLASS:
-    "This class can't be released from here: its host moves it, and everyone is told.",
+    "This class can't be moved from here: its host moves it, and everyone is told.",
   WEBINAR:
-    "This webinar can't be released from here: its host moves it, and everyone is told.",
-  EXTRA_SESSION: "This extra session can't be released from here.",
+    "This webinar can't be moved from here: its host moves it, and everyone is told.",
+  EXTRA_SESSION: "This extra session can't be moved from here.",
 };
 
 /**
  * A booking's actions, by type. Every booking lists its sessions with their
- * outcome and its one payment block, and can be cancelled whole; a consultation
- * or a mentorship's session can be released for rescheduling. Admin alone gets the refund link and a mentorship's
+ * outcome and its one payment block, and can be cancelled whole; staff can ask
+ * for a new time for a consultation or a mentorship's session. Admin alone gets the refund link and a mentorship's
  * expire-and-refund action. A class's series actions are on the series page.
  */
 export function BookingOpsPanel({
@@ -183,16 +183,16 @@ export function BookingOpsPanel({
                           onClick={() =>
                             setDoor({
                               url: rescheduleUrl,
-                              title: `Release session #${s.ordinal} for rescheduling`,
+                              title: `Ask for a new time for session #${s.ordinal}`,
                               description: RESCHEDULE_COPY,
-                              confirm: "Release",
+                              confirm: "Ask for a new time",
                               body: { slotIds: [s.id] },
                               success: () =>
-                                "Session released for rescheduling",
+                                "The expert was asked for a new time",
                             })
                           }
                         >
-                          Release for rescheduling
+                          Ask for a new time
                         </Button>
                       )}
                     </>
@@ -220,14 +220,14 @@ export function BookingOpsPanel({
                 onClick={() =>
                   setDoor({
                     url: rescheduleUrl,
-                    title: "Release this booking for rescheduling",
-                    description: `Releases every live session. ${RESCHEDULE_COPY}`,
-                    confirm: "Release",
-                    success: () => "Booking released for rescheduling",
+                    title: "Ask for a new time for this booking",
+                    description: `Covers every session still to come. ${RESCHEDULE_COPY}`,
+                    confirm: "Ask for a new time",
+                    success: () => "The expert was asked for a new time",
                   })
                 }
               >
-                Release booking for rescheduling
+                Ask for a new time
               </Button>
             )}
             {canCancel && (

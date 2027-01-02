@@ -26,6 +26,7 @@ import {
   transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
+import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
 import {
   expirePendingPaymentsInTx,
   type GatewayCancel,
@@ -170,7 +171,13 @@ export async function lapseApprovedRequest(
   const rel = args.kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointment = await tx.appointment.findFirst({
     where: { [rel]: args.id, deletedAt: null },
-    select: { id: true },
+    select: {
+      id: true,
+      rescheduleRequests: {
+        where: { status: "PENDING_REVIEW" },
+        select: { id: true },
+      },
+    },
   });
   if (!appointment) return { moved: 1, appointmentId: null };
 
@@ -188,6 +195,13 @@ export async function lapseApprovedRequest(
     data: { deletedAt: new Date() },
     allowZero: true,
   });
+  // Nobody is left to answer a move of a booking that is over.
+  if (appointment.rescheduleRequests?.length) {
+    await declineOpenReschedules(tx, appointment.id, {
+      actorUserId: args.actorUserId,
+      reason: args.reason,
+    });
+  }
   // Each still-PENDING order is claimed by CAS and gives back what its checkout
   // consumed. A Razorpay "cancel" only reads the order, so none is called; a late
   // capture on the EXPIRED row is refunded.

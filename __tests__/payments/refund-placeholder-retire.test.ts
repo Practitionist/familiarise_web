@@ -21,7 +21,8 @@ const mockRestoreOwed = vi.hoisted(() =>
 const mockCountDriveFailure = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => undefined),
 );
-vi.mock("@/lib/payments/operations/owed-refund-failure", () => ({
+vi.mock("@/lib/payments/operations/owed-refund-failure", async (original) => ({
+  ...(await original<object>()),
   restoreOwedOnFailedRefund: (...a: unknown[]) => mockRestoreOwed(...a),
   countOwedDriveFailure: (...a: unknown[]) => mockCountDriveFailure(...a),
   reportFailedSessionRefund: async () => undefined,

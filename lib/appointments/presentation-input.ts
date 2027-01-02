@@ -17,6 +17,7 @@ import { isSponsoredPayment } from "./payment-display";
 import { isSoldPlan } from "./mentorship-progress";
 import { normalizeOccurrences, type TimedRow } from "./normalize";
 import { seriesLedgerFrom } from "@/lib/booking/class-series";
+import { isSessionOnTheMove } from "@/lib/appointments/open-move";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import {
   requestHoldDeadline,
@@ -307,7 +308,7 @@ function openReschedule(
   const open = a.rescheduleRequests[0];
   if (!open) return null;
   const original = normalizeOccurrences(a.occurrences).find(
-    (o) => !o.deletedAt && isReleasedForReschedule(o),
+    (o) => !o.deletedAt && isSessionOnTheMove(o, open),
   );
   return {
     by: moveSide(open.initiatorRole),
@@ -315,6 +316,7 @@ function openReschedule(
     mine: viewerId ? open.initiatedById === viewerId : undefined,
     proposedStartsAt: open.proposedTimes[0]?.startsAt ?? null,
     originalStartsAt: original?.startsAt ?? null,
+    releasedFirst: !!original && isReleasedForReschedule(original),
     expiresAt: open.expiresAt,
   };
 }

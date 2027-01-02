@@ -261,10 +261,10 @@ export default async function AllocateSlotsPage({
             Propose new times so your client can accept one
           </h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            You released this session without proposing times, so it can&apos;t
-            be placed here. Open the booking, withdraw your request, then
-            propose new times; if your client doesn&apos;t accept, the session
-            keeps its original time.{" "}
+            You asked to move this session without proposing times, so it
+            can&apos;t be placed here. Open the booking, withdraw your request,
+            then propose new times; if your client doesn&apos;t accept, the
+            session keeps its original time.{" "}
             <a
               className="underline"
               href={`/dashboard/expert/${encodeURIComponent(expertId)}/appointments/${encodeURIComponent(bareExpertRelease.appointmentId)}`}

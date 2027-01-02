@@ -1,12 +1,10 @@
 /**
  * Confirming a trial reschedule. A trial is one session, so it has no
- * allocator: the reschedule route releases it (RESCHEDULED, tentative) and
- * opens the booking's one `RescheduleRequest` carrying exactly one new window,
- * and this module moves the released session onto that window when the
- * request is confirmed — by auto-confirm for a learner proposal inside the
- * expert's open hours, or by the counterparty's Accept. Decline, withdraw and
- * expiry restore the original time through `restoreRescheduledBooking`, like
- * every other booking.
+ * allocator: the reschedule route opens the booking's one `RescheduleRequest`
+ * carrying exactly one new window while the session keeps its time, and this
+ * module moves the session onto that window when the request is confirmed — by
+ * auto-confirm for a learner proposal inside the expert's open hours, or by
+ * the counterparty's Accept.
  */
 import { Prisma, RescheduleRequestStatus } from "@prisma/client";
 import { z } from "zod";
@@ -21,22 +19,17 @@ import {
 import { SlotLockError } from "@/utils/errors/SlotLockError";
 import prisma, { type Tx } from "@/lib/prisma";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
-import { reportSentryError } from "@/lib/observability/report";
-import { stageAppointmentRescheduledEmail } from "@/lib/email/senders/booking";
-import { notifyAppointmentRescheduled } from "@/lib/novu/service";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import type { StagedTrigger } from "@/lib/novu/outbox";
-import { notificationScope } from "@/lib/novu/workflows";
-import { appointmentItemHref } from "@/lib/novu/resolve-href";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
 import { isTooSoonFor } from "@/lib/booking/lead-time";
 import { bookedSessionMinutes } from "@/lib/appointments/occurrences";
 import { closeConfirmedProposal } from "@/lib/booking/reschedule-confirm";
 import { mayAutoConfirm } from "@/lib/booking/reschedule-proposals";
 import {
-  RESCHEDULE_PARTIES_SELECT,
-  rescheduleParties,
+  sendMoveNotices,
+  stageMoveAccepted,
 } from "@/lib/booking/reschedule-outcome-notice";
-import { ReleasedSessionsSchema } from "@/lib/booking/released-sessions";
+import { restoreEarningsHold } from "@/lib/payments/payouts/earnings-hold";
+import { giveUpMovedSessionsInTx } from "@/lib/booking/open-move";
 import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
 import { lockTrialPick, lockTrialPickInTx } from "@/lib/trials/book-trial";
 import { trialWindowRefusal } from "@/lib/trials/slot-check";
@@ -46,7 +39,7 @@ export type TrialConfirmOutcome =
   | { confirmed: false; reason: string; takenSlotStarts?: string[] };
 
 /** A committed move, carrying the trial-moved notice staged with it. */
-type MoveOutcome = { confirmed: true; notice: TrialMovedNotice | null };
+type MoveOutcome = { confirmed: true; notice: StagedNotificationBundle | null };
 
 const ATOM_MS = 30 * 60_000;
 
@@ -244,6 +237,15 @@ export async function confirmTrialProposal(args: {
         ) {
           throw new TrialMoveRefused("TOO_CLOSE_TO_START");
         }
+        await giveUpMovedSessionsInTx(
+          tx,
+          request.releasedOccurrenceIds,
+          {
+            actorUserId: args.resolvedById ?? null,
+            reason: "trial reschedule confirmed",
+          },
+          decidedAt,
+        );
         await closeConfirmedProposal(tx, {
           where: { id: request.id },
           to: args.to,
@@ -264,7 +266,7 @@ export async function confirmTrialProposal(args: {
           throw new TrialMoveRefused("NO_AVAILABILITY");
         }
         if (refusal === "SLOT_TAKEN") throw new TrialMoveRefused("TIMES_TAKEN");
-        // The released row moves in place, so its meeting and seats survive;
+        // The row moves in place, so its meeting and seats survive;
         // the request's releasedSessions keep the original time for the caps.
         const moved = await transitionOccurrenceCompletion(tx, {
           actorUserId: args.resolvedById ?? null,
@@ -285,12 +287,14 @@ export async function confirmTrialProposal(args: {
           allowZero: true,
         });
         if (moved !== 1) throw new TrialMoveRefused("VALIDATION_FAILED");
+        // The payout wait follows the session to its new time.
+        await restoreEarningsHold(tx, request.appointmentId);
         const notice =
           args.to === "ACCEPTED"
-            ? await stageTrialMovedBells(tx, {
-                rescheduleRequestId: request.id,
+            ? await stageMoveAccepted(tx, {
+                requestId: request.id,
                 newStartsAt: window.startsAt,
-                moverId: args.resolvedById,
+                exceptUserId: args.resolvedById,
               })
             : null;
         return { confirmed: true, notice };
@@ -338,107 +342,8 @@ export async function confirmTrialProposal(args: {
     throw error;
   }
 
-  if (outcome.notice) await flushTrialMovedNotice(outcome.notice);
+  if (outcome.notice) {
+    await sendMoveNotices(outcome.notice, "trial-reschedule-accept");
+  }
   return { confirmed: true };
-}
-
-interface TrialMovedNotice {
-  bells: Array<StagedTrigger | undefined>;
-  email: {
-    appointmentId: string;
-    userIds: string[];
-    attendeeUserIds: string[];
-    appointmentType: string;
-    oldStartsAt: Date;
-    newStartsAt: Date;
-    dashboardUrl: string;
-  };
-}
-
-/**
- * The party who did not make the move hears the trial moved: the bell is
- * staged on the move's transaction, the email after commit.
- */
-async function stageTrialMovedBells(
-  tx: Tx,
-  args: { rescheduleRequestId: string; newStartsAt: Date; moverId?: string },
-): Promise<TrialMovedNotice | null> {
-  const detail = await tx.rescheduleRequest.findUnique({
-    where: { id: args.rescheduleRequestId },
-    select: {
-      initiatedById: true,
-      releasedSessions: true,
-      appointment: {
-        select: {
-          id: true,
-          organizationId: true,
-          appointmentType: true,
-          ...RESCHEDULE_PARTIES_SELECT,
-        },
-      },
-    },
-  });
-  const appt = detail?.appointment;
-  const parties = appt ? rescheduleParties(appt) : null;
-  if (!detail || !appt || !parties) return null;
-  const released = ReleasedSessionsSchema.safeParse(detail.releasedSessions);
-  const first = released.success ? released.data[0] : undefined;
-  if (!first) return null;
-  const mover = args.moverId ?? detail.initiatedById;
-  const userIds = [parties.expertUser.id, parties.learnerUser.id].filter(
-    (id, i, all) => id !== mover && all.indexOf(id) === i,
-  );
-  if (userIds.length === 0) return null;
-  const oldStartsAt = new Date(first.startsAt);
-  const dashboardUrl = appointmentItemHref(appt.id);
-  const staged = await notifyAppointmentRescheduled(
-    userIds,
-    {
-      ...notificationScope(appt.organizationId),
-      appointmentId: appt.id,
-      appointmentType: appt.appointmentType,
-      expertName: parties.expertUser.name || "Expert",
-      learnerName: parties.learnerUser.name || "Learner",
-      planTitle: parties.planTitle,
-      dashboardUrl,
-      outcome: "MOVED",
-      oldDateTime: oldStartsAt.toISOString(),
-      newDateTime: args.newStartsAt.toISOString(),
-    },
-    { tx, deferAttempt: true },
-  );
-  return {
-    bells: staged.map((row) => row.staged),
-    email: {
-      appointmentId: appt.id,
-      userIds,
-      attendeeUserIds: [parties.learnerUser.id],
-      appointmentType: appt.appointmentType,
-      oldStartsAt,
-      newStartsAt: args.newStartsAt,
-      dashboardUrl,
-    },
-  };
-}
-
-/** Stages the email and dispatches the committed bells. Never throws. */
-async function flushTrialMovedNotice(notice: TrialMovedNotice): Promise<void> {
-  const rows = await stageAppointmentRescheduledEmail(prisma, {
-    ...notice.email,
-    outcome: "MOVED",
-  }).catch((error: unknown) => {
-    reportSentryError(error, {
-      subsystem: "bookings",
-      op: "trial-reschedule-accept-notify",
-      expected: true,
-    });
-    return [];
-  });
-  await flushNotificationsAfter(
-    {
-      bells: notice.bells,
-      emails: [{ rows, emailType: "APPOINTMENT_RESCHEDULED" }],
-    },
-    "trial-reschedule-accept",
-  );
 }

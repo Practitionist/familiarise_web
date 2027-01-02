@@ -330,6 +330,8 @@ export type RescheduleOutcomeFields =
     }
   | {
       outcome: "RELEASED";
+      /** A new time was only asked for: the session stays on at its own until one is set. */
+      keepsTime?: true;
       oldDateTime?: string;
       newDateTime?: never;
       leaveBy?: never;
@@ -373,6 +375,8 @@ export type AppointmentRescheduledPayload = AppointmentPayload & {
   movedCount?: number;
   /** RELEASED with no one to set a new time (a trial): how the booking ends. */
   endsText?: string;
+  /** RELEASED: asked for only; the session keeps its time until a new one is set. */
+  keepsTime?: true;
 };
 
 export type PaymentSuccessPayload = NotificationScope & {

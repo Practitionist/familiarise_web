@@ -46,7 +46,17 @@ export interface NeedsYouSummary {
   total: number;
 }
 
+/** A booking someone asked to move, still inside that request's deadline. It keeps its status and its time. */
+export function openMoveWhere(now: Date) {
+  return {
+    rescheduleRequests: {
+      some: { status: "PENDING_REVIEW", ...answerableBy(now) },
+    },
+  } satisfies Prisma.AppointmentWhereInput;
+}
+
 /**
+ * What waits on an answer: a new request, or a booking with an open move.
  * Requests split on the plan's HOST org (`scopeToPlanHostWhere`): personal is
  * every request on a plan no org hosts, sponsor-tagged or not, so a sponsored
  * learner's request reaches the expert who must answer it. Exported because
@@ -59,7 +69,15 @@ export function pendingConsultationWhere(
 ): Prisma.ConsultationWhereInput {
   return {
     AND: [
-      consultationRequestWhere(expertProfileId, scope, "PENDING"),
+      {
+        OR: [
+          consultationRequestWhere(expertProfileId, scope, "PENDING"),
+          {
+            ...consultationRequestWhere(expertProfileId, scope, "APPROVED"),
+            appointment: openMoveWhere(now),
+          },
+        ],
+      },
       ANSWERABLE_CONSULTATION,
       { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
@@ -67,8 +85,9 @@ export function pendingConsultationWhere(
 }
 
 /**
- * A booking whose open move passed its deadline and restores off PENDING: it
- * reads as the original (withLapsedMoveRestored), so it is no request to answer.
+ * A booking an earlier build put back to PENDING for a move whose deadline has
+ * passed: it reads as the original (withLapsedMoveRestored), so it is no
+ * request to answer.
  */
 export function lapsedMoveWhere(now: Date): Prisma.AppointmentWhereInput {
   return {
@@ -114,7 +133,15 @@ export function pendingMentorshipWhere(
 ): Prisma.MentorshipWhereInput {
   return {
     AND: [
-      mentorshipRequestWhere(expertProfileId, scope, "PENDING"),
+      {
+        OR: [
+          mentorshipRequestWhere(expertProfileId, scope, "PENDING"),
+          {
+            ...mentorshipRequestWhere(expertProfileId, scope, "APPROVED"),
+            appointment: openMoveWhere(now),
+          },
+        ],
+      },
       ANSWERABLE_MENTORSHIP,
       { NOT: { appointment: lapsedMoveWhere(now) } },
     ],
@@ -138,8 +165,8 @@ export function trialRequestWhere(
 }
 
 /**
- * A booking a reschedule put back to PENDING: an open proposal, or sessions
- * released and not yet re-placed. It is being moved, not newly requested.
+ * A booking being moved, not newly requested: an open proposal, or sessions an
+ * earlier build released that are not yet re-placed.
  */
 export const BEING_MOVED = {
   OR: [
@@ -171,7 +198,8 @@ const AWAITING_CLIENT_ANSWER = {
 
 /**
  * The one "requests to answer" number: PENDING consultations and live
- * mentorships that are real requests (never an unpaid checkout in flight);
+ * mentorships that are real requests (never an unpaid checkout in flight),
+ * and bookings whose open move this expert answers;
  * a trial never waits on the expert. The nav badge, Home, NeedsYou and the request cap all
  * read it, so they cannot disagree. `db` lets a caller count inside its lock.
  */
@@ -342,10 +370,13 @@ export async function readPayoutSetupNeeded(
 export function nextCycleMentorshipWhere(
   expertProfileId: string,
   scope: Scope,
+  now: Date = new Date(),
 ): Prisma.MentorshipWhereInput {
   return {
     ...mentorshipRequestWhere(expertProfileId, scope, "APPROVED"),
     deletedAt: null,
+    // One being moved is listed as a move to answer.
+    NOT: { appointment: openMoveWhere(now) },
     appointment: {
       occurrences: {
         some: {

@@ -452,6 +452,7 @@ export async function readExpertAppointmentsPage(
         reason: true,
         expiresAt: true,
         originStatus: true,
+        releasedOccurrenceIds: true,
         initiatorRole: true,
         initiatedById: true,
         proposedTimes: {

@@ -245,8 +245,8 @@ attention"); a learner's or a co-host's busy time out there is never flagged.
 unconfirmed hold (`isUnconfirmedHold` and `buildHeldBuckets` in
 `lib/booking/overlap-meta.ts`): a tentative `SCHEDULED` row (an unpaid checkout,
 a request awaiting an answer, an unpaid trial) or any row of an
-`APPROVED_PENDING_PAYMENT` request. A row released for a reschedule and a
-confirmed row of a booking being moved are not holds, and a half-hour that the
+`APPROVED_PENDING_PAYMENT` request. A confirmed row of a booking being moved is
+not a hold, nor is one an older build released for a move, and a half-hour that the
 learner being booked for or a co-host also occupies stays "Booked": their rows
 are busy time and nothing more. The same viewer's `overlappingAppointments` entry carries `draft: true`
 when the booking is a webinar or class still in `DRAFT` whose plan the grid's
@@ -379,7 +379,7 @@ mentorship (`requestHoldCutoff`, from the same `requestHoldDeadline` window
 the request caps count by, so the cap and the calendar let go at the same
 instant). Past it the time is free by the clock, swept or not. A booking being
 moved (an open reschedule request or a released session, `BEING_MOVED_COUNTS`)
-keeps its hold, because a reschedule puts the parent back to `PENDING`. An
+keeps its hold until the move ends. An
 `AWAITING_PAYMENT` trial lapses by its own `paymentDueAt`, because its order is
 minted after the hold and may be missing; it keeps its time with no deadline or
 with a `SUCCEEDED` payment. Two holds on one time cannot both confirm: the capture
@@ -547,8 +547,8 @@ add a placing pass to it or to any other job. Every allocation writes how its
 batch was placed on the approval's `BookingStatusHistory.reason` as a stable
 token (`SCHEDULE_REASON` / `scheduleReason` in
 `lib/booking/allocation/schedule-choice.ts`): `schedule:auto`,
-`schedule:by-hand`, or `schedule:reschedule` when released sessions are
-re-placed or a reschedule is confirmed, derived on the server and never from a
+`schedule:by-hand`, or `schedule:reschedule` when a session on the move gets
+its new time, derived on the server and never from a
 client flag. `scheduleReasonWords` turns a token into the timeline's words and
 still reads `schedule:week-auto`, `schedule:week-by-hand` and `schedule:top-up`
 on stored history rows; never write those three, and never read a token to

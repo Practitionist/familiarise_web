@@ -309,6 +309,11 @@ export const liveOccurrenceWhere = {
   completionStatus: { notIn: DEAD_COMPLETION_STATUS_LIST },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** First in the order of a read that takes one row: a moved or cancelled session kept as history never speaks for the booking. */
+export const LIVE_ROW_FIRST = {
+  deletedAt: { sort: "asc", nulls: "first" },
+} as const satisfies Prisma.AppointmentOccurrenceOrderByWithRelationInput;
+
 export function isDeadOccurrence(occurrence: {
   completionStatus?: string | null;
   deletedAt?: Date | string | null;
