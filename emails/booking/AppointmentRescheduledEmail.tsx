@@ -20,6 +20,8 @@ export interface AppointmentRescheduledEmailProps {
   oldStartsAtText?: string;
   newStartsAtText?: string;
   proposedBy?: string;
+  /** RELEASED with no one to set a new time (a trial): how the booking ends. */
+  endsText?: string;
   /** PROPOSED only; when absent the copy says "before it lapses". */
   respondByText?: string;
   /** MOVED by a host: the free full-refund leave ends then (recipient's zone). */
@@ -63,8 +65,10 @@ function informationalBody(props: AppointmentRescheduledEmailProps): string {
       ]
         .filter(Boolean)
         .join(" ");
-    case "RELEASED":
-      return `The ${appointmentType}${oldStartsAtText ? ` on ${oldStartsAtText}` : ""} was released. The expert sets the new time next.`;
+    case "RELEASED": {
+      const when = oldStartsAtText ? ` on ${oldStartsAtText}` : "";
+      return `The ${appointmentType}${when} was released. ${props.endsText ?? "The expert sets the new time next."}`;
+    }
     case "DECLINED":
       return `The proposed new time for your ${appointmentType} was declined${stays}.`;
     // #1846 — nobody answered, so the original booking was restored.

@@ -2,6 +2,7 @@ import {
   PaymentStatus,
   type GstRegime,
   type PaymentGateway,
+  type PaymentMethod,
 } from "@prisma/client";
 
 import type { Tx } from "@/lib/prisma";
@@ -16,6 +17,8 @@ export type PriorIntent = {
   originalAmountPaise: number;
   taxAmountPaise: number;
   paymentGateway: PaymentGateway;
+  /** Copied, so a free or wallet intent's tombstone is not recorded as a card payment. */
+  paymentMethod: PaymentMethod;
   /** Copied so a late capture on the tombstone keeps the regime it was priced under. */
   gstRegime: GstRegime | null;
 };
@@ -35,7 +38,7 @@ export async function tombstonePriorIntent(
       originalAmountPaise: prior.originalAmountPaise,
       taxAmountPaise: prior.taxAmountPaise,
       gstRegime: prior.gstRegime,
-      paymentMethod: "CARD",
+      paymentMethod: prior.paymentMethod,
       paymentIntent: prior.paymentIntent,
       gatewayPaymentId: prior.gatewayPaymentId,
       paymentGateway: prior.paymentGateway,

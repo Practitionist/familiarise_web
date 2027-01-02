@@ -245,3 +245,79 @@ describe.each(Object.keys(BOOKINGS))("a %s", (kind) => {
     });
   });
 });
+
+/** A 1:1 that `payerOrgId` paid for, on the plan of an organisation or of an independent expert. */
+async function fundedBy(booking: Booking, payerOrgId: string) {
+  const { appointmentId } = booking;
+  await prisma.appointment.update({
+    where: { id: appointmentId },
+    data: { organizationId: payerOrgId },
+  });
+  const payment = await prisma.payment.findFirstOrThrow({
+    where: { appointmentId },
+    select: { id: true, amountPaise: true },
+  });
+  await prisma.$transaction([
+    prisma.payment.update({
+      where: { id: payment.id },
+      data: { organizationId: payerOrgId },
+    }),
+    prisma.paymentLeg.deleteMany({ where: { paymentId: payment.id } }),
+    prisma.paymentLeg.create({
+      data: {
+        paymentId: payment.id,
+        source: "INVOICE_ACCRUAL",
+        amountPaise: payment.amountPaise,
+      },
+    }),
+  ]);
+}
+
+describe("a 1:1 the organisation paid for", () => {
+  it.each([
+    ["a sponsor, on another organisation's plan", false],
+    ["a hybrid, on its own plan", true],
+  ])(
+    "cancelled by the owner of %s: the learner always hears it, by the organisation's name",
+    async (_who, ownPlan) => {
+      const booking = await oneToOne("consultation");
+      const payer = ownPlan ? booking.org : await seedOrgWithExpert();
+      await prisma.organization.update({
+        where: { id: payer.orgId },
+        data: { name: "Acme Learning" },
+      });
+      await fundedBy(booking, payer.orgId);
+
+      const cancelled = await cancelAs(booking, payer.ownerUserId, null);
+
+      expect(cancelled).toMatchObject({
+        status: 200,
+        strikes: 0,
+        learnerBell: {
+          required: {
+            kind: "CANCELLED_BY_ORGANISATION",
+            recipients: [booking.learnerUserId],
+          },
+        },
+        email: "Acme Learning",
+      });
+      expect(notifyAppointmentCancelled).toHaveBeenCalledWith(
+        expect.arrayContaining([booking.learnerUserId]),
+        expect.objectContaining({ organizationName: "Acme Learning" }),
+        expect.anything(),
+      );
+    },
+  );
+
+  it("cancelled by the host's manager when another organisation paid is the host's cancel", async () => {
+    const booking = await oneToOne("consultation");
+    await fundedBy(booking, (await seedOrgWithExpert()).orgId);
+
+    expect(
+      await cancelAs(booking, booking.org.ownerUserId, null),
+    ).toMatchObject({
+      learnerBell: toldAlways(booking.learnerUserId),
+      email: "Familiarise",
+    });
+  });
+});
