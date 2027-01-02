@@ -24,7 +24,7 @@ import { Panel } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { usePaymentView } from "@/hooks/usePaymentView";
+import { useCaseLink, usePaymentView } from "@/hooks/usePaymentView";
 import { paymentDiscountBreakdown } from "@/lib/appointments/payment-display";
 import { disputeStateBadge } from "@/lib/backoffice/dispute-states";
 import { traceHref } from "@/lib/backoffice/entity-trace-types";
@@ -201,10 +201,11 @@ function DisputeLink({
   dispute,
   basePath,
 }: Readonly<{ dispute: PaymentDetailDispute; basePath: string }>) {
+  const keepCase = useCaseLink();
   const status = disputeStatusValue.safeParse(dispute.status);
   return (
     <Link
-      href={`${basePath}/disputes/${dispute.id}`}
+      href={keepCase(`${basePath}/disputes/${dispute.id}`)}
       className="flex items-start justify-between gap-3 rounded-lg border border-border p-4 transition-colors hover:bg-muted"
     >
       <span className="min-w-0">

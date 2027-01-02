@@ -27,7 +27,7 @@ import { FilterBar } from "@/components/dashboard/FilterBar";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { useListParams, type ListParams } from "@/hooks/useListParams";
-import { usePaymentView } from "@/hooks/usePaymentView";
+import { useCaseLink, usePaymentView } from "@/hooks/usePaymentView";
 import {
   earningListPageSchema,
   readListBody,
@@ -230,6 +230,7 @@ export function EarningsTab() {
   const list = useListParams({ filterKeys: FILTER_KEYS });
   const { basePath } = useBackofficeCapability();
   const view = usePaymentView();
+  const keepCase = useCaseLink();
   const [acting, setActing] = useState<Acting | null>(null);
 
   const status = statusOf(list.filters.status);
@@ -320,7 +321,7 @@ export function EarningsTab() {
             <ListRow
               roomy
               key={row.id}
-              href={`${basePath}/payments/${row.paymentId}`}
+              href={keepCase(`${basePath}/payments/${row.paymentId}`)}
               title={expertName(row)}
               detail={
                 <>
