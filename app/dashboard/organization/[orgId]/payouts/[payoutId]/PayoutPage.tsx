@@ -128,6 +128,11 @@ function whereItsMoneyIs(payout: OnePayout): string {
   return `The money is safe. Its bookings are Ready again, and join the next payout${to}.`;
 }
 
+const ifItIsNotThere = (utr: string | null) =>
+  utr
+    ? "If you can’t see it there, give that bank the reference on this page."
+    : "Its bank reference hasn’t reached us yet; if you can’t see the money there, contact support.";
+
 /** What the reader should know about where this payout stands. */
 function Standing({
   payout,
@@ -220,11 +225,7 @@ function Standing({
           You changed your bank account after this was made for the one before.
         </strong>{" "}
         {status === "COMPLETED"
-          ? `It counts as paid. ${
-              payout.utr
-                ? "If you can’t see it there, give that bank the reference on this page."
-                : "Its bank reference hasn’t reached us yet; if you can’t see the money there, contact support."
-            }`
+          ? `It counts as paid. ${ifItIsNotThere(payout.utr)}`
           : "If it lands there, it counts as paid. If the bank sends it back, it joins the next payout, to your current account."}
       </Note>
     );
