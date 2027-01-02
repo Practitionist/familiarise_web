@@ -279,6 +279,69 @@ describe("cumulative credit-note cap (#1582 C-P0-01)", () => {
     expect(tx._creditNoteCreate).toHaveBeenCalledTimes(2);
   });
 
+  it("splits an odd paisa of tax as the invoice did, and notes in stages never pass either head", async () => {
+    // ₹10.00 plus ₹1.81 GST, intra-state: CGST ₹0.90, SGST ₹0.91.
+    const issued: {
+      totalPaise: number;
+      subtotalPaise: number;
+      cgstPaise: number;
+      sgstPaise: number;
+    }[] = [];
+    const tx = mockTx({
+      payment: null,
+      invoice: {
+        id: "inv1",
+        organizationId: "org1",
+        status: "ISSUED",
+        invoiceNumber: "ACME-2026-0002",
+        issuedAt: new Date("2026-05-01T00:00:00.000Z"),
+        subtotalPaise: 1000,
+        totalPaise: 1181,
+        igstPaise: 0,
+        cgstPaise: 90,
+        sgstPaise: 91,
+      },
+    });
+    const sum = (key: keyof (typeof issued)[number]) =>
+      issued.reduce((a, n) => a + n[key], 0);
+    tx.creditNote.aggregate.mockImplementation(async function () {
+      return {
+        _sum: {
+          totalPaise: sum("totalPaise"),
+          subtotalPaise: sum("subtotalPaise"),
+          unreversedTaxPaise: 0,
+          cgstPaise: sum("cgstPaise"),
+          sgstPaise: sum("sgstPaise"),
+        },
+      };
+    });
+    tx._creditNoteCreate.mockImplementation(async ({ data }) => {
+      issued.push(data);
+      return { id: `cn-${issued.length}` };
+    });
+    const mint = (refundId: string, amountPaise: number) =>
+      mintInvoiceRefundCreditNote(tx as never, {
+        invoiceId: "inv1",
+        gatewayRefundId: refundId,
+        amountPaise,
+        reason: "test",
+      });
+
+    await mint("ref1", 1181);
+    expect(issued[0]).toMatchObject({ cgstPaise: 90, sgstPaise: 91 });
+
+    issued.length = 0;
+    for (const [i, part] of [393, 393, 395].entries()) {
+      await mint(`part-${i}`, part);
+      expect(sum("cgstPaise")).toBeLessThanOrEqual(90);
+      expect(sum("sgstPaise")).toBeLessThanOrEqual(91);
+    }
+    expect({ cgst: sum("cgstPaise"), sgst: sum("sgstPaise") }).toEqual({
+      cgst: 90,
+      sgst: 91,
+    });
+  });
+
   it("rounds a pro-rata tax share of exactly x.5p up, as integer arithmetic does", async () => {
     // 102 × 31 / 204 = 15.5p, but the double 102 × (31 / 204) lands just below it.
     const tx = mockTx({

@@ -49,6 +49,8 @@ export const payoutDetailSchema = z.object({
   failedAt: at,
   failureReason: z.string().nullable(),
   gatewayUtr: z.string().nullable(),
+  /** Earnings it released still wait for another payout. */
+  moneyWaiting: z.boolean(),
   gatewayPayoutId: z.string().nullable(),
   gatewayStatus: z.nativeEnum(GatewayPayoutStatus).nullable(),
   sendStartedAt: at,
@@ -58,6 +60,8 @@ export const payoutDetailSchema = z.object({
       bankName: z.string().nullable(),
       last4: z.string().nullable(),
       upiId: z.string().nullable(),
+      /** False once the expert uses another account. */
+      isCurrent: z.boolean(),
       /** When the account last changed; null when no change is recorded. */
       changedAt: at,
       frozenAt: at,
