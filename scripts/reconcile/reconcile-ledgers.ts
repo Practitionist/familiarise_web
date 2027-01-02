@@ -8,6 +8,7 @@ import { sumPaise } from "@/lib/payments/utils/money";
 import { withCronLock, LONG_JOB_TTL_MS } from "@/lib/cron/with-cron-lock";
 import { ledgerAccountId } from "@/lib/payments/ledger/post";
 import { GIVEN_BACK_KEY_PREFIX } from "@/lib/payments/billing/overage-base-carve";
+import { WAIVED_REASONS } from "@/lib/payments/billing/overage-transitions";
 import { readBorneAgain } from "@/lib/payments/payouts/kept-pay";
 import { readTaxGivenBackWithShares } from "@/lib/payments/tax/tds-service";
 import {
@@ -342,8 +343,8 @@ async function stepWalletBalance(ctx: StepCtx): Promise<void> {
 }
 
 /**
- * The charges whose session still counts as past the limit: all that stand, and one its member was refunded by hand,
- * for the session was not given back.
+ * The charges whose session still counts as past the limit: all that stand, and one its member was refunded by hand or
+ * let off, for the session was not given back.
  */
 const COUNTED_OVERAGE = {
   OR: [
@@ -353,6 +354,11 @@ const COUNTED_OVERAGE = {
       overageBehavior: "CHARGE_MEMBER",
       chargeFailureReason: null,
       payment: { paymentStatus: "SUCCEEDED" },
+      bookingUtilization: { reversedAt: null },
+    },
+    {
+      chargeStatus: "REVERSED",
+      chargeFailureReason: { in: WAIVED_REASONS },
       bookingUtilization: { reversedAt: null },
     },
   ],

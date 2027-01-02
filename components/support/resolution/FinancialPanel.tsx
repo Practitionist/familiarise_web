@@ -826,6 +826,55 @@ export function RefundPanel({
   );
 }
 
+/** A member's extra charges on the case's booking, and the action that lets them off one they have not paid. */
+export function MemberChargesPanel({
+  data,
+  busy,
+  run,
+}: Readonly<{ data: CaseResolution; busy: boolean; run: RunCaseAction }>) {
+  return (
+    <div className="space-y-3">
+      {data.memberCharges.map((charge) => (
+        <div
+          key={charge.id}
+          className="space-y-2 rounded-lg border border-border p-3 text-[13px]"
+        >
+          <p>
+            {inr(charge.amountPaise)} ·{" "}
+            {charge.waivedAt ? (
+              <>
+                Waived {when(charge.waivedAt)}
+                {charge.reason && ` · ${charge.reason}`}
+              </>
+            ) : (
+              "Not paid"
+            )}
+          </p>
+          {data.canExecuteMoney && !charge.waivedAt && (
+            <ReasonAction
+              label={`Waive ${inr(charge.amountPaise)}`}
+              confirmLabel="Waive this charge"
+              minLength={5}
+              busy={busy}
+              onConfirm={(reason, done) =>
+                run(
+                  {
+                    action: "WAIVE_CHARGE",
+                    overageEventId: charge.id,
+                    expectedPaise: charge.amountPaise,
+                    reason,
+                  },
+                  done,
+                )
+              }
+            />
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
 /** The payout holds placed from this case, and the action that places one on its payment. */
 export function PayoutHoldPanel({
   paymentId,
