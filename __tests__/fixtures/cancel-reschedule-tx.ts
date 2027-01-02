@@ -11,6 +11,8 @@ export function cancelRescheduleTx(
 ) {
   const eventStatus = { status: "SCHEDULED" };
   return {
+    // No seat of a cancelled event is under a dispute.
+    dispute: { findMany: vi.fn().mockResolvedValue([]) },
     // The payment lock a plan's cancel takes before it reads the refunds.
     $queryRaw: vi.fn().mockResolvedValue([]),
     appointment: {

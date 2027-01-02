@@ -52,3 +52,28 @@ it("reports no partial placement after a full save", async () => {
   expect(result.success).toBe(true);
   expect(result.partial).toBeUndefined();
 });
+
+it("a class may meet twice in a week its plan gives one session; a mentorship may not", async () => {
+  const send = vi
+    .spyOn(AllocationService, "allocateSlots")
+    .mockResolvedValue({ success: true });
+  const nextDay = oneHour.map((slot) => ({
+    ...slot,
+    startTime: new Date(slot.startTime.getTime() + 48 * ATOM),
+    endTime: new Date(slot.endTime.getTime() + 48 * ATOM),
+  }));
+  const save = (eventType: "class" | "mentorship") =>
+    AllocationAlgorithms.manualAllocate([...oneHour, ...nextDay], {
+      eventType,
+      eventId: "event-1",
+      sessionDurationInHours: 1,
+      sessionsPerWeek: 1,
+      totalSessions: 2,
+      schedulingTimezone: "UTC",
+    });
+
+  expect(await save("class")).toMatchObject({ success: true });
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(await save("mentorship")).toMatchObject({ success: false });
+  expect(send).toHaveBeenCalledTimes(1);
+});

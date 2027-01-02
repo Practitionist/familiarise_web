@@ -490,6 +490,20 @@ async function recipientRefusal(
   return suppression ? `suppressed:${suppression.reason}` : null;
 }
 
+/** Notices true only for a few days: one that waited longer says something that is over, so it is dropped. */
+const FOLLOW_UP_EMAILS: ReadonlySet<string> = new Set([
+  "REVIEW_REQUEST",
+  "MENTORSHIP_ENDING",
+]);
+/** `learner-follow-ups` sends the last ending notice this long before the end. */
+const FOLLOW_UP_MAX_AGE_MS = 3 * 24 * 60 * 60_000;
+
+const lateFollowUp = (row: EmailOutbox, now: Date): string | null =>
+  FOLLOW_UP_EMAILS.has(row.emailType) &&
+  now.getTime() - row.createdAt.getTime() > FOLLOW_UP_MAX_AGE_MS
+    ? "policy:follow_up_expired"
+    : null;
+
 /** Rows a failed read left pending; reported once per tick, never sent. */
 interface RecheckFailures {
   count: number;
@@ -884,7 +898,8 @@ async function relayRows(
     try {
       refusal = (await reminderSuperseded(row.entityRef))
         ? REMINDER_SUPERSEDED
-        : ((await recipientRefusal(prisma, row)) ??
+        : (lateFollowUp(row, nowDate) ??
+          (await recipientRefusal(prisma, row)) ??
           (await campaignSendRefusal(row, nowDate)));
     } catch (error) {
       noteRecheckFailure(recheckFailures, error);

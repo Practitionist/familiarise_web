@@ -11,6 +11,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mockAppointmentFind = vi.hoisted(() => vi.fn());
 const mockUserFind = vi.hoisted(() => vi.fn());
+const mockUserFindMany = vi.hoisted(() => vi.fn());
 const mockRescheduleFind = vi.hoisted(() => vi.fn());
 const mockOccurrenceFind = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
@@ -46,7 +47,8 @@ const mockTrialEmail = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => [{ id: "email" }]),
 );
 vi.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentCancelledEmail: (...a: unknown[]) => mockCancelledEmail(...a),
+  stageAppointmentCancelledEmailOrAbort: (...a: unknown[]) =>
+    mockCancelledEmail(...a),
   stageTrialLifecycleEmailOrAbort: (...a: unknown[]) => mockTrialEmail(...a),
   stageAppointmentRescheduledEmail: (...a: unknown[]) =>
     mockRescheduledEmail(...a),
@@ -58,7 +60,7 @@ vi.mock("../../lib/novu/stage-then-attempt", () => ({
   flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
-import { notifySeatRemoved } from "@/lib/booking/seat-removed-notice";
+import { stageSeatRemoved } from "@/lib/booking/seat-removed-notice";
 import { stageMoveEnding } from "@/lib/booking/reschedule-outcome-notice";
 import { stageTrialCompletedNotices } from "@/lib/booking/trial-completed-notice";
 // Loaded up front so that transforming its module graph does not count against a test's timeout.
@@ -66,6 +68,11 @@ import "@/lib/booking/conduct-removal";
 import type { Tx } from "@/lib/prisma";
 
 const party = (id: string) => ({ user: { id, name: id } });
+
+const tx = {
+  appointment: { findUnique: mockAppointmentFind },
+  user: { findUnique: mockUserFind, findMany: mockUserFindMany },
+} as unknown as Tx;
 
 beforeEach(() => vi.clearAllMocks());
 
@@ -77,12 +84,18 @@ it("a host removing a free seat reaches the attendee whatever their switches say
     webinar: { webinarPlan: { title: "Talk", expertProfile: party("h") } },
     class: null,
   });
-  mockUserFind.mockResolvedValue({ name: "Attendee" });
+  mockUserFindMany.mockResolvedValue([{ id: "u1", name: "Attendee" }]);
 
-  await notifySeatRemoved({ appointmentId: "a1", attendeeUserId: "u1" });
+  await stageSeatRemoved(tx, {
+    appointmentId: "a1",
+    attendeeUserId: "u1",
+    actorUserId: "h",
+  });
 
   expect(mockCancelledBell.mock.calls[0][2]).toEqual({
     required: { kind: "SEAT_RELEASED", recipients: ["u1"] },
+    tx,
+    entityRef: "appointment:a1",
   });
   // A removal, not a cancellation: the event goes ahead without this seat.
   expect(mockCancelledBell.mock.calls[0][1]).toMatchObject({
@@ -104,15 +117,16 @@ it("a conduct removal tells the attendee the host's reason, the case and the 72 
       classPlan: { title: "Beginner Class", expertProfile: party("h") },
     },
   });
-  mockUserFind.mockResolvedValue({ name: "Isabella" });
+  mockUserFindMany.mockResolvedValue([{ id: "u1", name: "Isabella" }]);
   const removal = {
     note: "Reason: Disrupting the session (talked over the host). Support case FAM-2026-000011 decides within 72 hours; reply there with your side.",
     href: "/dashboard/support/c_case-1",
   };
 
-  await notifySeatRemoved({
+  await stageSeatRemoved(tx, {
     appointmentId: "a1",
     attendeeUserId: "u1",
+    actorUserId: "h",
     removal,
   });
 

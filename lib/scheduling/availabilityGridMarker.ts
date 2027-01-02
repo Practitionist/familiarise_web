@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
 import type { Db } from "@/lib/prisma";
+import {
+  MAX_MEETING_EXTENSIONS,
+  MEETING_EXTENSION_SECONDS,
+} from "@/lib/meetings/duration-cap";
 import { MINIMUM_BOOKING_LEAD_TIME_MS } from "@/lib/payments/constants";
 import { MAX_BOOKING_HORIZON_MS } from "@/lib/booking/lead-time";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
@@ -58,6 +62,8 @@ export interface AvailabilityGridMarker {
    * the count is what moves the tag (#1697 item 1).
    */
   slotRowCount: number;
+  /** Minutes granted past booked ends, in seconds: an extension writes the room, never the slot row. */
+  extendedSeconds?: number;
   /**
    * Co-host seats held by this expert (and the learner, if given). Accepting (or losing) a co-host
    * seat changes which appointments the grid counts as busy without touching
@@ -145,6 +151,11 @@ export async function readAvailabilityGridMarker(
   options?: AvailabilityGridMarkerOptions,
 ): Promise<AvailabilityGridMarker | null> {
   const learnerKey = learnerUserId ?? NO_ROW_ID;
+  // An extended session reaches past its booked end, by this much at most.
+  const extendedInto = new Date(
+    window.startsAt.getTime() -
+      MAX_MEETING_EXTENSIONS * MEETING_EXTENSION_SECONDS * 1000,
+  );
   const webinarKey = options?.webinarId ?? NO_ROW_ID;
   const classKey = options?.classId ?? NO_ROW_ID;
   const proposalsAt = options?.proposalsAt ?? new Date(0);
@@ -186,7 +197,7 @@ export async function readAvailabilityGridMarker(
         FROM "AppointmentOccurrence" s
         JOIN calendars c ON c.id = s."expertProfileId"
        WHERE s."startsAt" < ${window.endsAt}
-         AND s."endsAt" > ${window.startsAt}
+         AND s."endsAt" > ${extendedInto}
       UNION
       SELECT p."appointmentId"
         FROM "AppointmentParticipant" p
@@ -258,9 +269,11 @@ export async function readAvailabilityGridMarker(
        WHERE EXISTS (
          SELECT 1
            FROM "AppointmentOccurrence" o
+           LEFT JOIN "Meeting" m ON m."appointmentOccurrenceId" = o.id
           WHERE o."appointmentId" = k.id
             AND o."startsAt" < ${window.endsAt}
-            AND o."endsAt" > ${window.startsAt}
+            AND o."endsAt" > ${extendedInto}
+            AND o."endsAt" + make_interval(secs => coalesce(m."extendedSeconds", 0)) > ${window.startsAt}
        )
     ),
     -- Times proposed for a move hold nothing and write no occurrence row.
@@ -279,11 +292,13 @@ export async function readAvailabilityGridMarker(
               AND o."expertProfileId" = ${proposerKey})
     ),
     window_slots AS (
-      SELECT o."updatedAt"
+      SELECT o."updatedAt", m."extendedSeconds"
         FROM "AppointmentOccurrence" o
         JOIN reach r ON r.id = o."appointmentId"
+        LEFT JOIN "Meeting" m ON m."appointmentOccurrenceId" = o.id
        WHERE o."startsAt" < ${window.endsAt}
-         AND o."endsAt" > ${window.startsAt}
+         AND o."endsAt" > ${extendedInto}
+         AND o."endsAt" + make_interval(secs => coalesce(m."extendedSeconds", 0)) > ${window.startsAt}
     )
     SELECT
       CASE
@@ -313,6 +328,7 @@ export async function readAvailabilityGridMarker(
          JOIN reach r ON r.id = p."appointmentId") AS "paymentsUpdatedAt",
       (SELECT max(ws."updatedAt") FROM window_slots ws) AS "slotsUpdatedAt",
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
+      (SELECT coalesce(sum(ws."extendedSeconds"), 0) FROM window_slots ws)::int AS "extendedSeconds",
       (SELECT count(*) FROM proposed)::int AS "proposedTimeCount",
       (SELECT max(pr."updatedAt") FROM proposed pr) AS "proposalsUpdatedAt",
       (SELECT max(cb."updatedAt")
@@ -511,6 +527,7 @@ export function availabilityGridEtag(
     iso(marker.participantsUpdatedAt ?? null),
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(marker.extendedSeconds ? [`e:${marker.extendedSeconds}`] : []),
     ...(key.coHostClosed ? ["c:1"] : []),
     ...(key.proposals
       ? [

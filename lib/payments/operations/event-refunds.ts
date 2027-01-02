@@ -447,37 +447,22 @@ const newlyOwed = (plans: ReadonlyMap<string, EventSeatPlan>) =>
     [...plans].filter(([, plan]) => plan.kind === "owe" && !plan.alreadyOwed),
   );
 
-/**
- * The cancel preview's answer, from the same plan the cancel stamps, read-only:
- * the cash it would pay back, how many seats are refunded, and how many a
- * person decides: a refund on their payment records no purpose, or their
- * credits go back only in part.
- */
-export async function quoteWholeEventRefunds(
+/** The plan a cancel of the event would stamp if it ran now, read-only. */
+export function previewEventSeats(
   kind: "class" | "webinar",
   eventId: string,
   ledgers: ReadonlyMap<string, SeatLedger> | null,
-  /** The door whose seat keys the run uses, so its own earlier refunds replay as they will when it runs. */
-  dedupeKeyPrefix?: string,
-): Promise<{
-  owedPaise: number;
-  seats: number;
-  parkedSeats: number;
-  currency: string;
-  /** Each refunded seat's payment and its cash; null for a seat whose credit comes back whole. */
-  owedSeats: { paymentId: string; amountPaise: number | null }[];
-  /** What members get back beside it for what they paid past their limit, and what they no longer owe. */
-  members: { refundPaise: number; cancelledPaise: number };
-}> {
-  const { plans, currency, orgBalances } = await planEventSeats(
+  opts: { dedupeKeyPrefix?: string; releasedAt?: Date } = {},
+) {
+  return planEventSeats(
     prisma,
     {
       kind,
       eventId,
       reason: "preview",
       ledgers: ledgers ?? undefined,
-      dedupeKeyPrefix,
-      releasedAt: new Date(),
+      dedupeKeyPrefix: opts.dedupeKeyPrefix,
+      releasedAt: opts.releasedAt ?? new Date(),
     },
     {
       // The preview sizes a cancel, never class end.
@@ -500,6 +485,36 @@ export async function quoteWholeEventRefunds(
         );
       },
     },
+  );
+}
+
+/**
+ * The cancel preview's answer, from the same plan the cancel stamps, read-only:
+ * the cash it would pay back, how many seats are refunded, and how many a
+ * person decides: a refund on their payment records no purpose, or their
+ * credits go back only in part.
+ */
+export async function quoteWholeEventRefunds(
+  kind: "class" | "webinar",
+  eventId: string,
+  ledgers: ReadonlyMap<string, SeatLedger> | null,
+  /** The door whose seat keys the run uses, so its own earlier refunds replay as they will when it runs. */
+  dedupeKeyPrefix?: string,
+): Promise<{
+  owedPaise: number;
+  seats: number;
+  parkedSeats: number;
+  currency: string;
+  /** Each refunded seat's payment and its cash; null for a seat whose credit comes back whole. */
+  owedSeats: { paymentId: string; amountPaise: number | null }[];
+  /** What members get back beside it for what they paid past their limit, and what they no longer owe. */
+  members: { refundPaise: number; cancelledPaise: number };
+}> {
+  const { plans, currency, orgBalances } = await previewEventSeats(
+    kind,
+    eventId,
+    ledgers,
+    { dedupeKeyPrefix },
   );
   const owedSeats: { paymentId: string; amountPaise: number | null }[] = [];
   let parkedSeats = 0;

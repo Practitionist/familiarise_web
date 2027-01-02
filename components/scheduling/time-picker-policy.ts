@@ -118,8 +118,8 @@ export interface TimePickerPolicy {
    */
   appliesInitialAllocationGuard: boolean;
   /**
-   * Offers "Place outside my hours". True where the booking has no co-host
-   * (a 1:1 or a mentorship); the override waives the host's own hours only.
+   * Offers "Place outside my hours" where an expert sets times for their own
+   * booking or event; the override waives their own hours, never a co-host's.
    */
   placesOutsideHours: boolean;
   /** One line above the grid; the only place the two roles read differently. */
@@ -289,7 +289,7 @@ export function manageTimingsPolicy(
     allowReleaseWithoutTime: false,
     calendarMode: "allocate",
     appliesInitialAllocationGuard: false,
-    placesOutsideHours: false,
+    placesOutsideHours: true,
     pickerHint:
       "Choose when this runs. Green is free on your calendar; anything else is already taken.",
     ...handlers,

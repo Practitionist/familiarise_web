@@ -144,9 +144,9 @@ export function CopyDayHours({
         </fieldset>
       )}
       {copiedTo && (
-        <p role="status" className="basis-full text-sm text-muted-foreground">
+        <output className="block basis-full text-sm text-muted-foreground">
           Copied {label}&apos;s hours to {copiedTo}.
-        </p>
+        </output>
       )}
     </>
   );

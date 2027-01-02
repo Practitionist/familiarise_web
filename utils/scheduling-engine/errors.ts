@@ -5,6 +5,7 @@
  * codes via instanceof checks instead of brittle string-prefix matching.
  */
 
+import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import { AllocationErrorCode } from "./types";
 
 export abstract class AllocationError extends Error {
@@ -52,6 +53,8 @@ export class SlotShortageError extends AllocationValidationError {
     message: string,
     readonly placeableSessions: number,
     readonly requiredSessions: number,
+    /** A class's automatic search only: what it found, and the dates it could not fill. */
+    readonly shortPlan?: ShortClassPlan,
   ) {
     super(message, "SLOT_SHORTAGE");
   }

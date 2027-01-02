@@ -50,12 +50,16 @@ export const SESSION_STARTED = "expired:session_started";
 /** "Your host is live" is sent after the start by design, so it holds until the session ends. */
 export const SESSION_ENDED = "expired:session_ended";
 
+/** The notice that a mentorship ends says nothing once it has. */
+export const MENTORSHIP_ENDED = "expired:mentorship_ended";
+
 /** Bells true only before a moment, named by a payload field the producer stamps. */
 const TIME_BOUND_BELLS: Readonly<
   Record<string, { field: string; reason: string }>
 > = {
   "appointment-reminder": { field: "dateTimeIso", reason: SESSION_STARTED },
   "session-host-live": { field: "endsAtIso", reason: SESSION_ENDED },
+  "mentorship-ending": { field: "endsAtIso", reason: MENTORSHIP_ENDED },
 };
 
 /**

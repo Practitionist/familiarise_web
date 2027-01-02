@@ -84,13 +84,18 @@ export function ConsultationDetails({
       Pick a slot
     </Link>
   );
-  const price = (
+  const priceAndAction = (
     <>
       <p className={PRICE}>
         <BuyerPrice paise={plan.pricePaise} />
       </p>
       <p className="mt-1">{session}</p>
       {pickSlot}
+    </>
+  );
+  const price = (
+    <>
+      {priceAndAction}
       <p className="mt-2 text-sm">{NO_FEE}</p>
     </>
   );
@@ -104,6 +109,7 @@ export function ConsultationDetails({
         cover={plan.imageUrl}
         expert={expert}
         price={price}
+        phonePrice={priceAndAction}
       />
       <div className={WRAP}>
         <div className="mt-9">

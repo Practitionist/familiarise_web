@@ -31,7 +31,7 @@ import {
 } from "@/lib/appointments/occurrences";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { OrgAppointmentStatusSchema } from "@/lib/appointments/org-list-filters";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import { humanizeEnum, type Tone } from "@/lib/ui/tone";
 import {
   bookingStatus,
@@ -290,7 +290,9 @@ function Row({
       <div className="w-24 shrink-0 text-sm tabular-nums">
         <p className="font-medium">{slot ? at("d MMM yyyy") : "No time"}</p>
         <p className="text-xs text-muted-foreground">
-          {slot ? at("h:mm a") : "not set"}
+          {slot
+            ? `${at("h:mm a")} ${zoneLabel(slot.startsAt, zone)}`
+            : "not set"}
         </p>
       </div>
       <div className="min-w-0 flex-1">

@@ -60,6 +60,6 @@ it("refuses a schema whose rule would be lost with its default", () => {
 it("a class sent with no content list is refused, like an empty one", () => {
   const issues = ClassPlanBodySchema.safeParse({}).error?.issues ?? [];
   expect(issues.filter((i) => i.path[0] === "classContents")).toMatchObject([
-    { message: "At least one class content item is required" },
+    { message: "Add at least one session to the curriculum." },
   ]);
 });

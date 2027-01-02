@@ -107,6 +107,7 @@ export const data: EarningsResponse = {
   ),
   pagination: { total: 3, limit: 200, offset: 0, hasMore: false },
   rowCounts: { AVAILABLE: 1, PENDING: 1, PAID_OUT: 1, REFUNDED: 0 },
+  classPayPending: false,
   payoutsPaused: false,
   perPayoutCapPaise: null,
   nextBatchTakesPaise: null,

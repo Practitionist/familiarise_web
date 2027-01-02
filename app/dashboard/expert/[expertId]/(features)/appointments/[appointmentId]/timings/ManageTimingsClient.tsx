@@ -16,8 +16,10 @@ import { useViewerZone } from "@/lib/time/use-viewer-zone";
 import { Button } from "@/components/ui/button";
 import {
   classProgress,
+  classRunLine,
   classScheduledLine,
 } from "@/lib/appointments/class-progress";
+import { holdsItsDay } from "@/lib/booking/class-day-counts";
 import { keptByReplan } from "@/lib/booking/kept-by-replan";
 
 /**
@@ -43,15 +45,36 @@ function TimingsView({
   );
 }
 
-/** What saving a weekly pattern does to a class with some sessions scheduled. */
-function patternReplacesLine(scheduled: number, kept: number): string {
+const allScheduledLine = (sessions: number) =>
+  sessions === 1
+    ? "The one session is scheduled"
+    : `All ${sessions} sessions are scheduled`;
+
+/** What a save in the shown view does to the sessions a class already has. */
+function savedSessionsLine({
+  scheduled,
+  kept,
+  partly,
+  calendarView,
+}: Readonly<{
+  scheduled: number;
+  kept: number;
+  partly: boolean;
+  calendarView: boolean;
+}>): string {
+  if (partly && calendarView) {
+    return "The scheduled sessions stay. Pick times for the ones still missing.";
+  }
   const replaced = scheduled - kept;
-  const other = "Picking times yourself keeps them and adds the rest.";
   if (replaced === 0) {
     return "The sessions given or starting within 24 hours stay. A weekly pattern plans the rest.";
   }
+  const how = calendarView ? "new times" : "a weekly pattern";
   const sessions = replaced === 1 ? "session" : "sessions";
-  return `Saving a weekly pattern replaces the ${replaced} ${sessions} ${kept > 0 ? "still to come" : "already scheduled"}. ${other}`;
+  const line = `Saving ${how} replaces the ${replaced} ${sessions} ${kept > 0 ? "still to come" : "already scheduled"}.`;
+  return partly
+    ? `${line} Picking times yourself keeps them and adds the rest.`
+    : line;
 }
 
 /**
@@ -143,15 +166,31 @@ export function ManageTimingsClient({
   ) : null;
 
   const policy = manageTimingsPolicy({ onSubmit: goBack });
-  const partlyLine = partly && (
+  const planned = progress !== null && progress.scheduled > 0 ? progress : null;
+  const scheduledRun = planned
+    ? classRunLine(
+        (subject.slots ?? []).filter(holdsItsDay).map((slot) => slot.startsAt),
+        subject.schedulingTimezone ?? viewerZone,
+      )
+    : null;
+  const plannedLine = planned && (
     <div className="shrink-0 rounded-lg border border-border bg-muted px-3 py-2 text-sm">
       <p className="font-medium text-foreground">
-        {classScheduledLine(partly.scheduled, partly.total)}
+        {partly
+          ? classScheduledLine(partly.scheduled, partly.total)
+          : allScheduledLine(planned.scheduled)}
       </p>
+      {!partly && scheduledRun && (
+        <p className="text-muted-foreground">{scheduledRun}</p>
+      )}
       <p className="text-muted-foreground">
-        {calendarView
-          ? "The scheduled sessions stay. Pick times for the ones still missing."
-          : patternReplacesLine(partly.scheduled, kept.length)}
+        {savedSessionsLine({
+          scheduled: planned.scheduled,
+          kept: kept.length,
+          partly: partly !== null,
+          // The phone's picker only adds missing sessions, so a full class is planned again by pattern.
+          calendarView: calendarView && (partly !== null || !narrow),
+        })}
       </p>
     </div>
   );
@@ -161,7 +200,7 @@ export function ManageTimingsClient({
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       {laterBar}
-      {partlyLine}
+      {plannedLine}
       <div className="relative flex min-h-0 flex-1 flex-col">
         {isClass && patternOpened && subject.eventId && (
           // The page is a fixed-height viewport fill, so the scheduler scrolls inside it.

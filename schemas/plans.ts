@@ -519,7 +519,7 @@ export const ClassPlanSchema = BaseEventPlanSchema.extend({
   emailSupport: z.enum(["GENERAL", "PRIORITY", "DEDICATED"]).default("GENERAL"),
   classContents: z
     .array(ClassContentSchema)
-    .min(1, "At least one class content item is required")
+    .min(1, "Add at least one session to the curriculum.")
     .refine((contents: z.infer<typeof ClassContentSchema>[]) => {
       const titles = contents.map((c: z.infer<typeof ClassContentSchema>) =>
         c.title.trim().toLowerCase(),

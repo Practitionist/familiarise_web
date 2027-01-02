@@ -272,8 +272,9 @@ describe("MemberInvitationsPanel shows each invitation's email", () => {
     await waitFor(() =>
       expect(mockToast).toHaveBeenCalledWith(
         expect.objectContaining({
-          description: expect.stringContaining(
-            `2 sent; daily limit reached until ${new Date(freesAt).toLocaleString()}`,
+          // The time names its zone.
+          description: expect.stringMatching(
+            /2 sent; daily limit reached until .+ (am|pm) (IST|UTC)/i,
           ),
         }),
       ),

@@ -24,7 +24,7 @@ vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {
     $queryRaw: vi.fn(),
-    expertEarnings: { groupBy: vi.fn() },
+    expertEarnings: { groupBy: vi.fn(), findFirst: vi.fn(async () => null) },
     expertPayout: { findMany: vi.fn() },
     ledgerTransaction: { findMany: vi.fn().mockResolvedValue([]) },
     ledgerEntry: { findMany: vi.fn().mockResolvedValue([]) },

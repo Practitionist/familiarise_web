@@ -12,6 +12,7 @@ export function calendarAtRest(
   return {
     expertDetails: { id: "expert-1", name: "Ada" },
     serverCells: new Map(),
+    coHostClosedStarts: new Set(),
     cellsWindow: null,
     availableSlots: [],
     eventSlots: [],

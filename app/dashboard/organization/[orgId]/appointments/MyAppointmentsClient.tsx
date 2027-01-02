@@ -22,7 +22,7 @@ import { ChevronRight, Loader2, Video } from "lucide-react";
 import type { AppointmentsType } from "@prisma/client";
 
 import { useZoneClock } from "@/lib/time/use-zone-clock";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 import { EmptyState } from "@/components/dashboard/EmptyState";
 import { Panel, PanelRows } from "@/components/dashboard/Panel";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
@@ -318,7 +318,9 @@ export function MyAppointmentsClient({
                     {shown ? at("d MMM yyyy") : "No time"}
                   </p>
                   <p className="text-xs text-muted-foreground">
-                    {shown ? at("h:mm a") : "not set"}
+                    {shown
+                      ? `${at("h:mm a")} ${zoneLabel(shown.startsAt, zone)}`
+                      : "not set"}
                   </p>
                 </div>
                 <div className="min-w-0 flex-1">

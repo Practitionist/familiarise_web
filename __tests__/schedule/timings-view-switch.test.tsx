@@ -80,3 +80,45 @@ it.each([
   fireEvent.click(screen.getByText("to calendar"));
   expect(screen.getByText(`${picker} 1`)).toBeVisible();
 });
+
+it("a class with every session scheduled says what a new plan replaces, in both views", () => {
+  window.matchMedia = (() => ({
+    matches: true,
+  })) as unknown as typeof window.matchMedia;
+  const session = (day: number) => ({
+    id: `occ-${day}`,
+    startsAt: new Date(Date.UTC(2030, 0, day, 12, 30)).toISOString(),
+    endsAt: new Date(Date.UTC(2030, 0, day, 13, 30)).toISOString(),
+    isTentative: false,
+    completionStatus: "SCHEDULED",
+  });
+  render(
+    <ManageTimingsClient
+      subject={{
+        eventType: "class",
+        eventId: "cls-1",
+        expertProfileId: "ep-1",
+        totalSessions: 3,
+        slots: [session(7), session(14), session(21)],
+      }}
+      backHref="/list"
+      title="Spanish B1"
+    />,
+  );
+  expect(screen.getByText("All 3 sessions are scheduled")).toBeVisible();
+  expect(
+    screen.getByText("First session Mon, 7 Jan · last session Mon, 21 Jan"),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "Saving a weekly pattern replaces the 3 sessions already scheduled.",
+    ),
+  ).toBeVisible();
+
+  fireEvent.click(screen.getByText("to calendar"));
+  expect(
+    screen.getByText(
+      "Saving new times replaces the 3 sessions already scheduled.",
+    ),
+  ).toBeVisible();
+});

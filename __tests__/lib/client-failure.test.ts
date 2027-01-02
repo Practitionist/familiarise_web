@@ -208,3 +208,15 @@ describe("what Sentry is told", () => {
     expect(opts.expected).toBe(false);
   });
 });
+
+it("a server action the new build no longer knows is a stale deploy, not a fault", () => {
+  const error = new Error('Server Action "7f" was not found on the server.');
+  error.name = "UnrecognizedActionError";
+  expect(
+    describeClientFailure(error, { title: "Couldn't save" }),
+  ).toMatchObject({
+    kind: "stale-deploy",
+    description: REFRESH_COPY,
+    offerReload: true,
+  });
+});
