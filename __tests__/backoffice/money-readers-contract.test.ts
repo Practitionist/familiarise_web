@@ -109,6 +109,8 @@ vi.mock("../../lib/prisma", () => ({
           needsReconciliationAt: null,
           sendStartedAt: null,
           gatewayStatus: null,
+          gatewayUtr: null,
+          sentFundAccountId: null,
         },
       ]),
     },

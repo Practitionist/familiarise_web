@@ -22,6 +22,8 @@ export interface AppointmentRescheduledEmailProps {
   proposedBy?: string;
   /** RELEASED with no one to set a new time (a trial): how the booking ends. */
   endsText?: string;
+  /** RELEASED: a new time was only asked for; the session keeps its own until one is set. */
+  keepsTime?: boolean;
   /** PROPOSED only; when absent the copy says "before it lapses". */
   respondByText?: string;
   /** MOVED by a host: the free full-refund leave ends then (recipient's zone). */
@@ -66,6 +68,12 @@ function informationalBody(props: AppointmentRescheduledEmailProps): string {
         .filter(Boolean)
         .join(" ");
     case "RELEASED": {
+      if (props.keepsTime) {
+        const keeps = oldStartsAtText
+          ? `stays on ${oldStartsAtText}`
+          : "keeps its time";
+        return `A new time was asked for your ${appointmentType}. It ${keeps} until a new time is set.`;
+      }
       const when = oldStartsAtText ? ` on ${oldStartsAtText}` : "";
       return `The ${appointmentType}${when} was released. ${props.endsText ?? "The expert sets the new time next."}`;
     }
@@ -102,10 +110,12 @@ export default function AppointmentRescheduledEmail(
     dashboardUrl,
     unsubscribeUrl,
   } = props;
-  const title =
-    outcome === "MOVED" && props.onlySessions
-      ? `A session of your ${appointmentType} has moved`
-      : TITLES[outcome](appointmentType);
+  let title = TITLES[outcome](appointmentType);
+  if (outcome === "MOVED" && props.onlySessions) {
+    title = `A session of your ${appointmentType} has moved`;
+  } else if (outcome === "RELEASED" && props.keepsTime) {
+    title = `New time asked for your ${appointmentType}`;
+  }
   return (
     <EmailLayout preview={title} unsubscribeUrl={unsubscribeUrl}>
       <Text style={heading}>{title}</Text>
@@ -126,8 +136,8 @@ export default function AppointmentRescheduledEmail(
             ) : (
               "before it lapses"
             )}
-            . If nobody answers in time, the proposal lapses and the booking
-            goes back to its original time.
+            . Until it is accepted the booking keeps its original time, and if
+            nobody answers in time nothing changes.
           </Text>
         </>
       ) : outcome === "MOVED" && props.moves && props.moves.length > 1 ? (

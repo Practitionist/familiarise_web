@@ -549,7 +549,7 @@ WHERE "appointmentId" = '0193a0c0-0000-7000-8000-00000000a99d'
   AND "completionStatus" IN ('SCHEDULED', 'RESCHEDULED')
 ```
 
-`RESCHEDULED` is in that set on purpose. A slot released by a pending reschedule is not `SCHEDULED`, so filtering on `SCHEDULED` alone would strand those rows in a non-terminal state on a booking that no longer exists — and reschedule proposals hang off exactly those rows. For a mentorship or a class the filter widens from one appointment to the whole booking (`mentorshipId` or `classId`), because those bookings span many appointments.
+`RESCHEDULED` is in that set on purpose: a slot an older build released for a move is not `SCHEDULED`, and filtering on `SCHEDULED` alone would strand it on a booking that no longer exists. For a mentorship or a class the filter widens from one appointment to the whole booking (`mentorshipId` or `classId`), because those bookings span many appointments.
 
 **Operation 3** -- Close any live reschedule proposal:
 
@@ -1186,7 +1186,7 @@ A plan sold with a known `sessionsTotal` is quoted per session by `quoteUnusedSe
 
 **A session the platform ruined, or the expert missed, comes back in full, whatever the terms.** A plan session voided as `PLATFORM_OUTAGE` goes back into the plan. When the plan is cancelled before it has been made up, that session is refunded at its full share of the price and the other sessions follow the terms. The one rule for "made up": the plan makes an outage up last, so the ruined sessions still owed are the last ones the plan has not delivered, `min(outage voids not refunded by name, sessions sold − taken off the plan − held)` (`outageOwed` in `quoteUnusedSessions`, from `outageVoids` in `resolveBookingRefundContext`). A ruined session is refunded by name when an incident paid it in cash, or when support took a session off the plan on a case that names it (`SupportCase.appointmentOccurrenceId`, `takenOffByName` in `lib/booking/plan-refund.ts`). A removal whose case names another session, or none, was for another session, so the ruined one is still owed: on a no-refund plan of four ₹1,500 sessions with one held, one ruined and one taken off for ₹1,500, the cancel pays ₹1,500 more, and ₹0 when the case names the ruined session. It cannot pay twice, because it only re-prices sessions the quote already counts as undelivered and never adds one; what the payment already got back for single sessions comes off as before, and the balance still caps it. An unplaced session is re-priced first, then the placed one that really runs last, whatever notice the learner moved it with (`startsAt` beside `noticeAt` in `scheduledStarts`); every other session keeps its own notice, so a replacement booked but not held is still owed and a held one is not. For example, a 4-session ₹4,000 plan sold with no refund and one session ruined refunds ₹1,000 when the learner cancels, and nothing for the other three. The preview carries `outageSessions` and `outageRefundPaise`, the dialog names them, and the refund's reason carries the count and the whole amount, from which the cancellation email, the bell and the receipt say the same (`outageRefundNote` in `lib/payments/operations/refund-cause.ts`). They say it only of a payment of that whole amount: a hand refund in parts, or one that a smaller balance or a dispute cut, does not claim the session came back in full. An expert's, operator's or ban's cancel and the plan end already return every undelivered session in full. Credit has no fraction, so on a plan paid wholly in referral credit whose terms return nothing the ruined session is queued for an operator. Why: [the decision](../finance/30-refunds-disputes/04-released-seats-and-owed-refunds.md#why-a-ruined-plan-session-is-refunded-in-full).
 
-A session released for a move is still on the calendar for this quote. It is priced at its original start, and when the learner released it, the notice they gave at that moment caps its tier, before and after it gets a new time (`scheduledStarts` in `resolveBookingRefundContext`, `lib/booking/cancellation-scope.ts`). A session the expert released, or an expert's proposal nobody has answered, changes nothing: the session is priced at its original start. One exception: a released session whose original time has passed with no new time was never given one, so it counts as full notice and refunds in full (`NEVER_REPLACED_NOTICE_HOURS`), unless the learner released it, in which case their release notice still caps it. For example, Priya Anderson's plan session is on Thu 3 Dec 2026 at 18:00 IST and one unit is ₹1,000. At 17:00 she proposes a new time, which releases the session with one hour of notice, and at 17:01 she cancels the plan. That session is inside 2 hours, so it refunds ₹0; her other sessions are quoted at their own tiers. An expert's cancel still refunds every undelivered session in full.
+A session someone asked to move is on the calendar for this quote like any other, priced at its own start. When the learner asked, the notice they gave at that moment caps its tier, before and after it gets a new time (`scheduledStarts` in `resolveBookingRefundContext`, `lib/booking/cancellation-scope.ts`). An expert's request changes nothing. For example, Priya Anderson's plan session is on Thu 3 Dec 2026 at 18:00 IST and one unit is ₹1,000. At 17:00 she proposes a new time, and at 17:01 she cancels the plan. That session is inside 2 hours, so it refunds ₹0; her other sessions are quoted at their own tiers. One exception is left from moves an older build opened: a session released then, whose original time has passed with no new time, was never given one, so it refunds in full (`NEVER_REPLACED_NOTICE_HOURS`) unless the learner released it. An expert's cancel still refunds every undelivered session in full.
 
 The formula below is the fallback for a row whose sold `sessionsTotal` is unknown, and for a consultation: the **base** is narrowed to what the buyer has not yet received, and the **policy tier** then applies to that base.
 
@@ -1344,18 +1344,18 @@ Developers frequently ask: "What is the difference between cancelling and resche
 
 ### Side-by-Side Comparison
 
-| Aspect                           | Cancellation                       | Reschedule                                                               |
-| -------------------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
-| **Intent**                       | End the booking entirely           | Move the booking to a different time                                     |
-| **Appointment record**           | Preserved (money rows hang off it) | Preserved (slots are swapped)                                            |
-| **Event record**                 | Status set to `CANCELLED`          | Status unchanged (remains `APPROVED`)                                    |
-| **Slot records**                 | Marked `CANCELLED`                 | Replaced slots flipped to `RESCHEDULED`, new times re-confirmed in place |
-| **Payment**                      | Preserved; refunded per policy     | Untouched (no additional charge)                                         |
-| **Refund triggered**             | Yes, automatically per policy      | No                                                                       |
-| **Notifications**                | "Your appointment was cancelled"   | "Your appointment was rescheduled"                                       |
-| **Audit fields written**         | Yes (consultation/mentorship)      | Different fields (rescheduled timestamp)                                 |
-| **Can happen after event start** | Allowed; the tier simply pays zero | Refused — the deadline is `min(now + 72h, earliest session − 24h)`       |
-| **Reversible**                   | No (must rebook from scratch)      | Yes (can reschedule again)                                               |
+| Aspect                           | Cancellation                       | Reschedule                                                         |
+| -------------------------------- | ---------------------------------- | ------------------------------------------------------------------ |
+| **Intent**                       | End the booking entirely           | Move the booking to a different time                               |
+| **Appointment record**           | Preserved (money rows hang off it) | Preserved (slots are swapped)                                      |
+| **Event record**                 | Status set to `CANCELLED`          | Status unchanged (remains `APPROVED`)                              |
+| **Slot records**                 | Marked `CANCELLED`                 | Unchanged until accepted, then replaced in one transaction         |
+| **Payment**                      | Preserved; refunded per policy     | Untouched (no additional charge)                                   |
+| **Refund triggered**             | Yes, automatically per policy      | No                                                                 |
+| **Notifications**                | "Your appointment was cancelled"   | "Your appointment was rescheduled"                                 |
+| **Audit fields written**         | Yes (consultation/mentorship)      | Different fields (rescheduled timestamp)                           |
+| **Can happen after event start** | Allowed; the tier simply pays zero | Refused — the deadline is `min(now + 72h, earliest session − 24h)` |
+| **Reversible**                   | No (must rebook from scratch)      | Yes (can reschedule again)                                         |
 
 ### Decision Guide: When to Cancel vs Reschedule
 
@@ -1386,8 +1386,7 @@ flowchart LR
 
     subgraph Reschedule["Reschedule"]
         direction TB
-        RA["Slot: Tue 10:00-12:00"] -->|"Flipped to RESCHEDULED"| RB["Slot: Thu 14:00-16:00"]
-        RB -.->|"Re-confirmed in place"| RC["New time takes its place"]
+        RA["Slot: Tue 10:00-12:00"] -->|"Kept until the other side accepts"| RB["Slot: Thu 14:00-16:00"]
     end
 
     style CB fill:#f44336,color:#fff

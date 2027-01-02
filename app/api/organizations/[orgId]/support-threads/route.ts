@@ -22,6 +22,7 @@
  * Query params: `status`, `category`, `page`, `pageSize`.
  */
 
+import { LIVE_ROW_FIRST } from "@/lib/appointments/occurrences";
 import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
@@ -77,7 +78,7 @@ const THREAD_METADATA_SELECT = {
     select: {
       appointmentType: true,
       occurrences: {
-        orderBy: { startsAt: "asc" as const },
+        orderBy: [LIVE_ROW_FIRST, { startsAt: "asc" as const }],
         take: 1,
         select: { startsAt: true, endsAt: true },
       },

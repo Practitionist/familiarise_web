@@ -509,6 +509,8 @@ function orphanPaymentWhere(graceCutoff: Date, windowCutoff: Date) {
     deletedAt: null,
     parentPaymentId: null,
     NOT: { paymentIntent: { startsWith: "overage:" } },
+    // One refund already owed is sent by its own job, or paid by a person.
+    refundOwedKey: null,
     AND: [notSettledElsewhereWhere],
     createdAt: { gte: windowCutoff, lt: graceCutoff },
     refunds: {

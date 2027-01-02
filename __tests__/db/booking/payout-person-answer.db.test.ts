@@ -23,6 +23,7 @@ import {
   razorpayX,
   sendGate,
 } from "./harness-payout-mocks";
+import { seedLicensedMember } from "./harness-overage";
 import { spendReferralCredit } from "./harness-seat-leave";
 
 vi.mock("../../../lib/payments/payouts/shared-lifecycle", async () =>
@@ -54,6 +55,7 @@ import {
   createOrgPayoutBatch,
   processOrgPayout,
 } from "../../../lib/payments/payouts/org-payout-service";
+import { moneyHeldPayouts } from "../../../lib/payments/payouts/held-payouts";
 import { handleStuckPayouts } from "../../../scripts/payouts/handle-stuck-payouts";
 
 const { createPayout } = razorpayX;
@@ -272,6 +274,46 @@ const heldTopUp: Item = {
     }),
 };
 
+/** The member still owes ₹2,000 for a session of the same booking that passed the sponsor's limit. */
+async function seedUnpaidMemberOverage({ paymentId, userId }: Batched) {
+  const { assignmentId } = await seedLicensedMember(userId, 0);
+  const utilization = await prisma.bookingUtilization.create({
+    data: {
+      programAssignmentId: assignmentId,
+      paymentId,
+      priceAtBookingPaise: PRICE,
+      wasOverage: true,
+    },
+    select: { id: true },
+  });
+  const side = await prisma.payment.create({
+    data: {
+      amountPaise: BigInt(200_000),
+      originalAmountPaise: BigInt(200_000),
+      paymentMethod: "CARD",
+      paymentIntent: `overage:${paymentId}`,
+      paymentGateway: "RAZORPAY",
+      paymentStatus: "PENDING",
+      userId,
+      parentPaymentId: paymentId,
+      legs: { create: { source: "CARD", amountPaise: BigInt(200_000) } },
+    },
+    select: { id: true },
+  });
+  await prisma.overageEvent.create({
+    data: {
+      programAssignmentId: assignmentId,
+      bookingUtilizationId: utilization.id,
+      overageBehavior: "CHARGE_MEMBER",
+      basePaise: BigInt(160_000),
+      surchargePaise: BigInt(40_000),
+      marginalPaise: BigInt(200_000),
+      chargeStatus: "PENDING",
+      paymentId: side.id,
+    },
+  });
+}
+
 const agePayout = {
   expert: (id: string, at: Date) =>
     prisma.$executeRaw`UPDATE "ExpertPayout" SET "updatedAt" = ${at} WHERE id = ${id}`,
@@ -317,6 +359,17 @@ describe.each([
       });
     },
   );
+
+  it("is reported as a refund, as the send gate reads it, though the member also owes an overage", async () => {
+    const s = await batched(seatShare);
+    const planned = () =>
+      moneyHeldPayouts(rail === "expert" ? "expert" : "org", [s.payoutId]);
+    await seedUnpaidMemberOverage(s);
+    expect((await planned()).get(s.payoutId)).toBe("MEMBER_OVERAGE");
+
+    await prisma.$transaction((tx) => seatShare.write(tx, s));
+    expect((await planned()).get(s.payoutId)).toBe("REFUND");
+  });
 
   it("an item that commits between the send's gate read and its write stops the send; once answered, the payout goes, once", async () => {
     const s = await batched(seatShare);

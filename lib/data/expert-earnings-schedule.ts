@@ -120,6 +120,8 @@ export async function readEarningsSchedule(
       SELECT x.*, ROW_NUMBER() OVER (ORDER BY x."createdAt", x."id") AS "batchOrder"
       FROM "ExpertEarnings" x
       WHERE x."expertProfileId" = ${expertProfileId}::uuid
+        -- As in every list: a free session's row of nothing is no earning (LISTED_EARNINGS).
+        AND x."grossAmountPaise" > 0
         AND (x."status" NOT IN ('PAID', 'REFUNDED')
              -- A refund leaves paidAt as it was, so a refunded row counts from its last write.
              OR CASE WHEN x."status" = 'REFUNDED' OR x."refundedSharePaise" > 0

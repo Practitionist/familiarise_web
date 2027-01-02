@@ -19,6 +19,8 @@ import {
   liveOccurrenceWhere,
 } from "@/lib/appointments/occurrences";
 import { isVoidRequestRow } from "@/lib/booking/allocation/counts";
+import { OPEN_MOVE_READ } from "@/lib/booking/open-move";
+import { withMovingSessionsGivenUp } from "@/lib/appointments/open-move";
 import { isLiveCheckoutHold } from "@/lib/booking/request-cohort";
 import { transitionParticipant } from "@/lib/booking/participants";
 import { assertUnpaidApprovalFits } from "@/lib/booking/lead-time";
@@ -534,6 +536,7 @@ export async function fetchEventData(
               organizationId: true,
               occurrences: {
                 select: {
+                  id: true,
                   startsAt: true,
                   endsAt: true,
                   completionStatus: true,
@@ -541,6 +544,7 @@ export async function fetchEventData(
                   deletedAt: true,
                 },
               },
+              rescheduleRequests: OPEN_MOVE_READ,
               payments: {
                 select: {
                   organizationId: true,
@@ -565,7 +569,10 @@ export async function fetchEventData(
       // decide how many sessions this run may place and in which window.
       const entitlement = mentorshipEntitlement({
         ...soldTermsOf(event),
-        occurrences: event.appointment?.occurrences ?? [],
+        // A session on the move frees its place in its plan week.
+        occurrences: event.appointment
+          ? withMovingSessionsGivenUp(event.appointment).occurrences
+          : [],
         schedulingPeriodStartsAt: event.schedulingPeriodStartsAt,
         schedulingTimezone: event.schedulingTimezone,
         planEndsAt: event.planEndsAt,

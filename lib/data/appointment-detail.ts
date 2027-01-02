@@ -11,7 +11,11 @@
  * on the profile selects exist for the API route's ownership check.
  */
 
-import { moveHasLapsed } from "@/lib/appointments/lapsed-move";
+import {
+  moveHasLapsed,
+  withLapsedMoveRestored,
+} from "@/lib/appointments/lapsed-move";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import type { Session } from "@/lib/auth";
 import prisma from "@/lib/prisma";
 import {
@@ -194,14 +198,22 @@ function withoutEmail<U extends { email: string | null }>({
 }
 
 /**
- * Every booking page, its API and the authz helper read through here: a move
- * past its deadline is ended first, so the original session is what they see.
+ * Every booking page, its API and the authz helper read through here. A move
+ * past its deadline is over: the page shows the booking without it, and the
+ * expiry job closes the request.
  */
 export async function readAppointmentDetail(appointmentId: string) {
   const detail = await loadAppointmentDetail(appointmentId);
   const open = detail?.appointment.rescheduleRequests?.[0];
-  if (!open || !moveHasLapsed(open.expiresAt)) return detail;
-  // Loaded on use: settling takes the booking locks, which plain reads never need.
+  if (!detail || !open || !moveHasLapsed(open.expiresAt)) return detail;
+  if (!detail.appointment.occurrences.some(isReleasedForReschedule)) {
+    return {
+      ...detail,
+      appointment: withLapsedMoveRestored(detail.appointment),
+    };
+  }
+  // A session an earlier build released opens again only once it is put back.
+  // Loaded on use: that takes the booking locks, which plain reads never need.
   const { settleLapsedProposal } =
     await import("@/lib/booking/reschedule-lapse");
   return (await settleLapsedProposal(appointmentId))
@@ -306,6 +318,7 @@ async function loadAppointmentDetail(appointmentId: string) {
           initiatedById: true,
           // A whole-booking move parks a sold plan at PENDING; progress still counts it sold.
           originStatus: true,
+          releasedOccurrenceIds: true,
           proposedTimes: {
             orderBy: { startsAt: "asc" },
             select: { startsAt: true, endsAt: true },

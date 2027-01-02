@@ -221,6 +221,7 @@ type Where = {
       some?: { paymentStatus?: string };
       none?: { paymentStatus?: string };
     };
+    rescheduleRequests?: { some?: object; none?: object };
   };
   AND?: Where[];
   OR?: Where[];
@@ -228,7 +229,10 @@ type Where = {
 type Row = {
   status: string;
   bookingSource?: string | null;
-  appointment?: { payments?: { paymentStatus: string }[] } | null;
+  appointment?: {
+    payments?: { paymentStatus: string }[];
+    rescheduleRequests?: object[];
+  } | null;
 };
 const statusMatches = (row: Row, where: Where): boolean => {
   const none = where.appointment?.payments?.none?.paymentStatus;
@@ -238,6 +242,9 @@ const statusMatches = (row: Row, where: Where): boolean => {
   ) {
     return false;
   }
+  const moves = where.appointment?.rescheduleRequests;
+  const moving = !!row.appointment?.rescheduleRequests?.length;
+  if ((moves?.some && !moving) || (moves?.none && moving)) return false;
   const s = where.status;
   if (typeof s === "string" && row.status !== s) return false;
   if (s && typeof s === "object" && !(s.in ?? []).includes(row.status)) {
@@ -252,8 +259,8 @@ const statusMatches = (row: Row, where: Where): boolean => {
   if (!(where.AND ?? []).every((part) => statusMatches(row, part))) {
     return false;
   }
-  // OR arms the fake understands: a bookingSource exclusion or a payment
-  // status on the wrapper; any other arm counts as a match.
+  // OR arms the fake understands: a bookingSource exclusion, a payment status
+  // on the wrapper, or anything a top-level where does.
   return !where.OR || where.OR.some((part) => orArmMatches(row, part));
 };
 const orArmMatches = (row: Row, arm: Where): boolean => {
@@ -267,12 +274,12 @@ const orArmMatches = (row: Row, arm: Where): boolean => {
       (p) => p.paymentStatus === some,
     );
   }
-  return true;
+  return statusMatches(row, arm);
 };
 
 /**
- * A tiny fake DB: every read honours `status` and an exact `bookingSource`,
- * at the top level or inside `AND`, nothing else.
+ * A tiny fake DB: every read honours `status`, an exact `bookingSource` and an
+ * open move, at the top level or inside `AND` and `OR`, nothing else.
  */
 export function serve<T extends Row>(rows: T[]) {
   return {
@@ -305,19 +312,21 @@ export function serveInboxFixture(prisma: {
 }
 
 /**
- * A paid 1:1 a reschedule put back to PENDING: its one session released, and
- * the proposal open (who asked, and whether they named times, vary by case).
+ * A paid 1:1 someone asked to move, the proposal open (who asked, and whether
+ * they named times, vary by case). `releasedFirst`: as an older build stored it,
+ * back in PENDING with its one session released.
  */
 export function movingConsultation(
   initiatorRole: "LEARNER" | "EXPERT" | "OPERATOR",
   withTimes: boolean,
+  releasedFirst = false,
 ) {
   const appointment = wrapper("a-m", {
     occurrences: [
       {
         startsAt: hoursAhead(72),
-        isTentative: true,
-        completionStatus: "RESCHEDULED",
+        isTentative: releasedFirst,
+        completionStatus: releasedFirst ? "RESCHEDULED" : "SCHEDULED",
       },
     ],
     payments: [{ status: "SUCCEEDED", amount: 150000, expiresAt: null }],
@@ -325,6 +334,7 @@ export function movingConsultation(
   return {
     ...pendingConsultation,
     id: "c-moving",
+    status: releasedFirst ? "PENDING" : "APPROVED",
     requestedAt: hoursAgo(1),
     appointment: {
       ...appointment,
@@ -335,6 +345,7 @@ export function movingConsultation(
           reason: null,
           expiresAt: hoursAhead(20),
           initiatorRole,
+          releasedOccurrenceIds: ["a-m-o0"],
           preferredTimeOfDay: null,
           preferredDays: null,
           proposedTimes: withTimes

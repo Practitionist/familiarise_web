@@ -49,6 +49,7 @@ it("links each queue's How to fix to a heading the runbooks have", async () => {
     "uncreditedTopUps",
     "stuckAutoRefunds",
     "partlyReturned",
+    "slowRefunds",
     "payoutsStuck",
     "dunningNotices",
   ]);

@@ -128,9 +128,9 @@ function releaseSentence(
   zone: string,
 ): string {
   if (!isPlan)
-    return "The current time is released and the expert picks a new one.";
+    return "The expert is asked to pick a new time. The session keeps its current time until then.";
   const n = sessions.length;
-  return `A plan moves one week at a time. ${n} session${n === 1 ? " is" : "s are"} released, from ${datedStamp(sessions[0].startsAt, zone)}, and the expert picks new times. The other sessions stay.`;
+  return `A plan moves one week at a time. The expert is asked for new times for ${n} session${n === 1 ? "" : "s"}, from ${datedStamp(sessions[0].startsAt, zone)}. Each keeps its current time until then, and the other sessions stay.`;
 }
 
 async function postJson(

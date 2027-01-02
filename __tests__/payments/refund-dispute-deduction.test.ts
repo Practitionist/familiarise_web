@@ -218,6 +218,19 @@ vi.mock("../../lib/payments", () => ({
     };
   }),
 }));
+// The payer's bell and receipt have suites of their own.
+vi.mock("../../lib/novu/service", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/novu/service")>(
+    "../../lib/novu/service",
+  )),
+  notifyRefundProcessed: vi.fn(async () => null),
+}));
+vi.mock("../../lib/email/senders/money", async () => ({
+  ...(await vi.importActual<typeof import("../../lib/email/senders/money")>(
+    "../../lib/email/senders/money",
+  )),
+  stageRefundProcessedEmail: vi.fn(async () => []),
+}));
 // No consumer tax invoice to credit on this payment.
 vi.mock("../../lib/payments/billing/consumer-invoice", async () => ({
   ...(await vi.importActual<

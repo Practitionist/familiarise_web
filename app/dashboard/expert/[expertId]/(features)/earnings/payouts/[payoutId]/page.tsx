@@ -60,6 +60,7 @@ export default async function PayoutDetailPage({
     gatewayStatus: payout.gatewayStatus,
     failureReason: payout.failure,
     failureLine: payout.failureLine,
+    earlierAccount: payout.earlierAccount,
     attempt: payout.attempt,
     createdAt: payout.createdAt,
   });
@@ -92,11 +93,23 @@ export default async function PayoutDetailPage({
                   },
                 ]
               : []),
-            { label: "Net to your account", value: money(payout.netPaise) },
+            {
+              label: payout.earlierAccount
+                ? "Net to the account you had before"
+                : "Net to your account",
+              value: money(payout.netPaise),
+            },
             { label: "Method", value: payoutMethodLabel(payout.method) },
             ...(payout.utr ? [{ label: "UTR", value: payout.utr }] : []),
           ]}
         />
+        {payout.earlierAccount && payout.utr && (
+          <p className="mt-3 text-sm text-muted-foreground">
+            This payout was already on its way when you changed your account. It
+            counts as paid. If you can&apos;t see it there, give that bank the
+            UTR above.
+          </p>
+        )}
       </Section>
 
       <Section title="Status" variant="card">

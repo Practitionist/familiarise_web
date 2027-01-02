@@ -105,8 +105,7 @@ describe("what a learner reads when a trial move is refused on Accept", () => {
 
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({
-      error:
-        "This proposal has expired, so the session keeps its original time.",
+      error: "This proposal has expired, so nothing was moved.",
       code: "PROPOSAL_EXPIRED",
     });
   });

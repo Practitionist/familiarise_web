@@ -8,6 +8,8 @@ import {
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
+import { OPEN_MOVE_READ } from "@/lib/booking/open-move";
+import { withMovingSessionsGivenUp } from "@/lib/appointments/open-move";
 
 interface MentorshipValidationResult {
   isValid: boolean;
@@ -58,6 +60,7 @@ export class MentorshipValidationService {
                 deletedAt: true,
               },
             },
+            rescheduleRequests: OPEN_MOVE_READ,
           },
         },
       },
@@ -72,11 +75,13 @@ export class MentorshipValidationService {
       ScheduleCalculationService.DEFAULT_SCHEDULING_TIMEZONE;
     const proposedSlotDates = proposedSlots.map((slot) => new Date(slot));
 
-    // The rows being replaced do not hold their cycle places. A released
-    // reschedule row holds none anyway and stays: it is what tells the
+    // The rows being replaced do not hold their cycle places. A
+    // session on the move holds none anyway and stays: it is what tells the
     // entitlement a reschedule is open, so the cycle anchors as the allocator's.
     const excludedOccurrences = new Set(excludeOccurrenceIds);
-    const wrapper = mentorship.appointment;
+    const wrapper = mentorship.appointment
+      ? withMovingSessionsGivenUp(mentorship.appointment)
+      : null;
     const keptOccurrences =
       wrapper && !excludeAppointmentIds.includes(wrapper.id)
         ? wrapper.occurrences.filter(

@@ -354,6 +354,7 @@ describe("the Home call (detail=1)", () => {
       "walletTopUp",
       "parkedCapture",
       "payment",
+      "refund",
       "$queryRaw",
       "$queryRaw",
       "expertPayout",

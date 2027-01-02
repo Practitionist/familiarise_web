@@ -20,6 +20,9 @@
 
 import "./harness-booking-disputes-only";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { noDisputeEmails } from "../fixtures/no-dispute-emails";
+// The dispute notice email is its own suite's; here it stages nothing.
+vi.mock("../../lib/email/senders/money", () => noDisputeEmails());
 const recordSystemError = vi.hoisted(() =>
   vi.fn().mockResolvedValue(undefined),
 );

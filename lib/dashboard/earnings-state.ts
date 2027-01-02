@@ -17,6 +17,7 @@ import type {
   EarningsHoldReason,
   GatewayPayoutStatus,
   PayoutStatus,
+  Prisma,
 } from "@prisma/client";
 import { MINIMUM_PAYOUT_TEXT } from "@/lib/dashboard/hold-copy";
 import { toneBadge, type Tone } from "@/lib/dashboard/money-state";
@@ -30,6 +31,11 @@ import type { PayoutEligibilityReason } from "@/lib/payments/payouts/payout-requ
 import { TARGET_WINDOWS } from "@/lib/cron/schedule";
 
 export type EarningBucket = "AVAILABLE" | "PENDING" | "PAID_OUT" | "REFUNDED";
+
+/** Earnings a list and its counts show: a free session settles a row of nothing, which is no earning to the expert. */
+export const LISTED_EARNINGS = {
+  grossAmountPaise: { gt: 0 },
+} satisfies Prisma.ExpertEarningsWhereInput;
 
 export const BUCKET_LABEL: Record<EarningBucket, string> = {
   AVAILABLE: "Available",
@@ -105,6 +111,8 @@ export interface PayoutRowInput {
   attempt?: number | null;
   /** The approved line for a failure RazorpayX classified (`payoutFailureLines`); null keeps the generic words. */
   failureLine?: string | null;
+  /** Set when it was sent to an account the expert has since replaced or removed (`earlierAccountOf`). */
+  earlierAccount?: { last4: string | null } | null;
   createdAt: Date | string;
 }
 
@@ -350,12 +358,15 @@ export function sanitizePayoutFailure(reason: string | null): string {
 
 /**
  * What a payee is told when the bank returns a payout that had completed: the
- * account it went to is paused, and how payouts to it resume.
+ * account it went to is paused, and how payouts to it resume, or that an
+ * organisation's current account gets the money instead.
  */
 export const PAYOUT_ACCOUNT_PAUSED_NOTICE = {
   EXPERT:
     "the amount is back in your balance and payouts to that account are paused; check its details or choose another account, then contact support to resume",
   ORG: "the amount is back in your balance and payouts to that account are paused; confirm or correct the bank details on the Payouts page to resume",
+  ORG_EARLIER:
+    "it had gone to the bank account you had before; the amount is back in your balance and joins the next payout, to your current account",
 } as const;
 const PAUSED_NOTICES = new Set<string>(
   Object.values(PAYOUT_ACCOUNT_PAUSED_NOTICE),
@@ -432,6 +443,18 @@ export function withSubmittedFlag<
   return { ...rest, submitted: providerPayoutId !== null };
 }
 
+/** Only RazorpayX's own report puts a payout on its way; the stages are those of `processingPayoutStage`. */
+const TO_EARLIER_ACCOUNT: Record<ProcessingPayoutStage, string> = {
+  APPROVED: "Approved and waiting to be sent to",
+  SENDING: "Being sent to",
+  PROCESSING: "On its way to",
+};
+
+const earlierAccountWords = ({ last4 }: { last4: string | null }) =>
+  ["the account you had before", last4 && `ending ${last4}`]
+    .filter(Boolean)
+    .join(", ");
+
 /** What a payout row says to the expert it pays. */
 export function derivePayoutPresentation(
   p: PayoutRowInput,
@@ -440,12 +463,26 @@ export function derivePayoutPresentation(
     case "PENDING":
     case "APPROVED":
       return UNSENT_PAYOUT_WORDS[p.status];
-    case "PROCESSING":
-      return UNSENT_PAYOUT_WORDS[processingPayoutStage(p)];
+    case "PROCESSING": {
+      const stage = processingPayoutStage(p);
+      const words = UNSENT_PAYOUT_WORDS[stage];
+      if (!p.earlierAccount) return words;
+      return {
+        ...words,
+        line: `${TO_EARLIER_ACCOUNT[stage]} ${earlierAccountWords(p.earlierAccount)}. If the bank sends it back, we pay your current account.`,
+      };
+    }
     case "COMPLETED": {
       const at = toDateOrNull(p.processedAt) ?? toDate(p.createdAt);
       const utr = p.gatewayUtr ? ` · UTR ${p.gatewayUtr}` : "";
-      return { label: "Paid", tone: "success", line: `Paid ${day(at)}${utr}` };
+      const to = p.earlierAccount
+        ? ` to ${earlierAccountWords(p.earlierAccount)}`
+        : "";
+      return {
+        label: "Paid",
+        tone: "success",
+        line: `Paid ${day(at)}${to}${utr}`,
+      };
     }
     case "FAILED":
       return {

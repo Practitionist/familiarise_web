@@ -62,6 +62,7 @@ const liveProposalInclude = {
     round: true,
     expiresAt: true,
     originStatus: true,
+    releasedOccurrenceIds: true,
     initiatorRole: true,
     initiatedById: true,
     proposedTimes: {

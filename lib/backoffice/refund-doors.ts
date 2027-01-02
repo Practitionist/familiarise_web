@@ -529,6 +529,7 @@ export async function refundUnderKeyOr(
       ? "GATEWAY"
       : fundingRailForIntent(row.payment.paymentIntent),
     status: answer.status === "SUCCEEDED" ? "SUCCEEDED" : "PENDING",
+    replayed: true,
     ...(recorded.success ? { settledOwed: recorded.data.settledOwed } : {}),
   };
 }

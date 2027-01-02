@@ -65,6 +65,7 @@ export const payout = (status: Payout["status"]): Payout => ({
   isInstant: false,
   failureReason: null,
   failureLine: null,
+  earlierAccount: null,
   attempt: 1,
   mustPayByAt: null,
   createdAt: "2026-09-14T20:00:00Z",

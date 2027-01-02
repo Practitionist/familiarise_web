@@ -58,6 +58,11 @@ const onePayout = z.object({
     approvedBy: z.string().nullable(),
     bank: z.object({ name: z.string(), last4: z.string() }).nullable(),
     accountChanged: z.boolean(),
+    earlierAccount: z.boolean(),
+    /** The bank's reference, once paid. */
+    utr: z.string().nullable(),
+    /** Shares it released still wait for another payout. */
+    moneyWaiting: z.boolean(),
     failedBecause: z
       .enum(["account-changed", "account", "practice", "other"])
       .nullable(),

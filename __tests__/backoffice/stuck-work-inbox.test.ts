@@ -118,6 +118,7 @@ const mockFull = vi.hoisted(
       expertPayout: mockEmpty(),
       organizationPayout: mockEmpty(),
       organizationInvoice: mockEmpty(),
+      refund: mockEmpty(),
       dispute: {
         findMany: mockRows(mockDisputes, "dueAt"),
         count: vi.fn(async () => 2),
@@ -194,8 +195,8 @@ describe("the reader", () => {
     expect(emails?.rows.map((e) => e.id)).toEqual(
       mockEmails.slice(0, 25).map((e) => e.id),
     );
-    // Fourteen reads, one for each table or selection, and one count for the queue that overflows its page.
-    expect(statements()).toBe(15);
+    // Fifteen reads, one for each table or selection, and one count for the queue that overflows its page.
+    expect(statements()).toBe(16);
     // Two queues under one page are their own totals.
     expect(queues.find((q) => q.key === "disputesDue")?.items?.total).toBe(2);
   });
@@ -328,7 +329,7 @@ describe("the reader", () => {
 
   it("says what to do for every queue in one phrase, with no internal vocabulary", async () => {
     const queues = await readNeedsAttention(mockNow);
-    expect(queues).toHaveLength(13);
+    expect(queues).toHaveLength(14);
     for (const queue of queues) {
       expect(queue.todo.length).toBeGreaterThan(0);
       expect(queue.todo.length).toBeLessThan(90);

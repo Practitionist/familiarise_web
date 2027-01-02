@@ -4,8 +4,11 @@
  */
 import type { OrganizationPayout, OrgRole } from "@prisma/client";
 
-import prisma from "@/lib/prisma";
-import { failedForPracticeMoney } from "@/lib/dashboard/payout-failure-words";
+import prisma, { type PrismaLike } from "@/lib/prisma";
+import {
+  failedForPracticeMoney,
+  orgWentToEarlierAccount,
+} from "@/lib/dashboard/payout-failure-words";
 import { AUDIT_ACTIONS } from "@/lib/enterprise/audit-actions";
 import { hasOrgPermission } from "@/lib/auth/org-permissions";
 import {
@@ -50,6 +53,23 @@ function failedBecause(reason: string | null) {
   return "other";
 }
 
+/** Which of these failed, returned or cancelled payouts released shares that still wait for another payout. */
+export async function orgPayoutsWithMoneyWaiting(
+  db: PrismaLike,
+  payoutIds: string[],
+): Promise<ReadonlySet<string>> {
+  if (payoutIds.length === 0) return new Set();
+  const waiting = await db.organizationEarnings.groupBy({
+    by: ["releasedFromPayoutId"],
+    where: {
+      status: "READY",
+      orgPayoutId: null,
+      releasedFromPayoutId: { in: payoutIds },
+    },
+  });
+  return new Set(waiting.flatMap((w) => w.releasedFromPayoutId ?? []));
+}
+
 export async function readOrgPayout(
   orgId: string,
   payoutId: string,
@@ -74,6 +94,8 @@ export async function readOrgPayout(
         processedAt: true,
         failedAt: true,
         failureReason: true,
+        gatewayUtr: true,
+        sentFundAccountId: true,
         orgApprovedBy: true,
         platformApprovalRequiredAt: true,
         platformHeldAt: true,
@@ -82,34 +104,44 @@ export async function readOrgPayout(
     }),
     prisma.organizationPayoutAccount.findUnique({
       where: { organizationId: orgId },
-      select: ACCOUNT,
+      select: { ...ACCOUNT, razorpayFundAccountId: true },
     }),
   ]);
   if (!row) return null;
-  const { _count, failureReason, orgApprovedBy, ...payout } = row;
+  const {
+    _count,
+    failureReason,
+    orgApprovedBy,
+    gatewayUtr,
+    sentFundAccountId,
+    ...payout
+  } = row;
+  const earlierAccount = orgWentToEarlierAccount(sentFundAccountId, account);
 
   const waiting =
     payout.status === "PENDING" && payout.platformApprovalRequiredAt === null;
   const approves = waiting && hasOrgPermission(viewer, "payouts.approve");
-  const [preparerId, approver, self, recentPaise] = await Promise.all([
-    payoutPreparer(prisma, { orgId, payoutId }),
-    orgApprovedBy
-      ? prisma.user.findUnique({
-          where: { id: orgApprovedBy },
-          select: { name: true },
-        })
-      : null,
-    approves
-      ? classifySelfApproval(prisma, {
-          orgId,
-          payoutId,
-          actorOrgMembershipId: viewer.id,
-        })
-      : null,
-    waiting
-      ? recentOrgPayoutPaise(prisma, { id: payoutId, organizationId: orgId })
-      : 0,
-  ]);
+  const [preparerId, approver, self, recentPaise, moneyWaiting] =
+    await Promise.all([
+      payoutPreparer(prisma, { orgId, payoutId }),
+      orgApprovedBy
+        ? prisma.user.findUnique({
+            where: { id: orgApprovedBy },
+            select: { name: true },
+          })
+        : null,
+      approves
+        ? classifySelfApproval(prisma, {
+            orgId,
+            payoutId,
+            actorOrgMembershipId: viewer.id,
+          })
+        : null,
+      waiting
+        ? recentOrgPayoutPaise(prisma, { id: payoutId, organizationId: orgId })
+        : 0,
+      orgPayoutsWithMoneyWaiting(prisma, [payoutId]),
+    ]);
   const [preparer, others] = await Promise.all([
     preparerId
       ? prisma.orgMembership.findFirst({
@@ -141,6 +173,8 @@ export async function readOrgPayout(
   const changedAt = account ? payoutAccountChangedAt(account) : null;
   const accountChanged =
     changedAt !== null && changedAt > payout.createdAt.getTime();
+  // Until it is sent, only a later change of the account tells.
+  const isOtherAccount = sentFundAccountId ? earlierAccount : accountChanged;
 
   return {
     ...withSettlementCurrency(payout),
@@ -159,10 +193,15 @@ export async function readOrgPayout(
       : null,
     approvedBy: approver?.name ?? null,
     bank:
-      account && !accountChanged
+      account && !isOtherAccount
         ? { name: account.bankName, last4: account.accountNumberLast4 }
         : null,
     accountChanged,
+    /** It was sent to a bank account the organisation has since replaced. */
+    earlierAccount,
+    utr: payout.status === "COMPLETED" ? gatewayUtr : null,
+    /** Shares it released still wait for another payout. */
+    moneyWaiting: moneyWaiting.has(payoutId),
     failedBecause:
       payout.status === "FAILED" ? failedBecause(failureReason) : null,
     approval,
