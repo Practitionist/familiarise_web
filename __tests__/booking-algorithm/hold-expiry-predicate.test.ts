@@ -312,8 +312,8 @@ describe("an unpaid trial stops holding at its pay deadline", () => {
     const finder = read(
       "lib/booking/allocation/search/find-available-slots.ts",
     );
-    expect(finder).toContain("{ NOT: lapsedTrialHold(occupancyClock) }");
-    expect(finder).toContain("buildExpertOccupancyWhere(");
+    // Both parties' reads go through the shared filter, which subtracts a dead hold.
+    expect(finder.match(/buildExpertOccupancyWhere\(/g)).toHaveLength(2);
     const route = read(
       "app/api/scheduling/availability-with-allocation/[expertId]/route.ts",
     );
