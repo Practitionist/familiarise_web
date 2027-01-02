@@ -248,55 +248,85 @@ const flushEmails = (rows: StagedRecipientEmail[], emailType: string) =>
     "learner-follow-ups",
   );
 
-async function askForReviews(run: Run): Promise<void> {
-  let cursor: string | undefined;
-  for (;;) {
-    const seats = await prisma.appointmentParticipant.findMany({
-      relationLoadStrategy: "join",
-      where: {
-        ...liveLearnerSeat(),
-        user: { erasedAt: null },
-        appointment: finishedInWindow(run.now),
-        ...(cursor ? { id: { gt: cursor } } : {}),
-      },
-      select: SEAT_SELECT,
-      orderBy: { id: "asc" },
-      take: PAGE,
-    });
-    const done = await claimed(
-      reviewClaim(""),
-      seats.map((seat) => seat.appointmentId),
-    );
-    const open = seats.filter(
-      (seat) => !done.has(`${seat.appointmentId}:${seat.userId}`),
-    );
-    const reachable = await reachableNow(
-      open.map((s) => ({ userId: s.userId, timezone: s.user.timezone })),
-      run.now,
-    );
-    for (const seat of open) {
-      if (!reachable.has(seat.userId)) continue;
+interface DueNotice {
+  userId: string;
+  timezone: string | null;
+  /** Sends it; true when something went out now. */
+  send: () => Promise<boolean>;
+  context: Record<string, string>;
+}
+
+/**
+ * Reads a cohort in id order, page by page, and sends what is due to everybody reachable now; answers how many went
+ * out. It stops between two people once the run's time is up, and one failure never holds the others back.
+ */
+async function sendDue<Row extends { id: string }>(
+  run: Run,
+  name: string,
+  read: (after: string | undefined) => Promise<Row[]>,
+  dueOf: (rows: Row[]) => DueNotice[] | Promise<DueNotice[]>,
+): Promise<number> {
+  let sent = 0;
+  let after: string | undefined;
+  let rows: Row[];
+  do {
+    rows = await read(after);
+    const due = await dueOf(rows);
+    const reachable = await reachableNow(due, run.now);
+    for (const notice of due.filter((d) => reachable.has(d.userId))) {
       if (run.outOfTime()) {
         run.result.hasMore = true;
-        return;
+        return sent;
       }
       try {
-        const asked = await askForReview({
-          ...seat,
-          learnerProfileId: seat.user.learnerProfile?.id ?? null,
-        });
-        if (asked) run.result.reviewsAsked += 1;
+        if (await notice.send()) sent += 1;
       } catch (error) {
         run.result.failed += 1;
-        run.failures.add("askForReview", error, {
-          appointmentId: seat.appointmentId,
-        });
+        run.failures.add(name, error, notice.context);
       }
     }
-    if (seats.length < PAGE) return;
-    cursor = seats[seats.length - 1].id;
-  }
+    after = rows.at(-1)?.id;
+  } while (rows.length === PAGE);
+  return sent;
 }
+
+const askForReviews = (run: Run): Promise<number> =>
+  sendDue(
+    run,
+    "askForReview",
+    (after) =>
+      prisma.appointmentParticipant.findMany({
+        relationLoadStrategy: "join",
+        where: {
+          ...liveLearnerSeat(),
+          user: { erasedAt: null },
+          appointment: finishedInWindow(run.now),
+          ...(after ? { id: { gt: after } } : {}),
+        },
+        select: SEAT_SELECT,
+        orderBy: { id: "asc" },
+        take: PAGE,
+      }),
+    async (seats) => {
+      const done = await claimed(
+        reviewClaim(""),
+        seats.map((seat) => seat.appointmentId),
+      );
+      return seats
+        .filter((seat) => !done.has(`${seat.appointmentId}:${seat.userId}`))
+        .map(({ appointmentId, userId, user }) => ({
+          userId,
+          timezone: user.timezone,
+          send: () =>
+            askForReview({
+              appointmentId,
+              userId,
+              learnerProfileId: user.learnerProfile?.id ?? null,
+            }),
+          context: { appointmentId },
+        }));
+    },
+  );
 
 const ENDING_SELECT = {
   id: true,
@@ -489,50 +519,36 @@ function endingCopy(end: {
   };
 }
 
-async function tellOfEnds(run: Run): Promise<void> {
-  let cursor: string | undefined;
-  for (;;) {
-    const plans = await prisma.mentorship.findMany({
-      relationLoadStrategy: "join",
-      where: {
-        ...endingInWindow(run.now),
-        ...(cursor ? { id: { gt: cursor } } : {}),
-      },
-      select: ENDING_SELECT,
-      orderBy: { id: "asc" },
-      take: PAGE,
-    });
-    const due = plans.filter(
-      (plan) =>
-        plan.planEndsAt &&
-        plan.planEndsAt.getTime() - plan.schedulingPeriodStartsAt.getTime() >=
-          SHORTEST_TOLD_PLAN_DAYS * DAY_MS &&
-        !(plan.renewal && isLiveRenewal(plan.renewal)),
-    );
-    const reachable = await reachableNow(
-      due.map(({ requestedBy }) => ({
-        userId: requestedBy.userId,
-        timezone: requestedBy.user.timezone,
+/** A plan long enough to be told of, with no renewal bought yet. */
+const isTold = (plan: EndingPlan): boolean =>
+  plan.planEndsAt !== null &&
+  plan.planEndsAt.getTime() - plan.schedulingPeriodStartsAt.getTime() >=
+    SHORTEST_TOLD_PLAN_DAYS * DAY_MS &&
+  !(plan.renewal && isLiveRenewal(plan.renewal));
+
+const tellOfEnds = (run: Run): Promise<number> =>
+  sendDue(
+    run,
+    "tellOfEnd",
+    (after) =>
+      prisma.mentorship.findMany({
+        relationLoadStrategy: "join",
+        where: {
+          ...endingInWindow(run.now),
+          ...(after ? { id: { gt: after } } : {}),
+        },
+        select: ENDING_SELECT,
+        orderBy: { id: "asc" },
+        take: PAGE,
+      }),
+    (plans) =>
+      plans.filter(isTold).map((plan) => ({
+        userId: plan.requestedBy.userId,
+        timezone: plan.requestedBy.user.timezone,
+        send: () => tellOfEnd(plan),
+        context: { mentorshipId: plan.id },
       })),
-      run.now,
-    );
-    for (const plan of due) {
-      if (!reachable.has(plan.requestedBy.userId)) continue;
-      if (run.outOfTime()) {
-        run.result.hasMore = true;
-        return;
-      }
-      try {
-        if (await tellOfEnd(plan)) run.result.endingsTold += 1;
-      } catch (error) {
-        run.result.failed += 1;
-        run.failures.add("tellOfEnd", error, { mentorshipId: plan.id });
-      }
-    }
-    if (plans.length < PAGE) return;
-    cursor = plans[plans.length - 1].id;
-  }
-}
+  );
 
 /** The `learner-follow-ups` job: the plans that end first, then the reviews. Failures are reported once per run. */
 export async function sendLearnerFollowUps(
@@ -546,8 +562,8 @@ export async function sendLearnerFollowUps(
       result: { reviewsAsked: 0, endingsTold: 0, failed: 0, hasMore: false },
     };
     try {
-      await tellOfEnds(run);
-      await askForReviews(run);
+      run.result.endingsTold = await tellOfEnds(run);
+      run.result.reviewsAsked = await askForReviews(run);
     } finally {
       run.failures.flush();
     }

@@ -724,13 +724,12 @@ export async function leaveEventSeat(args: {
             seat.appointmentId,
             pricedAt,
           );
-          const notices = args.isSelfLeave
-            ? null
-            : await stageSeatRemoved(tx, {
-                appointmentId: eventAppointment.id,
-                attendeeUserId: args.userId,
-                refundText: await removedSeatMoneyText(tx, payment, owed),
-              });
+          const notices = await stageRemoval(tx, {
+            ...args,
+            appointmentId: eventAppointment.id,
+            payment,
+            owed,
+          });
           return {
             seat,
             plan,
@@ -817,6 +816,25 @@ function refundAsAnswered(
     released.owed.amountPaise ?? by.leftPaise,
   );
   return unpaidCharge.cancelledPaise > 0 ? { ...refund, unpaidCharge } : refund;
+}
+
+/** The removed attendee's notices; a learner who leaves by themselves gets none. */
+async function stageRemoval(
+  tx: Tx,
+  seat: {
+    isSelfLeave: boolean;
+    appointmentId: string;
+    userId: string;
+    payment: SeatPayment | null;
+    owed: RefundOwedMarker | null;
+  },
+) {
+  if (seat.isSelfLeave) return null;
+  return stageSeatRemoved(tx, {
+    appointmentId: seat.appointmentId,
+    attendeeUserId: seat.userId,
+    refundText: await removedSeatMoneyText(tx, seat.payment, seat.owed),
+  });
 }
 
 /** What a removed attendee is told of their money while its refund is only owed. */
