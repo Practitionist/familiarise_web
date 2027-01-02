@@ -46,6 +46,7 @@ import {
   issueDraftOrgInvoice,
 } from "../../../lib/payments/billing/create-org-invoice";
 import { applyOrgInvoiceCapture } from "../../../lib/payments/billing/org-invoice-settlement";
+import { taxChanges } from "../../../app/dashboard/organization/[orgId]/settings/TaxPanel";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import {
@@ -182,6 +183,34 @@ it("its owner adds the address and the purchase order an invoice needs, and it c
     /-0001$/,
   );
   expect(await statusOf()).toBe("SUSPENDED");
+});
+
+it("its owner corrects the GST state alone, as the page sends it", async () => {
+  expect((await save({ ...ADDRESS, gstStateCode: "27" })).status).toBe(200);
+  await suspend();
+  const saved = {
+    line1: ADDRESS.registeredAddressLine1,
+    line2: "",
+    city: ADDRESS.registeredCity,
+    region: "",
+    postalCode: ADDRESS.registeredPostalCode,
+    countryCode: "IN",
+    gstStateCode: "27",
+    gstRegStatus: "UNREGISTERED" as const,
+    gstin: "",
+    pan: "",
+    msmeStatus: "NONE" as const,
+    msmeAgreement: false,
+  };
+  const sent = taxChanges({ ...saved, gstStateCode: "29" }, saved, true);
+  if ("problem" in sent) throw new Error(sent.problem);
+  expect((await save(sent.fields)).status).toBe(200);
+  expect(
+    await prisma.organizationTaxInfo.findUniqueOrThrow({
+      where: { organizationId: org.orgId },
+      select: { gstStateCode: true, registeredCity: true },
+    }),
+  ).toEqual({ gstStateCode: "29", registeredCity: ADDRESS.registeredCity });
 });
 
 it("nothing else opens", async () => {

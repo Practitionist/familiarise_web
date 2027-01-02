@@ -47,7 +47,7 @@ The server never depends on the screen for this. A read without an id counts as 
 
 **Every open reaches the server.** The app keeps answers in the browser for a few minutes, and a screen opened again from that copy would leave no row. So the view id is part of the query's key, the case page always reads when it opens, and a trace shown from the router's copy is read again.
 
-The case comes from the address: links from a case carry `?case=`, and the next page passes it on (`forCase`). It is what the staff member came from, not a proof that the case needed it.
+The case comes from the address: links from a case carry `?case=`, and each page passes it on in every link to one person or their money (`useCaseLink`, `forCase`). It is what the staff member came from, not a proof that the case needed it.
 
 ## When a write fails
 

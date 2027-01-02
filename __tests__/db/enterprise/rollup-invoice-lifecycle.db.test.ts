@@ -29,7 +29,7 @@ import {
   remainingOrgInvoiceCreditPaise,
 } from "../../../lib/payments/operations/refund";
 import { handleOverageMemberSuccess } from "../../../lib/payments/webhooks/overage-handlers";
-import { addIstMonths } from "../../../lib/compliance/ist-period";
+import { nextPeriodEnd } from "../../../lib/enterprise/cycle-engine";
 import { toPlain } from "../../../lib/data/serialize";
 import prisma from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
@@ -594,8 +594,9 @@ describe("a licence renewal held as a draft", () => {
         effectiveFrom: new Date(Date.now() - 90 * DAY_MS),
       },
     });
-    const cycleEnd = new Date(Date.now() - DAY_MS);
-    const cycleStart = addIstMonths(cycleEnd, -1);
+    // Forward from the start, as the job counts: a month back from a month's end isn't the same month.
+    const cycleStart = new Date(Date.now() - 32 * DAY_MS);
+    const cycleEnd = nextPeriodEnd(cycleStart, "MONTHLY");
     const subscription = await prisma.billingSubscription.create({
       data: {
         contractId: contract.id,

@@ -41,6 +41,7 @@ export function AskUsDialog({
   title,
   description,
   subject,
+  reference,
   fields,
   about,
   onClose,
@@ -49,6 +50,8 @@ export function AskUsDialog({
   description: string;
   /** The case's title, which names what it is about. */
   subject: string;
+  /** What finds the record it is about, added under what the person wrote. */
+  reference?: string;
   fields: AskField[];
   /**
    * The organisation's billing team holds the conversation; null for a person who
@@ -79,6 +82,7 @@ export function AskUsDialog({
           description: fields
             .filter((f) => values[f.key]?.trim())
             .map((f) => `${f.label}\n${values[f.key].trim()}`)
+            .concat(reference ?? [])
             .join("\n\n"),
           ownershipScope: about ? "ORG_BILLING" : "PERSONAL",
           ...about,
