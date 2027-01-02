@@ -15,6 +15,7 @@ import { declineOpenReschedules } from "./reschedule-decline";
 import { transitionOccurrenceCompletion } from "./transitions";
 import { BookingLockUnavailableError } from "@/utils/appointmentlock";
 import { expirePendingPaymentsInTx } from "./pending-payment-expiry";
+import { knowsRequest, type RequestKind } from "./knows-booking";
 
 import {
   EVENT_ID_INVALID_MESSAGE,
@@ -50,6 +51,27 @@ export function parseRequestListQueryOrRespond(
     };
   }
   return { query: parsed.query, response: null };
+}
+
+const REQUEST_NOT_FOUND: Record<RequestKind, string> = {
+  consultation: "Consultation not found",
+  mentorship: "Mentorship not found",
+};
+
+/** The 404 of a request door for an id that does not exist. */
+export const requestNotFoundResponse = (kind: RequestKind): NextResponse =>
+  NextResponse.json({ error: REQUEST_NOT_FOUND[kind] }, { status: 404 });
+
+/** A request door's answer to someone who may not act on it: `message` as a 403 to anyone tied to it, else the unknown id's 404. */
+export async function refuseRequestStranger(
+  db: Parameters<typeof knowsRequest>[0],
+  userId: string,
+  request: { kind: RequestKind; id: string },
+  message: string,
+): Promise<NextResponse> {
+  return (await knowsRequest(db, userId, request.kind, request.id))
+    ? forbiddenResponse(message)
+    : requestNotFoundResponse(request.kind);
 }
 
 /**

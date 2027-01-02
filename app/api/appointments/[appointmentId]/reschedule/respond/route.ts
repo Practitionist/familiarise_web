@@ -31,6 +31,7 @@ import {
 } from "@/utils/appointmentlock";
 import type { EventType } from "@/utils/scheduling-engine/types";
 import { confirmTrialProposal } from "@/lib/booking/trial-reschedule";
+import { TRIAL_WITHOUT_TIME_TEXT } from "@/lib/novu/humanize";
 import { RescheduleRespondSchema } from "@/schemas/appointments";
 
 /** Why an accept was refused, in the counterparty's words. */
@@ -63,6 +64,14 @@ const DECLINE_OUTCOME_COPY: Record<RescheduleRespondCode, string> = {
   RELEASED:
     "Proposal declined. That original time has since been booked, so the expert will place those sessions at new times.",
 };
+
+const declineMessage = (
+  outcome: RescheduleRespondCode,
+  isTrial: boolean,
+): string =>
+  outcome === "RELEASED" && isTrial
+    ? `Proposal declined. That original time has since been booked. ${TRIAL_WITHOUT_TIME_TEXT}`
+    : DECLINE_OUTCOME_COPY[outcome];
 
 interface AnswerableRequest {
   initiatedById: string;
@@ -202,7 +211,7 @@ export async function POST(
         // the slots had just been put back. The code is what a client branches
         // on; the message beside it is prose.
         outcome,
-        message: DECLINE_OUTCOME_COPY[outcome],
+        message: declineMessage(outcome, !!open.appointment?.trial),
       });
     }
 

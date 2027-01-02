@@ -32,6 +32,8 @@ import {
   releaseDeclinedRequestHold,
   validateDetailRequestStatusPatch,
   answersAsPlanExpert,
+  refuseRequestStranger,
+  requestNotFoundResponse,
 } from "@/lib/booking/request-route-guards";
 import {
   HOST_PROFILE_SELECT,
@@ -69,11 +71,7 @@ import {
   stageDeclineTx,
 } from "@/lib/booking/decline-notice";
 import { PatchMentorshipStatusSchema } from "@/schemas/mentorships";
-import {
-  requireApiAuth,
-  isPrivileged,
-  forbiddenResponse,
-} from "@/lib/auth-helpers";
+import { requireApiAuth, isPrivileged } from "@/lib/auth-helpers";
 import { scheduleChatPass } from "@/lib/stream/chat-channel/after-commit";
 
 type Party = { id: string; name: string | null };
@@ -166,7 +164,10 @@ export async function GET(
       !!mentorshipData.requestedById &&
       mentorshipData.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "mentorship", id: mentorshipId },
         "You can only view mentorships you are a participant in",
       );
     }
@@ -183,10 +184,7 @@ export async function GET(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === "P2025"
     ) {
-      return NextResponse.json(
-        { error: "Mentorship not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("mentorship");
     }
     Sentry.captureException(
       error instanceof Error ? error : new Error(String(error)),
@@ -281,10 +279,7 @@ export async function PATCH(
     });
 
     if (!existingMentorship) {
-      return NextResponse.json(
-        { error: "Mentorship not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("mentorship");
     }
 
     // Check authorization: must be a participant or privileged
@@ -297,7 +292,10 @@ export async function PATCH(
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "mentorship", id: mentorshipId },
         "You can only modify mentorships you are a participant in",
       );
     }

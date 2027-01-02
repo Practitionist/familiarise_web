@@ -9,6 +9,7 @@
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
 import { trialProposalAtoms } from "../../../lib/trials/proposal-atoms";
+import { HOUR_MS, seedLearner, seedOneToOne } from "./harness";
 import {
   hoursAhead,
   postToAppointment as post,
@@ -78,7 +79,7 @@ async function scheduledTrial() {
       name: "Expert",
     };
   };
-  return { trial, startsAt, asLearner, asExpert };
+  return { host, trial, startsAt, asLearner, asExpert };
 }
 
 const sessionOf = (appointmentId: string) =>
@@ -200,6 +201,43 @@ describe("trial reschedule on the database", () => {
       proposal(hoursAhead(24 * 6 + 1)),
     );
     expect(again.status).toBe(200);
+  });
+
+  it("a decline whose original time was taken says the trial ends, not that the expert sets a time", async () => {
+    const { host, trial, startsAt, asLearner, asExpert } =
+      await scheduledTrial();
+    asExpert();
+    await post(
+      reschedule,
+      "/reschedule",
+      trial.appointmentId,
+      proposal(hoursAhead(24 * 6)),
+    );
+    await seedOneToOne(
+      "consultation",
+      host,
+      await seedLearner(),
+      { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
+      {
+        status: "APPROVED",
+        isTentative: false,
+        payment: { status: "SUCCEEDED", expiresAt: null },
+      },
+    );
+
+    asLearner();
+    const declined = await post(
+      respond,
+      "/reschedule/respond",
+      trial.appointmentId,
+      { action: "decline" },
+    );
+
+    expect(await declined.json()).toMatchObject({
+      outcome: "RELEASED",
+      message:
+        "Proposal declined. That original time has since been booked. No new time was agreed, so it ends in 7 days and anything paid is refunded in full.",
+    });
   });
 
   it("a session under 24 hours away does not move", async () => {

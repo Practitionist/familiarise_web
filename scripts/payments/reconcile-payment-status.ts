@@ -63,6 +63,7 @@ import {
   reportHandRefundedCaptures,
   type GatewayHeldCapture,
 } from "@/lib/payments/webhooks/gateway-refunded-capture";
+import { MANUAL_RECOVERY_PREFIX } from "@/lib/payments/webhooks/auto-refund-marker";
 import { z } from "zod";
 
 // Only reconcile payments older than 5 minutes (give webhooks time)
@@ -79,7 +80,6 @@ const GATEWAY_READ_HEADROOM_MS = 3_000;
 const DEFAULT_ORPHAN_PENDING_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
 
 // A row marked for manual recovery is excluded from every orphan sweep.
-const MANUAL_RECOVERY_PREFIX = "REQUIRES_MANUAL_RECOVERY:";
 const notManualRecoveryWhere = {
   OR: [
     { description: null },

@@ -122,7 +122,7 @@ flowchart TD
 | A `SCHEDULED` webinar with a session ahead                                                                                    | A past webinar                                       |
 | A trial `SCHEDULED` or `AWAITING_PAYMENT`, an open reschedule request, an accepted co-host seat on an event ahead             |                                                      |
 
-**Enforced by** `checkActiveAppointments(id, db, "scheduleSwitch")` (`lib/booking/active-appointments.ts`), as a pre-flight and again inside the transaction. `GET /api/user/experts/[id]/can-switch-schedule` is the owner-only pre-flight the settings page uses. Profile deletion and account erasure call the same function with `"removal"`, which counts open requests, classes, trials and reschedules by status alone, because a delivered booking can still owe money.
+**Enforced by** `checkActiveAppointments(id, db, "scheduleSwitch")` (`lib/booking/active-appointments.ts`), as a pre-flight and again inside the transaction. `GET /api/user/experts/[id]/can-switch-schedule` is the owner-only pre-flight the settings page uses. Profile deletion and account erasure ask `hostedBookingsForUser` (`lib/booking/hosted-bookings.ts`): the same function with `"removal"`, which counts open requests, classes, trials and reschedules by status alone, because a delivered booking can still owe money, plus sessions under way, ended ones whose attendance is not settled, and open extra sessions.
 
 ### Why only bookings that still need hours block the switch
 

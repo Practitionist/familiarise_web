@@ -38,6 +38,8 @@ import {
   releaseDeclinedRequestHold,
   validateListRequestStatusPatch,
   answersAsPlanExpert,
+  refuseRequestStranger,
+  requestNotFoundResponse,
 } from "@/lib/booking/request-route-guards";
 import {
   NO_DECLINE,
@@ -258,10 +260,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     if (!existingMentorship) {
-      return NextResponse.json(
-        { error: "Mentorship not found" },
-        { status: 404 },
-      );
+      return requestNotFoundResponse("mentorship");
     }
 
     if (!existingMentorship.mentorshipPlan?.expertProfile?.user?.id) {
@@ -288,7 +287,10 @@ export async function PATCH(request: NextRequest) {
       !!existingMentorship.requestedById &&
       existingMentorship.requestedById === session.user.learnerProfileId;
     if (!isPrivileged(session.user.role) && !isExpert && !isLearner) {
-      return forbiddenResponse(
+      return await refuseRequestStranger(
+        prisma,
+        session.user.id,
+        { kind: "mentorship", id },
         "You can only modify mentorships you are a participant in",
       );
     }
