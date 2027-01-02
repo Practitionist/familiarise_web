@@ -14,6 +14,7 @@ import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { remindLimiter } from "@/lib/rate-limit";
 import { refuseMalformedEventId } from "@/lib/booking/request-route-guards";
 import { liveReminderPayment } from "@/lib/booking/payment-reminder-eligibility";
+import { knowsRequest, requestGone } from "@/lib/booking/knows-booking";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
 import { SETTLEMENT_CURRENCY } from "@/lib/payments/settlement-currency";
 
@@ -106,12 +107,7 @@ export async function remindApprovedPayment(args: {
     select: { ...REMIND_SELECT, consultationPlan: REMIND_PLAN_SELECT },
     relationLoadStrategy: "join",
   });
-  if (!row)
-    throw new Refusal({
-      code: "NOT_FOUND",
-      httpStatus: 404,
-      userMessage: "This request no longer exists.",
-    });
+  if (!row) throw requestGone();
   const plan = row.consultationPlan;
   // On an organisation's plan the named expert owns the request only while its active expert.
   const owns = await isNamedExpertOfPlan(
@@ -119,12 +115,17 @@ export async function remindApprovedPayment(args: {
     plan,
     args.actor.expertProfileId,
   );
-  if (!owns && !args.actor.privileged)
+  if (!owns && !args.actor.privileged) {
+    if (
+      !(await knowsRequest(prisma, args.actor.userId, "consultation", row.id))
+    )
+      throw requestGone();
     throw new Refusal({
       code: "FORBIDDEN",
       httpStatus: 403,
       userMessage: "Only the expert who approved this request can remind.",
     });
+  }
 
   const now = new Date();
   // A soft-deleted booking or order is gone, as the abandoned-payment sweep reads it.

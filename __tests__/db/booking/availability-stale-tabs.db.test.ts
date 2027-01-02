@@ -2,12 +2,14 @@
  * A settings save made from an older copy of the expert's hours cannot replace
  * newer ones: two tabs on one weekly or custom schedule, a Profile save after
  * an Availability change, a confirm that follows a preview, and a stale weekly
- * zone after a conversion each leave the newer hours standing. A stored custom
+ * zone after a conversion each leave the newer hours standing, and an older
+ * Availability tab leaves a newer profile edit standing. A stored custom
  * date that has ended is left off the page and never makes the page stale.
  */
 import { expect, it } from "vitest";
 import "./harness-settings-save";
 import { NextRequest } from "next/server";
+import type { TExpertProfile } from "../../../types/expert";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -18,6 +20,10 @@ import {
   type SeededHost,
 } from "./harness";
 import { nextTransactionHook, sessionUser } from "./harness-edges";
+import {
+  getInitialFormData,
+  settingsSavePayload,
+} from "../../../app/dashboard/expert/[expertId]/(features)/settings/settings";
 import { GET, PUT } from "../../../app/api/user/experts/[id]/route";
 import { POST as convertZone } from "../../../app/api/scheduling/availability/weekly/zone/route";
 
@@ -102,7 +108,6 @@ const saveHours = (host: SeededHost, tab: Tab, hours: Hours, query = "") =>
   put(
     host,
     {
-      ...profileFields(tab),
       availability: {
         digest: tab.digest,
         ...(hours.scheduleType === "WEEKLY"
@@ -364,6 +369,38 @@ it("a Profile save after an Availability change leaves the hours alone", async (
     select: { headline: true },
   });
   expect(headline).toBe("Career coach");
+});
+
+it("an older Availability tab saves its hours and leaves a newer profile edit alone", async () => {
+  const host = await expertWithBothWindows();
+  const res = await GET(
+    new NextRequest(
+      `http://localhost/api/user/experts/${host.expertProfileId}`,
+    ),
+    { params: Promise.resolve({ id: host.expertProfileId }) },
+  );
+  const { data: loaded } = (await res.json()) as {
+    data: TExpertProfile & { availabilityDigest: string };
+  };
+  expect((await saveProfile(host, await loadTab(host))).status).toBe(200);
+
+  const save = await put(host, {
+    ...settingsSavePayload(getInitialFormData(loaded), {
+      digest: loaded.availabilityDigest,
+      scheduleType: "WEEKLY",
+      weeklyTimezone: "Asia/Kolkata",
+      availabilityWindowsWeekly: [MORNING],
+    }),
+  });
+
+  expect(save.status).toBe(200);
+  expect(await weeklyRows(host)).toEqual(["Asia/Kolkata TUESDAY 600-720"]);
+  expect(
+    await prisma.expertProfile.findUniqueOrThrow({
+      where: { id: host.expertProfileId },
+      select: { headline: true },
+    }),
+  ).toEqual({ headline: "Career coach" });
 });
 
 it("a save confirmed after a preview is refused once another save has landed", async () => {

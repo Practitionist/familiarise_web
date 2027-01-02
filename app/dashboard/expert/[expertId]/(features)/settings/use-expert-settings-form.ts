@@ -90,9 +90,9 @@ export interface SettingsFormOptions {
  * The one form behind Profile, Availability and Booking mode.
  *
  * Each page holds the full form state seeded from the profile and shows only
- * its own fields. `PUT /api/user/experts/[id]` wants the profile fields on
- * every call; only a page with `hours` adds the schedule, with the digest of
- * the hours it loaded, so a save from an older copy is refused, not applied.
+ * its own fields, and a save sends only those: the profile, or with `hours` the
+ * schedule and the digest of the hours it loaded, so a save from an older copy
+ * is refused, not applied.
  */
 export function useExpertSettingsForm(
   expert: TExpertProfile,
@@ -337,10 +337,7 @@ export function useExpertSettingsForm(
   /** Why the form cannot be sent as it stands, or null. */
   const submitRefusal = (): string | null => {
     if (hours && hoursReloadFailed) return HOURS_RELOAD_FAILED_MESSAGE;
-    if (hours) {
-      const refusal = slotsRefusal(activeSlots);
-      if (refusal) return refusal;
-    }
+    if (hours) return slotsRefusal(activeSlots);
     return formData.domainId ? null : "Please select a domain before saving.";
   };
 

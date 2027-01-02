@@ -64,10 +64,7 @@ export const availabilitySaveSchema = z
     },
   );
 
-/**
- * `PUT /api/user/experts/[id]`: the profile fields, plus `availability`
- * only from the Availability page. A save without it leaves the hours alone.
- */
+/** `PUT /api/user/experts/[id]` with the profile fields: the Profile page's save. Hours can come with them. */
 export const expertSettingsSaveSchema = z
   .object({
     description: z.string().optional(),
@@ -93,6 +90,22 @@ export const expertSettingsSaveSchema = z
   })
   // An unknown key is a 400, so a misspelt setting cannot be dropped silently.
   .strict();
+
+/** The Availability page's save: the hours alone. */
+const hoursOnlySaveSchema = z
+  .object({ availability: availabilitySaveSchema })
+  .strict();
+
+/**
+ * `PUT /api/user/experts/[id]`. A page sends, and the save writes, only what the page shows: the Profile page's leaves
+ * the hours alone and the Availability page's leaves the profile alone, however old the tab is.
+ */
+export function parseExpertSettingsSave(body: unknown) {
+  const sent = z.record(z.string(), z.unknown()).safeParse(body);
+  return sent.success && Object.keys(sent.data).join() === "availability"
+    ? hoursOnlySaveSchema.safeParse(body)
+    : expertSettingsSaveSchema.safeParse(body);
+}
 
 export type ExpertSettingsSave = z.input<typeof expertSettingsSaveSchema>;
 export type AvailabilitySaveInput = z.input<typeof availabilitySaveSchema>;
