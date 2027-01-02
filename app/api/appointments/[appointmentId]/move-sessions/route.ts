@@ -79,6 +79,7 @@ export async function GET(_request: Request, { params }: { params: Params }) {
         occurrenceId: s.id,
         ordinal: s.ordinal,
         startsAt: s.startsAt,
+        outsideUsualDays: s.outsidePromise,
         giveBackUntil: null,
         share: null,
       }));

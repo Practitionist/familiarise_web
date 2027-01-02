@@ -210,6 +210,48 @@ describe("sold group events", () => {
     ).toEqual(new Date(starts[0]));
   });
 
+  it.each([
+    ["every week on one day", [0, 7, 14, 21, 28, 35, 42], true],
+    ["one date of it on another day", [0, 7, 15, 21, 28, 35, 42], true],
+    ["no weekly rhythm", [0, 8, 16, 24, 32, 40, 48], false],
+  ])(
+    "after a series moves to %s, its old days are promised no more",
+    async (_to, days, keepsDay) => {
+      const host = await seedHost();
+      const cls = await seedClassUnderWay(host, CLASS_UNDER_WAY);
+      await seatClassBuyer(cls, CLASS_UNDER_WAY);
+      const hosted = await readHostedClass(cls.appointmentId);
+      if (!hosted.found) throw new Error("class not seeded");
+      const movable = await prisma.appointmentOccurrence.count({
+        where: {
+          appointmentId: cls.appointmentId,
+          completionStatus: "SCHEDULED",
+        },
+      });
+      const first = futureAt(5, 7);
+      await prisma.class.update({
+        where: { id: cls.classId },
+        data: {
+          schedulingTimezone: "UTC",
+          promisedTimes: [((first.getUTCDay() + 1) % 7) * 1440 + 420],
+        },
+      });
+      await retimeClassSeries({
+        hosted,
+        starts: days.slice(0, movable).map((day) => futureAt(5 + day, 7)),
+        actorUserId: host.userId,
+      });
+      expect(
+        await prisma.class.findUniqueOrThrow({
+          where: { id: cls.classId },
+          select: { promisedTimes: true },
+        }),
+      ).toEqual({
+        promisedTimes: keepsDay ? [first.getUTCDay() * 1440 + 420] : [],
+      });
+    },
+  );
+
   it("refuses the wrong number of new times without moving anything", async () => {
     const host = await seedHost();
     const cls = await seedClassUnderWay(host, CLASS_UNDER_WAY);

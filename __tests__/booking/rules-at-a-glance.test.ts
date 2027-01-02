@@ -13,7 +13,11 @@ import {
   exitThresholdFor,
 } from "@/lib/booking/class-series";
 import { SOLD_EVENT_MOVES } from "@/lib/booking/event-move-limit";
-import { EVENT_SCHEDULE_LEAD_MS } from "@/lib/booking/event-time-rules";
+import {
+  ADDED_SESSION_LEAD_MS,
+  EVENT_SCHEDULE_LEAD_MS,
+} from "@/lib/booking/event-time-rules";
+import { GIVE_BACK_MS } from "@/lib/booking/session-add-record";
 import { EVENT_WAITLIST_USER_CAP } from "@/lib/booking/event-waitlist";
 import {
   EXPERT_STRIKE_THRESHOLD,
@@ -198,6 +202,8 @@ const NUMBERS: Record<string, string> = {
   K8: `${MAKEUP_WINDOW_DAYS} days`,
   K9: `${EXIT_WINDOW_MISSES} in ${EXIT_WINDOW_DAYS} days, or ${exitThresholdFor(1)} in all (${(exitThresholdFor(LONG_CLASS) / LONG_CLASS) * 100}% of a longer class)`,
   K11: `${PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24} days`,
+  K12: `${ADDED_SESSION_LEAD_MS / DAY} days ahead`,
+  K13: spoken(GIVE_BACK_MS),
   T1: `${TRIAL_DURATION_MINUTES.join(" or ")} minutes`,
   T4: `${MAX_TRIALS_PER_DAY} in 24 hours`,
   T5: `${spoken(leadMsFor("request", { settled: true }))} if free, ${spoken(leadMsFor("request", { settled: false }))} if paid`,

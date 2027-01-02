@@ -26,12 +26,18 @@ const morning = () => {
   return now;
 };
 
-const SHAPE = { price: 120_000, sessions: 3, delivered: 1 };
+const DATED = { price: 120_000, sessions: 4, delivered: 1 };
 
-/** A class under way with three dated sessions, `undated` more that have none, and one paid seat when `sold`. */
-async function runningClass(undated: number, sold = true) {
+/** A class under way with four dated sessions, a seat that bought `sold` of them, and a plan of `planned` sessions now. */
+async function runningClass({
+  sold,
+  planned,
+}: {
+  sold: number | null;
+  planned: number;
+}) {
   const host = await seedHost();
-  const cls = await seedClassUnderWay(host, SHAPE);
+  const cls = await seedClassUnderWay(host, DATED);
   const { classPlanId } = await prisma.class.update({
     where: { id: cls.classId },
     data: { schedulingPeriodEndsAt: new Date(Date.now() + 90 * DAY_MS) },
@@ -39,9 +45,9 @@ async function runningClass(undated: number, sold = true) {
   });
   await prisma.classPlan.update({
     where: { id: classPlanId },
-    data: { totalSessions: SHAPE.sessions + undated },
+    data: { totalSessions: planned },
   });
-  if (sold) await seatClassBuyer(cls, SHAPE);
+  if (sold) await seatClassBuyer(cls, { ...DATED, sessions: sold });
   return host.userId;
 }
 
@@ -57,17 +63,18 @@ const told = async (userId: string) => ({
   }),
 });
 
+const run = () =>
+  remindClassDatesLow({
+    db: prisma,
+    now: morning(),
+    inTx: (write) => prisma.$transaction(write, { timeout: 15_000 }),
+    pastDeadline: () => false,
+  });
+
 it("tells the host of a sold class with undated sessions once, and nobody else", async () => {
-  const owing = await runningClass(3);
-  const whole = await runningClass(0);
-  const unsold = await runningClass(3, false);
-  const run = () =>
-    remindClassDatesLow({
-      db: prisma,
-      now: morning(),
-      inTx: (write) => prisma.$transaction(write, { timeout: 15_000 }),
-      pastDeadline: () => false,
-    });
+  const owing = await runningClass({ sold: 8, planned: 8 });
+  const whole = await runningClass({ sold: 4, planned: 4 });
+  const unsold = await runningClass({ sold: null, planned: 8 });
 
   expect(await hasClassDatesLowWork(prisma, morning(), () => false)).toBe(true);
   expect((await run()).errors).toEqual([]);
@@ -76,4 +83,20 @@ it("tells the host of a sold class with undated sessions once, and nobody else",
   expect(await told(owing)).toEqual({ bells: 1, emails: 1 });
   expect(await told(whole)).toEqual({ bells: 0, emails: 0 });
   expect(await told(unsold)).toEqual({ bells: 0, emails: 0 });
+});
+
+it("counts the sessions the seats bought, whatever the plan became after the sale", async () => {
+  const grown = await runningClass({ sold: 4, planned: 8 });
+  const cut = await runningClass({ sold: 8, planned: 4 });
+  expect((await run()).errors).toEqual([]);
+
+  expect(await told(grown)).toEqual({ bells: 0, emails: 0 });
+  expect(await told(cut)).toEqual({ bells: 1, emails: 1 });
+  const bell = await prisma.notificationOutbox.findFirstOrThrow({
+    where: { workflowId: "class-dates-low", recipients: { has: cut } },
+    select: { payload: true },
+  });
+  expect(bell.payload).toMatchObject({
+    summary: expect.stringContaining("4 of 8 sessions still need a date."),
+  });
 });

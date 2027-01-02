@@ -220,6 +220,7 @@ export async function handleAllocate(
             override: body.override === true && canOverride,
             allowPartial: body.allowPartial === true && canOverride,
             topUp: body.topUp === true && canOverride,
+            weeklyPattern: body.weeklyPattern,
             actorUserId: authResult.session.user.id,
             viewer: pageZone(
               body.displayZone,

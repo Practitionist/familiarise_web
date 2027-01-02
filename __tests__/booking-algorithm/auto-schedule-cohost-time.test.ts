@@ -37,6 +37,12 @@ import { freezeDateAt } from "../fixtures/frozen-date";
 import { groupAllocationTx, weeklyRow } from "../fixtures/group-allocation-tx";
 import { memTable, type Row } from "../fixtures/mem-db";
 
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
+
 const { ScheduleValidationService: RealValidator } = await vi.importActual<
   typeof import("../../utils/scheduling-engine/ScheduleValidationService")
 >("../../utils/scheduling-engine/ScheduleValidationService");

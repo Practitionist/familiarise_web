@@ -6,6 +6,8 @@ import { formatInViewerZone } from "@/lib/time/viewer-zone";
 import { isDeadOccurrence, isOccurrenceOver } from "./occurrences";
 import type { OccurrenceVM } from "./view-model";
 
+type MaybeDate = Date | string | null;
+
 export interface ClassProgress {
   /** The plan's total, or the scheduled count when sessions were added beyond it. */
   total: number;
@@ -20,7 +22,7 @@ export function classProgress(
   occurrences: readonly {
     isTentative?: boolean | null;
     completionStatus?: string | null;
-    deletedAt?: Date | string | null;
+    deletedAt?: MaybeDate;
   }[],
   planSessions: number,
 ): ClassProgress {
@@ -29,6 +31,38 @@ export function classProgress(
   ).length;
   const total = Math.max(planSessions, scheduled);
   return { total, scheduled, toPlace: total - scheduled };
+}
+
+/** The session numbers the seats were sold that no session of the class holds, lowest first. */
+export function undatedSoldNumbers(
+  seats: readonly { sessionsSold: readonly number[] }[],
+  held: readonly { ordinal: number }[],
+): number[] {
+  const taken = new Set(held.map((row) => row.ordinal));
+  const sold = new Set(seats.flatMap((seat) => seat.sessionsSold));
+  return [...sold].filter((n) => !taken.has(n)).sort((a, b) => a - b);
+}
+
+/**
+ * The sessions a booking's live seats bought, and how many of them "Add dates" may still give a date. A held seat is
+ * still at checkout. The button and the host's reminder both count by it.
+ */
+export function soldSessionCount(
+  liveSeats: readonly {
+    role: string;
+    status: string;
+    sessionsSold: readonly number[];
+  }[],
+  rows: readonly { ordinal: number; deletedAt?: Date | string | null }[],
+): { sold: number; undated: number } {
+  const seats = liveSeats.filter(
+    (seat) => seat.role === "LEARNER" && seat.status !== "HELD",
+  );
+  const held = rows.filter((row) => !row.deletedAt);
+  return {
+    sold: undatedSoldNumbers(seats, []).length,
+    undated: undatedSoldNumbers(seats, held).length,
+  };
 }
 
 /** The days of a class's first and last session, each with its year when they differ; null while it has none. */
@@ -66,7 +100,7 @@ export function classTakesSessions(
   cls:
     | {
         status?: string | null;
-        schedulingPeriodEndsAt?: Date | string | null;
+        schedulingPeriodEndsAt?: MaybeDate;
       }
     | null
     | undefined,

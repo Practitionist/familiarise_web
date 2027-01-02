@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { CalendarClock } from "lucide-react";
 
 import { useExpertEventActions } from "@/app/dashboard/expert/[expertId]/(features)/appointments/components/useExpertEventActions";
+import { AddClassDatesButton } from "@/components/appointments/detail/AddClassDatesButton";
 import { ClassSeriesRetimeButton } from "@/components/appointments/detail/ClassSeriesRetimeButton";
 import { useClassSessionMoves } from "@/components/appointments/detail/ClassSessionMove";
 import { RetimeDialog } from "@/components/appointments/RetimeDialog";
@@ -119,6 +120,16 @@ function ClassMove({
           sessionsPerWeek={move.sessionsPerWeek}
           ownHoursOnly
           onMoved={() => router.refresh()}
+        />
+      )}
+      {move.undated > 0 && (
+        <AddClassDatesButton
+          appointmentId={appointmentId}
+          classId={move.classId}
+          expertProfileId={expertProfileId}
+          sessionsPerWeek={move.sessionsPerWeek}
+          ownHoursOnly
+          onAdded={() => router.refresh()}
         />
       )}
       {moves.problem}

@@ -5,6 +5,7 @@
  * consistency and reduce duplication.
  */
 
+import type { PatternRow } from "@/lib/booking/class-pattern";
 import type { ShortClassPlan } from "@/lib/scheduling/missing-dates";
 import type { AppointmentStatus } from "@prisma/client";
 import type { Tx } from "@/lib/prisma";
@@ -117,9 +118,11 @@ export interface AllocationRequest {
   allowPartial?: boolean;
   /**
    * Add to the confirmed sessions instead of re-planning. The server derives it for a mentorship and
-   * an unsold class; only an append to a sold class, or beyond the plan's total, needs the flag.
+   * an unsold class; only an append beyond the plan's total needs the flag. A sold class refuses it.
    */
   topUp?: boolean;
+  /** The weekly pattern these times came from, which an unsold class then promises its learners. */
+  weeklyPattern?: PatternRow[];
   /**
    * #1340 — the reschedule proposal this allocation IS the confirmation of.
    *

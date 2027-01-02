@@ -485,10 +485,7 @@ export async function autoAllocate(
         // top-up WITHOUT allowPartial keeps the typed SLOT_SHORTAGE so the
         // expert's dialog can still offer to place what fits.
         if (isTopUp && allowPartial && error instanceof SlotShortageError) {
-          // Only a request that itself asks for a top-up passes over a sold event.
-          if (!topUp) {
-            await assertGroupEventUnsoldInTx(prisma, eventType, eventId);
-          }
+          await assertGroupEventUnsoldInTx(prisma, eventType, eventId);
           return topUpNoChange();
         }
         // A shortage only after excluding held times is a race, not a full calendar.
@@ -611,8 +608,8 @@ export async function autoAllocate(
         await giveUpMovedSessionsInTx(tx, releasedOccurrenceIds, {
           actorUserId: txOptions.actorUserId,
         });
-        // A sold webinar or class takes only a top-up the request asks for.
-        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class has its own doors for a move and for new dates.
+        await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — a stale tab must not append a second cycle: re-count the
         // held sessions under the advisory lock before writing.
         if (isTopUp) {

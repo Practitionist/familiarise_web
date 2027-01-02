@@ -130,6 +130,7 @@ function stored(
   status = "SCHEDULED",
   sold = true,
   seatOrder: Row = {},
+  sessionsSold: number[] = [1, 2, 3],
 ): Row {
   return wrapper({
     appointmentType: "CLASS",
@@ -155,6 +156,7 @@ function stored(
             userId: learner.userId,
             role: "LEARNER",
             status: "CONFIRMED",
+            sessionsSold,
             updatedAt: later(-10 * DAY),
             user: learner.user,
           },
@@ -184,6 +186,7 @@ async function page(
   row: Row,
   role: "expert" | "learner",
   expertId = expert.id,
+  view: { operatorView?: boolean; readOnly?: boolean } = {},
 ) {
   detailWorld.stored = row;
   detailWorld.detail = await readAppointmentDetail("appt-1");
@@ -199,11 +202,12 @@ async function page(
           primaryAction: () => ({ kind: "view", label: "View" }),
           overflowItems: () => [],
           renderDialogs: () => null,
+          readOnly: view.readOnly,
         }}
         backHref="/back"
         resourceHrefs={{ documents: "/d", recordings: "/r" }}
         supportRequestsBase="/support/requests"
-        operatorView={false}
+        operatorView={view.operatorView ?? false}
         expertId={role === "expert" ? expertId : undefined}
       />
     </DisplayZoneProvider>,
@@ -220,6 +224,33 @@ describe("a class with a session ahead, seen by its host", () => {
     expect(html).toContain(MAKE_UP);
     expect(html).toContain("occ-ahead: Cancel this session");
     expect(html).toContain(SERIES_MOVE);
+  });
+});
+
+describe("a sold class whose plan was later cut to three sessions", () => {
+  const ADD = "Add dates";
+  const cut = (sold: number[]) =>
+    stored([delivered, owed, ahead], "SCHEDULED", true, {}, sold);
+
+  it("still lets its host date the five its learners bought, and no more than that", async () => {
+    expect(await page(cut([1, 2, 3, 4, 5]), "expert")).toContain(ADD);
+    expect(await page(cut([1, 2, 3]), "expert")).not.toContain(ADD);
+    // Session 3 of the plan has no date, and nobody bought it.
+    expect(
+      await page(
+        stored([delivered, owed], "SCHEDULED", true, {}, [1, 2]),
+        "expert",
+      ),
+    ).not.toContain(ADD);
+  });
+
+  it.each([
+    ["our staff look at the host's page", { operatorView: true }],
+    ["the page is read-only", { readOnly: true }],
+  ])("offers no dates when %s, whom the door refuses", async (_who, view) => {
+    expect(
+      await page(cut([1, 2, 3, 4, 5]), "expert", expert.id, view),
+    ).not.toContain(ADD);
   });
 });
 

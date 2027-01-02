@@ -39,6 +39,11 @@ import {
 } from "../fixtures/allocator-world";
 
 const mockReportSentryError = vi.hoisted(() => vi.fn());
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: (...args: unknown[]) => mockReportSentryError(...args),
   reportSentryMessage: undefined,

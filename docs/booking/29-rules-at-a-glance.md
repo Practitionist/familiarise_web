@@ -138,6 +138,8 @@ Seats, time to pay, waiting lists and a free leave follow W1, W5, W8 and W10.
 | K9  | Misses that let every learner leave with the rest refunded   | 3 in 30 days, or 3 in all (15% of a longer class)                                                | Code              | `EXIT_WINDOW_MISSES` (`lib/booking/class-series.ts`)                        | [Exit right](./27-leaving-removal-and-freezes.md)       |
 | K10 | The host ends the class early                                | Only after one session was held; the rest is refunded                                            | Expert            | `endEarlyState` (`lib/booking/class-end-early-rules.ts`)                    | [Cancelling](./08-cancellation-flow.md)                 |
 | K11 | The expert is paid for each session held, this long after it | 7 days                                                                                           | Code              | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                    | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
+| K12 | New dates for a sold class                                   | 7 days ahead                                                                                     | Code              | `ADDED_SESSION_LEAD_MS` (`lib/booking/event-time-rules.ts`)                 | [Classes](./16-recurring-events-journey.md)             |
+| K13 | Giving a new date back, if busy then or on an unpromised day | 48 hours                                                                                         | Code              | `GIVE_BACK_MS` (`lib/booking/session-add-record.ts`)                        | [Classes](./16-recurring-events-journey.md)             |
 
 A missed class session is not a strike. It counts towards K9.
 
@@ -198,13 +200,12 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 
 ## 9. Decided, not built yet
 
-| Decision (28 December 2026)                                                                                                                                                               | Changes |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
-| **(planned)** A class may be sold once its first 4 weeks have times; the expert adds the rest later                                                                                       | K3      |
-| **(planned)** In such a class, learners may leave after 14 days with no session ahead                                                                                                     | K9      |
-| **(planned)** A learner may give back one newly added class session within 48 hours of the notice, if they already have a booking then or the date is outside the days the class promised | K7      |
-| **(planned)** A class that promised recordings and has none for a session held: the host has 7 days to upload one or hold a free extra session. No automatic refund                       | K7      |
-| **(planned)** An expert hears when a mentorship they sold needs more open hours                                                                                                           | M17     |
+| Decision (28 December 2026)                                                                                                                                         | Changes |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------- |
+| **(planned)** A class may be sold with its usual days set and its first 25% dated, 2 to 4 weeks                                                                     | K3      |
+| **(planned)** In such a class, learners may leave after 14 days with no session ahead                                                                               | K9      |
+| **(planned)** A class that promised recordings and has none for a session held: the host has 7 days to upload one or hold a free extra session. No automatic refund | K7      |
+| **(planned)** An expert hears when a mentorship they sold needs more open hours                                                                                     | M17     |
 
 ## Where in code
 

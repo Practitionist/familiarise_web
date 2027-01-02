@@ -36,7 +36,9 @@ import {
 } from "@/lib/booking/class-pattern-changes";
 import { lastInstantBefore } from "@/lib/booking/entitlement";
 import { classRunLine } from "@/lib/appointments/class-progress";
+import { weeklyTimeOf } from "@/lib/booking/class-rhythm";
 import { eventLeadMs } from "@/lib/booking/event-time-rules";
+import { MOVES_SHOWN } from "@/lib/booking/session-moves";
 import {
   atomIndex,
   singleSessionOptions,
@@ -60,6 +62,31 @@ const PREVIEW_DAYS = 28;
 const HALF_HOUR_MS = 30 * 60_000;
 const NO_CHANGES: DateChanges = new Map();
 const NONE_KEPT: readonly (Date | string)[] = [];
+const NO_ROWS: readonly PatternRow[] = [];
+/** The door of a sold class each mode saves through. */
+const SOLD_DOOR = { retime: "retime-series", add: "add-sessions" } as const;
+const datesCount = (n: number) => (n === 1 ? "1 date" : `${n} dates`);
+/** What the save button, its toast and its dialog say, by mode. */
+const WORDS = {
+  schedule: {
+    lead: "makeup",
+    noun: "sessions",
+    action: (n: number) => `Schedule ${n} sessions`,
+    done: (n: number) => `${n} sessions scheduled`,
+  },
+  retime: {
+    lead: "retime",
+    noun: "sessions",
+    action: (n: number) => `Move ${n} sessions`,
+    done: (n: number) => `${n} sessions moved — learners have been told`,
+  },
+  add: {
+    lead: "add",
+    noun: "dates",
+    action: (n: number) => `Add ${datesCount(n)}`,
+    done: (n: number) => `${datesCount(n)} added. Learners have been told.`,
+  },
+} as const;
 
 function timeLabel(minutes: number): string {
   const h = Math.floor(minutes / 60);
@@ -97,14 +124,17 @@ export interface ClassPatternSchedulerProps {
   hasSessions: boolean;
   /** Starts of the sessions a new plan leaves in place: given, or starting within 24 hours. */
   keptStarts?: readonly (Date | string)[];
+  /** The weekly times the class promised: what "add" opens on, and the days it says a date falls outside. */
+  promisedRows?: readonly PatternRow[];
   /** The dates the class already has, which the allocator keeps a new plan inside. */
   period?: { start?: Date; end?: Date };
   /**
    * "schedule" places an unsold class through the allocator; "retime" moves a
    * sold class's sessions that are 24 hours or more away through the series
-   * re-time (`appointmentId` required), with its free-leave refund.
+   * re-time (`appointmentId` required), with its free-leave refund. "add" gives
+   * up to `totalSessions` sessions of a sold class with no date yet theirs.
    */
-  mode?: "schedule" | "retime";
+  mode?: "schedule" | "retime" | "add";
   appointmentId?: string;
   /** Someone else acts for the host, whose hours only the host may go outside. */
   ownHoursOnly?: boolean;
@@ -128,6 +158,7 @@ export function ClassPatternScheduler({
   sessionsPerWeek,
   hasSessions,
   keptStarts = NONE_KEPT,
+  promisedRows = NO_ROWS,
   period,
   mode = "schedule",
   appointmentId,
@@ -136,18 +167,36 @@ export function ClassPatternScheduler({
   onUseCalendar,
 }: Readonly<ClassPatternSchedulerProps>) {
   const { toast } = useToast();
-  // The allocator takes exactly the sessions a new plan does not keep.
-  const totalSessions = Math.max(0, planSessions - keptStarts.length);
+  const isAdding = mode === "add";
+  const words = WORDS[mode];
   const now = useNowTick(60_000);
-  const notBeforeMs =
-    now.getTime() + eventLeadMs(mode === "retime" ? "retime" : "makeup");
+  const notBeforeMs = now.getTime() + eventLeadMs(words.lead);
+  const lastKeptMs = Math.max(
+    0,
+    ...keptStarts.map((start) => new Date(start).getTime()),
+  );
   const [startDate, setStartDate] = useState(() =>
     formatInViewerZone(
-      new Date(Math.max(notBeforeMs, period?.start?.getTime() ?? 0)),
+      new Date(
+        Math.max(
+          notBeforeMs,
+          period?.start?.getTime() ?? 0,
+          // New dates follow the ones the class has.
+          isAdding ? lastKeptMs : 0,
+        ),
+      ),
       zone,
       "yyyy-MM-dd",
     ),
   );
+  // On the last dated day only the hours after its session are left to give.
+  const startsOnLastKept =
+    isAdding &&
+    lastKeptMs > 0 &&
+    startDate === formatInViewerZone(new Date(lastKeptMs), zone, "yyyy-MM-dd");
+  const projectFromMs = startsOnLastKept
+    ? Math.max(notBeforeMs, lastKeptMs + sessionMinutes * 60_000)
+    : notBeforeMs;
   const phase = startDatePhase(startDate, zone);
   const times = useMemo(() => dayTimes(phase), [phase]);
   const usualRows = useMemo(
@@ -160,14 +209,16 @@ export function ClassPatternScheduler({
     () => rowsFromOpenTimes(openTimes, usualRows),
     [openTimes, usualRows],
   );
-  // Null until the host changes a row; from then on the rows are theirs.
-  const [ownRows, setOwnRows] = useState<PatternRow[] | null>(null);
+  // Null until the host changes a row; from then on the rows are theirs. A class keeps the days it promised.
+  const [ownRows, setOwnRows] = useState<PatternRow[] | null>(
+    isAdding && promisedRows.length > 0 ? [...promisedRows] : null,
+  );
   const rows = ownRows ?? suggestedRows;
   const setRows = (change: (all: PatternRow[]) => PatternRow[]) =>
     setOwnRows(change(rows));
   // One date at a time, by the instant the pattern gives it. A sold class has its own doors for that.
   const [changes, setChanges] = useState<DateChanges>(NO_CHANGES);
-  const changesDates = mode === "schedule";
+  const changesDates = mode !== "retime";
   const change = (patternMs: number, next: DateChange | null) => {
     // A changed date belongs to the rows on screen: a later suggestion may not replace them.
     setOwnRows(rows);
@@ -189,6 +240,37 @@ export function ClassPatternScheduler({
     MAX_CLASS_SESSIONS_PER_DAY,
     sessionMinutes,
   );
+  // How many dates the host adds: by default as many as fit before the class ends.
+  const [ownCount, setOwnCount] = useState<number | null>(null);
+  const mostDates = Math.min(planSessions, MOVES_SHOWN);
+  const periodEndMs = period?.end?.getTime();
+  const fittingCount = useMemo(() => {
+    if (!isAdding || problem) return mostDates;
+    const { starts: possible } = projectPattern(
+      { startDate, rows, zone },
+      { count: mostDates, sessionMinutes, notBeforeMs: projectFromMs },
+    );
+    const inside = possible.filter(
+      (start) =>
+        periodEndMs === undefined ||
+        start.getTime() + sessionMinutes * 60_000 <= periodEndMs,
+    );
+    return Math.max(1, inside.length);
+  }, [
+    isAdding,
+    problem,
+    mostDates,
+    startDate,
+    rows,
+    zone,
+    sessionMinutes,
+    projectFromMs,
+    periodEndMs,
+  ]);
+  // The allocator takes exactly the sessions a new plan does not keep.
+  const totalSessions = isAdding
+    ? (ownCount ?? fittingCount)
+    : Math.max(0, planSessions - keptStarts.length);
   const { series, starts, collisions } = useMemo(() => {
     if (problem) return { series: [], starts: [], collisions: [] };
     const projected = projectPattern(
@@ -196,7 +278,7 @@ export function ClassPatternScheduler({
       {
         count: datesToProject(totalSessions, changes),
         sessionMinutes,
-        notBeforeMs,
+        notBeforeMs: projectFromMs,
         changedMs: changes,
       },
     );
@@ -216,7 +298,7 @@ export function ClassPatternScheduler({
     zone,
     totalSessions,
     sessionMinutes,
-    notBeforeMs,
+    projectFromMs,
   ]);
   // A clock change that runs two rows together blocks Save until the host moves one.
   const collision = collisions.at(0);
@@ -351,23 +433,33 @@ export function ClassPatternScheduler({
   const runLine =
     starts.length > 0 ? classRunLine([...keptStarts, ...starts], zone) : null;
 
+  const promisedDays = new Set(promisedRows.map((row) => row.weekday));
+  const offPromise = (start: Date) =>
+    isAdding &&
+    promisedDays.size > 0 &&
+    !promisedDays.has(weeklyTimeOf(start, zone).weekday);
+  const offPromiseCount = starts.filter(offPromise).length;
+
   const save = async () => {
     setSaving(true);
     // The same times re-sent reuse their key, so a retry replays the first answer.
     const idempotencyKey = keyFor({ mode, starts });
     try {
       const response =
-        mode === "retime" && appointmentId
-          ? await fetch(`/api/appointments/${appointmentId}/retime-series`, {
-              method: "POST",
-              headers: {
-                "Content-Type": "application/json",
-                "Idempotency-Key": idempotencyKey,
+        mode !== "schedule" && appointmentId
+          ? await fetch(
+              `/api/appointments/${appointmentId}/${SOLD_DOOR[mode]}`,
+              {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  "Idempotency-Key": idempotencyKey,
+                },
+                body: JSON.stringify({
+                  starts: starts.map((start) => start.toISOString()),
+                }),
               },
-              body: JSON.stringify({
-                starts: starts.map((start) => start.toISOString()),
-              }),
-            })
+            )
           : await fetch(`/api/bookings/classes/${classId}/allocate`, {
               method: "PATCH",
               headers: {
@@ -379,6 +471,7 @@ export function ClassPatternScheduler({
                 slots: sessionAtoms(starts, sessionMinutes),
                 // Waives the host's own published hours, never a co-host's.
                 override: true,
+                weeklyPattern: rows,
                 displayZone: zone,
                 ...(hasSessions ? {} : { initialAllocation: true }),
               }),
@@ -398,12 +491,7 @@ export function ClassPatternScheduler({
         void availability.refetch();
         return;
       }
-      toast({
-        title:
-          mode === "retime"
-            ? `${starts.length} sessions moved — learners have been told`
-            : `${starts.length} sessions scheduled`,
-      });
+      toast({ title: words.done(starts.length) });
       onSaved();
     } catch {
       // The request never got an answer, so the outcome is unknown.
@@ -422,7 +510,7 @@ export function ClassPatternScheduler({
     .map((start) => new Date(start).getTime())
     .filter((startMs) => startMs !== moving);
 
-  if (keptStarts.length > 0 && totalSessions === 0) {
+  if (!isAdding && keptStarts.length > 0 && totalSessions === 0) {
     return (
       <p className="text-sm text-muted-foreground">
         Every session of this class has been given or starts within 24 hours, so
@@ -432,7 +520,7 @@ export function ClassPatternScheduler({
   }
   return (
     <div className="flex flex-col gap-4">
-      {keptStarts.length > 0 && (
+      {!isAdding && keptStarts.length > 0 && (
         <p className="text-sm text-muted-foreground">
           {keptStarts.length === 1
             ? "1 session of this class stays: it has been given or starts"
@@ -451,6 +539,33 @@ export function ClassPatternScheduler({
             onChange={(event) => setStartDate(event.target.value)}
           />
           <p className="text-xs text-muted-foreground">Times are in {zone}.</p>
+          {isAdding && (
+            <div className="space-y-1 pt-2">
+              <Label htmlFor="class-date-count">How many dates</Label>
+              <Input
+                id="class-date-count"
+                type="number"
+                min={1}
+                max={mostDates}
+                value={totalSessions}
+                onChange={(event) =>
+                  setOwnCount(
+                    Math.min(
+                      mostDates,
+                      Math.max(1, Math.trunc(Number(event.target.value)) || 1),
+                    ),
+                  )
+                }
+              />
+              <p className="text-xs text-muted-foreground">
+                {planSessions === 1
+                  ? "1 session you sold has no date yet."
+                  : `${planSessions} sessions you sold have no date yet.`}
+                {planSessions > mostDates &&
+                  ` Add up to ${mostDates} at a time.`}
+              </p>
+            </div>
+          )}
         </div>
         <div className="space-y-2">
           <Label>Meets every week on</Label>
@@ -531,7 +646,7 @@ export function ClassPatternScheduler({
               hours. Change any day or time.
             </p>
           )}
-          {rows.length !== sessionsPerWeek && (
+          {!isAdding && rows.length !== sessionsPerWeek && (
             <p className="text-xs text-muted-foreground">
               The plan says {sessionsPerWeek} a week; this pattern meets{" "}
               {rows.length} times a week, so the class runs{" "}
@@ -546,7 +661,7 @@ export function ClassPatternScheduler({
           <span className="font-medium">
             {problem
               ? patternProblemCopy(problem, pattern, sessionMinutes)
-              : `${starts.length} of ${totalSessions} sessions`}
+              : `${starts.length} of ${totalSessions} ${words.noun}`}
           </span>
           {starts.length > 0 && (
             <span className="text-xs text-muted-foreground">
@@ -613,6 +728,11 @@ export function ClassPatternScheduler({
                     {changed && (
                       <span className="block text-xs text-muted-foreground">
                         Moved from {planned}
+                      </span>
+                    )}
+                    {offPromise(row.start) && (
+                      <span className="block text-xs text-amber-700 dark:text-amber-400">
+                        Not one of the class&apos;s usual days
                       </span>
                     )}
                   </span>
@@ -701,6 +821,15 @@ export function ClassPatternScheduler({
             published hours. You can still schedule them.
           </p>
         )}
+        {offPromiseCount > 0 && (
+          <output className="block text-sm">
+            {offPromiseCount === 1
+              ? "1 date is"
+              : `${offPromiseCount} dates are`}{" "}
+            not on the class&apos;s usual days. Any learner may give such a
+            session back within 48 hours and have its share refunded.
+          </output>
+        )}
         <div className="flex flex-wrap items-center justify-end gap-2">
           {onUseCalendar && (
             <Button type="button" variant="ghost" onClick={onUseCalendar}>
@@ -723,10 +852,8 @@ export function ClassPatternScheduler({
               <>
                 <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Saving…
               </>
-            ) : mode === "retime" ? (
-              `Move ${starts.length} sessions`
             ) : (
-              `Schedule ${starts.length} sessions`
+              words.action(starts.length)
             )}
           </Button>
         </div>
@@ -738,7 +865,7 @@ export function ClassPatternScheduler({
             expertId,
             sessionMinutes,
             zone,
-            event: { classId, replanning: hasSessions },
+            event: { classId, replanning: hasSessions && !isAdding },
             staying: otherTimes.map((startMs) => ({
               startMs,
               endMs: startMs + sessionMinutes * 60_000,
@@ -754,7 +881,7 @@ export function ClassPatternScheduler({
               ),
             },
             ownHoursOnly,
-            allowedStart: period?.start,
+            allowedStart: isAdding ? new Date(notBeforeMs) : period?.start,
             allowedEnd: period?.end,
           }}
           onMove={(to) => {
@@ -777,11 +904,7 @@ export function ClassPatternScheduler({
             ? "Your calendar has not loaded, so these times are not checked against your published hours. A time that clashes with a booking is still refused."
             : `${outsideCount} of ${starts.length} sessions fall outside the hours you publish. Learners see the times you pick.`
         }
-        confirmLabel={
-          mode === "retime"
-            ? `Move ${starts.length} sessions`
-            : `Schedule ${starts.length} sessions`
-        }
+        confirmLabel={words.action(starts.length)}
         onConfirm={save}
       />
     </div>

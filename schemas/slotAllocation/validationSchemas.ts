@@ -136,6 +136,17 @@ export const allocationRequestSchema = z
       .optional()
       .default(false),
 
+    // The weekly pattern a class's times came from: what it promises its learners.
+    weeklyPattern: z
+      .array(
+        z.object({
+          weekday: z.number().int().min(0).max(6),
+          startMinutes: z.number().int().min(0).max(1439),
+        }),
+      )
+      .max(14)
+      .optional(),
+
     slots: slotStartsSchema.optional(),
   })
   .refine(

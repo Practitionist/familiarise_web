@@ -3,6 +3,7 @@
  * them as a published event does, so they are checked before they are written
  * and a refusal names the time and who is busy.
  */
+import { storeClassPromise } from "@/lib/booking/class-promise";
 import type { Prisma } from "@prisma/client";
 
 import {
@@ -266,6 +267,7 @@ export async function placeDraftClassSessions(
     await tx.appointmentOccurrence.createMany({
       data: sessions.map((s) => ({ ...s, appointmentId: booking.id })),
     });
+    await storeClassPromise(tx, classId);
     return;
   }
   if (sessions.length === 0) return;
@@ -277,6 +279,7 @@ export async function placeDraftClassSessions(
     },
     select: { id: true },
   });
+  await storeClassPromise(tx, classId);
   if (host.userId) {
     await recordParticipants(
       tx,

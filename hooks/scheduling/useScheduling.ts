@@ -521,6 +521,18 @@ export function resolveAttemptKey(
   return { fingerprint, key: generateIdempotencyKey() };
 }
 
+/** One session's length, from the field its event type keeps it in. */
+const sessionHoursOf = (
+  eventType: UseEventSlotAllocationOptions["eventType"],
+  options: Pick<
+    UseEventSlotAllocationOptions,
+    "durationInHours" | "sessionDurationInHours"
+  >,
+) =>
+  eventType === "consultation" || eventType === "webinar"
+    ? options.durationInHours
+    : options.sessionDurationInHours;
+
 // ============================================================================
 // MAIN HOOK IMPLEMENTATION
 // ============================================================================
@@ -1142,11 +1154,6 @@ export function useEventSlotAllocation(
       if (allocateOptions?.slots) setSelectedSlots(allocateOptions.slots);
 
       try {
-        const sessionDuration =
-          eventType === "consultation" || eventType === "webinar"
-            ? options.durationInHours
-            : options.sessionDurationInHours;
-
         const attempt = resolveAttemptKey(
           attemptKeyRef.current,
           computeAttemptFingerprint(
@@ -1171,7 +1178,7 @@ export function useEventSlotAllocation(
           eventId,
           durationInMonths: options.durationInMonths,
           sessionsPerWeek: options.sessionsPerWeek,
-          sessionDurationInHours: sessionDuration,
+          sessionDurationInHours: sessionHoursOf(eventType, options),
           startDate: options.startDate,
           endDate: options.endDate,
           totalSessions: options.maxTotalCalls, // maxTotalCalls is already totalSessions-aware

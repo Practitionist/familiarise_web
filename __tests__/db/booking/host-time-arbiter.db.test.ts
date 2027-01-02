@@ -16,6 +16,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { randomUUID } from "node:crypto";
 import { NextRequest } from "next/server";
+import { outsidePromisedDays } from "../../../lib/booking/class-rhythm";
 import prisma from "../../../lib/prisma";
 import {
   futureAt,
@@ -543,6 +544,16 @@ describe("allocator × class creation on one host", () => {
     const request = await seedRequest(host, await seedLearner());
 
     expect((await create(host, startsAt, "DRAFT")).status).toBe(201);
+    // The editor's own series is what the class promises: 14:00 UTC once a week.
+    const { promisedTimes, schedulingTimezone } =
+      await prisma.class.findFirstOrThrow({
+        where: { classPlan: { expertProfileId: host.expertProfileId } },
+        select: { promisedTimes: true, schedulingTimezone: true },
+      });
+    expect(promisedTimes).toHaveLength(1);
+    expect(
+      outsidePromisedDays(startsAt, promisedTimes, schedulingTimezone),
+    ).toBe(false);
     const second = await create(host, startsAt, "DRAFT");
     expect(second.status).toBe(409);
     expect((await second.json()).code).toBe("SCHEDULE_CONFLICT");

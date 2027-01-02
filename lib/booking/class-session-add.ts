@@ -2,10 +2,13 @@
  * The host adds dates to a sold class whose sessions are not all dated yet.
  * Each new session takes a number its learners were sold and no session holds,
  * starts at least 7 days ahead and ends by the class's stored end. The host and
- * every co-host must be free; a learner who already had a booking then is told
- * so and may give that one session back (`moved-session-share.ts`).
+ * every co-host must be free; a learner who already had a booking then, or any
+ * learner when the day is not one the class promised, may give that one session
+ * back (`moved-session-share.ts`).
  */
 import prisma, { type Tx } from "@/lib/prisma";
+import { undatedSoldNumbers } from "@/lib/appointments/class-progress";
+import { isDeadOccurrence } from "@/lib/appointments/occurrences";
 import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
 import { stageClassDatesAddedEmails } from "@/lib/email/senders/booking";
@@ -24,6 +27,8 @@ import { requestLockTiers } from "@/utils/appointmentlock";
 import { seatHoldingParticipant } from "@/utils/scheduling-engine/occupancyPolicy";
 import { BookingRuleError } from "./booking-rule-error";
 import { assertClassDailyCap } from "./class-daily-cap";
+import type { PatternRow } from "./class-pattern";
+import { fromPromisedTimes, outsidePromisedDays } from "./class-rhythm";
 import { assertTimesOpen } from "./class-move";
 import { stageBellsByZone, zoned, type HostedClass } from "./class-sessions";
 import { eventEndOf, eventTimeRefusal } from "./event-time-rules";
@@ -55,16 +60,6 @@ const refuse = (message: string) =>
 const invalidTime = (message: string) =>
   new BookingRuleError("EVENT_TIME_INVALID", message, 400);
 
-/** The session numbers the seats were sold that no session of the class holds, lowest first. */
-export function undatedSoldNumbers(
-  seats: readonly { sessionsSold: readonly number[] }[],
-  held: readonly { ordinal: number }[],
-): number[] {
-  const taken = new Set(held.map((row) => row.ordinal));
-  const sold = new Set(seats.flatMap((seat) => seat.sessionsSold));
-  return [...sold].filter((n) => !taken.has(n)).sort((a, b) => a - b);
-}
-
 /** Each start as a session of `minutes`, earliest first; refuses a bad start and two that overlap. */
 export function addedWindows(
   starts: readonly Date[],
@@ -84,6 +79,44 @@ export function addedWindows(
     }
   }
   return windows;
+}
+
+export interface ClassDatesToAdd {
+  /** How many sessions the learners bought have no date yet. */
+  undated: number;
+  sessionMinutes: number;
+  schedulingTimezone: string;
+  /** Every new session ends by then. */
+  endsAt: Date | null;
+  /** The weekly times the class promised; empty when it promised none. */
+  usualTimes: PatternRow[];
+  /** The starts of the sessions that hold their day already. */
+  datedStarts: Date[];
+}
+
+/** What the host's "Add dates" opens with. */
+export async function readClassDatesToAdd(
+  hosted: HostedClass,
+): Promise<ClassDatesToAdd> {
+  const cls = await prisma.class.findUniqueOrThrow({
+    where: { id: hosted.cls.id },
+    select: {
+      schedulingTimezone: true,
+      schedulingPeriodEndsAt: true,
+      promisedTimes: true,
+    },
+  });
+  const { seats, held } = await soldAndHeld(prisma, hosted.appointment.id);
+  return {
+    undated: undatedSoldNumbers(seats, held).length,
+    sessionMinutes: await sessionMinutes(hosted),
+    schedulingTimezone: cls.schedulingTimezone,
+    endsAt: cls.schedulingPeriodEndsAt,
+    usualTimes: fromPromisedTimes(cls.promisedTimes),
+    datedStarts: held
+      .filter((row) => !isDeadOccurrence(row))
+      .map((row) => row.startsAt),
+  };
 }
 
 interface AddArgs {
@@ -168,7 +201,11 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
   const appointmentId = hosted.appointment.id;
   const plan = hosted.cls.classPlan;
   const now = new Date();
-  const { schedulingTimezone } = await assertClassTakesDates(tx, args, windows);
+  const { schedulingTimezone, promisedTimes } = await assertClassTakesDates(
+    tx,
+    args,
+    windows,
+  );
   const numbers = await freeNumbers(tx, appointmentId, windows.length);
   await assertTimesOpen(tx, { ...args, windows }, plan.expertProfileId);
   await assertClassDailyCap(
@@ -187,6 +224,7 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
   const added: (Window & {
     id: string;
     ordinal: number;
+    outsidePromise: boolean;
     clashing: Set<string>;
   })[] = [];
   for (const [i, window] of windows.entries()) {
@@ -206,6 +244,11 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
       ...window,
       id,
       ordinal: numbers[i],
+      outsidePromise: outsidePromisedDays(
+        window.startsAt,
+        promisedTimes,
+        schedulingTimezone,
+      ),
       clashing: new Set(clashing),
     });
   }
@@ -214,8 +257,9 @@ async function commitAdd(tx: Tx, args: AddArgs, windows: Window[]) {
     organizationId: hosted.appointment.organizationId,
     actorUserId,
     at: now,
-    sessions: added.map(({ id, clashing }) => ({
+    sessions: added.map(({ id, outsidePromise, clashing }) => ({
       id,
+      outsidePromise,
       clashingSeatIds: learners
         .filter((seat) => clashing.has(seat.userId))
         .map((seat) => seat.id),
@@ -246,13 +290,14 @@ async function assertClassTakesDates(
   tx: Tx,
   { hosted, viewer }: AddArgs,
   windows: readonly Window[],
-): Promise<{ schedulingTimezone: string }> {
+): Promise<{ schedulingTimezone: string; promisedTimes: number[] }> {
   const cls = await tx.class.findUnique({
     where: { id: hosted.cls.id },
     select: {
       status: true,
       schedulingTimezone: true,
       schedulingPeriodEndsAt: true,
+      promisedTimes: true,
       classPlan: { select: { expertProfileId: true, organizationId: true } },
     },
   });
@@ -277,23 +322,31 @@ async function assertClassTakesDates(
   return cls;
 }
 
-/** The numbers `count` new sessions take, or the refusal when fewer sold sessions are still undated. */
-async function freeNumbers(tx: Tx, appointmentId: string, count: number) {
-  const seats = await tx.appointmentParticipant.findMany({
+/** The seats that paid, and every session row: a missed one keeps its number, which is made up or refunded and never added again. */
+async function soldAndHeld(
+  db: Pick<Tx, "appointmentParticipant" | "appointmentOccurrence">,
+  appointmentId: string,
+) {
+  const seats = await db.appointmentParticipant.findMany({
     where: { appointmentId, role: "LEARNER", ...paidParticipant() },
     select: { sessionsSold: true },
   });
+  const held = await db.appointmentOccurrence.findMany({
+    where: { appointmentId, deletedAt: null },
+    select: { ordinal: true, startsAt: true, completionStatus: true },
+  });
+  return { seats, held };
+}
+
+/** The numbers `count` new sessions take, or the refusal when fewer sold sessions are still undated. */
+async function freeNumbers(tx: Tx, appointmentId: string, count: number) {
+  const { seats, held } = await soldAndHeld(tx, appointmentId);
   if (seats.length === 0) {
     throw new BookingRuleError(
       "USE_TIMINGS",
       "This class has no learners yet, so use Set times instead.",
     );
   }
-  // A missed session keeps its number: it is made up or refunded, never added again.
-  const held = await tx.appointmentOccurrence.findMany({
-    where: { appointmentId, deletedAt: null },
-    select: { ordinal: true },
-  });
   const free = undatedSoldNumbers(seats, held);
   if (free.length < count) {
     throw new BookingRuleError(
@@ -339,6 +392,7 @@ async function stageNotices(
       id: string;
       ordinal: number;
       startsAt: Date;
+      outsidePromise: boolean;
       clashing: Set<string>;
     }[];
     learners: readonly { userId: string; sessionsSold: number[] }[];
@@ -349,8 +403,8 @@ async function stageNotices(
   const appointmentId = hosted.appointment.id;
   const plan = hosted.cls.classPlan;
   const withShare = new Map<string, Set<string>>();
-  for (const { id, clashing } of added) {
-    if (clashing.size > 0)
+  for (const { id, outsidePromise, clashing } of added) {
+    if (outsidePromise || clashing.size > 0)
       withShare.set(id, await seatsWithShareIn(tx, appointmentId, [id]));
   }
   const listed = (dates: readonly Date[]) => (zone: string) =>
@@ -360,7 +414,13 @@ async function stageNotices(
 
   const groups = new Map<
     string,
-    { userIds: string[]; dates: Date[]; clashes: Date[]; giveBackBy?: Date }
+    {
+      userIds: string[];
+      dates: Date[];
+      clashes: Date[];
+      outsideDays: Date[];
+      giveBackBy?: Date;
+    }
   >();
   for (const { userId, sessionsSold } of learners) {
     // A late joiner hears only of the sessions they bought.
@@ -370,7 +430,8 @@ async function stageNotices(
     );
     if (bought.length === 0) continue;
     const clashing = bought.filter((session) => session.clashing.has(userId));
-    const mayGiveBack = clashing.some((session) =>
+    const outside = bought.filter((session) => session.outsidePromise);
+    const mayGiveBack = [...clashing, ...outside].some((session) =>
       withShare.get(session.id)?.has(userId),
     );
     const key = [mayGiveBack, bought, clashing]
@@ -382,6 +443,7 @@ async function stageNotices(
       userIds: [],
       dates: bought.map((session) => session.startsAt),
       clashes: clashing.map((session) => session.startsAt),
+      outsideDays: outside.map((session) => session.startsAt),
       ...(mayGiveBack ? { giveBackBy } : {}),
     };
     group.userIds.push(userId);
@@ -401,6 +463,7 @@ async function stageNotices(
           planTitle: plan.title,
           dates: listed(group.dates)(zone),
           clashes: listed(group.clashes)(zone),
+          outsideDays: listed(group.outsideDays)(zone),
           giveBackBy: group.giveBackBy ? zoned(group.giveBackBy, zone) : "",
           dashboardUrl: bookingUrl,
         }),
@@ -438,6 +501,7 @@ async function stageNotices(
           planTitle: plan.title,
           dates: listed(dates)(zone),
           clashes: "",
+          outsideDays: "",
           giveBackBy: "",
           dashboardUrl: notificationHref(
             hosted.appointment.organizationId,

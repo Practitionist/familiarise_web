@@ -575,7 +575,7 @@ export function soldEventMoveCopy(
       : `${liveSeats} booked seat${plural}`;
   const one =
     eventType === "class"
-      ? '"Move this session" beside a session moves just that one. '
+      ? '"Move this session" beside a session moves just that one, and "Add dates" gives a session without a date its time. '
       : "";
   const inside =
     eventType === "class"

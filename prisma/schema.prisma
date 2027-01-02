@@ -4587,6 +4587,9 @@ model Class {
   /// Set by a host re-time: attendees may leave with a full refund until then.
   retimeDeadlineAt DateTime? @db.Timestamptz(3)
 
+  /// The weekly times the class promises its learners, each in minutes from Sunday 00:00 in schedulingTimezone; empty when it promises none.
+  promisedTimes Int[] @default([])
+
   classPlan   ClassPlan @relation(fields: [classPlanId], references: [id], onUpdate: Cascade, onDelete: Restrict)
   classPlanId String @db.Uuid
 
