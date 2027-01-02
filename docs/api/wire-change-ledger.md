@@ -1408,6 +1408,17 @@ Nothing is renamed.
 | ----------------------- | --- | ------ | -------------------------------------------------------------------------------------------------------- |
 | `GET /api/user/experts` | res | absent | `durationInWeeks` on `mentorshipPlans[]`, null for a plan sold in months; show it in place of the months |
 
+### 6.55 New dates of a sold class (`claude/long-classes-add-dates`)
+
+Nothing is renamed. `PATCH /api/bookings/classes/[classId]/allocate` now answers 409 `USE_RETIME` for a class with a live seat when the body carries `topUp: true` too; send the dates to `add-sessions`.
+
+| Route                                                 | Dir | Old    | New                                                                                                                                                                   |
+| ----------------------------------------------------- | --- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/appointments/[appointmentId]/add-sessions`  | res | absent | `undated`, `sessionMinutes`, `schedulingTimezone`, `endsAt`, `usualTimes[]` of `weekday` (0 = Sunday) and `startMinutes`, and `datedStarts[]`; for the host side only |
+| `GET /api/appointments/[appointmentId]/move-sessions` | res | absent | `added[].outsideUsualDays`, and `toOrganisation: true` on a `share` whose money goes back to the organisation that paid                                               |
+| `PATCH /api/bookings/classes/[classId]/allocate`      | req | absent | `weeklyPattern[]` of `weekday` and `startMinutes`, optional                                                                                                           |
+| `GET /api/appointments/[appointmentId]`               | res | absent | `promisedTimes[]` on `class`: minutes from Sunday 00:00 in its `schedulingTimezone`                                                                                   |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.

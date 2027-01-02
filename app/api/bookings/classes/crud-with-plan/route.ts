@@ -63,6 +63,7 @@ import {
 } from "@/lib/booking/editor-event-times";
 import { eventTimeRefusal } from "@/lib/booking/event-time-rules";
 import { buildOccurrence } from "@/lib/appointments/occurrences";
+import { storeClassPromise } from "@/lib/booking/class-promise";
 import {
   assertCollaboratorsAvailableForWindows,
   assertExpertAvailableForWindows,
@@ -486,6 +487,7 @@ export async function POST(request: NextRequest) {
               // expert on the wrapper exactly as the allocator does, or the
               // reconcile sweep reads every planner-scheduled class as drift.
               if (classEvent.appointment) {
+                await storeClassPromise(tx, classEvent.id);
                 await recordParticipants(
                   tx,
                   classEvent.appointment.id,

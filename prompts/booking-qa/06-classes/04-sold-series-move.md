@@ -53,6 +53,8 @@ After every move: R-03, R-05; record `movedAt`, `hostCancelledAt`, `retimeBy`.
 - Step 2: one bell and one email name both dates; only B1's say "you already have a booking" and the 48-hour deadline. The second date's share is refunded once, B1 keeps the place, and the first date answers 409 `MOVED_SHARE_UNAVAILABLE`.
 - Step 3: 409: a booking made after the notice doesn't count. A refund here is a **BUG** (P1).
 
+**The screens (computer and 390 px):** on a class with a weekly pattern, sold and short of two dates, H2 opens its page → **Add dates**. It opens on the promised day and time, 7 days ahead, with as many dates as fit before the class ends. Change the day: "Not one of the class's usual days" and a line that learners may give it back. Save. B3, free then, sees "New date · not one of the class's usual days · you can give it back until <48 hours later>" and gets the shown amount back once. A member whose sponsor paid reads that the money goes back to the organisation, and the sponsor's wallet or invoice shows it. The host organisation's page has the same button, inside the expert's hours only. Set times on that class still points at the event page.
+
 ## CL-40 — Open the series move and read what it will touch
 
 **Steps:**
