@@ -94,6 +94,7 @@ import {
   recordActForOrg,
 } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
+import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isSuspendedInFundingOrg,
@@ -770,6 +771,15 @@ const uniq = (ids: string[]) => Array.from(new Set(ids));
 
 type NoticeCanceller = "expert" | "learner" | "system";
 
+/** Whose cancel the booked people are always told of. */
+function cancelNoticeKind(
+  byStaff: boolean,
+  byPayer: boolean,
+): RequiredNoticeKind {
+  if (byStaff) return "CANCELLED_BY_STAFF";
+  return byPayer ? "CANCELLED_BY_ORGANISATION" : "CANCELLED_BY_HOST";
+}
+
 // The name the cancellation email gives the canceller; an organisation is named, the platform reads "Familiarise".
 function cancellerName(
   canceller: NoticeCanceller,
@@ -923,6 +933,16 @@ export async function POST(
         { status: 403 },
       );
     }
+
+    // A paying organisation's cancel names the organisation, not the platform. Read before anything
+    // is cancelled: a read that failed after it would leave the learner untold.
+    const cancellingOrganization = actor.sponsorOrganizationId
+      ? await prisma.organization.findUnique({
+          where: { id: actor.sponsorOrganizationId },
+          select: { name: true },
+        })
+      : null;
+    const organizationName = cancellingOrganization?.name ?? undefined;
 
     if (orgActor) {
       await refusePayerBeforeVerdict(
@@ -1724,14 +1744,6 @@ export async function POST(
     let canceller: NoticeCanceller = "system";
     if (isExpertSideCancel) canceller = "expert";
     else if (session.user.id === learnerUserId) canceller = "learner";
-    // A paying organisation's cancel names the organisation, not the platform.
-    const cancellingOrganization = actor.sponsorOrganizationId
-      ? await prisma.organization.findUnique({
-          where: { id: actor.sponsorOrganizationId },
-          select: { name: true },
-        })
-      : null;
-    const organizationName = cancellingOrganization?.name ?? undefined;
 
     // Notification metadata (for fire-and-forget notifications after transaction)
     const notificationMeta = {
@@ -1826,11 +1838,10 @@ export async function POST(
         bookedUserIds.length > 0
           ? {
               required: {
-                kind: staffCancel
-                  ? "CANCELLED_BY_STAFF"
-                  : actor.sponsorOrganizationId
-                    ? "CANCELLED_BY_ORGANISATION"
-                    : "CANCELLED_BY_HOST",
+                kind: cancelNoticeKind(
+                  staffCancel,
+                  actor.sponsorOrganizationId !== null,
+                ),
                 recipients: bookedUserIds,
               },
             }
