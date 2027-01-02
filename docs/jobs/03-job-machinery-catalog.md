@@ -25,26 +25,26 @@ Every run goes through the same two wrappers, so a new job gets the whole contra
 
 ## 2. What the run row holds
 
-| Field                                 | Meaning                                                                                             |
-| ------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `jobName`                             | The lease name, usually the registry slug ([section 2.3](#23-slug-and-lease-name))                  |
-| `status`, `outcome`                   | `RUNNING` with no outcome while it runs, then a pair from [section 2.1](#21-status-and-outcome)     |
-| `createdAt`                           | When the run took the lease. Never rewritten                                                        |
-| `startedAt`                           | The **last heartbeat**, because every renewal rewrites it. It is not the start time                 |
-| `endedAt`, `durationMs`               | The finish time, and the length measured from the lease                                             |
-| `trigger`, `triggeredByUserId`        | `CRON`, `GITHUB_ACTIONS` or `ADMIN`, and the admin who started it                                   |
-| `environment`                         | The deployment that ran it                                                                          |
-| `itemsProcessed`, `errorCount`        | The job's own counts, or the first known counter in the summary. Null means none, which is not zero |
-| `errorLog`                            | The error text or stack, cut at 8,000 characters                                                    |
-| `result.reason`                       | Why the run stood down or failed, such as `lock-held`, `lease-expired` or `maintenance:<phase>`     |
-| `result.summary`                      | What `summarize()` returned, or the whole result. Above 8,000 characters only a size marker is kept |
-| `result.checkpoint`                   | Where a paging job resumes                                                                          |
-| `result.counters`                     | Six counters ([section 2.4](#24-correctness-counters))                                              |
-| `result.tickId`, `result.httpStatus`  | The tick that dispatched the run, and the code the route answered                                   |
-| `result.holderRunId`                  | On a held row, the run that had the lease, when known                                               |
-| `result.opsActionLogId`               | On a manual run, the audit entry it belongs to                                                      |
-| `result.telemetry`, `result.failures` | Better Stack sends and rejections, and at most 50 `{entityId, reason, attempt}` entries             |
-| `result.aborted`                      | `lease-lost`, when a run saw its lease taken over and stopped                                       |
+| Field                                 | Meaning                                                                                                                             |
+| ------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| `jobName`                             | The lease name, usually the registry slug ([section 2.3](#23-slug-and-lease-name))                                                  |
+| `status`, `outcome`                   | `RUNNING` with no outcome while it runs, then a pair from [section 2.1](#21-status-and-outcome)                                     |
+| `createdAt`                           | When the run took the lease. Never rewritten                                                                                        |
+| `startedAt`                           | The **last heartbeat**, because every renewal rewrites it. It is not the start time                                                 |
+| `endedAt`, `durationMs`               | The finish time, and the length measured from the lease                                                                             |
+| `trigger`, `triggeredByUserId`        | `CRON`, `GITHUB_ACTIONS` or `ADMIN`, and the admin who started it                                                                   |
+| `environment`                         | The deployment that ran it                                                                                                          |
+| `itemsProcessed`, `errorCount`        | The job's own counts, or the first known counter in the summary. Null means none, which is not zero                                 |
+| `errorLog`                            | The error text or stack, cut at 8,000 characters                                                                                    |
+| `result.reason`                       | Why the run stood down or failed, such as `lock-held`, `lease-expired` or `maintenance:<phase>`                                     |
+| `result.summary`                      | What `summarize()` returned, or the whole result. Above 8,000 characters only a size marker is kept                                 |
+| `result.checkpoint`                   | Where a paging job resumes                                                                                                          |
+| `result.counters`                     | Six counters ([section 2.4](#24-correctness-counters))                                                                              |
+| `result.tickId`, `result.httpStatus`  | The tick that dispatched the run, written when the run starts so that one that dies still names it, and the code the route answered |
+| `result.holderRunId`                  | On a held row, the run that had the lease, when known                                                                               |
+| `result.opsActionLogId`               | On a manual run, the audit entry it belongs to                                                                                      |
+| `result.telemetry`, `result.failures` | Better Stack sends and rejections, and at most 50 `{entityId, reason, attempt}` entries                                             |
+| `result.aborted`                      | `lease-lost`, when a run saw its lease taken over and stopped                                                                       |
 
 The write is best effort: a failed write logs a warning and never changes the HTTP answer. To join a run to what it wrote, look for the Sentry tag `job_run_id` and `context.jobRunId` on a `SystemEvent`; events from the background workers also carry `deploy_context` and `deploy_id`. A retention job prunes run rows ([retention and alerting jobs](housekeeping-bounds.md)).
 

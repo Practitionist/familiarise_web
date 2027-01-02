@@ -32,6 +32,7 @@ Use this skill for scheduled and background jobs, the health probes and the main
 - **`hasMore` means continuation, not failure**, and a successful run does not prove the backlog drained.
 - **Report failures once a run**, never once a row (`createRunFailureReporter()`, `reportStandingFinding()`), because all errors share one Sentry quota.
 - **Never answer 202 for a deferred admin run before its `AdminRunRequest` row commits**, or a lost instance loses the run.
+- **Write what identifies a run when it starts** (the tick, the trigger, the deployment), not when it ends: a run that dies is the one you will look for.
 - **A 200, a 202, a heartbeat or an expired lease proves neither completion nor cancellation.** Check the run row and the business row.
 
 ### Maintenance gates

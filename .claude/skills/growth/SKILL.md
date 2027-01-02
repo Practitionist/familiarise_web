@@ -33,7 +33,7 @@ Never write "waitlist" for the newsletter. Never reintroduce `/api/waitlist/*`, 
 9. **Both interest tables share `lib/booking/interest/lifecycle.ts`.** 12-hour re-notice (`INTEREST_RENOTIFY_COOLDOWN_MS`), 30-day purge (`INTEREST_RETENTION_MS`), run by the existing `expire-stale-requests` job. Do not add a job or a second lifecycle module.
 10. **Capacity override is stored only when it differs from the plan.** Use `capacityOverrideFor(submitted, plan)` in any route that saves an event.
 11. **Hosts see counts, never names.** The `demand` view (`prisma/sql/analytics-views.sql`) carries no user id or email.
-12. **A referral reward vests only after a paid, delivered session.** Enforcer: `settleQualifyingReferral` in `lib/referrals/vesting.ts`. A credit never exceeds the platform's take on the order it pays for.
+12. **A referral reward vests only after a paid, delivered session.** Enforcer: `settleQualifyingReferral` in `lib/referrals/vesting.ts`. A credit never exceeds the platform's take on the order it pays for. A reward that won't come is told by email, never why: the reason is someone else's purchase, or how abuse is spotted. Credit about to end is told once, a week ahead or more.
 13. **Fraud thresholds are configuration, not constants.** The hold rules are fields on `ReferralProgramConfig`; their values are kept in Notion (Familiarise / Growth & Marketing / Growth & Marketing Lever Register). Never hard-code a threshold, a budget or a vendor cost.
 14. **A lost chargeback voids the unspent credit through `reverseCreditBalance`** in the dispute transaction (`settleLostDispute`). Do not add a negative balance.
 15. **Money columns are `BigInt` paise; credit and status writes are CAS-in-WHERE** (see `lib/payments/AGENTS.md`).

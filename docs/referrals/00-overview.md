@@ -66,7 +66,6 @@ These items are designed but not implemented.
 
 - A weighted risk score that combines account age and cycles in the referral graph. The review hold uses the request signals only.
 - Ops console reports for referral graph, budget burn, liability and breakage.
-- Notices for a voided referral and for credit that is about to expire. The welcome, reward-earned and credits-applied notices already exist.
 
 ## File map
 

@@ -117,9 +117,11 @@ it("the organisation payouts list keeps the status it is asked for beside its ot
 it("a gateway id is found whatever the case of its prefix", async () => {
   const gatewayPaymentId = `pay_${randomUUID().slice(0, 14)}`;
   const { id } = await payment({ gatewayPaymentId });
-  const { where } = paymentSearch(
+  const { where, partial } = paymentSearch(
     ` ${gatewayPaymentId.replace("pay_", "PAY_")} `,
   );
+  // Matched whole on its unique column, not by a scan for a fragment.
+  expect(partial).toBe(false);
   expect(
     await prisma.payment.findMany({ where, select: { id: true } }),
   ).toEqual([{ id }]);

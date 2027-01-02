@@ -50,7 +50,7 @@ For example, Priya Anderson's friend pays ₹1,180, Priya's ₹300 credit (30,00
 
 ## Not built yet
 
-Notices that tell a referrer their referral was voided or that credit expires soon are **planned** (P2 in [the roadmap](./05-roadmap.md)). Vendor device fingerprinting is deferred until abuse appears.
+**Two emails keep the referrer informed.** A referral with a purchase that is then voided, by a rule or by an admin, says that it didn't count (`stageReferralVoided`). It never says why, because the reason is the friend's own purchase or how abuse is spotted. Credit that ends between the 8th of this month and the 8th of the next is announced once, added up, by the job that runs on the 1st (`lib/referrals/expiring-credit.ts`), so nobody hears less than a week ahead. Example: ₹300.00 that ends on 20 March and ₹120.00 that ends on 5 April make one email on 1 March, for ₹420.00. Vendor device fingerprinting is deferred until abuse appears.
 
 ## Handed to the taxes session
 
