@@ -3,7 +3,7 @@ title: Staff refund limits
 type: reference
 audience: engineers who add or change a door that refunds
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2027-01-01
 ---
 
 # Staff refund limits
@@ -20,6 +20,7 @@ The doors, and what each one counts:
 | Door                                                                   | Action                        | Amount                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Support refund approval                                                | `support.refund.review`       | The recommendation's amount.                                                                                                                                                                                                                                                                                                        |
+| Waive a member's unpaid extra charge                                   | `support.charge.waive`        | The charge, as the page showed it. No money moves, but we give it up.                                                                                                                                                                                                                                                               |
 | Platform cancel                                                        | `appointment.cancel.platform` | What the cancel gives back: on a call or a mentorship, the quote the operator confirmed; on a class or webinar, each seat's own refund from the dialog's quote (`quoteWholeEventRefunds`), so a class part-way through counts only the sessions not held. A booking or seat paid in referral credit counts the credit it gets back. |
 | Set an outcome that voids a session                                    | `session.set-outcome`         | What the void can refund, below.                                                                                                                                                                                                                                                                                                    |
 | Confirm such an outcome                                                | `session.confirm-outcome`     | The same.                                                                                                                                                                                                                                                                                                                           |

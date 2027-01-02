@@ -27,7 +27,12 @@ import type { CaseBooking, StaffCasePayment } from "@/types/support-case";
 import { formatCurrencyAmount } from "@/utils/formatting";
 import { cn } from "@/utils/tailwind";
 import { CaseAttachments } from "../CaseAttachments";
-import { PayoutHoldPanel, RefundPanel, unsentRefund } from "./FinancialPanel";
+import {
+  MemberChargesPanel,
+  PayoutHoldPanel,
+  RefundPanel,
+  unsentRefund,
+} from "./FinancialPanel";
 import { ReasonAction } from "./ReasonAction";
 import {
   DECISION_APPEAL_DAYS,
@@ -508,6 +513,13 @@ function holdLine(data: CaseResolution): ReactNode {
   return "Not held from this case";
 }
 
+function memberChargeLine(data: CaseResolution): string {
+  const unpaid = data.memberCharges.filter((charge) => !charge.waivedAt);
+  if (unpaid.length === 0) return "Waived by our team";
+  const total = unpaid.reduce((sum, charge) => sum + charge.amountPaise, 0);
+  return `The member has not paid ${formatCurrencyAmount(total, "INR")}`;
+}
+
 function proofLine(data: CaseResolution): ReactNode {
   const open = data.evidenceRequests.filter(
     (request) => !request.respondedAt && !request.cancelledAt,
@@ -741,6 +753,18 @@ export function StaffCaseResolution({
               )}
             </>
           )}
+        </ActRow>
+      )}
+      {data.memberCharges.length > 0 && (
+        <ActRow
+          title="Extra charge"
+          detail={memberChargeLine(data)}
+          button="Open"
+          buttonName="Open the member’s extra charge"
+          heading="Extra charge past the sponsor’s limit"
+          description="Waiving ends the charge: the member is not asked again, the sponsor is not billed, and money that still arrives is returned. The member is told. It can’t be undone."
+        >
+          {() => <MemberChargesPanel data={data} busy={busy} run={run} />}
         </ActRow>
       )}
       {(data.holds.length > 0 || (data.canManageHolds && payment)) && (

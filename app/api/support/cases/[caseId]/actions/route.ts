@@ -17,6 +17,7 @@ import {
   releaseSupportHoldDoor,
   voidSupportRecommendationDoor,
 } from "@/lib/support/case-doors";
+import { waiveMemberChargeDoor } from "@/lib/support/waive-charge-door";
 import { sessionRole } from "@/lib/auth/session-role";
 import { withAmountCurrency } from "@/lib/payments/settlement-currency";
 
@@ -36,6 +37,7 @@ const OPS_DOORS: Partial<
   VOID_RECOMMENDATION: voidSupportRecommendationDoor,
   APPLY_HOLD: applySupportHoldDoor,
   RELEASE_HOLD: releaseSupportHoldDoor,
+  WAIVE_CHARGE: waiveMemberChargeDoor,
 };
 
 export async function GET(_req: NextRequest, context: Context) {
