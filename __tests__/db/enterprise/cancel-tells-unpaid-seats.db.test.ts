@@ -61,10 +61,7 @@ it("tells each unpaid seat what it no longer owes, with nothing rendered in the 
   const first = await KINDS.class(false);
   const cls = await prisma.class.findUniqueOrThrow({
     where: { id: first.eventId },
-    select: {
-      classPlanId: true,
-      appointment: { select: { occurrences: { select: { id: true } } } },
-    },
+    select: { classPlanId: true },
   });
   const members = [first.userId];
   for (const _ of [1, 2, 3]) {
@@ -73,12 +70,7 @@ it("tells each unpaid seat what it no longer owes, with nothing rendered in the 
       terms: { overageBehavior: "CHARGE_MEMBER" },
     });
     const body = await classCheckoutInput(
-      {
-        classId: first.eventId,
-        appointmentId: first.appointmentId,
-        occurrenceIds: cls.appointment!.occurrences.map((o) => o.id),
-        classPlanId: cls.classPlanId,
-      },
+      { classId: first.eventId, classPlanId: cls.classPlanId },
       `unpaid-seat-${randomUUID()}`,
     );
     await book(member, body as CheckoutBody);

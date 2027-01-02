@@ -20,6 +20,7 @@ import {
 } from "../../lib/data/expert-earnings-analytics";
 import { readPersonalEarningsPage } from "../../lib/data/expert-earnings-history";
 import { seedLearner, seedHost } from "./booking/harness";
+import { seedClassUnderWay } from "./booking/harness-class-series";
 
 vi.mock("../../lib/auth-server", () => ({ getSession: vi.fn() }));
 vi.mock("../../lib/rate-limit", () => ({
@@ -292,12 +293,14 @@ it("knows of a pending class share older than the rows it returns", async () => 
   const read = () =>
     buildExpertEarningsPayload(host.expertProfileId, { limit: 1 });
   expect(await read()).toMatchObject({ classPayPending: false });
-  const { id } = await prisma.appointment.create({
-    data: { appointmentType: "CLASS" },
+  const { appointmentId } = await seedClassUnderWay(host, {
+    price: 400_000,
+    sessions: 4,
+    delivered: 1,
   });
   await prisma.payment.update({
     where: { id: classPayment },
-    data: { appointmentId: id },
+    data: { appointmentId },
   });
   const payload = await read();
   expect(payload.earnings).toHaveLength(1);
