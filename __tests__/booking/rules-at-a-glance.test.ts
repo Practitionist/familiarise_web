@@ -179,7 +179,7 @@ const NUMBERS: Record<string, string> = {
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
   M19: `${ENDING_FROM_DAYS} days ahead`,
-  A15: `${REVIEW_FROM_DAYS} to ${REVIEW_UNTIL_DAYS} days after it`,
+  A16: `${REVIEW_FROM_DAYS} to ${REVIEW_UNTIL_DAYS} days after the end`,
   M18: `Up to ${PLAN_START_HORIZON_DAYS} days ahead`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
   W2: hours(sittingDurationInHoursSchema),

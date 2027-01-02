@@ -112,6 +112,11 @@ const MONEY_DOORS: Record<string, MoneyDoor> = {
     refund: true,
     amount: afterKey("movedPaise"),
   },
+  "support.charge.waive": {
+    label: "Member’s unpaid extra charge waived",
+    refund: true,
+    amount: afterKey("movedPaise"),
+  },
   "appointment.cancel.platform": {
     label: "Platform cancel with refund",
     refund: true,
