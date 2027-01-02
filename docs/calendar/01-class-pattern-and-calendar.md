@@ -30,7 +30,7 @@ The line over the dates names the class's first and last session day and is read
 
 ## A class that already has sessions
 
-Above the form each view says what its save does to them (`savedSessionsLine`): a weekly pattern replaces the sessions still to come, the calendar adds the missing ones, and once every session is scheduled both replace. Sessions given or starting within 24 hours stay.
+Above the form each view says what its save does to them (`savedSessionsLine`): a weekly pattern replaces the sessions still to come, the calendar adds the missing ones, and once every session is scheduled both replace. Once one session has been given, a plan keeps every given one and every one starting within 24 hours; before that it replaces them all.
 
 ## Auto-schedule finds too few times
 

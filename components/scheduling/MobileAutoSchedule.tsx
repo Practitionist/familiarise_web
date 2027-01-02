@@ -13,7 +13,6 @@ import {
   mentorshipCycleHeading,
   type MentorshipEntitlement,
 } from "@/lib/booking/entitlement";
-import { canonicalZone } from "@/lib/time/viewer-zone";
 import { PartialOfferDialog } from "./PartialOfferDialog";
 
 /** What the next run places: the released sessions, else the open plan week's. */
@@ -127,14 +126,9 @@ export function MobileAutoSchedule({
   return (
     <div className="flex w-full max-w-xs flex-col items-center gap-2">
       {entitlement && (
-        <div className="space-y-1 text-sm">
-          <p className="font-medium text-foreground">
-            {mentorshipCycleHeading(entitlement, { zone })}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Dates are in {canonicalZone(zone)}.
-          </p>
-        </div>
+        <p className="text-sm font-medium text-foreground">
+          {mentorshipCycleHeading(entitlement, { zone })}
+        </p>
       )}
       {toPlace !== 0 && (
         <>

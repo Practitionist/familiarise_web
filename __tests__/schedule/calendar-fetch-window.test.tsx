@@ -189,15 +189,12 @@ it("keeps a co-host's closed time beyond the host's hours apart from the host's 
         bookingStatus: "available",
         type: "WEEKLY",
       },
-      // The route answers one unbroken run, not half-hours.
-      {
-        startsAt: at(12).toISOString(),
-        endsAt: at(13).toISOString(),
-        outsideCoHostHours: true,
-        hostClosed: true,
-      },
     ],
     custom: [],
+    // The route answers one unbroken run, not half-hours.
+    coHostClosed: [
+      { startsAt: at(12).toISOString(), endsAt: at(13).toISOString() },
+    ],
   });
   await renderHookWith({
     ...allocateOptions(WEEK_OF_PERIOD_END),

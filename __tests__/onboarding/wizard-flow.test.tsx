@@ -241,6 +241,7 @@ describe("a deploy while the form is open", () => {
       await screen.findByText("The app was updated", {}, SAVE_WAIT),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+    expect(screen.queryByText("We save your answers as you go")).toBeNull();
   }, 15_000);
 
   it("a save that fails for another reason shows nothing, as before", async () => {

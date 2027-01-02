@@ -597,6 +597,8 @@ export function TimePicker({
         </>
       )}
 
+      {setsTimesByList && zoneLine}
+
       {picker}
       {/* Mounted only while the allocate grid holds picks that are not saved. */}
       {unsavedPicks && <UnsavedPicksGuard active picksKept={picksKept} />}

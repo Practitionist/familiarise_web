@@ -225,6 +225,7 @@ export async function findAvailableSlots(
   }
 
   const existingAppointments = await db.appointment.findMany({
+    relationLoadStrategy: "join",
     where: {
       AND: appointmentFilter,
     },
@@ -279,6 +280,7 @@ export async function findAvailableSlots(
       select: { id: true },
     });
     const learnerAppointments = await db.appointment.findMany({
+      relationLoadStrategy: "join",
       where: {
         AND: [
           buildExpertOccupancyWhere(

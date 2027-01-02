@@ -276,3 +276,26 @@ it("a time someone else took leaves the picks, the other stays, and the server's
   expect(screen.getByText("1 of 2 times picked")).toBeVisible();
   expect(onSubmit).not.toHaveBeenCalled();
 });
+
+it("says which zone the times are in, and holds the picks still while they are saved", async () => {
+  await show(MENTORSHIP);
+  expect(screen.getByTestId("zone-switch")).toHaveTextContent(
+    "Times shown in UTC",
+  );
+  day(/^Tue, 3 Nov/);
+  press(/^9:00 am – 10:00 am/);
+  let settle: () => void = () => undefined;
+  const first = fetchMock.getMockImplementation();
+  fetchMock.mockImplementation(async (url, init) => {
+    if (init?.method === "PATCH") {
+      await new Promise<void>((resolve) => (settle = resolve));
+    }
+    return first?.(url, init);
+  });
+  press("Save 1 of 2");
+  await saved();
+  expect(screen.getByRole("radio", { name: /^Thu, 5 Nov/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Auto-schedule/ })).toBeDisabled();
+  settle();
+  await waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(1));
+});

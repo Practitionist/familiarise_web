@@ -791,6 +791,8 @@ export class AllocationService {
       return {
         weekly: allSlots.filter((s) => s.type === "WEEKLY"),
         custom: allSlots.filter((s) => s.type === "CUSTOM"),
+        // Runs with no window of their own: time to keep clear of, never cells to offer.
+        coHostClosed: allSlots.filter((s) => s.hostClosed === true),
         quota: quota.success ? quota.data : null,
         leadMs: typeof result.leadMs === "number" ? result.leadMs : null,
         proposals: proposedTimesOf(result.proposals),

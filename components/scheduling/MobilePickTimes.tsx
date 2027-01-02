@@ -133,7 +133,11 @@ export function MobilePickTimes({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-4">
+      {/* Held still while a save runs: its answer is about these picks. */}
+      <fieldset
+        disabled={busy}
+        className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto pb-4"
+      >
         <div className="flex justify-center rounded-lg border border-border p-4 text-center">
           <MobileAutoSchedule
             eventType={eventType}
@@ -185,7 +189,7 @@ export function MobilePickTimes({
             />
           </section>
         )}
-      </div>
+      </fieldset>
       {needed > 0 && (
         <div className="shrink-0 space-y-2 border-t border-border bg-background py-3">
           {refusal && (

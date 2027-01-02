@@ -273,8 +273,9 @@ function isValidRawSlot(slot: RawSlotData | null | undefined): boolean {
 }
 
 /** Each half-hour of the runs the route names as closed by a co-host outside the host's hours. */
-function closedByCoHost(slots: readonly RawSlotData[]): ReadonlySet<number> {
-  const runs = slots.filter((slot) => slot.hostClosed);
+function closedByCoHost(
+  runs: readonly Pick<RawSlotData, "startsAt" | "endsAt">[],
+): ReadonlySet<number> {
   if (runs.length === 0) return NO_STARTS;
   return new Set(
     runs.flatMap((run) =>
@@ -518,8 +519,8 @@ export function useCalendarData(
         availabilityEtagRef.current = data.etag ?? null;
         availabilityFailedPollsRef.current = 0;
         lastSuccessAtRef.current = Date.now();
-        setRawSlots(validated.filter((slot) => !slot.hostClosed));
-        setCoHostClosedStarts(closedByCoHost(validated));
+        setRawSlots(validated);
+        setCoHostClosedStarts(closedByCoHost(data.coHostClosed ?? []));
         setCellsWindow({
           startMs: startDate.getTime(),
           endMs: endDate.getTime(),

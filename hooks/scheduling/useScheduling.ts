@@ -1138,6 +1138,8 @@ export function useEventSlotAllocation(
       setIsAllocating(true);
       setAllocationError(null);
       setPartialOffer(null);
+      // The confirmed schedule is the selection from here on, so a failed save leaves it to send again.
+      if (allocateOptions?.slots) setSelectedSlots(allocateOptions.slots);
 
       try {
         const sessionDuration =

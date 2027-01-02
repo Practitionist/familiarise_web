@@ -131,7 +131,11 @@ export function MobileSetTimes({
   }
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto pb-4">
+      {/* Held still while a save runs: its answer is about these picks. */}
+      <fieldset
+        disabled={busy}
+        className="min-h-0 min-w-0 flex-1 space-y-4 overflow-y-auto pb-4"
+      >
         {isClass && (
           <p aria-live="polite" className="text-sm text-muted-foreground">
             {`${picks.length} of ${needed} ${needed === 1 ? "time" : "times"} picked`}
@@ -183,7 +187,7 @@ export function MobileSetTimes({
             }}
           />
         )}
-      </div>
+      </fieldset>
       <div className="shrink-0 space-y-2 border-t border-border bg-background py-3">
         {refusal && (
           <p role="alert" className="text-sm text-red-700 dark:text-red-400">
