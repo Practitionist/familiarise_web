@@ -1,4 +1,6 @@
 import type { Prisma } from "@prisma/client";
+import { REFUND_NEEDS_SUPPORT_PREFIX } from "@/lib/payments/operations/refund-owed";
+import { OWED_ALREADY_HELD_PREFIX } from "@/lib/payments/operations/top-up-record";
 import prisma from "@/lib/prisma";
 import {
   getBookingTimeline,
@@ -1314,6 +1316,7 @@ export async function readEntityTrace(args: {
     const correlationIds = [
       ...P,
       ...P.map((id) => `partial-credit:${id}`),
+      ...P.map((id) => `orphaned-payment:${id}`),
       ...payments.map((p) => p.paymentIntent),
       ...(A
         ? [
@@ -1325,13 +1328,24 @@ export async function readEntityTrace(args: {
       ...caseIds.map((id) => `support-case:${id}`),
       ...parkedPaymentIds.map(unappliedCaptureKey),
     ];
+    // An owed refund left to a person is filed under its payment and the key it was owed for.
+    const owedRefundEvents = P.flatMap((id) =>
+      [REFUND_NEEDS_SUPPORT_PREFIX, OWED_ALREADY_HELD_PREFIX].map((prefix) => ({
+        correlationId: { startsWith: `${prefix}${id}:` },
+      })),
+    );
     if (correlationIds.length > 0) {
       await t.read(
         "systemEvent",
         TRACE_ROW_CAP,
         () =>
           prisma.systemEvent.findMany({
-            where: { correlationId: { in: correlationIds } },
+            where: {
+              OR: [
+                { correlationId: { in: correlationIds } },
+                ...owedRefundEvents,
+              ],
+            },
             orderBy: { createdAt: "desc" },
             take,
             select: {
