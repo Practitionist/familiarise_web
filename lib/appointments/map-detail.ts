@@ -316,7 +316,7 @@ export function mapAppointmentDetail(
     collaborators: facts.collaborators,
     collaboratorRole: null,
     raw: {
-      appointment: appointment,
+      appointment,
       rawOccurrences,
       groupAppointments: all,
       source: detail,

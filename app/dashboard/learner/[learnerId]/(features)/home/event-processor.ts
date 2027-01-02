@@ -9,8 +9,6 @@ import type {
   TLearnerConsultation,
   TLearnerMentorship,
   TLearnerTrial,
-} from "@/types/learner-events";
-import type {
   TLearnerEventsResponse,
   TLearnerWebinar,
   TLearnerClass,
