@@ -27,6 +27,7 @@ const resolution = (outcome: "OVERTURNED" | "UPHELD") => ({
     ],
     recommendations: [],
     holds: [],
+    memberCharges: [],
     evidenceRequests: [],
     recipients: [],
     canManage: false,

@@ -188,6 +188,8 @@ export interface ProjectOptions {
   sessionMinutes?: number;
   /** Starts before this are skipped rather than counted. */
   notBeforeMs?: number;
+  /** Starts the host moved or skipped, which no longer stand in another's way. */
+  changedMs?: { has: (startMs: number) => boolean };
 }
 
 function timeLabel(minutes: number): string {
@@ -202,7 +204,7 @@ function timeLabel(minutes: number): string {
  */
 export function projectPattern(
   pattern: ClassPattern,
-  { count, sessionMinutes = 30, notBeforeMs = 0 }: ProjectOptions,
+  { count, sessionMinutes = 30, notBeforeMs = 0, changedMs }: ProjectOptions,
 ): PatternProjection {
   const [y, m, d] = pattern.startDate.split("-").map(Number);
   const sessionMs = sessionMinutes * 60_000;
@@ -269,7 +271,11 @@ export function projectPattern(
           (other.offset - session.offset) * 24 * 60 +
             other.entered -
             session.entered,
-        ) >= sessionMinutes && Math.abs(other.start.getTime() - ms) < sessionMs,
+        ) >= sessionMinutes &&
+        Math.abs(other.start.getTime() - ms) < sessionMs &&
+        // Two at one instant share their change, so it cannot part them.
+        (other.start.getTime() === ms ||
+          !(changedMs?.has(ms) || changedMs?.has(other.start.getTime()))),
     );
     if (runsInto) {
       collisions.push(collisionOf(runsInto, session));

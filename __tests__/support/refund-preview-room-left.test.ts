@@ -101,6 +101,7 @@ it("gives a staff reviewer the limit less what their own rows moved in the last 
   expect(read.where.action).toEqual({
     in: [
       "support.refund.review",
+      "support.charge.waive",
       "appointment.cancel.platform",
       "appointment.seat.remove",
       "session.set-outcome",

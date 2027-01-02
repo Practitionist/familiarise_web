@@ -39,6 +39,8 @@ export interface DayListAtom {
   limitReached?: boolean;
   beyondHorizon?: boolean;
   outsideCoHostHours?: boolean;
+  /** "Proposed to Charlotte", on the expert's own list. */
+  proposed?: string;
 }
 
 /** One whole-session pick, ISO instants. */
@@ -50,6 +52,8 @@ export interface DayListPick {
 export interface DayListStart extends DayListPick {
   /** "9:30 am – 10:30 am" in the display zone. */
   label: string;
+  /** What a time already proposed to a learner says; it is still offered. */
+  proposed: string | null;
 }
 
 export interface DayListDay {
@@ -181,6 +185,7 @@ function dayListContext(
   rules: DayListRules,
 ): AtomContext {
   const serverCells = new Map<number, ServerCell>();
+  const proposedStarts = new Map<number, string>();
   for (const atoms of Object.values(data)) {
     for (const atom of atoms) {
       const startMs = new Date(atom.startsAt).getTime();
@@ -194,6 +199,7 @@ function dayListContext(
         outsideCoHostHours: atom.outsideCoHostHours === true,
         overlappingAppointments: NO_OVERLAPS,
       });
+      if (atom.proposed) proposedStarts.set(startMs, atom.proposed);
     }
   }
   const movingStarts = new Set<number>();
@@ -215,6 +221,7 @@ function dayListContext(
     selectedStarts: NO_STARTS,
     justTakenStarts: NO_STARTS,
     requestedStarts: NO_STARTS,
+    proposedStarts,
     nowMs: rules.nowMs,
     allowedStartMs: rules.allowedStart?.getTime(),
     allowedEndMs: rules.allowedEnd?.getTime(),
@@ -297,7 +304,15 @@ export function buildDayList(
           startsAt: new Date(startMs).toISOString(),
           endsAt: sessionEnd(startMs, rules.sessionMinutes).toISOString(),
         };
-        return { ...pick, label: timeRangeLabel(pick, rules.zone) };
+        const proposed = Array.from(
+          { length: atomCount(rules.sessionMinutes) },
+          (_, k) => ctx.proposedStarts?.get(startMs + k * ATOM_MS),
+        ).find(Boolean);
+        return {
+          ...pick,
+          label: timeRangeLabel(pick, rules.zone),
+          proposed: proposed ?? null,
+        };
       }),
       limitReached:
         startsMs.length === 0 &&

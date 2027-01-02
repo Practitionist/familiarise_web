@@ -12,6 +12,11 @@ import { calendarDateKey, dayRangeBounds } from "@/lib/time/grid-zone";
 import { byCodeUnit } from "@/lib/scheduling/code-unit-order";
 import type { GridLead } from "@/lib/scheduling/allocationService";
 import { gridQuotaSchema, type GridQuota } from "@/lib/scheduling/grid-quota";
+import {
+  proposedByAtom,
+  proposedTimesOf,
+  type ProposedTime,
+} from "@/lib/scheduling/proposed-times";
 
 /**
  * One day of the availability-with-allocation grid answer.
@@ -30,6 +35,8 @@ export type AvailabilityDaySlots = (TIntervalTiming & {
   viewerBusy?: boolean;
   /** Time the host has not published, sent only to say a co-host has closed it. */
   hostClosed?: boolean;
+  /** "Proposed to Charlotte": the expert offered it for a move and waits for the answer. */
+  proposed?: string;
 })[];
 
 export type AvailabilityWindowData = Record<string, AvailabilityDaySlots>;
@@ -41,10 +48,31 @@ interface AvailabilityAnswer {
   quota: GridQuota | null;
   /** The lead time the server applied to these cells. */
   leadMs: number | null;
+  /** The times the expert has proposed for a move, when asked for and allowed. */
+  proposals: readonly ProposedTime[];
+}
+
+/** Each cell a proposed time covers, with what it says. */
+function withProposals(
+  data: AvailabilityWindowData,
+  proposals: readonly ProposedTime[],
+): AvailabilityWindowData {
+  if (proposals.length === 0) return data;
+  const labels = proposedByAtom(proposals);
+  return Object.fromEntries(
+    Object.entries(data).map(([day, cells]) => [
+      day,
+      cells.map((cell) => {
+        const proposed = labels.get(Date.parse(cell.startsAt));
+        return proposed === undefined ? cell : { ...cell, proposed };
+      }),
+    ]),
+  );
 }
 
 const cellsOf = (answer: AvailabilityAnswer): AvailabilityWindowData =>
   answer.data;
+const PROPOSALS_QUERY = "&proposals=1";
 const wholeAnswer = (answer: AvailabilityAnswer): AvailabilityAnswer => answer;
 
 /** The copy every reader shows when the grid cannot be read; detail goes to the console. */
@@ -143,8 +171,10 @@ async function fetchWindow(
   }
   const body = await response.json();
   const quota = gridQuotaSchema.safeParse(body.quota);
+  const proposals = proposedTimesOf(body.proposals);
   const answer: AvailabilityAnswer = {
-    data: (body.data ?? {}) as AvailabilityWindowData,
+    data: withProposals((body.data ?? {}) as AvailabilityWindowData, proposals),
+    proposals,
     quota: quota.success ? quota.data : null,
     leadMs: typeof body.leadMs === "number" ? body.leadMs : null,
   };
@@ -287,6 +317,8 @@ interface AvailabilityWindowArgs {
   event?: AvailabilityEvent;
   /** The writer the picks go to; its lead time decides "too soon". A moving event names its own. */
   lead?: GridLead;
+  /** Also read the times this expert has proposed for a move. */
+  proposals?: boolean;
   enabled?: boolean;
   bypassRef?: MutableRefObject<boolean>;
   /** Keep showing the last answer while a new window loads (no skeleton swap). */
@@ -304,6 +336,7 @@ function useWindowQuery<T>(
     releasingIds,
     event,
     lead,
+    proposals = false,
     enabled = true,
     bypassRef,
     keepPrevious = false,
@@ -316,7 +349,7 @@ function useWindowQuery<T>(
     ? [...releasingIds].sort(byCodeUnit).join(",")
     : undefined;
   const eventQuery = eventQueryOf(event);
-  const leadQuery = event?.moving ? "" : leadQueryOf(lead);
+  const leadQuery = `${event?.moving ? "" : leadQueryOf(lead)}${proposals ? PROPOSALS_QUERY : ""}`;
   const ready = enabled && !!expertId && !!startUtc && !!endUtc && !!timezone;
   return useQuery({
     queryKey:
@@ -404,6 +437,7 @@ export function useAvailabilityMonth({
   overOwnSeats = false,
   event,
   lead,
+  proposals = false,
   bypassRef,
   enabled = true,
 }: {
@@ -417,6 +451,8 @@ export function useAvailabilityMonth({
   event?: AvailabilityEvent;
   /** The writer the pick goes to, when the route's default (a plain booking) is wrong for it. */
   lead?: GridLead;
+  /** Also read the times this expert has proposed for a move. */
+  proposals?: boolean;
   /** Set to true to send the next read past the browser cache once. */
   bypassRef?: MutableRefObject<boolean>;
   enabled?: boolean;
@@ -430,7 +466,7 @@ export function useAvailabilityMonth({
     ? ["availability-month", expertId, monthKey, timezone, learnerUserId]
     : ["availability-month", expertId, monthKey, timezone];
   const seatsQuery = learnerUserId && overOwnSeats ? "&overOwnSeats=1" : "";
-  const leadQuery = `${event?.moving ? "" : leadQueryOf(lead)}${seatsQuery}`;
+  const leadQuery = `${event?.moving ? "" : leadQueryOf(lead)}${seatsQuery}${proposals ? PROPOSALS_QUERY : ""}`;
   const eventKey = eventQuery ? [...baseKey, `event:${eventQuery}`] : baseKey;
   const queryKey = leadQuery ? [...eventKey, `lead:${leadQuery}`] : eventKey;
   const activeQueryKey = ready ? queryKey : ["availability-month", "disabled"];
