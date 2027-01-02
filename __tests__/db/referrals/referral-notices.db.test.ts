@@ -3,7 +3,7 @@
  * staged with the change it reports, and never why a referral was refused.
  */
 import { randomUUID } from "node:crypto";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { POST as decideHeld } from "../../../app/api/admin/referrals/held/[referralId]/route";
 import prisma from "../../../lib/prisma";
 import { warnOfExpiringCredit } from "../../../lib/referrals/expiring-credit";
@@ -32,6 +32,9 @@ const mailsTo = async (userId: string) =>
     orderBy: { createdAt: "asc" },
     select: { emailType: true, subject: true },
   });
+
+// One row for the whole database, which other suites create themselves.
+afterEach(() => prisma.referralProgramConfig.deleteMany());
 
 /** A referral whose friend's purchase was charged back, or none at all. */
 async function seedReferral(status: "QUALIFYING" | "HELD", bought = true) {

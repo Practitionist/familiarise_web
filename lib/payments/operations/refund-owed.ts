@@ -32,7 +32,10 @@ import {
 } from "@/lib/payments/refundable-balance";
 import { holdForPersonsAnswer } from "@/lib/payments/payouts/payment-hold";
 import { namesKnownObligation, paysOnlyItsKey } from "./refund-purpose";
-import { OWED_ALREADY_HELD_PREFIX } from "./top-up-record";
+import {
+  OWED_ALREADY_HELD_PREFIX,
+  REFUND_NEEDS_SUPPORT_PREFIX,
+} from "./top-up-record";
 import {
   cancelOpenPayoutsForPayment,
   cancelOpenPayoutsForPayments,
@@ -87,9 +90,6 @@ export type RefundOwedMarker = {
   /** Failed drives so far; the sweep retires the marker at the cap. */
   attempts?: number;
 };
-
-/** The standing ops finding for a payment whose stuck marker blocks a cancel. */
-export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
 
 /**
  * A refund that settles under its marker's own key clears the marker in the
