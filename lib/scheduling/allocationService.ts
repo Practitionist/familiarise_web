@@ -95,6 +95,8 @@ interface RawAvailabilityApiSlot {
   limitReached?: boolean;
   outsideCoHostHours?: boolean;
   outsideCoHostHoursOf?: string[];
+  /** Time a co-host has closed that is no cell of the host's hours; sent only when asked for. */
+  hostClosed?: boolean;
   beyondHorizon?: boolean;
   /** Both set only when the calendar asked for, and may see, booking details. */
   outsidePublishedHours?: boolean;

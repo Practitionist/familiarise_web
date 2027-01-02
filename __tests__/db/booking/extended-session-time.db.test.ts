@@ -173,6 +173,7 @@ describe("what is offered after a session's booked end", () => {
           availabilityWindowsWeekly: [],
           availabilityWindowsCustom: [
             {
+              id: randomUUID(),
               startsAt: endsAt,
               endsAt: new Date(endsAt.getTime() + HOUR_MS),
             },
