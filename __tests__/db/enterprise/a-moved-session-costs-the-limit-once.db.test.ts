@@ -48,22 +48,24 @@ import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 
 runAsRegisteredPlatform();
 
-it("a session whose room was opened moves three times with its organisation's limit used up, and uses it once", async () => {
+it("a session whose room was opened moves twice with its organisation's limit used up, and uses it once", async () => {
   // One session is all the limit covers, and past it the programme refuses.
   const member = await seatMember(1, { overageBehavior: "BLOCK" });
   const sold = await mentorship(400_000, 4);
   await book(member, sold.body);
   await place(member, sold, 1);
-  const { appointmentId } = await prisma.appointmentOccurrence.findFirstOrThrow(
-    {
-      where: {
-        appointment: {
-          mentorship: { requestedById: member.learnerProfileId },
-        },
-      },
-      select: { appointmentId: true },
+  const first = await prisma.appointmentOccurrence.findFirstOrThrow({
+    where: {
+      appointment: { mentorship: { requestedById: member.learnerProfileId } },
     },
-  );
+    select: { id: true, appointmentId: true },
+  });
+  const { appointmentId } = first;
+  // A move stays in the plan's open week, so the session starts in it.
+  await prisma.appointmentOccurrence.update({
+    where: { id: first.id },
+    data: { startsAt: futureAt(2, 10), endsAt: futureAt(2, 11) },
+  });
   const booking = {
     appointmentId,
     host: sold.host,
@@ -74,7 +76,7 @@ it("a session whose room was opened moves three times with its organisation's li
   };
   const standing = async () => (await movedState(appointmentId)).sessions;
 
-  for (const to of [futureAt(8, 12), futureAt(9, 14), futureAt(10, 16)]) {
+  for (const to of [futureAt(3, 12), futureAt(4, 14)]) {
     const [session] = await standing();
     await prisma.meeting.create({
       data: {
