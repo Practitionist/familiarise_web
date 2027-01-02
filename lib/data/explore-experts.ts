@@ -608,5 +608,6 @@ export const getDefaultExpertsPage = unstable_cache(
     };
   },
   ["default-experts-page", "v7"],
-  { revalidate: 60, tags: ["experts", "reviews"] },
+  // Matches the 5-minute window of /explore/experts, which reads it: a shorter one would shorten the page's.
+  { revalidate: 300, tags: ["experts", "reviews"] },
 );

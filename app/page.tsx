@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageTiming } from "@/components/PageTiming";
 import { Suspense } from "react";
 
 import { BandsSection } from "@/components/home/BandsSection";
@@ -101,6 +102,7 @@ export default async function Home() {
       palette={PALETTES.wine}
       cta={{ label: "Find your expert", href: "/explore/experts" }}
     >
+      <PageTiming />
       {/* One black area: its light and dot grid fade out inside it, and it closes with its own padding whichever parts are hidden. */}
       <div className="relative isolate overflow-hidden bg-black pb-[clamp(3rem,6vw,5.5rem)] text-white">
         <div

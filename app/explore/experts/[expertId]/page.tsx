@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PageTiming } from "@/components/PageTiming";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
 import {
@@ -84,6 +85,7 @@ export default async function ExpertProfile({
 
   return (
     <Suspense fallback={<ExpertSkeletonLoader />}>
+      <PageTiming />
       <JsonLd data={expertProfileJsonLd(expert, BASE_URL)} />
       <ExpertProfileClient
         expertDetails={expert}

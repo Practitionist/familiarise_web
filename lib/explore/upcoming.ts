@@ -1,5 +1,8 @@
 import type { UpcomingProgram } from "@/lib/data/upcoming-programs";
 
+/** The most rows "Coming up" lists for one tab. */
+export const COMING_UP_ROWS = 24;
+
 const WEEKDAY = new Intl.DateTimeFormat("en-US", {
   weekday: "short",
   timeZone: "Asia/Kolkata",

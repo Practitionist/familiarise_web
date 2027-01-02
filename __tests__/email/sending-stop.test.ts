@@ -1,7 +1,7 @@
 /**
  * @vitest-environment node
  */
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   admissionHolds,
   credentialMailBlocked,
@@ -261,6 +261,10 @@ describe("recordSendingStop", () => {
 });
 
 describe("credential mail while sending is stopped", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const now = at("2026-06-16T18:00:00Z");
   const rateFor = (ms: number) => ({
     ...dailyStop(new Date(now.getTime() + ms)),
@@ -282,6 +286,8 @@ describe("credential mail while sending is stopped", () => {
   });
 
   it("decides on the row it reads after the wait: a deadline extended meanwhile, or a trial taken meanwhile, keeps it closed", async () => {
+    // The clock moves only in the wait, so a slow machine cannot outrun the pause.
+    vi.useFakeTimers({ toFake: ["Date"] });
     const pause = (ms: number) => ({
       reason: "RATE_LIMIT" as const,
       refusal: "rate_limit_exceeded: slow down",
@@ -294,8 +300,7 @@ describe("credential mail while sending is stopped", () => {
     });
     const taken = fakeStopStore(pause(50));
     const takenGate = await passCredentialGate(taken, async (ms) => {
-      // A timer may fire a moment early; the deadline must have passed for the trial to be free.
-      await new Promise((resolve) => setTimeout(resolve, ms + 20));
+      vi.setSystemTime(Date.now() + ms);
       await passSendingGate(taken, new Date(), "REQUIRED");
     });
 

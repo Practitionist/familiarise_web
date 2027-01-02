@@ -2,19 +2,15 @@
 
 import { PlanLevel } from "@prisma/client";
 import Link from "next/link";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 
-import { Shell } from "@/components/marketing/Shell";
 import { WRAP } from "@/components/marketing/Section";
 import { useSession } from "@/lib/auth-client";
-import { nextRunByPlan } from "@/lib/explore/upcoming";
+import { COMING_UP_ROWS, nextRunByPlan } from "@/lib/explore/upcoming";
 import { type Program, type TopicWithCount } from "@/lib/explore/programs";
-import {
-  buildProgramHeroStats,
-  type ProgramStatKey,
-} from "@/lib/data/public-stats";
+import type { IPublicStat, ProgramStatKey } from "@/lib/data/public-stats";
 import type { UpcomingProgram } from "@/lib/data/upcoming-programs";
-import { countsWorthShowing, showsShelves } from "@/lib/explore/shelves";
+import { showsShelves } from "@/lib/explore/shelves";
 import { cn } from "@/utils/tailwind";
 import {
   useCuratedPrograms,
@@ -24,6 +20,8 @@ import {
   useProgramsFilters,
   useTopicsWithCount,
 } from "./hooks";
+import type { FirstProgramsPage } from "./hooks/usePrograms";
+import { ProgramsHead } from "./components/ProgramsHead";
 import ProgramTabs from "./components/ProgramTabs";
 import AdvancedFilters from "./components/AdvancedFilters";
 import ComingUp from "./components/ComingUp";
@@ -45,9 +43,10 @@ interface ProgramsInteractiveContentProps {
   initialTrending: Program[];
   initialNewest: Program[];
   initialTopics: TopicWithCount[];
-  initialStats: ProgramStats | null;
-  /** The viewer's ACTIVE organisation memberships as { orgId: orgName }. */
-  viewerOrgs?: Record<string, string>;
+  initialStats: ProgramStats;
+  /** The figures worth saying at the top of the page. */
+  stats?: IPublicStat<ProgramStatKey>[];
+  firstPage?: FirstProgramsPage;
   /** Every level in the catalog, read server-side — not just loaded rows. */
   availableLevels?: PlanLevel[];
   /** Every language a listed plan is taught in, read server-side. */
@@ -56,16 +55,6 @@ interface ProgramsInteractiveContentProps {
   upcoming?: UpcomingProgram[];
 }
 
-const PALETTE = { deep: "#14264f", soft: "#fff0b8", line: "#e2c65a" };
-
-const STAT_LABELS: Record<ProgramStatKey, string> = {
-  classes: "classes",
-  webinars: "webinars",
-  learners: "learners enrolled",
-};
-
-/** The most rows "Coming up" lists for the open tab. */
-const COMING_UP_ROWS = 24;
 /** Fewer topics than this make a small catalogue look emptier, not fuller. */
 const TOPICS_FROM = 4;
 
@@ -74,7 +63,8 @@ export default function ProgramsInteractiveContent({
   initialNewest,
   initialTopics,
   initialStats,
-  viewerOrgs = {},
+  stats = [],
+  firstPage,
   availableLevels = [],
   availableLanguages = [],
   upcoming = [],
@@ -97,20 +87,21 @@ export default function ProgramsInteractiveContent({
     clearAll: clearAllFilters,
   } = useProgramsFilters();
 
-  // `null` means the count failed, and no number is the honest rendering of that.
-  const stats = useMemo(
+  // The viewer's own organisations come from their session, never from the shared page.
+  const memberships = session?.user?.organizationMemberships;
+  const viewerOrgs = useMemo(
     () =>
-      initialStats
-        ? countsWorthShowing(buildProgramHeroStats(initialStats))
-        : [],
-    [initialStats],
+      Object.fromEntries(
+        (memberships ?? []).map((m) => [m.organizationId, m.organizationName]),
+      ),
+    [memberships],
   );
 
   // Data hooks. Curated and topics are pre-warmed via initialData for the
   // default `programType === "all"` query keys; tab switches still trigger
   // normal client fetches via the existing query-key plumbing.
   const { programs, error, isLoading, isRefreshing, hasMore, loadMore } =
-    usePrograms(programType, { userId, filters });
+    usePrograms(programType, { userId, filters, firstPage });
 
   const { programs: trendingPrograms, isLoading: trendingLoading } =
     useCuratedPrograms(
@@ -186,26 +177,29 @@ export default function ProgramsInteractiveContent({
     [clearAllFilters, updateFilters],
   );
 
+  // The page is cached, so a run in it may have started before this visit.
+  const [openedAt] = useState(() => new Date().toISOString());
+  const notStarted = useMemo(
+    () => upcoming.filter((run) => run.startsAt > openedAt),
+    [upcoming, openedAt],
+  );
   const tabUpcoming = useMemo(
     () =>
-      upcoming
+      notStarted
         .filter((p) => programType === "all" || p.type === programType)
         .slice(0, COMING_UP_ROWS),
-    [upcoming, programType],
+    [notStarted, programType],
   );
-  const nextRuns = useMemo(() => nextRunByPlan(upcoming), [upcoming]);
+  const nextRuns = useMemo(() => nextRunByPlan(notStarted), [notStarted]);
 
-  const total = initialStats
-    ? initialStats.publishedClassCount + initialStats.publishedWebinarCount
-    : null;
-  const tabTotal = initialStats
-    ? {
-        all: total,
-        class: initialStats.publishedClassCount,
-        webinar: initialStats.publishedWebinarCount,
-      }[programType]
-    : null;
-  const bigCatalogue = total === null || showsShelves(total);
+  const total =
+    initialStats.publishedClassCount + initialStats.publishedWebinarCount;
+  const tabTotal = {
+    all: total,
+    class: initialStats.publishedClassCount,
+    webinar: initialStats.publishedWebinarCount,
+  }[programType];
+  const bigCatalogue = showsShelves(total);
 
   const filtered =
     Boolean(
@@ -229,44 +223,10 @@ export default function ProgramsInteractiveContent({
   }[programType];
 
   return (
-    <Shell
-      palette={PALETTE}
-      cta={
-        total === 0
-          ? { label: "Find an expert", href: "/explore/experts" }
-          : { label: "See all programs", href: "#all-programs" }
-      }
-    >
-      <header className={cn(WRAP, "pb-2 pt-8")}>
-        <div className="grid items-end gap-x-14 gap-y-6 md:grid-cols-[minmax(0,1fr)_auto]">
-          <div>
-            <h1 className="text-balance font-headline text-[clamp(2.375rem,4.2vw,5.5rem)] font-extrabold leading-none tracking-[-0.045em]">
-              Classes and webinars
-            </h1>
-            <p className="mt-2 max-w-[36em] text-fluid-lg">
-              Live sessions with a teacher. Pick a date, or look through
-              everything.
-            </p>
-          </div>
-          {stats.length > 0 && (
-            <ul className="flex flex-wrap gap-x-[clamp(1.5rem,4vw,6rem)] gap-y-3">
-              {stats.map((stat) => (
-                <li key={stat.key}>
-                  <span className="block font-headline text-[clamp(1.875rem,3.4vw,3.125rem)] font-extrabold leading-none tracking-[-0.04em]">
-                    {stat.display}
-                  </span>
-                  <span className="text-sm text-zinc-600">
-                    {STAT_LABELS[stat.key]}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </div>
-        <div className="mt-5">
-          <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
-        </div>
-      </header>
+    <>
+      <ProgramsHead stats={stats}>
+        <ProgramTabs activeTab={programType} onTabChange={handleTabChange} />
+      </ProgramsHead>
 
       <ComingUp programs={tabUpcoming} />
 
@@ -354,6 +314,6 @@ export default function ProgramsInteractiveContent({
           </>
         )}
       </section>
-    </Shell>
+    </>
   );
 }

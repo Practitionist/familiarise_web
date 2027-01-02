@@ -4,9 +4,11 @@ This document describes how the dashboard readers under `lib/data/` load related
 
 ## Why statement count dominates
 
-Every Netlify function instance holds exactly one Postgres connection, because `PG_POOL_MAX=1` is a deploy invariant (`lib/prisma.ts`). Concurrent Prisma calls therefore queue behind each other, and `Promise.all` over independent reads does not overlap them. The functions run in the `sin` region and the database runs in `ap-south-1`, so each statement costs about 95 ms of wall time on a deploy preview, while Postgres itself usually executes it in under 6 ms. Measured locally against the same database, a statement costs about 40 ms.
+Every Netlify function instance holds exactly one Postgres connection, because `PG_POOL_MAX=1` is a deploy invariant (`lib/prisma.ts`). Concurrent Prisma calls therefore queue behind each other, and `Promise.all` over independent reads does not overlap them. The functions run in the `sin` region and the database runs in `ap-south-1`, so each statement costs at least one round trip of about 63 ms, while Postgres itself usually executes it in under 6 ms. An earlier measurement through the app's Prisma client on a deploy preview gave about 95 ms per statement, which is the figure the estimates below use. Measured locally against the same database, a statement costs about 40 ms.
 
-The consequence is that a request's database time is roughly the number of statements multiplied by the round-trip cost. Row counts and column widths barely register until a payload grows past a few hundred kilobytes. A reader that touches twenty relation nodes costs about two seconds on Netlify even when every table holds ten rows.
+The consequence is that a request's database time is roughly the number of statements multiplied by the round-trip cost. Row counts and column widths matter much less. A reader that touches twenty relation nodes costs about two seconds on Netlify even when every table holds ten rows.
+
+A single statement can still cost more than one round trip. On 22 December 2026 the class detail read, one statement that returns a large row, took about 5 ms in Postgres and about 200 ms as the app saw it; the likely reason is that a large answer needs several trips, which has not been isolated. To see what one page or route spent, read [its own timing](./07-public-pages-and-timing.md#find-out-why-a-page-was-slow).
 
 ## How Prisma turns a nested read into statements
 

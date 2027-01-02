@@ -16,6 +16,7 @@ import {
   useInfiniteScroll,
   useExpertFilterChips,
 } from "./hooks";
+import type { ExpertsPage } from "./hooks/useExperts";
 import { resolveTaxonomyFilters, type IExpertsMetaData } from "./utils";
 import StickyFilterBar from "./components/StickyFilterBar";
 import StaticTopRows from "./components/StaticTopRows";
@@ -33,6 +34,7 @@ interface ExpertsInteractiveContentProps {
   featuredExperts: IExpertCardData[];
   trendingExperts: IExpertCardData[];
   newestExperts: IExpertCardData[];
+  firstPage?: ExpertsPage;
 }
 
 export default function ExpertsInteractiveContent({
@@ -41,6 +43,7 @@ export default function ExpertsInteractiveContent({
   featuredExperts,
   trendingExperts,
   newestExperts,
+  firstPage,
 }: Readonly<ExpertsInteractiveContentProps>) {
   const { filters, updateFilters, clearFilters } = useExpertsFilters();
   const resultsRef = useRef<HTMLDivElement>(null);
@@ -62,7 +65,7 @@ export default function ExpertsInteractiveContent({
     hasMore,
     loadMore,
     refresh,
-  } = useExperts(filters);
+  } = useExperts(filters, firstPage);
 
   // Sentinel-driven infinite scroll. The hook owns the IntersectionObserver
   // lifecycle (one observer per hasMore/isLoading transition, not one per

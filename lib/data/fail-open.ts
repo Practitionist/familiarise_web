@@ -150,26 +150,9 @@ export function reportTransient(
   });
 }
 
-export function emptyOnTransientDbError(
-  context: string,
-  options?: FailOpenOptions,
-) {
-  return (err: unknown): never[] => {
-    if (!isTransientDbError(err)) throw err;
-    if (!mayDegrade(options)) throw err;
-    reportTransient(context, err);
-    return [];
-  };
-}
-
 /**
- * Object-shaped sibling of {@link emptyOnTransientDbError}: returns `fallback`
- * for the transient-timeout class and RETHROWS everything else. For a non-list
- * read on a `force-dynamic` route or a Route Handler whose response can still be
- * useful with a degraded value. Used by /explore/programs for the hero stats and
- * the viewer's org badges, both of which replaced hand-rolled `catch { return
- * placeholder }` blocks that swallowed every error class rather than the
- * transient one (#1125).
+ * Returns `fallback` for the transient-timeout class and rethrows everything else, for a read whose
+ * page is still useful without it on a `force-dynamic` route or in a Route Handler.
  */
 export function fallbackOnTransientDbError<T>(
   context: string,
