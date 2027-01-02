@@ -109,6 +109,7 @@ it("exports the filtered log for an admin", async () => {
             action: {
               in: [
                 "support.refund.review",
+                "support.charge.waive",
                 "appointment.cancel.platform",
                 "appointment.seat.remove",
               ],

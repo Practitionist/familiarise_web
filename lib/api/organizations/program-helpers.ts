@@ -40,8 +40,9 @@ import {
 import { billsPerPerson } from "@/lib/api/organizations/seat-count";
 import { istDayStart } from "@/lib/compliance/ist-period";
 import {
-  SESSIONS_REMOVED,
+  OFF_THE_COUNT,
   transitionOverage,
+  WRITTEN_OFF,
 } from "@/lib/payments/billing/overage-transitions";
 import { voidReversedOverageAccruals } from "@/lib/payments/billing/overage-accrual-void";
 import {
@@ -797,7 +798,7 @@ const closeBookingRow = (tx: Tx, { paymentId, reason }: Reversal) =>
     data: { reversedAt: new Date(), reversalReason: reason ?? "Refund" },
   });
 
-/** The over-cap batches still counted, by period: each bumped its count once, and one whose sessions were never held is off it already. */
+/** The over-cap batches still counted, by period: each bumped its count once, and one given back by itself is off it already. */
 async function overCapBatchesLeft(
   tx: Tx,
   bookingUtilizationId: string,
@@ -811,7 +812,7 @@ async function overCapBatchesLeft(
     where: {
       bookingUtilizationId,
       chargeStatus: "REVERSED",
-      chargeFailureReason: SESSIONS_REMOVED,
+      chargeFailureReason: { in: OFF_THE_COUNT },
       createdAt: { gte: sale.since },
     },
     select: { programAssignmentId: true },
@@ -1054,13 +1055,22 @@ export async function reverseBookingUtilization(
         parentPaymentId: params.paymentId,
       });
     }
-    const reversed = await transitionOverage(
-      tx,
-      { bookingUtilizationId: util.id },
-      "REVERSED",
-      undefined,
-      { fromIn: ["PENDING", "ACCRUED", "FAILED"] },
+    const reverse = (
+      where: Prisma.OverageEventWhereInput,
+      data?: Parameters<typeof transitionOverage>[3],
+    ) =>
+      transitionOverage(
+        tx,
+        { ...where, bookingUtilizationId: util.id },
+        "REVERSED",
+        data,
+        { fromIn: ["PENDING", "ACCRUED", "FAILED"] },
+      );
+    const writtenOff = await reverse(
+      { overageBehavior: "CHARGE_MEMBER" },
+      { reversedAt: new Date(), chargeFailureReason: WRITTEN_OFF },
     );
+    const reversed = writtenOff + (await reverse({}));
     // A reversed member overage no longer owes the base its parent's hold guards,
     // nor the organisation the base put on its next invoice.
     if (reversed > 0) {

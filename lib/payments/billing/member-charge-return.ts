@@ -19,6 +19,7 @@ import {
   releaseOverageHeldParentEarnings,
   returnRestoredBase,
 } from "@/lib/payments/billing/overage-base-carve";
+import { WRITTEN_OFF } from "@/lib/payments/billing/overage-transitions";
 import { tombstonePriorIntent } from "@/lib/payments/operations/prior-intent-tombstone";
 import { mintInvoiceRefundCreditNote } from "@/lib/payments/operations/refund";
 import {
@@ -106,6 +107,12 @@ export async function oweCreditBack(
 
 /** Why a part of the member's charge is given back: its session was never held, or their booking was refunded. */
 type Cause = "NEVER_HELD" | "REFUNDED";
+const WHY: Record<Cause | "WAIVED", string> = {
+  NEVER_HELD: "A session past your programme's limit was given back.",
+  REFUNDED: "Your booking was refunded, and your extra charge for it follows.",
+  WAIVED:
+    "Our team cancelled your extra charge for a session past your programme's limit.",
+};
 const REFUND_REASON: Record<Cause, string> = {
   NEVER_HELD: EXTRA_NEVER_HELD_REFUND_REASON,
   REFUNDED: EXTRA_SHARE_REFUND_REASON,
@@ -212,7 +219,13 @@ export async function returnWholeCharges(
         paise: prorate(charge.marginalPaise, share.part, share.of),
       };
     }
-    const removed = await splitCharge(tx, charge, partOf, true);
+    const removed = await splitCharge(
+      tx,
+      charge,
+      partOf,
+      true,
+      charge.chargeStatus === "CHARGED" ? undefined : WRITTEN_OFF,
+    );
     back.pricePaise += removed.basePaise;
     if (charge.chargeStatus !== "CHARGED") {
       back.cancelledPaise += removed.marginalPaise;
@@ -369,15 +382,25 @@ export async function tellChargesCancelled(
   tx: Tx,
   charges: Awaited<ReturnType<typeof unpaidMemberCharges>>,
 ): Promise<void> {
-  for (const { paymentId, ...charge } of charges) {
-    if (!paymentId) continue;
-    await tellMember(tx, paymentId, charge, {
-      overageEventId: charge.id,
-      marginalPaise: charge.marginalPaise,
-      whole: true,
-      cause: "REFUNDED",
-    });
-  }
+  for (const charge of charges) await tellNothingToPay(tx, charge, "REFUNDED");
+}
+
+/** Tells the member that a charge they had not paid is no longer asked, once. */
+export async function tellNothingToPay(
+  tx: Tx,
+  {
+    paymentId,
+    ...charge
+  }: Awaited<ReturnType<typeof unpaidMemberCharges>>[number],
+  cause: keyof typeof WHY,
+): Promise<void> {
+  if (!paymentId) return;
+  await tellMember(tx, paymentId, charge, {
+    overageEventId: charge.id,
+    marginalPaise: charge.marginalPaise,
+    whole: true,
+    cause,
+  });
 }
 
 /** Credits a base on the issued invoice that bills it, and answers how much the note took; what it could not take is named for a person. */
@@ -470,7 +493,7 @@ async function tellMember(
   paymentId: string,
   charge: { id: string; marginalPaise: number },
   removed: Pick<RemovedPart, "overageEventId" | "marginalPaise" | "whole"> & {
-    cause: Cause;
+    cause: keyof typeof WHY;
   },
 ): Promise<void> {
   const { userId } = await tx.payment.findUniqueOrThrow({
@@ -481,11 +504,10 @@ async function tellMember(
     formatCurrencyAmount(paise, SETTLEMENT_CURRENCY);
   const cancelled = rupees(removed.marginalPaise);
   const left = rupees(charge.marginalPaise - removed.marginalPaise);
-  const partOfIt = removed.whole ? "" : " in part";
   const why =
-    removed.cause === "NEVER_HELD"
-      ? "A session past your programme's limit was given back."
-      : `Your booking was refunded${partOfIt}, and your extra charge for it follows.`;
+    removed.cause === "REFUNDED" && !removed.whole
+      ? "Your booking was refunded in part, and your extra charge for it follows."
+      : WHY[removed.cause];
   await stageBell(tx, {
     workflowId: NOVU_WORKFLOWS.GENERAL_ANNOUNCEMENT,
     recipients: [userId],
