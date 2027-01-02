@@ -243,7 +243,7 @@ describe("a host's removal of a seat", () => {
         appointmentId: seat.webinar.appointmentId,
         targetUserId: seat.buyer.userId,
         actorUserId: seat.webinar.host.userId,
-        reason: "DISRUPTION",
+        reason: "DISRUPTIVE",
         authorizeTx: async () => true,
       });
     stageFault.emailType = CANCELLED;
