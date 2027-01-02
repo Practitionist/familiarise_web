@@ -11,6 +11,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 const mockAppointmentFind = vi.hoisted(() => vi.fn());
 const mockUserFind = vi.hoisted(() => vi.fn());
+const mockUserFindMany = vi.hoisted(() => vi.fn());
 const mockRescheduleFind = vi.hoisted(() => vi.fn());
 const mockOccurrenceFind = vi.hoisted(() => vi.fn());
 vi.mock("../../lib/prisma", () => ({
@@ -70,7 +71,7 @@ const party = (id: string) => ({ user: { id, name: id } });
 
 const tx = {
   appointment: { findUnique: mockAppointmentFind },
-  user: { findUnique: mockUserFind },
+  user: { findUnique: mockUserFind, findMany: mockUserFindMany },
 } as unknown as Tx;
 
 beforeEach(() => vi.clearAllMocks());
@@ -83,9 +84,13 @@ it("a host removing a free seat reaches the attendee whatever their switches say
     webinar: { webinarPlan: { title: "Talk", expertProfile: party("h") } },
     class: null,
   });
-  mockUserFind.mockResolvedValue({ name: "Attendee" });
+  mockUserFindMany.mockResolvedValue([{ id: "u1", name: "Attendee" }]);
 
-  await stageSeatRemoved(tx, { appointmentId: "a1", attendeeUserId: "u1" });
+  await stageSeatRemoved(tx, {
+    appointmentId: "a1",
+    attendeeUserId: "u1",
+    actorUserId: "h",
+  });
 
   expect(mockCancelledBell.mock.calls[0][2]).toEqual({
     required: { kind: "SEAT_RELEASED", recipients: ["u1"] },
@@ -112,7 +117,7 @@ it("a conduct removal tells the attendee the host's reason, the case and the 72 
       classPlan: { title: "Beginner Class", expertProfile: party("h") },
     },
   });
-  mockUserFind.mockResolvedValue({ name: "Isabella" });
+  mockUserFindMany.mockResolvedValue([{ id: "u1", name: "Isabella" }]);
   const removal = {
     note: "Reason: Disrupting the session (talked over the host). Support case FAM-2026-000011 decides within 72 hours; reply there with your side.",
     href: "/dashboard/support/c_case-1",
@@ -121,6 +126,7 @@ it("a conduct removal tells the attendee the host's reason, the case and the 72 
   await stageSeatRemoved(tx, {
     appointmentId: "a1",
     attendeeUserId: "u1",
+    actorUserId: "h",
     removal,
   });
 

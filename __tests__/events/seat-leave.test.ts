@@ -94,6 +94,7 @@ vi.mock("../../lib/prisma", () => {
   const tx = {
     // The seat and payment row locks the leave holds before its clock.
     $queryRaw: vi.fn(async () => []),
+    dispute: { findFirst: vi.fn(async () => null) },
     appointmentParticipant: {
       findFirst: vi.fn(async function () {
         return {

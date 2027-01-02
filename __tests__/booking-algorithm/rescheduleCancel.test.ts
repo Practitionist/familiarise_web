@@ -129,6 +129,7 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   // #1780 D-5 — the per-seat ledgers read before the cancel transaction.
   classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,

@@ -226,6 +226,7 @@ vi.mock("../../lib/payments/operations/booking-refund", () => ({
 }));
 
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -753,6 +754,7 @@ describe("mentorships", () => {
         startsAt: null,
         plan: { kind: "mentorship", title: "Monthly plan", sessions: [next] },
       }),
+      undefined,
     );
     const [, bell] = (notifyAppointmentCancelled as Mock).mock.calls[0];
     expect(bell.planTitle).toBe("Monthly plan");
@@ -1103,6 +1105,7 @@ describe("#1166 — an admin of the funding org acts on the payer side", () => {
     expect(mockStageCancelledEmail).toHaveBeenCalledWith(
       expect.anything(),
       expect.objectContaining({ cancelledBy: "Acme Learning" }),
+      undefined,
     );
   });
 

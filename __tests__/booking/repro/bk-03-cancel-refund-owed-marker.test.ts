@@ -314,6 +314,7 @@ describe("cancel route: refund owed durability", () => {
           new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
         ),
       }),
+      undefined,
     );
   });
 

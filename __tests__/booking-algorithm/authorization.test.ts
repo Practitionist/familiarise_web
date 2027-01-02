@@ -66,6 +66,7 @@ vi.mock("../../lib/prisma", () => ({
 
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
