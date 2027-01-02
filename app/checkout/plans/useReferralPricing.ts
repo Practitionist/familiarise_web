@@ -50,10 +50,10 @@ export function usePriceTerms(
   { status, retry }: ReferralPricingState,
 ): ReturnType<typeof useCheckoutTaxContext> {
   return useMemo(() => {
-    const parts = [tax.taxContextStatus, status];
+    const parts = new Set([tax.taxContextStatus, status]);
     let taxContextStatus: LoadStatus = "loaded";
-    if (parts.includes("failed")) taxContextStatus = "failed";
-    else if (parts.includes("loading")) taxContextStatus = "loading";
+    if (parts.has("failed")) taxContextStatus = "failed";
+    else if (parts.has("loading")) taxContextStatus = "loading";
     return {
       ...tax,
       taxContextStatus,
