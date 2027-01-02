@@ -20,6 +20,7 @@ import {
   BuyerPrice,
   useBuyerPrice,
 } from "@/components/pricing/BuyerPriceProvider";
+import { planDurationText } from "@/lib/offerings/plan-length-copy";
 import type { IExpertCardData } from "@/types/expert";
 import { reviewerCountLabel } from "@/lib/reviews-display";
 import { cn } from "@/utils/tailwind";
@@ -311,7 +312,7 @@ export default function ExpertDetailsSheet({
                       <b className="whitespace-nowrap">
                         <BuyerPrice paise={cheapest.pricePaise} />
                       </b>{" "}
-                      / {cheapest.durationInMonths} mo
+                      for {planDurationText(cheapest)}
                     </p>
                   )}
                   {trialPlan && (

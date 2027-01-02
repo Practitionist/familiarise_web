@@ -1400,6 +1400,14 @@ Nothing is renamed. The key comes only with a 400 `SLOT_SHORTAGE` of an automati
 | ------------------------------------------------ | --- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `PATCH /api/bookings/classes/[classId]/allocate` | res | absent | `shortPlan`: `placedStarts[]`, and `missingDates[]` of `startsAt`, `reason` (`taken`, `closed` or `cohost`) and `free[]`, up to three starts; one of each date can be saved together |
 
+### 6.54 A plan sold in weeks on the expert directory (`claude/calendar-and-offering-editor`)
+
+Nothing is renamed.
+
+| Route                   | Dir | Old    | New                                                                                                      |
+| ----------------------- | --- | ------ | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/user/experts` | res | absent | `durationInWeeks` on `mentorshipPlans[]`, null for a plan sold in months; show it in place of the months |
+
 ## 7. Pending: not on `dev` yet
 
 Plan against these. Each will add rows to this page when it merges, and the state below was read on 2026-12-08. The tracker (#3265) holds the work itself; this section records only the wire contract each item will change.
