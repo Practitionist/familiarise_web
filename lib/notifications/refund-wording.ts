@@ -25,6 +25,33 @@ export function refundNoticeText(
     : `A refund of ${formatCurrencyAmount(amountPaise, currency)} is on its way`;
 }
 
+const BACK_TO_THE_PAYER =
+  "back to the card, bank account or UPI you paid with. It usually takes 5–7 working days, and we email you a receipt.";
+
+/**
+ * The money line of a cancel or removal notice, staged with the refund only owed: it says where the money goes, never
+ * that it has gone. `refund` names it, for example "Your ₹500.00 refund".
+ */
+export function owedRefundText(rail: FundingRail, refund: string): string {
+  if (rail === "CREDITS")
+    return "The credits you used go back to your account.";
+  if (rail === "INTERNAL") {
+    return "The amount goes back to the balance of the organisation that paid.";
+  }
+  return `${refund} goes ${BACK_TO_THE_PAYER}`;
+}
+
+/** {@link owedRefundText} naming the amount. */
+export const owedRefundAmountText = (
+  rail: FundingRail,
+  amountPaise: number,
+  currency: string,
+): string =>
+  owedRefundText(
+    rail,
+    `Your ${formatCurrencyAmount(amountPaise, currency)} refund`,
+  );
+
 /** How a declined request's payment was funded, as the reject commit reads it; null when nothing was paid. */
 export type DeclinedRequestFunding = {
   rail: FundingRail;

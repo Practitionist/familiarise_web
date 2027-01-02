@@ -25,6 +25,7 @@ vi.mock("@/lib/prisma", async () => {
       webinar: table("webinar"),
       class: table("class"),
       trial: table("trial"),
+      bookingStatusHistory: table("seatHistory"),
     },
   };
 });

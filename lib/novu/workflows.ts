@@ -67,6 +67,7 @@ export const NOVU_WORKFLOWS = {
   // Mentorships
   MENTORSHIP_STARTED: "mentorship-started",
   MENTORSHIP_RENEWED: "mentorship-renewed",
+  MENTORSHIP_ENDING: "mentorship-ending",
   MENTORSHIP_UNALLOCATED_REFUNDED: "mentorship-unallocated-refunded",
 
   // Expert-specific
@@ -568,6 +569,19 @@ export type MentorshipPayload = Partial<NotificationScope> & {
   dashboardUrl: string;
   remainingSessions?: number;
   nextBatch?: number;
+};
+
+/** A week before a mentorship ends; `dashboardUrl` is the renewal when it can be renewed, else the booking. */
+export type MentorshipEndingPayload = NotificationScope & {
+  planTitle: string;
+  expertName: string;
+  /** The last day, as the reader's words name it. */
+  endsOn: string;
+  /** When the plan ends; the bell is dropped if it could not be sent by then. */
+  endsAtIso: string;
+  unplacedSessions: number;
+  renewable: boolean;
+  dashboardUrl: string;
 };
 
 export type BookingRequestPayload = NotificationScope & {

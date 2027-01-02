@@ -129,6 +129,7 @@ vi.mock("../../lib/cron/with-cron-lock", () => ({
 vi.mock("../../lib/payments/operations/event-refunds", () => ({
   // #1780 D-5 — the per-seat ledgers read before the cancel transaction.
   classSeriesLedgers: vi.fn().mockResolvedValue(new Map()),
+  previewEventSeats: vi.fn(async () => ({ plans: new Map() })),
   stampWholeEventRefundsOwed: vi.fn().mockResolvedValue(new Map()),
   refundWholeEventPayments: vi.fn().mockResolvedValue({
     refundsIssued: 0,
@@ -150,6 +151,13 @@ vi.mock("../../lib/stream/access-revocation", () => ({
 import "../fixtures/appointment-route-edges";
 import { cancelRescheduleTx } from "../fixtures/cancel-reschedule-tx";
 
+vi.mock("../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../fixtures/no-cancel-emails")>(
+      "../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(),
+);
 vi.mock("../../lib/novu", () => ({
   notifyAppointmentCancelled: vi.fn().mockResolvedValue(undefined),
 }));
@@ -1655,7 +1663,7 @@ describe("Cancel Route Handler - POST", () => {
         appointmentType: "CONSULTATION",
         reason: "OTHER",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 
@@ -1915,7 +1923,9 @@ describe("Cancel Route Handler - POST", () => {
         cancelledBy: "expert",
       }),
       // The host side cancelled: the buyer hears it whatever their switches say.
-      { required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] } },
+      expect.objectContaining({
+        required: { kind: "CANCELLED_BY_HOST", recipients: ["user-1"] },
+      }),
     );
   });
 
@@ -1940,7 +1950,7 @@ describe("Cancel Route Handler - POST", () => {
       expect.objectContaining({
         cancelledBy: "learner",
       }),
-      undefined,
+      expect.not.objectContaining({ required: expect.anything() }),
     );
   });
 

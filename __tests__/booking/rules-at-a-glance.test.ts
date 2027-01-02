@@ -55,6 +55,11 @@ import {
   RETURN_NOTICE_HOURS,
 } from "@/lib/booking/session-return-rules";
 import { CANCEL_FREEZE_BEFORE_START_MS } from "@/lib/booking/session-window";
+import {
+  ENDING_FROM_DAYS,
+  REVIEW_FROM_DAYS,
+  REVIEW_UNTIL_DAYS,
+} from "@/lib/booking/learner-follow-ups";
 import { WEEK_NUDGE_DAYS } from "@/lib/booking/week-nudge";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
 import {
@@ -173,6 +178,8 @@ const NUMBERS: Record<string, string> = {
   M11: `${FREE_DROPS} per plan`,
   M12: `${RETURN_EXTENSION_MS / DAY} days`,
   M15: `${HOLD.MENTORSHIP / 24} days`,
+  M19: `${ENDING_FROM_DAYS} days ahead`,
+  A16: `${REVIEW_FROM_DAYS} to ${REVIEW_UNTIL_DAYS} days after the end`,
   M18: `Up to ${PLAN_START_HORIZON_DAYS} days ahead`,
   W1: `${MAX_GROUP_SESSION_PARTICIPANTS}`,
   W2: hours(sittingDurationInHoursSchema),

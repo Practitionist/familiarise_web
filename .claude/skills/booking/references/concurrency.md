@@ -277,8 +277,8 @@ cuts never runs its `finally` and its grants stay until their TTL.
   and skip a durable step once it has passed: the cancel's gateway cancels,
   its refund drive (answers `PENDING`; the owed marker is the sweep's), its
   whole-event refund bite (`until`) and its seat revocation (`until`). The
-  cancel's notices are staged after the commit and are not durable before
-  that, so they always run. The reschedule route starts no auto-confirm past
+  cancel's notices commit with it (`stageCancelNotices`), so only their first
+  send is left, and the relay repeats it. The reschedule route starts no auto-confirm past
   the deadline.
 
 ## 5. TTL must outlive the transaction, and be renewed per attempt

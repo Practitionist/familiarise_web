@@ -28,7 +28,7 @@ import { useToast } from "@/hooks/use-toast";
 import { downloadCsv } from "@/lib/csv/download-csv";
 import { visibleAuditCategories } from "@/lib/enterprise/audit-visibility";
 import { useViewerZone } from "@/lib/time/use-viewer-zone";
-import { formatInViewerZone } from "@/lib/time/viewer-zone";
+import { formatInViewerZone, zoneLabel } from "@/lib/time/viewer-zone";
 
 import { ActivityLogTabs } from "../PageTabs";
 import { useOrgRole, useRequireOrgAccess } from "../useOrgRole";
@@ -188,7 +188,7 @@ export default function AuditLogPage({
               title={<span className="font-normal">{row.description}</span>}
               detail={[
                 aboutLabel(row.category),
-                formatInViewerZone(row.createdAt, zone, "d MMM yyyy, h:mm a"),
+                `${formatInViewerZone(row.createdAt, zone, "d MMM yyyy, h:mm a")} ${zoneLabel(row.createdAt, zone)}`,
                 who(row),
               ].join(" · ")}
             />
