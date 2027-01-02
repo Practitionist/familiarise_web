@@ -88,21 +88,21 @@ describe("lapseApprovedRequest (B-1)", () => {
   });
 
   it("a won CAS carries the money predicate in the WHERE, then tombstones the open order and releases the holds", async () => {
-    db.mentorship.updateMany.mockResolvedValue({ count: 1 });
+    db.consultation.updateMany.mockResolvedValue({ count: 1 });
     const out = await lapseApprovedRequest(prisma, {
-      kind: "mentorship",
-      id: "s-1",
+      kind: "consultation",
+      id: "c-1",
       reason: "WITHDRAWN_BY_EXPERT",
       actorUserId: "u-expert",
     });
     expect(out).toEqual({ moved: 1, appointmentId: "a-1" });
-    const where = db.mentorship.updateMany.mock.calls[0][0].where;
+    const where = db.consultation.updateMany.mock.calls[0][0].where;
     expect(where.status).toEqual({ in: ["APPROVED_PENDING_PAYMENT"] });
     expect(JSON.stringify(where)).toContain('"paymentStatus":"SUCCEEDED"');
     // A deliberate withdrawal is CANCELLED on the REQUEST row. The Payment
     // tombstone below is still EXPIRED — an order a party let go of, whatever
     // the request is now called.
-    expect(db.mentorship.updateMany.mock.calls[0][0].data.status).toBe(
+    expect(db.consultation.updateMany.mock.calls[0][0].data.status).toBe(
       "CANCELLED",
     );
     expect(db.payment.findMany).toHaveBeenCalledWith(

@@ -34,10 +34,7 @@ import prisma, {
   ALLOCATION_TX_MAX_WAIT_MS,
   ALLOCATION_TX_TIMEOUT_MS,
 } from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import {
   assertRemediationCounts,
   MAINTENANCE_REMEDIATION_CAPACITY,
@@ -97,7 +94,7 @@ function buildCancellationNotification(params: {
 }
 
 const SEATS_INCLUDE = {
-  where: { ...liveParticipant(), ...NOT_COLLABORATOR_ROW },
+  where: liveParticipant(),
   take: MAINTENANCE_REMEDIATION_CAPACITY.participants + 1,
   select: { userId: true, role: true },
 } satisfies Prisma.Appointment$participantsArgs;

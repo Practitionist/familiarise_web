@@ -1,6 +1,6 @@
 import type { ExpertNeedsYou } from "@/lib/data/expert-needs-you";
 import type { ActivationStep } from "@/lib/enterprise/org-activation";
-import { TAppointment } from "@/types/appointment";
+import type { TAppointment } from "@/types/appointment";
 
 /**
  * Types for the expert dashboard API response

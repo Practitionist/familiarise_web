@@ -8,11 +8,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ParticipantStatus } from "@prisma/client";
 import { listDocumentsScoped } from "@/lib/api/scope/list-documents";
 import { listRecordingsScoped } from "@/lib/api/scope/list-recordings";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-  paidParticipant,
-} from "@/lib/booking/participants";
+import { liveParticipant, paidParticipant } from "@/lib/booking/participants";
 import { matchesWhere } from "../fixtures/mem-db";
 
 const mockFindMany = vi.hoisted(() => vi.fn());
@@ -38,8 +34,7 @@ beforeEach(() => {
   mockFindMany.mockReset().mockResolvedValue([]);
 });
 
-/** A live seat that is not a collaborator's own old row. */
-const LIVE_SEAT = { ...liveParticipant(USER), ...NOT_COLLABORATOR_ROW };
+const LIVE_SEAT = liveParticipant(USER);
 
 function participantArm(appointmentWhere: { OR?: object[] }) {
   return appointmentWhere.OR?.find((arm) => "participants" in arm);

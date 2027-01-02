@@ -1,10 +1,7 @@
 import * as Sentry from "@sentry/nextjs";
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 
 import { getSession } from "@/lib/auth-server";
 import {
@@ -193,7 +190,7 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const liveSeat = { ...liveParticipant(), ...NOT_COLLABORATOR_ROW };
+    const liveSeat = liveParticipant();
     const participantFilter = userSearchWhere
       ? { ...liveSeat, user: userSearchWhere }
       : liveSeat;

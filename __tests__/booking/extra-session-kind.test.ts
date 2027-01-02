@@ -170,7 +170,6 @@ describe("how long the recording of an extra session is kept", () => {
             extraOf,
           },
         } as never,
-        organizationId: null,
         orgRetentionDays: null,
       },
       now,

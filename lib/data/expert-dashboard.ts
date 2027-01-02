@@ -263,6 +263,10 @@ const appointmentSelect = {
   id: true,
   appointmentType: true,
   organizationId: true,
+  consultationId: true,
+  mentorshipId: true,
+  webinarId: true,
+  classId: true,
   // A session parked for ops is not completed in the progress count.
   _count: { select: PARKED_SESSIONS_COUNT },
   occurrences: {
@@ -284,6 +288,7 @@ const appointmentSelect = {
     select: {
       id: true,
       status: true,
+      bookingSource: true,
       consultationPlan: {
         select: { id: true, title: true, ...planOwnerSelect },
       },
@@ -313,6 +318,7 @@ const appointmentSelect = {
       sessionsRefunded: true,
       schedulingTimezone: true,
       status: true,
+      bookingSource: true,
     },
   },
   webinar: {
@@ -598,6 +604,10 @@ export async function getExpertDashboard(
       // the expert Home + Appointments surfaces. Previously dropped
       // by this manual field-mapping transform.
       organizationId: appointment.organizationId,
+      consultationId: appointment.consultationId,
+      mentorshipId: appointment.mentorshipId,
+      webinarId: appointment.webinarId,
+      classId: appointment.classId,
       occurrences: appointment.occurrences.map((slot) =>
         markParked(
           {
@@ -621,6 +631,7 @@ export async function getExpertDashboard(
                 appointment.consultation.consultationPlan.expertProfile,
             },
             status: appointment.consultation.status,
+            bookingSource: appointment.consultation.bookingSource,
             requestedBy: {
               id: appointment.consultation.requestedBy?.id ?? "",
               user: {
@@ -640,6 +651,7 @@ export async function getExpertDashboard(
                 appointment.mentorship.mentorshipPlan.expertProfile,
             },
             status: appointment.mentorship.status,
+            bookingSource: appointment.mentorship.bookingSource,
             requestedBy: {
               id: appointment.mentorship.requestedBy?.id ?? "",
               user: {
@@ -651,6 +663,7 @@ export async function getExpertDashboard(
               appointment.mentorship.schedulingPeriodStartsAt,
             ).toISOString(),
             endDate: mentorshipPlanEnd(appointment.mentorship).toISOString(),
+            planEndsAt: appointment.mentorship.planEndsAt,
             // #1766 — the entitlement inputs calculateSessionProgress reads.
             sessionsTotal: appointment.mentorship.sessionsTotal,
             sessionsPerWeek: appointment.mentorship.sessionsPerWeek,
@@ -752,5 +765,5 @@ export async function getExpertDashboard(
       ratedReviewerCount: profile?.ratedReviewerCount ?? 0,
     },
     financialSummary: { availableEarnings },
-  }) as unknown as TExpertDashboardResponse;
+  });
 }

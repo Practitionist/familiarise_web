@@ -18,10 +18,7 @@
  */
 
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { orgFundedLegsWhere } from "@/lib/payments/org-funded";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { readOrgOwnerUserIds } from "@/lib/enterprise/related-party";
@@ -135,7 +132,7 @@ function attendedArms(uid: string): Prisma.AppointmentWhereInput[] {
     { mentorship: { requestedBy: { userId: uid } } },
     {
       participants: {
-        some: { ...liveParticipant(uid), ...NOT_COLLABORATOR_ROW },
+        some: liveParticipant(uid),
       },
     },
   ];

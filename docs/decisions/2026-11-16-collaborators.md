@@ -22,7 +22,7 @@ The vocabulary used below: a **presenter** is the one co-presenter a plan may ca
 1. **The `Collaborator` row is the one source of truth, and a row is one period on a team.** A row is born `PENDING`, may become `ACCEPTED`, and ends as `DECLINED`, `EXPIRED`, `REMOVED` or `WITHDRAWN`. An ended row never changes again, so inviting the same expert again creates a new row and the earlier periods stay as history.
    - On the team now means `status = ACCEPTED` (`currentTeam` in `lib/collaborators/team.ts`). On the team at time T means `acceptedAt <= T` and `endedAt` is null or later than T (`teamAsOf` in the same file). The answer to the second question is the same whenever it is asked, which is what a payment settled later depends on.
    - The database allows an expert at most one `PENDING` or `ACCEPTED` row per plan (`collaborator_one_active_webinar`, `collaborator_one_active_class` in `prisma/sql/check-constraints.sql`). `inviteCollaborator` (`lib/collaborators/service.ts`) always creates a row.
-   - No booking participant row is written for a collaborator. Seat counts and seat readers select learner rows (`role: "CONSULTEE"`), and access gates spread `NOT_COLLABORATOR_ROW` (`lib/booking/participants.ts`) into their filter, so a participant row with the `COLLABORATOR` role opens no room and no chat and counts as nobody.
+   - No booking participant row is written for a collaborator. The writer's type (`ParticipantEntry` in `lib/booking/participants.ts`) leaves the collaborator role out, and seat counts select learner rows (`role: "LEARNER"`).
    - Options not chosen: keeping participant rows as a second copy of the team with a job that reconciles the two; reusing one row across invitations (it loses the earlier period and the terms that were agreed then); a separate history table (the row with its two timestamps already is the history).
 
 2. **Postgres enforces the state machine and the caps for every writer.** The trigger `collaborator_transition_guard` (function `assert_collaborator_transition`) admits only the transitions in decision 1, fixes the role, tier and share once a row leaves `PENDING`, refuses moving a row to another expert or plan, and stamps `acceptedAt` and `endedAt` from the database clock; a writer cannot set either. The trigger `collaborator_plan_caps` (function `assert_collaborator_plan_caps`) locks the plan row and refuses a fourth live row (`collaborator_plan_team_size`) or live shares above 9,000 basis points (`collaborator_plan_share_total`). `collaborator_period_is_coherent` ties each status to the timestamps it must carry. One live presenter per plan is a partial unique index (`collaborator_one_presenter_webinar`, `collaborator_one_presenter_class`).
@@ -83,7 +83,7 @@ The owner was not asked about these; each is small and can change without a rede
 - An invitation is refused while the invitee holds a learner's seat on the plan (`HOLDS_A_SEAT`), and a buyer who is also on the team earns no share of their own seat.
 - Speaking crew do not share a screen on joining (decision 8).
 - `Collaborator.respondedAt` stays as a column the database maintains. Web code neither reads nor writes it; the mobile backend reads `respondedAt`.
-- The participant role value `COLLABORATOR` stays in the enum, and rows that carry it stay as inert history.
+- The participant role value `COLLABORATOR` stays in the enum, unused, until a contract migration drops it.
 - `endedByUserId` records who ended a collaboration.
 - On an accept, the collaborator is emailed their own copy of the terms beside the host side's notice.
 - A manager who ends their own row is told to the host side as having left or declined, never as removed.
@@ -136,7 +136,7 @@ Each of these is tracked as its own issue and none is built here.
 - Routing a collaborator's slice through their organisation membership on a personal collaboration.
 - Re-reading the buyer's team membership inside the checkout commit.
 - Offering a learner a pro-rated refund when a named co-presenter changes.
-- Removing the `COLLABORATOR` participant role value.
+- Dropping the unused `COLLABORATOR` participant role value from the enum.
 
 ## Deprecated & Superseded Approaches
 

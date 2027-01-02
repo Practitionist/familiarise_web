@@ -6,11 +6,9 @@
  */
 
 import type {
-  TConsultationWithPlan,
-  TMentorshipWithPlan,
-  TTrialWithPlan,
-} from "@/hooks/useEvents";
-import type {
+  TLearnerConsultation,
+  TLearnerMentorship,
+  TLearnerTrial,
   TLearnerEventsResponse,
   TLearnerWebinar,
   TLearnerClass,
@@ -138,7 +136,7 @@ const paymentIdsOf = (
 ) => (appointment?.payments ?? []).map((p) => p.id);
 
 /** Held of sold sessions on a mentorship; voided and parked sessions are still owed. */
-export function mentorshipProgress(mentorship: TMentorshipWithPlan): {
+export function mentorshipProgress(mentorship: TLearnerMentorship): {
   completed: number;
   total: number;
 } {
@@ -334,7 +332,7 @@ function isPendingOrPayment(status: string | null | undefined): boolean {
  * Process a consultation into a ProcessedEvent
  */
 function processConsultation(
-  consultation: TConsultationWithPlan,
+  consultation: TLearnerConsultation,
   now: Date = new Date(),
 ): ProcessedEvent | null {
   const slots = consultation.appointment?.occurrences ?? [];
@@ -425,7 +423,7 @@ function processConsultation(
  * Process a mentorship into a ProcessedEvent
  */
 function processMentorship(
-  mentorship: TMentorshipWithPlan,
+  mentorship: TLearnerMentorship,
   now: Date = new Date(),
 ): ProcessedEvent | null {
   // one wrapper per mentorship, N occurrences.
@@ -726,7 +724,7 @@ function processClass(
  * Process a trial into a ProcessedEvent
  */
 function processTrial(
-  trial: TTrialWithPlan,
+  trial: TLearnerTrial,
   now: Date = new Date(),
 ): ProcessedEvent | null {
   const slots = trial.appointment?.occurrences ?? [];

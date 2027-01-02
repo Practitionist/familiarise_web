@@ -14,16 +14,12 @@ import { withSerializableRetry } from "@/lib/db/serializable-retry";
 import { Refusal } from "@/lib/errors/refusal";
 import { knowsRequest, requestGone } from "@/lib/booking/knows-booking";
 import { isNamedExpertOfPlan } from "@/lib/enterprise/membership-guards";
-import {
-  UNPAID_CONSULTATION,
-  UNPAID_MENTORSHIP,
-} from "@/lib/booking/approve-request";
+import { UNPAID_CONSULTATION } from "@/lib/booking/approve-request";
 import { SLOT_TRANSITION_TX_OPTIONS } from "@/lib/booking/slot-release";
 import { notifyLearnerRequestExpired } from "@/lib/booking/expiry-notices";
 import {
   transitionConsultationRequest,
   transitionOccurrenceCompletion,
-  transitionMentorshipRequest,
 } from "@/lib/booking/transitions";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { declineOpenReschedules } from "@/lib/booking/reschedule-decline";
@@ -88,7 +84,8 @@ const LAPSE_NOTE: Record<LapseReason, string> = {
 };
 
 export interface LapseApprovedRequestArgs {
-  kind: "consultation" | "mentorship";
+  /** Only a 1:1 request waits for its payment after approval; a mentorship is paid at checkout. */
+  kind: "consultation";
   id: string;
   reason: LapseReason;
   actorUserId: string | null;
@@ -151,26 +148,18 @@ export async function lapseApprovedRequest(
       }
     : {};
   try {
-    if (args.kind === "consultation") {
-      await transitionConsultationRequest(tx, {
-        ...meta,
-        where: { id: args.id, ...age, ...lapsed, ...UNPAID_CONSULTATION },
-      });
-    } else {
-      await transitionMentorshipRequest(tx, {
-        ...meta,
-        where: { id: args.id, ...age, ...lapsed, ...UNPAID_MENTORSHIP },
-      });
-    }
+    await transitionConsultationRequest(tx, {
+      ...meta,
+      where: { id: args.id, ...age, ...lapsed, ...UNPAID_CONSULTATION },
+    });
   } catch (error) {
     if (error instanceof IllegalTransitionError)
       return { moved: 0, appointmentId: null };
     throw error;
   }
 
-  const rel = args.kind === "consultation" ? "consultationId" : "mentorshipId";
   const appointment = await tx.appointment.findFirst({
-    where: { [rel]: args.id, deletedAt: null },
+    where: { consultationId: args.id, deletedAt: null },
     select: {
       id: true,
       rescheduleRequests: {
@@ -324,7 +313,6 @@ async function readOwnedRequest(id: string, actor: WithdrawActor) {
   return { row, plan };
 }
 
-/** Only a 1:1 awaits payment after approval; a plan is paid at checkout. */
 export async function withdrawApproval(args: {
   id: string;
   actor: WithdrawActor;
@@ -414,7 +402,6 @@ export const TOO_CLOSE_TO_PAY_REASON =
  * once, instead of sitting awaiting a payment nobody can make.
  */
 export async function lapseTooCloseApproval(args: {
-  kind: "consultation" | "mentorship";
   id: string;
   learnerUserId: string;
   learnerName: string | null;
@@ -427,7 +414,7 @@ export async function lapseTooCloseApproval(args: {
     prisma.$transaction(
       (tx) =>
         lapseApprovedRequest(tx, {
-          kind: args.kind,
+          kind: "consultation",
           id: args.id,
           reason: "TOO_CLOSE_TO_PAY",
           actorUserId: null,
@@ -448,8 +435,7 @@ export async function lapseTooCloseApproval(args: {
       learnerName: args.learnerName ?? "Learner",
       expertName: args.expertName ?? "Expert",
       planTitle: args.planTitle,
-      appointmentType:
-        args.kind === "consultation" ? "CONSULTATION" : "MENTORSHIP",
+      appointmentType: "CONSULTATION",
       startsAt: args.startsAt,
       reason: TOO_CLOSE_TO_PAY_REASON,
     });

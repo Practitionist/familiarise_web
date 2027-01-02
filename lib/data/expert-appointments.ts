@@ -24,10 +24,7 @@
 
 import { isStaffNonParty, publicRequester } from "@/lib/booking/list-selects";
 import prisma from "@/lib/prisma";
-import {
-  liveParticipant,
-  NOT_COLLABORATOR_ROW,
-} from "@/lib/booking/participants";
+import { liveParticipant } from "@/lib/booking/participants";
 import { planCollaboratorScalars } from "@/lib/api/plans/expert-projection";
 import { RESCHEDULE_OPEN_STATUSES } from "@/lib/booking/transitions";
 import { AppointmentsType, AppointmentStatus, Prisma } from "@prisma/client";
@@ -45,7 +42,6 @@ import {
   bookingAnomalies,
   scheduleAnomalyReport,
 } from "@/lib/appointments/report-anomalies";
-import type { TAppointmentWithSeats } from "@/types/appointment";
 import type { Scope } from "@/lib/api/scope/parse";
 import { expiredEdgeInclude } from "@/lib/appointments/list-status-facts";
 import { scopeToPlanHostWhere, scopeToWhereOrgId } from "@/lib/api/scope/parse";
@@ -90,12 +86,10 @@ export interface GetExpertAppointmentsArgs {
   now?: Date;
 }
 
-/** A page of the list plus where the next "older" page starts. */
-export interface ExpertAppointmentsPage {
-  rows: ExpertListAppointment[];
-  /** Null once the past rows are exhausted (or the read is not windowed). */
-  nextCursor: string | null;
-}
+/** A page of the list plus where the next "older" page starts (null once the past rows are exhausted). */
+export type ExpertAppointmentsPage = Awaited<
+  ReturnType<typeof readExpertAppointmentsPage>
+>;
 
 /** A row still to happen or still to be placed: a session ending later, or none at all. */
 const liveRowWhere = (now: Date): Prisma.AppointmentWhereInput => ({
@@ -140,7 +134,7 @@ const olderThan = (
  * the roster itself is not fetched here (#1554 — it lives on
  * AppointmentParticipant and no list consumer reads it).
  */
-export type ExpertListAppointment = TAppointmentWithSeats;
+export type ExpertListAppointment = ExpertAppointmentsPage["rows"][number];
 
 /** STAFF read the learner of a booking they are not a party to in the public shape. */
 export function withPublicRequesterForStaff(
@@ -180,7 +174,7 @@ export async function getExpertAppointments(
 
 export async function readExpertAppointmentsPage(
   args: GetExpertAppointmentsArgs,
-): Promise<ExpertAppointmentsPage> {
+) {
   const {
     type,
     expertProfileId,
@@ -318,7 +312,6 @@ export async function readExpertAppointmentsPage(
           participants: {
             some: {
               ...liveParticipant(),
-              ...NOT_COLLABORATOR_ROW,
               user: { learnerProfile: { id: learnerProfileId } },
             },
           },
@@ -330,7 +323,7 @@ export async function readExpertAppointmentsPage(
   if (userId) {
     userFilterClauses.push({
       participants: {
-        some: { ...liveParticipant(userId), ...NOT_COLLABORATOR_ROW },
+        some: liveParticipant(userId),
       },
     });
   }
@@ -504,6 +497,7 @@ export async function readExpertAppointmentsPage(
     mentorship: {
       select: {
         id: true,
+        bookingSource: true,
         mentorshipPlan: {
           include: {
             expertProfile: {
@@ -654,7 +648,7 @@ export async function readExpertAppointmentsPage(
   // plainified before it crosses the RSC→Client HydrationBoundary. Preserves
   // Dates as Dates. No-op for the route path (JSON drops symbols).
   return {
-    rows: toPlain(sorted) as unknown as ExpertListAppointment[],
+    rows: toPlain(sorted),
     nextCursor,
   };
 }

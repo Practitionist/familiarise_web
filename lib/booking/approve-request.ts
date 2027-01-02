@@ -272,7 +272,6 @@ export async function mintApprovalPaymentAfterCommit(args: {
       const { lapseTooCloseApproval, TOO_CLOSE_TO_PAY_REASON } =
         await import("@/lib/booking/lapse-approved-request");
       await lapseTooCloseApproval({
-        kind: args.kind,
         id: row.id,
         learnerUserId: row.requestedBy.user.id,
         learnerName: row.requestedBy.user.name,

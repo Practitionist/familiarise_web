@@ -1,7 +1,6 @@
 /**
- * A collaborator is busy at a co-hosted event through their Collaborator row,
- * never through a participant row: a staff row left on the appointment holds
- * nobody's time.
+ * A collaborator is busy at a co-hosted event through their Collaborator row;
+ * they have no participant row, so an ended collaboration frees their time.
  */
 
 import { describe, expect, it } from "vitest";
@@ -12,7 +11,7 @@ const PROFILE = "collaborator-profile";
 const USER = "collaborator-user";
 const NOW = new Date("2026-11-16T10:00:00Z");
 
-/** A published webinar's appointment carrying a live staff row for the user. */
+/** A published webinar's appointment with the user on its team. */
 const cohostedWebinar = (collaboratorStatus: string): Row => ({
   webinar: {
     status: "SCHEDULED",
@@ -21,9 +20,7 @@ const cohostedWebinar = (collaboratorStatus: string): Row => ({
       collaborators: [{ expertProfileId: PROFILE, status: collaboratorStatus }],
     },
   },
-  participants: [
-    { userId: USER, role: "COLLABORATOR", status: "CONFIRMED", payment: null },
-  ],
+  participants: [],
   occurrences: [
     { deletedAt: null, hostCancelledAt: null, completionStatus: "SCHEDULED" },
   ],
@@ -36,8 +33,8 @@ const busy = (appointment: Row) =>
     buildExpertOccupancyWhere(PROFILE, USER, NOW) as Where,
   );
 
-describe("a staff participant row holds no time", () => {
-  it("frees a removed collaborator whose staff row is still live", () => {
+describe("a collaborator's time at a co-hosted event", () => {
+  it("frees a removed collaborator", () => {
     expect(busy(cohostedWebinar("REMOVED"))).toBe(false);
   });
 

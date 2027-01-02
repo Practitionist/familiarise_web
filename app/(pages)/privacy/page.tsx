@@ -349,10 +349,9 @@ export default function PrivacyPolicyPage() {
                 {RECORDING_RETENTION_SCHEDULE.mentorshipDays} days after the
                 mentorship ends. Webinars and classes:{" "}
                 {RECORDING_RETENTION_SCHEDULE.groupDays} days after the session
-                or the class&rsquo;s last session. A recording its host has
-                published for sale, or that someone has bought, is kept while it
-                is on sale or the purchase is live. An organisation that
-                sponsors a session can set a shorter period. Your own one-on-one
+                or the class&rsquo;s last session. An organisation that sponsors
+                a session, or whose expert runs it, can set a shorter period,
+                also for a session you paid for yourself. Your own one-on-one
                 recordings are deleted when you erase your account.
               </td>
             </tr>

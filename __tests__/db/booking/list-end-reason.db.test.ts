@@ -2,7 +2,8 @@
  * A list row's reason line says why a booking ended as its booking page does,
  * for the learner's list and the expert's list, from each reader's real output:
  * a lapsed hold or approval "Payment was not completed in time.", a hold the
- * learner closed with Request again names that.
+ * learner closed with Request again names that. The expert's list also knows a
+ * pay-first booking from a request, for a mentorship as for a 1:1.
  */
 import { describe, expect, it, vi } from "vitest";
 import prisma from "../../../lib/prisma";
@@ -51,6 +52,7 @@ const LAPSED = "Payment was not completed in time.";
 const ago = (ms: number) => new Date(Date.now() - ms);
 
 async function seed(shape: {
+  kind?: "consultation" | "mentorship";
   status: "PENDING" | "APPROVED_PENDING_PAYMENT" | "EXPIRED";
   bookingSource: "DIRECT_CHECKOUT" | "REQUEST_SUBMITTED";
   payment: "PENDING" | "EXPIRED";
@@ -59,7 +61,7 @@ async function seed(shape: {
   const learner = await seedLearner();
   const startsAt = futureAt(4, 13);
   const request = await seedOneToOne(
-    "consultation",
+    shape.kind ?? "consultation",
     host,
     learner,
     { startsAt, endsAt: new Date(startsAt.getTime() + HOUR_MS) },
@@ -73,7 +75,20 @@ async function seed(shape: {
   return { host, learner, request };
 }
 
-async function lines(s: Awaited<ReturnType<typeof seed>>) {
+type Seeded = Awaited<ReturnType<typeof seed>>;
+
+async function expertRowOf(s: Seeded, now: Date) {
+  const rows = await getExpertAppointments({
+    expertProfileId: s.host.expertProfileId,
+    scope: { kind: "personal" },
+  });
+  return mapExpertAppointments(
+    { appointments: rows, expertId: s.host.expertProfileId },
+    now,
+  ).find((vm) => vm.appointmentId === s.request.appointmentId);
+}
+
+async function lines(s: Seeded) {
   const now = new Date();
   const learnerRow = mapLearnerEvents(
     await readLearnerEvents(s.learner.learnerProfileId, {
@@ -81,14 +96,7 @@ async function lines(s: Awaited<ReturnType<typeof seed>>) {
     }),
     now,
   ).find((vm) => vm.appointmentId === s.request.appointmentId);
-  const rows = await getExpertAppointments({
-    expertProfileId: s.host.expertProfileId,
-    scope: { kind: "personal" },
-  });
-  const expertRow = mapExpertAppointments(
-    { appointments: rows, expertId: s.host.expertProfileId },
-    now,
-  ).find((vm) => vm.appointmentId === s.request.appointmentId);
+  const expertRow = await expertRowOf(s, now);
   return {
     learner: learnerRow && appointmentStatusLine(learnerRow, "learner"),
     expert: expertRow && appointmentStatusLine(expertRow, "expert"),
@@ -96,14 +104,35 @@ async function lines(s: Awaited<ReturnType<typeof seed>>) {
 }
 
 describe("a list row's end reason", () => {
-  it("a pay-first hold the sweep closed with no history edge: payment not completed", async () => {
-    const s = await seed({
-      status: "EXPIRED",
-      bookingSource: "DIRECT_CHECKOUT",
-      payment: "EXPIRED",
-    });
-    expect(await lines(s)).toEqual({ learner: LAPSED, expert: LAPSED });
-  });
+  it.each(["consultation", "mentorship"] as const)(
+    "a pay-first %s the sweep closed with no history edge: payment not completed",
+    async (kind) => {
+      const s = await seed({
+        kind,
+        status: "EXPIRED",
+        bookingSource: "DIRECT_CHECKOUT",
+        payment: "EXPIRED",
+      });
+      expect(await lines(s)).toEqual({ learner: LAPSED, expert: LAPSED });
+    },
+  );
+
+  it.each(["consultation", "mentorship"] as const)(
+    "an unpaid pay-first %s whose order lapsed is never the expert's request to answer",
+    async (kind) => {
+      const s = await seed({
+        kind,
+        status: "PENDING",
+        bookingSource: "DIRECT_CHECKOUT",
+        payment: "PENDING",
+      });
+      const row = await expertRowOf(s, new Date());
+      expect(row).toMatchObject({
+        bucket: "cancelled",
+        needsActionReason: null,
+      });
+    },
+  );
 
   it("a lapsed approval: payment not completed", async () => {
     const s = await seed({

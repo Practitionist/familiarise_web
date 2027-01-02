@@ -116,7 +116,7 @@ export interface RetentionInput {
   recordedAt: Date;
   /** Null when the recording's appointment cannot be resolved. */
   session: RetentionSession | null;
-  /** The org's cap; pass null for personal recordings. */
+  /** The shortest limit of the organisations behind the session (`shortestOrgLimit`); null when none set one. */
   orgRetentionDays: number | null;
 }
 
@@ -154,6 +154,18 @@ export function recordingRetentionDeadline(input: RetentionInput): Date | null {
   return platform && platform < cap ? platform : cap;
 }
 
+/** The organisation that owns a plan, and how long it keeps recordings. */
+export const planRetentionOrgSelect = {
+  organizationId: true,
+  organization: { select: { streamRecordingRetentionDays: true } },
+} as const;
+const webinarPlanOrg = {
+  select: { webinarPlan: { select: planRetentionOrgSelect } },
+} as const;
+const classPlanOrg = {
+  select: { classPlan: { select: planRetentionOrgSelect } },
+} as const;
+
 const mentorshipEndSelect = {
   id: true,
   planEndsAt: true,
@@ -161,6 +173,16 @@ const mentorshipEndSelect = {
   schedulingTimezone: true,
   mentorshipPlan: { select: { durationInMonths: true } },
   cancelledAt: true,
+} satisfies Prisma.MentorshipSelect;
+
+const mentorshipRetentionSelect = {
+  ...mentorshipEndSelect,
+  mentorshipPlan: {
+    select: {
+      ...mentorshipEndSelect.mentorshipPlan.select,
+      ...planRetentionOrgSelect,
+    },
+  },
 } satisfies Prisma.MentorshipSelect;
 
 type MentorshipEnd = Prisma.MentorshipGetPayload<{
@@ -218,8 +240,20 @@ const candidateSelect = {
               consultationId: true,
               webinarId: true,
               classId: true,
-              mentorship: { select: mentorshipEndSelect },
-              trial: { select: { id: true } },
+              consultation: {
+                select: {
+                  consultationPlan: { select: planRetentionOrgSelect },
+                },
+              },
+              webinar: webinarPlanOrg,
+              class: classPlanOrg,
+              mentorship: { select: mentorshipRetentionSelect },
+              trial: {
+                select: {
+                  id: true,
+                  mentorshipPlan: { select: planRetentionOrgSelect },
+                },
+              },
               occurrences: {
                 where: liveOccurrenceWhere,
                 orderBy: { endsAt: "desc" },
@@ -229,7 +263,8 @@ const candidateSelect = {
               extraOf: {
                 select: {
                   classId: true,
-                  mentorship: { select: mentorshipEndSelect },
+                  class: classPlanOrg,
+                  mentorship: { select: mentorshipRetentionSelect },
                   occurrences: {
                     where: liveOccurrenceWhere,
                     orderBy: { endsAt: "desc" },
@@ -249,6 +284,34 @@ const candidateSelect = {
 type Candidate = Prisma.RecordingGetPayload<{
   select: typeof candidateSelect;
 }>;
+
+/** The plan the session was sold on, with the organisation that owns it. An extra session's is its class's or mentorship's. */
+function planOrgOf({ meeting }: Pick<Candidate, "meeting">) {
+  const { extraOf, ...own } = meeting.occurrence.appointment;
+  const sold = extraOf ?? own;
+  return (
+    sold.mentorship?.mentorshipPlan ??
+    sold.class?.classPlan ??
+    own.webinar?.webinarPlan ??
+    own.trial?.mentorshipPlan ??
+    own.consultation?.consultationPlan ??
+    null
+  );
+}
+
+/**
+ * The shorter of two promises: the host organisation's, which owns the plan whoever paid, and that of the
+ * organisation the booking belongs to.
+ */
+function shortestOrgLimit(
+  candidate: Pick<Candidate, "meeting" | "organization">,
+): number | null {
+  const limits = [
+    planOrgOf(candidate)?.organization?.streamRecordingRetentionDays,
+    candidate.organization?.streamRecordingRetentionDays,
+  ].flatMap((days) => days ?? []);
+  return limits.length > 0 ? Math.min(...limits) : null;
+}
 
 /** Recordings of one mentorship share its renewal chain, so a page walks each chain once. */
 function cachedChainEnd(
@@ -336,7 +399,7 @@ export async function sessionRetentionDeadline(
     startsAt: Date;
     meetingEndedAt: Date | null;
     occurrence: RetentionOccurrence;
-    organizationId: string | null;
+    /** The booking's own organisation's limit; the host organisation's is read off the plan. */
     orgRetentionDays: number | null;
   },
   now: Date,
@@ -345,7 +408,7 @@ export async function sessionRetentionDeadline(
   const candidate: Candidate = {
     id: "",
     recordedAt: session.startsAt,
-    organizationId: session.organizationId,
+    organizationId: null,
     organization: { streamRecordingRetentionDays: session.orgRetentionDays },
     meeting: {
       endedAt: session.meetingEndedAt,
@@ -356,7 +419,7 @@ export async function sessionRetentionDeadline(
     now,
     recordedAt: session.startsAt,
     session: await resolveSession(candidate, chainEnds, Infinity, db),
-    orgRetentionDays: session.organizationId ? session.orgRetentionDays : null,
+    orgRetentionDays: shortestOrgLimit(candidate),
   });
 }
 
@@ -382,9 +445,7 @@ export async function recordingRetentionLabels(
       now,
       recordedAt: row.recordedAt,
       session: await resolveSession(row, chainEnds),
-      orgRetentionDays: row.organizationId
-        ? (row.organization?.streamRecordingRetentionDays ?? null)
-        : null,
+      orgRetentionDays: shortestOrgLimit(row),
     });
     labels.set(
       row.id,
@@ -538,10 +599,39 @@ async function expireLapsedCopies(
 const errorText = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
+/** Recordings of a booking, or of a session on a plan, of an organisation matching `org`. */
+function limitedTo(
+  org: Prisma.OrganizationWhereInput,
+): Prisma.RecordingWhereInput[] {
+  const organization = { is: org };
+  const sold: Prisma.AppointmentWhereInput[] = [
+    { class: { classPlan: { organization } } },
+    { mentorship: { mentorshipPlan: { organization } } },
+  ];
+  return [
+    { organization },
+    {
+      meeting: {
+        occurrence: {
+          appointment: {
+            OR: [
+              ...sold,
+              { extraOf: { is: { OR: sold } } },
+              { consultation: { consultationPlan: { organization } } },
+              { webinar: { webinarPlan: { organization } } },
+              { trial: { mentorshipPlan: { organization } } },
+            ],
+          },
+        },
+      },
+    },
+  ];
+}
+
 /**
  * Rows that can be due by age alone: the platform schedule (365 days for
  * group sessions, and never for a class with sessions still ahead) or the
- * row's org cap, whichever is shorter.
+ * limit of the booking's or the plan's organisation, whichever is shorter.
  */
 async function dueScanWhere(now: Date): Promise<Prisma.RecordingWhereInput> {
   const cutoff = (days: number) => new Date(now.getTime() - days * DAY_MS);
@@ -586,7 +676,7 @@ async function dueScanWhere(now: Date): Promise<Prisma.RecordingWhereInput> {
           ? []
           : [
               {
-                organization: { is: { streamRecordingRetentionDays: days } },
+                OR: limitedTo({ streamRecordingRetentionDays: days }),
                 recordedAt: { lte: cutoff(days) },
               },
             ],
@@ -604,9 +694,7 @@ async function isDue(
     now,
     recordedAt: candidate.recordedAt,
     session: await resolveSession(candidate, undefined, resolutionDeadline),
-    orgRetentionDays: candidate.organizationId
-      ? (candidate.organization?.streamRecordingRetentionDays ?? null)
-      : null,
+    orgRetentionDays: shortestOrgLimit(candidate),
   });
   return deadline !== null && deadline <= now;
 }
@@ -646,9 +734,7 @@ async function warnExpiringRecordings(
         now,
         recordedAt: candidate.recordedAt,
         session: await resolveSession(candidate, undefined, resolutionDeadline),
-        orgRetentionDays: candidate.organizationId
-          ? (candidate.organization?.streamRecordingRetentionDays ?? null)
-          : null,
+        orgRetentionDays: shortestOrgLimit(candidate),
       });
       if (!deadline || deadline <= now || deadline > warnBy) continue;
       // join-loading: allow webhook, job, sweep or post-commit notify read, not on a request path
@@ -1351,9 +1437,12 @@ async function expireRecordingsUnlocked(
   reportScanSaturation(result.scanned, due.length, limit);
   const groups = new Map<string | null, string[]>();
   for (const candidate of due) {
-    const ids = groups.get(candidate.organizationId) ?? [];
+    // A private booking on a host's plan is logged by the host, whose limit applied.
+    const organizationId =
+      candidate.organizationId ?? planOrgOf(candidate)?.organizationId ?? null;
+    const ids = groups.get(organizationId) ?? [];
     ids.push(candidate.id);
-    groups.set(candidate.organizationId, ids);
+    groups.set(organizationId, ids);
   }
   for (const [organizationId, ids] of groups) {
     try {

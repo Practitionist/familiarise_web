@@ -51,7 +51,6 @@ function fakeTx() {
   });
   return {
     consultation: model(),
-    mentorship: model(),
     appointment: { findFirst: vi.fn(async () => null) },
     bookingStatusHistory: {
       create: vi.fn(async function () {
@@ -78,30 +77,6 @@ describe("the pay-link sweep's lapse CAS", () => {
       id: "c-1",
       ...LIVE_ORDER_CLAUSE,
       appointment: { payments: { none: { paymentStatus: "SUCCEEDED" } } },
-      status: { in: ["APPROVED_PENDING_PAYMENT"] },
-    });
-  });
-
-  it("a mentorship keeps its OR money predicate and adds the live-order clause", async () => {
-    const tx = fakeTx();
-    await lapseApprovedRequest(tx as unknown as Tx, {
-      kind: "mentorship",
-      id: "m-1",
-      reason: "PAYMENT_LAPSED",
-      actorUserId: null,
-      lapsedAt: AT,
-    });
-    expect(casWhere(tx.mentorship)).toEqual({
-      id: "m-1",
-      ...LIVE_ORDER_CLAUSE,
-      OR: [
-        { appointment: null },
-        {
-          appointment: {
-            payments: { none: { paymentStatus: "SUCCEEDED" } },
-          },
-        },
-      ],
       status: { in: ["APPROVED_PENDING_PAYMENT"] },
     });
   });

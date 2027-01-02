@@ -26,35 +26,6 @@ export type TClassWithPlan = TClass & {
   appointment: TAppointment[];
 };
 
-// Trial session type for learner dashboard
-export type TTrialWithPlan = {
-  id: string;
-  status: string;
-  notes: string | null;
-  requestedAt: string;
-  completedAt: string | null;
-  /** Live while AWAITING_PAYMENT; drives the "Pay Now to Confirm" affordance. */
-  pendingPaymentUrl: string | null;
-  /** Deadline for that pay-link — 24h from acceptance, or the session start. */
-  paymentDueAt: string | null;
-  mentorshipPlan: {
-    id: string;
-    title: string;
-    trialDurationMinutes: number;
-    trialPricePaise: number;
-    expertProfile: {
-      id: string;
-      user: {
-        id: string;
-        name: string;
-        image: string | null;
-        email: string;
-      };
-    };
-  };
-  appointment: TAppointment | null;
-};
-
 // --- Internal types ---
 
 type TEventQueryMode =

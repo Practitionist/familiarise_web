@@ -988,24 +988,9 @@ describe("resolveMeetingAccess still admits a live session", () => {
         where: {
           appointmentId: "appt-1",
           ...paidParticipant("user_1"),
-          role: { not: "COLLABORATOR" },
         },
       }),
     );
-  });
-
-  it("refuses someone whose only row is their own from a collaboration that has ended", async () => {
-    seedAccess(webinar("SCHEDULED"));
-    db.user.findUnique.mockResolvedValue({ expertProfile: { id: "cp-ex" } });
-    // The old row is still CONFIRMED; Postgres returns it unless the gate leaves staff rows out.
-    db.appointmentParticipant.findFirst.mockImplementation(
-      async (args: { where: { role?: { not?: string } } }) =>
-        args.where.role?.not === "COLLABORATOR" ? null : { id: "staff-row" },
-    );
-
-    const access = await resolveMeetingAccess("slot-abc", "user_1");
-
-    expect(access.hasAccess).toBe(false);
   });
 
   it.each([
