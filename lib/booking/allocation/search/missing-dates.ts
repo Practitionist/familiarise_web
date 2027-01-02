@@ -56,39 +56,49 @@ function failingDates(
 ): { startMs: number; reason: MissingClassDate["reason"] }[] {
   const { timeZone } = search;
   const perWeek = new Map<string, number>();
-  const heldDays = new Set<string>();
+  const heldOn = new Map<string, number[]>();
   for (const start of search.placed) {
-    const week = weekKeyOf(start.getTime(), timeZone);
+    const startMs = start.getTime();
+    const week = weekKeyOf(startMs, timeZone);
     perWeek.set(week, (perWeek.get(week) ?? 0) + 1);
-    heldDays.add(dayKeyOf(start.getTime(), timeZone));
+    const day = dayKeyOf(startMs, timeZone);
+    heldOn.set(day, [...(heldOn.get(day) ?? []), startMs]);
   }
+  const lengthMs = search.slotsPerCall * SCHEDULING_INTERVAL_MS;
+  /** The usual starts of a day that no session of it covers: one placed at another hour stands in for one of them. */
+  const lackingOn = (day: Date): number[] => {
+    const usual = rows
+      .filter((row) => row.weekday === day.getDay())
+      .map((row) =>
+        cellInstant(
+          day,
+          Math.floor(row.startMinutes / 60),
+          row.startMinutes % 60,
+          timeZone,
+        ).getTime(),
+      )
+      .sort((a, b) => a - b);
+    if (usual.length === 0) return [];
+    const held = heldOn.get(dayKeyOf(usual[0], timeZone)) ?? [];
+    const open = usual.filter((startMs) => !held.includes(startMs));
+    return open.slice(held.length - (usual.length - open.length));
+  };
   const failing: { startMs: number; reason: MissingClassDate["reason"] }[] = [];
   const day = calendarDayOf(search.from, timeZone);
-  const lengthMs = search.slotsPerCall * SCHEDULING_INTERVAL_MS;
-  for (;;) {
-    if (failing.length >= search.missing) break;
-    const dayStartMs = cellInstant(day, 0, 0, timeZone).getTime();
-    if (!(dayStartMs < search.until.getTime())) break;
-    const row = rows.find((r) => r.weekday === day.getDay());
-    if (row) {
-      const startMs = cellInstant(
-        day,
-        Math.floor(row.startMinutes / 60),
-        row.startMinutes % 60,
-        timeZone,
-      ).getTime();
+  while (
+    failing.length < search.missing &&
+    cellInstant(day, 0, 0, timeZone).getTime() < search.until.getTime()
+  ) {
+    for (const startMs of lackingOn(day)) {
       const week = weekKeyOf(startMs, timeZone);
       const inPeriod =
         startMs >= search.from.getTime() &&
         startMs + lengthMs <= search.until.getTime() &&
         startMs % ATOM_MS === 0;
+      const lacksSession = (perWeek.get(week) ?? 0) < search.sessionsPerWeek;
       const reason =
-        inPeriod &&
-        (perWeek.get(week) ?? 0) < search.sessionsPerWeek &&
-        !heldDays.has(dayKeyOf(startMs, timeZone))
-          ? reasonAt(startMs, search)
-          : null;
-      if (reason) {
+        inPeriod && lacksSession ? reasonAt(startMs, search) : null;
+      if (reason && failing.length < search.missing) {
         failing.push({ startMs, reason });
         perWeek.set(week, (perWeek.get(week) ?? 0) + 1);
       }
@@ -105,11 +115,11 @@ function failingDates(
  */
 export function missingClassDates(search: ShortSearch): MissingClassDate[] {
   const { timeZone, slotsPerCall, maxPerDay } = search;
-  const rows = usualTimes(
-    search.placed,
-    search.timeZone,
-    search.sessionsPerWeek,
-  );
+  const rows = usualTimes(search.placed, timeZone, {
+    perWeek: search.sessionsPerWeek,
+    sessionMinutes: (slotsPerCall * SCHEDULING_INTERVAL_MS) / 60_000,
+    perDay: maxPerDay,
+  });
   if (rows.length === 0 || search.missing <= 0) return [];
 
   const perDay = new Map<string, number>();

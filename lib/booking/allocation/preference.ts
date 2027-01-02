@@ -8,6 +8,7 @@ import {
   RESCHEDULE_OPEN_STATUSES,
   transitionRescheduleRequest,
 } from "@/lib/booking/transitions";
+import { moveEndedError } from "@/lib/booking/open-move";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { restoreEarningsHold } from "@/lib/payments/payouts/earnings-hold";
 import { AllocationConflictError } from "@/utils/scheduling-engine/errors";
@@ -134,15 +135,16 @@ export async function resolveConsumedPreferenceRequests(
       await transitionRescheduleRequest(tx, {
         where: { id: request.id },
         to: request._count.proposedTimes === 0 ? "ACCEPTED" : "DECLINED",
+        // A time placed after the deadline moves nothing: the original stands.
+        whereAnd: { expiresAt: { gt: new Date() } },
       });
-      // Placed times end the reallocation buffer: the hold follows the new sessions.
+      // The payout wait follows the new last session.
       await restoreEarningsHold(tx, request.appointmentId);
     } catch (err) {
-      // Losing the CAS means the initiator withdrew (or the sweep expired the
-      // row) between the read above and here. That is a perfectly good ending
-      // for the request and no reason to roll back an allocation that has
-      // already placed real times.
-      if (!(err instanceof IllegalTransitionError)) throw err;
+      // Withdrawn or past its deadline: the session keeps its time, so the
+      // whole placement rolls back.
+      if (err instanceof IllegalTransitionError) throw moveEndedError();
+      throw err;
     }
   }
 }

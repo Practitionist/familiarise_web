@@ -266,6 +266,8 @@ export type BookingRefundResult = {
   status?: "SUCCEEDED" | "PENDING";
   /** The owed refund this hand refund settled and cleared. */
   settledOwed?: HandSettledOwed;
+  /** The key already had its refund, which this answers: the call moved no money. */
+  replayed?: true;
 };
 
 export async function refundBookingPayment(
@@ -397,6 +399,7 @@ async function refundBookingPaymentOnRail(
         rail: "GATEWAY",
         ...(r.status ? { status: r.status } : {}),
         ...(r.settledOwed ? { settledOwed: r.settledOwed } : {}),
+        ...(r.replayed ? { replayed: r.replayed } : {}),
       },
       revocation: endedFor(
         r.revocationGeneration ?? legacy?.revocationGeneration,
@@ -415,6 +418,7 @@ async function refundBookingPaymentOnRail(
           rail: "GATEWAY",
           status: back.status,
           ...(back.settledOwed ? { settledOwed: back.settledOwed } : {}),
+          ...(back.replayed ? { replayed: back.replayed } : {}),
         },
         revocation: endedFor(back.seat?.revocationGeneration),
       };
@@ -471,6 +475,7 @@ async function withDedupe(
             amountRefundedPaise: prior.amountRefundedPaise,
             rail,
             ...(prior.status ? { status: prior.status } : {}),
+            replayed: true as const,
           },
           ...(prior.legacySeat ? { legacySeat: true as const } : {}),
         }

@@ -309,6 +309,11 @@ export const liveOccurrenceWhere = {
   completionStatus: { notIn: DEAD_COMPLETION_STATUS_LIST },
 } satisfies Prisma.AppointmentOccurrenceWhereInput;
 
+/** First in the order of a read that takes one row: a moved or cancelled session kept as history never speaks for the booking. */
+export const LIVE_ROW_FIRST = {
+  deletedAt: { sort: "asc", nulls: "first" },
+} as const satisfies Prisma.AppointmentOccurrenceOrderByWithRelationInput;
+
 export function isDeadOccurrence(occurrence: {
   completionStatus?: string | null;
   deletedAt?: Date | string | null;
@@ -623,6 +628,7 @@ type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
       | "bookingSource"
       | "seatStatus"
       | "seatReleasedAt"
+      | "seatRemovedBy"
       | "paid"
       | "payDeadline"
       | "payLapsed"
@@ -646,6 +652,7 @@ function rowBookingStatus(vm: ChipVM, role: "learner" | "expert") {
       source: vm.bookingSource,
       seatStatus: vm.seatStatus,
       seatReleasedAt: vm.seatReleasedAt,
+      seatRemovedBy: vm.seatRemovedBy,
       paid: vm.paid,
       payDeadline: vm.payDeadline,
       payLapsed: vm.payLapsed,

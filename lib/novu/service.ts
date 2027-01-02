@@ -77,6 +77,7 @@ import {
   type RefundPayload,
   type ReviewPayload,
   type RescheduleOutcomeFields,
+  type MentorshipEndingPayload,
   type MentorshipPayload,
   type SupportTicketPayload,
   type TrialInput,
@@ -856,6 +857,8 @@ export const notifyMentorshipStarted = defineSingleNotifier<MentorshipPayload>(
 export const notifyMentorshipRenewed = defineSingleNotifier<MentorshipPayload>(
   W.MENTORSHIP_RENEWED,
 );
+export const notifyMentorshipEnding =
+  defineSingleNotifier<MentorshipEndingPayload>(W.MENTORSHIP_ENDING);
 
 // Expert-Specific
 export const notifyUnscheduledMentorshipNudge = defineZonedSingleNotifier<

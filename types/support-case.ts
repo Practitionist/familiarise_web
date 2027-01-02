@@ -102,6 +102,7 @@ export interface CaseBookingFacts {
     by: "EXPERT" | "REQUESTER" | "OPERATOR";
     proposedStartsAt: string | null;
     originalStartsAt: string | null;
+    releasedFirst?: boolean;
     expiresAt: string | null;
   } | null;
 }

@@ -4,6 +4,8 @@ Reviews are the public reputation rail: one review per client of an expert for 1
 
 This folder is the reference: how the subsystem works, what every column means, and the contracts the code keeps. The _decisions_ live in the ADRs, and the two link both ways.
 
+A learner who was at the last session of a booking is asked for a review once by email, 1 to 7 days later ([the follow-up job](../notifications/02-workflows-and-api.md)). One who missed it, disputed the payment, already left a review or switched feedback off is not asked.
+
 ## Recommended reading order
 
 1. [01-architecture.md](01-architecture.md) — what a review is anchored to, who may write one, anonymity and the public name form, the public list and its paging, the class and webinar pages, "My reviews", the right of reply, attributed removal, and the public read allowlist.

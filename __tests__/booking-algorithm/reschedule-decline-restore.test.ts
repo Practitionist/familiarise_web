@@ -269,10 +269,15 @@ vi.mock("../../utils/appointmentlock", () => ({
   BookingLockUnavailableError: class extends Error {},
 }));
 
-vi.mock("../../lib/email", () => ({
+const stageMoveEnding = vi.hoisted(() => vi.fn());
+vi.mock("../../lib/booking/reschedule-outcome-notice", () => ({
   __esModule: true,
-  EMAIL_BUDGET_MS: { REQUEST: 250, JOB: 250 },
-  sendAppointmentRescheduledEmail: vi.fn().mockResolvedValue(undefined),
+  stageMoveEnding: async (_tx: unknown, ending: unknown) => {
+    stageMoveEnding(ending);
+    return {};
+  },
+  stageMoveAccepted: async () => ({}),
+  sendMoveNotices: async () => undefined,
 }));
 
 import prisma from "@/lib/prisma";
@@ -283,7 +288,6 @@ import {
   rescheduleProposeOutcome,
 } from "../../lib/booking/reschedule-proposals";
 import { declineProposal } from "../../lib/booking/reschedule-respond";
-import { notifyAppointmentRescheduled } from "../../lib/novu";
 
 const ATOM = 30 * 60 * 1000;
 const INITIATOR = "user-learner";
@@ -429,7 +433,7 @@ function seed(
   reportSentryMessage.mockClear();
   recordSystemErrorSafe.mockClear();
   withAppointmentLock.mockClear();
-  (notifyAppointmentRescheduled as Mock).mockClear();
+  stageMoveEnding.mockClear();
   // A miss is the exception, not the default: every other suite in this file
   // needs the plain write.
   (prisma.$transaction as Mock).mockImplementation((fn) => runTransaction(fn));
@@ -623,7 +627,7 @@ describe("the propose response's outcome code", () => {
   });
 });
 
-describe("a decline restores the booking it declined to move", () => {
+describe("a decline puts back what an older build released first", () => {
   it("puts every released session back and the parent back to its origin", async () => {
     seed();
 
@@ -673,32 +677,11 @@ describe("a decline restores the booking it declined to move", () => {
 
     await decline();
 
-    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.arrayContaining([INITIATOR, EXPERT]),
-      expect.objectContaining({
-        outcome: "DECLINED",
-        oldDateTime: at(FIRST_SESSION).toISOString(),
-      }),
-      // The proposer's request was declined by the other party: required for them.
-      { required: { kind: "REQUEST_DECLINED", recipients: [INITIATOR] } },
-    );
-  });
-
-  it("tells the learner, never the operator, when the expert keeps the time support released", async () => {
-    seed();
-    const learner = state.request.initiatedById;
-    Object.assign(state.request, {
-      initiatedById: "staff-1",
-      initiatorRole: "OPERATOR",
+    expect(stageMoveEnding).toHaveBeenCalledWith({
+      requestId: "req-1",
+      outcome: "DECLINED",
+      declinedById: EXPERT,
     });
-
-    await decline();
-
-    const [userIds, , options] = (notifyAppointmentRescheduled as Mock).mock
-      .calls[0];
-    expect(userIds).not.toContain("staff-1");
-    expect(userIds).toContain(learner);
-    expect(options.required.recipients).toEqual([learner]);
   });
 
   it("leaves an unpaid APPROVED_PENDING_PAYMENT parent unpaid", async () => {
@@ -800,13 +783,11 @@ describe("a decline whose original time is gone parks instead of failing", () =>
 
     // DECLINED's copy asserts the original time is kept, so a stranded booking
     // must not be sent that arm.
-    expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
-      expect.any(Array),
-      expect.objectContaining({ outcome: "RELEASED" }),
-      expect.objectContaining({
-        required: expect.objectContaining({ kind: "REQUEST_DECLINED" }),
-      }),
-    );
+    expect(stageMoveEnding).toHaveBeenCalledExactlyOnceWith({
+      requestId: "req-1",
+      outcome: "RELEASED",
+      declinedById: EXPERT,
+    });
   });
 
   it("does not report a clean restore on the path that had none", async () => {

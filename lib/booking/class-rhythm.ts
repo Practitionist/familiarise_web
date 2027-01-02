@@ -4,6 +4,7 @@
 import type { PatternRow } from "@/lib/booking/class-pattern";
 import { calendarDayOf } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
+import { MAX_CLASS_SESSIONS_PER_DAY } from "@/utils/scheduling-engine/sessionCaps";
 
 const DAY_MINUTES = 24 * 60;
 
@@ -28,11 +29,18 @@ export const fromPromisedTimes = (times: readonly number[]): PatternRow[] =>
     startMinutes: time % DAY_MINUTES,
   }));
 
-/** The weekday and time a class meets at most often, one row per weekday, as many as it meets a week. */
+/**
+ * The weekdays and times a class meets at most often, as many as it meets a week. A day it meets twice on has two
+ * rows; times of one day that overlap are one session placed at different hours, so only the usual one counts.
+ */
 export function usualTimes(
   starts: readonly Date[],
   zone: string,
-  perWeek: number,
+  {
+    perWeek,
+    sessionMinutes,
+    perDay = MAX_CLASS_SESSIONS_PER_DAY,
+  }: { perWeek: number; sessionMinutes: number; perDay?: number },
 ): PatternRow[] {
   const counts = new Map<string, PatternRow & { count: number }>();
   for (const start of starts) {
@@ -50,7 +58,11 @@ export function usualTimes(
   );
   for (const { weekday, startMinutes } of byCount) {
     if (rows.length >= perWeek) break;
-    if (!rows.some((other) => other.weekday === weekday)) {
+    const sameDay = rows.filter((other) => other.weekday === weekday);
+    const overlaps = sameDay.some(
+      (other) => Math.abs(other.startMinutes - startMinutes) < sessionMinutes,
+    );
+    if (sameDay.length < perDay && !overlaps) {
       rows.push({ weekday, startMinutes });
     }
   }
@@ -65,13 +77,16 @@ export function promiseOf(args: {
   starts: readonly Date[];
   zone: string;
   perWeek: number;
+  sessionMinutes: number;
   stored: readonly number[];
 }): number[] {
-  const { starts, zone, stored } = args;
+  const { starts, zone, sessionMinutes, stored } = args;
   const perWeek = Math.max(1, args.perWeek);
   const weekdays = starts.map((start) => weeklyTimeOf(start, zone).weekday);
   if (new Set(weekdays).size <= perWeek) {
-    return toPromisedTimes(usualTimes(starts, zone, perWeek));
+    return toPromisedTimes(
+      usualTimes(starts, zone, { perWeek, sessionMinutes }),
+    );
   }
   const promised = new Set(fromPromisedTimes(stored).map((r) => r.weekday));
   const keeping = weekdays.filter((day) => promised.has(day)).length;

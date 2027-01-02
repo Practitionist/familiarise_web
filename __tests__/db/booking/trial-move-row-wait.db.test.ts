@@ -60,7 +60,7 @@ afterEach(() => {
 
 /**
  * A scheduled trial five days out whose expert has proposed `newStart`: the
- * session is released and the proposal waits for the learner's answer.
+ * session keeps its time and the proposal waits for the learner's answer.
  */
 async function trialWithOpenProposal(newStart: Date) {
   const { host, buyer, trial, startsAt } =
@@ -196,8 +196,8 @@ describe("accepting a trial move while the proposal's row is held", () => {
       code: "TOO_CLOSE_TO_START",
       atOriginalTime: true,
       atNewTime: false,
-      session: "RESCHEDULED",
-      tentative: true,
+      session: "SCHEDULED",
+      tentative: false,
       proposal: "PENDING_REVIEW",
     });
   });
@@ -227,8 +227,8 @@ describe("accepting a trial move while the proposal's row is held", () => {
       code: "PROPOSAL_EXPIRED",
       atOriginalTime: true,
       atNewTime: false,
-      session: "RESCHEDULED",
-      tentative: true,
+      session: "SCHEDULED",
+      tentative: false,
       proposal: "PENDING_REVIEW",
     });
   });

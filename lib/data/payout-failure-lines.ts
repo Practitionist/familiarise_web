@@ -8,6 +8,7 @@ import {
   failedForPracticeMoney,
   payoutFailureLine,
   PRACTICE_PAYOUT_WORDS,
+  wentToEarlierAccount,
 } from "@/lib/dashboard/payout-failure-words";
 import { payoutAccountHold } from "@/lib/payments/payouts/payout-requirements";
 
@@ -22,6 +23,7 @@ export interface PayoutFailureFactsRow {
   failureCode: string | null;
   attempt: number;
   retriedBy: { id: string } | null;
+  sentFundAccountId: string | null;
   payoutAccount: {
     isVerified: boolean;
     isDefault: boolean;
@@ -46,7 +48,10 @@ export async function payoutFailureLines(
   const classified = rows.filter(
     (r) =>
       (r.status === "FAILED" || r.status === "REVERSED") &&
-      (r.failureClass === "BAD_ACCOUNT" || r.failureClass === "TRANSIENT"),
+      !lines.has(r.id) &&
+      (r.failureClass === "BAD_ACCOUNT" ||
+        r.failureClass === "TRANSIENT" ||
+        wentToEarlierAccount(r.sentFundAccountId, r.payoutAccount)),
   );
   if (classified.length === 0) return lines;
   const waiting = await db.expertEarnings.groupBy({
@@ -70,6 +75,7 @@ export async function payoutFailureLines(
       completedBeforeReturn: r.processedAt !== null,
       retried: r.retriedBy !== null,
       moneyWaiting: waitingIds.has(r.id),
+      earlierAccount: wentToEarlierAccount(r.sentFundAccountId, account),
       retryPossible:
         !payoutsPaused &&
         account !== null &&

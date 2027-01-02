@@ -41,8 +41,8 @@ Debit-normal accounts are assets, expenses and contra-revenue. Credit-normal acc
 | Account                     | Normal | Scope    | Holds                                                                                                          |
 | --------------------------- | ------ | -------- | -------------------------------------------------------------------------------------------------------------- |
 | `GATEWAY_CLEARING`          | debit  | platform | Card money Razorpay holds and has not settled                                                                  |
-| `CASH`                      | debit  | platform | Bank cash: settlements and transfers in, payouts out                                                           |
-| `GATEWAY_FEE`               | debit  | platform | Razorpay's fee without its GST                                                                                 |
+| `CASH`                      | debit  | platform | Bank cash: settlements and transfers in, payouts and their fees out                                            |
+| `GATEWAY_FEE`               | debit  | platform | Razorpay's fee on a capture or a payout, without its GST                                                       |
 | `GST_INPUT_CREDIT`          | debit  | platform | GST on that fee, claimable as input credit                                                                     |
 | `ORG_RECEIVABLE`            | debit  | org      | What an organisation owes: invoiced usage, shortfalls, clawbacks, dispute fees and payments its bank took back |
 | `EXPERT_RECEIVABLE`         | debit  | expert   | Money already paid out that has been taken back, and bank fees the expert pays                                 |

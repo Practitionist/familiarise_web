@@ -10,6 +10,10 @@
  */
 
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
+// No earlier move is past its deadline.
+vi.mock("../../lib/booking/reschedule-lapse", () => ({
+  settleLapsedProposal: async () => false,
+}));
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("../../lib/observability/report", () => ({
   reportSentryError: vi.fn(),
@@ -189,7 +193,12 @@ function makeMockTx(appointment: unknown) {
     },
     appointmentOccurrence: {
       findMany: vi.fn().mockResolvedValue([]),
-      updateManyAndReturn: vi.fn().mockResolvedValue([{ id: "slot-1" }]),
+      // Each named session is held where it stands.
+      updateMany: vi.fn(
+        async ({ where }: { where: { id: { in: string[] } } }) => ({
+          count: where.id.in.length,
+        }),
+      ),
     },
     bookingStatusHistory: {
       create: vi.fn().mockResolvedValue({}),
@@ -254,13 +263,13 @@ beforeEach(() => {
 
 describe("platform reschedule door — authorization", () => {
   it.each([["STAFF"], ["ADMIN"]])(
-    "lets %s release a booking they are not a party to",
+    "lets %s ask for a move of a booking they are not a party to",
     async (role) => {
       viewer.id = `${role.toLowerCase()}-1`;
       viewer.role = role;
       const res = await post();
       expect(res.status).toBe(200);
-      expect(tx.appointmentOccurrence.updateManyAndReturn).toHaveBeenCalled();
+      expect(tx.appointmentOccurrence.updateMany).toHaveBeenCalled();
     },
   );
 
@@ -301,7 +310,7 @@ describe("platform reschedule door — authorization", () => {
 });
 
 describe("platform reschedule door — the shared reschedule path", () => {
-  it("releases the booking through the CAS helpers, notifies both parties and audits before and after", async () => {
+  it("asks for the move with the booking left as it is, notifies both parties and audits before and after", async () => {
     const res = await post();
     expect(res.status).toBe(200);
     const json = await res.json();
@@ -319,15 +328,8 @@ describe("platform reschedule door — the shared reschedule path", () => {
     expect(tx.consultation.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: "cons-1" }),
-        data: expect.objectContaining({ status: "PENDING" }),
-      }),
-    );
-    expect(tx.bookingStatusHistory.create).toHaveBeenCalledWith(
-      expect.objectContaining({
-        data: expect.objectContaining({
-          actorUserId: "staff-1",
-          reason: REASON,
-        }),
+        // The booking keeps its status; the row is only held until commit.
+        data: { updatedAt: expect.any(Date) },
       }),
     );
     expect(notifyAppointmentRescheduled).toHaveBeenCalledWith(
@@ -371,7 +373,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
     ]);
   });
 
-  it("opens a request that puts the original time back when nobody places a new one", async () => {
+  it("opens a request on nobody's side that ends before the original time", async () => {
     await post();
 
     expect(tx.rescheduleRequest.create).toHaveBeenCalledTimes(1);
@@ -380,7 +382,6 @@ describe("platform reschedule door — the shared reschedule path", () => {
       initiatorRole: "OPERATOR",
       initiatedById: "staff-1",
       openForAppointmentId: APPT,
-      originStatus: "APPROVED",
       releasedOccurrenceIds: ["slot-1"],
     });
     expect(data.expiresAt.getTime()).toBeLessThan(IN_TWO_DAYS.getTime());
@@ -398,10 +399,9 @@ describe("platform reschedule door — the shared reschedule path", () => {
     expect((await res.json()).code).toBe("NO_RESCHEDULABLE_SLOTS");
   });
 
-  it("a second release of a whole plan waits for the first one's answer and releases nothing", async () => {
-    // The first run committed and stopped: slot-1 is released, slot-2 is a session placed since.
+  it("a second move of a whole plan waits for the first one's answer", async () => {
+    // The first run committed and stopped.
     const plan = mentorshipAppointment();
-    plan.occurrences[0].completionStatus = "RESCHEDULED";
     useAppointment(plan);
     tx.rescheduleRequest.findFirst.mockResolvedValue({ id: "request-1" });
 
@@ -409,7 +409,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
 
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("RESCHEDULE_ALREADY_OPEN");
-    expect(tx.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
     expect(tx.rescheduleRequest.create).not.toHaveBeenCalled();
     expect(notifyAppointmentRescheduled).not.toHaveBeenCalled();
   });
@@ -427,19 +427,15 @@ describe("platform reschedule door — the shared reschedule path", () => {
     );
   });
 
-  it("releases only the named session of a mentorship", async () => {
+  it("names only the chosen session of a mentorship", async () => {
     useAppointment(mentorshipAppointment());
-    tx.appointmentOccurrence.updateManyAndReturn.mockResolvedValue([
-      { id: "slot-2" },
-    ]);
     const res = await post({ reason: REASON, slotIds: ["slot-2"] });
     expect(res.status).toBe(200);
-    expect(tx.appointmentOccurrence.updateManyAndReturn).toHaveBeenCalledWith(
+    expect(tx.appointmentOccurrence.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: { in: ["slot-2"] } }),
       }),
     );
-    // A partial release leaves the plan's own status alone.
     expect(tx.mentorship.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({ data: { updatedAt: expect.any(Date) } }),
     );
@@ -479,7 +475,7 @@ describe("platform reschedule door — the shared reschedule path", () => {
     const res = await post();
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe("RESCHEDULE_WINDOW");
-    expect(tx.appointmentOccurrence.updateManyAndReturn).not.toHaveBeenCalled();
+    expect(tx.appointmentOccurrence.updateMany).not.toHaveBeenCalled();
   });
 
   it("answers 404 for an unknown booking without opening a transaction", async () => {

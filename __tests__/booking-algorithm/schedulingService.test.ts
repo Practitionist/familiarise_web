@@ -142,6 +142,8 @@ function makeMockTx() {
       findMany: vi.fn().mockResolvedValue([]),
     },
     appointmentOccurrence: {
+      // No session on the move still holds its time.
+      findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
       updateMany: vi.fn(),
       deleteMany: vi.fn(),
@@ -1230,7 +1232,7 @@ describe("Requested slot allocation", () => {
     });
 
     expect(result.success).toBe(true);
-    expect(result.appointments).toBe(existingApts);
+    expect(result.appointments).toEqual(existingApts);
   });
 });
 
@@ -2563,6 +2565,8 @@ describe("deleteExistingAppointments", () => {
         isTentative: true,
         completionStatus: "RESCHEDULED",
         deletedAt: null,
+        meeting: { is: null },
+        incidentRemedies: { none: {} },
       },
     });
   });
@@ -2607,6 +2611,8 @@ describe("deleteExistingAppointments", () => {
         isTentative: true,
         completionStatus: "RESCHEDULED",
         deletedAt: null,
+        meeting: { is: null },
+        incidentRemedies: { none: {} },
       },
     });
     // The wrapper survives: the fresh hold still lives on it.

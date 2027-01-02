@@ -1,11 +1,6 @@
-import {
-  unpaidChargeLine,
-  type UnpaidCharge,
-} from "@/lib/appointments/payment-display";
+import { type UnpaidCharge } from "@/lib/appointments/payment-display";
 import {
   answeredRefund,
-  type PaidByMember,
-  readPaidByMember,
   shownRefundPaise,
   unpaidChargeAfter,
 } from "@/lib/payments/billing/paid-by-member";
@@ -42,19 +37,15 @@ import { collaboratorUserIds } from "@/lib/collaborators/recipients";
 import { NextRequest, NextResponse } from "next/server";
 import type { z } from "zod";
 import { type AppointmentStatus, CancellationReason } from "@prisma/client";
-import { notifyAppointmentCancelled } from "@/lib/novu";
-import type { TriggerOptions } from "@/lib/novu/service";
-import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
-import { refundOnItsWay } from "@/lib/email";
-import { refundStartedText } from "@/lib/notifications/refund-wording";
-import { stageAppointmentCancelledEmail } from "@/lib/email/senders/booking";
-import { notificationScope } from "@/lib/novu/workflows";
 import {
-  appointmentItemHref,
-  bookingNoticeLink,
-  notificationHref,
-} from "@/lib/novu/resolve-href";
-import { planTitleOrSessionLabel } from "@/lib/novu/humanize";
+  cancelMoneyText,
+  eventAttendeesByRail,
+  prepareEventEmails,
+  stageCancelNotices,
+  type CancelNoticeFacts,
+  type NoticeCanceller,
+} from "@/lib/booking/cancel-notice";
+import { flushNotificationsAfter } from "@/lib/novu/stage-then-attempt";
 import { CancelAppointmentSchema } from "@/schemas/appointments";
 
 import { isPrivileged, requireApiAuth } from "@/lib/auth-helpers";
@@ -73,8 +64,6 @@ import {
 } from "@/lib/payments/operations/refund-owed";
 import { creditStillUsedPaise } from "@/lib/payments/operations/credit-plan-return";
 import {
-  isFreeCreditIntent,
-  isInternalFundedIntent,
   isPriceFreePayment,
   type FundingRail,
 } from "@/lib/payments/funding-rail";
@@ -94,7 +83,6 @@ import {
   recordActForOrg,
 } from "@/lib/booking/org-actor";
 import { resolveCancelActor } from "@/lib/booking/cancel-actor";
-import type { RequiredNoticeKind } from "@/lib/notifications/required-notices";
 import { refusePayerBeforeVerdict } from "@/lib/booking/payer-attendance";
 import {
   isSuspendedInFundingOrg,
@@ -119,20 +107,15 @@ import {
   classSeriesLedgers,
   refundWholeEventPayments,
   stampWholeEventRefundsOwed,
-  type EventSeatPlan,
   type WholeEventRefundSummary,
 } from "@/lib/payments/operations/event-refunds";
 import {
   cancelRefundReason,
   type CancelSide,
   creditCancelRefundReason,
-  outageRefundNote,
   wholeEventCancelRefundReason,
 } from "@/lib/payments/operations/refund-cause";
-import {
-  hasActiveDisputeForAppointment,
-  REFUND_WAITS_FOR_DISPUTE_TEXT,
-} from "@/lib/payments/dispute-guard";
+import { hasActiveDisputeForAppointment } from "@/lib/payments/dispute-guard";
 import {
   quoteBookingRefund,
   type BookingRefundQuote,
@@ -605,18 +588,6 @@ async function failedCancelRefund(
   };
 }
 
-type AttendeesByRail = {
-  all: string[];
-  gateway: string[];
-  credits: string[];
-  internal: string[];
-  /** Members who had not paid their own price yet. */
-  unpaid: { userId: string; paymentId: string }[];
-  free: string[];
-  /** Payment id → payer, so a failed seat refund can be told apart. */
-  payerOf: Map<string, string>;
-};
-
 /** A buyer seat that is confirmed, or held under a SUCCEEDED payment, read on the cancel's own transaction. */
 async function hasConfirmedSeat(
   tx: Tx,
@@ -636,163 +607,6 @@ async function hasConfirmedSeat(
     },
   });
   return paid > 0;
-}
-
-/** Where a paid seat's money goes back to; a member who has not paid their own price gets none. */
-function railOf(
-  paymentIntent: string,
-  byMember: PaidByMember | undefined,
-): "gateway" | "credits" | "internal" | "unpaid" {
-  if (byMember) {
-    return byMember.charges.some((charge) => charge.paid)
-      ? "gateway"
-      : "unpaid";
-  }
-  if (isFreeCreditIntent(paymentIntent)) return "credits";
-  return isInternalFundedIntent(paymentIntent) ? "internal" : "gateway";
-}
-
-/**
- * Every attendee of a group event, sorted by how their seat was
- * funded: a paid seat by its payment's rail, a seat with no payment as free.
- * Read off the seats as well as the payments, so a free seat is not skipped.
- */
-async function eventAttendeesByRail(
-  appointmentId: string,
-): Promise<AttendeesByRail> {
-  const [payments, seats] = await Promise.all([
-    prisma.payment.findMany({
-      where: { appointmentId, ...LIVE_SUCCEEDED_PAYMENT_WHERE },
-      select: {
-        id: true,
-        userId: true,
-        paymentIntent: true,
-        amountPaise: true,
-        originalAmountPaise: true,
-      },
-    }),
-    prisma.appointmentParticipant.findMany({
-      where: { appointmentId, role: "LEARNER", ...liveParticipant() },
-      select: { userId: true },
-    }),
-  ]);
-  const seated = new Set(seats.map((s) => s.userId));
-  const out: AttendeesByRail = {
-    all: [],
-    gateway: [],
-    credits: [],
-    internal: [],
-    unpaid: [],
-    free: [],
-    payerOf: new Map(),
-  };
-  const paid = new Set<string>();
-  const paidByMember = await readPaidByMember(prisma, payments);
-  for (const p of payments) {
-    // A seat given back earlier was already told (and refunded) when it left.
-    if (!seated.has(p.userId)) continue;
-    if (
-      isPriceFreePayment({
-        paymentIntent: p.paymentIntent,
-        amountPaise: Number(p.amountPaise),
-        listPricePaise: Number(p.originalAmountPaise),
-      })
-    )
-      continue;
-    paid.add(p.userId);
-    out.payerOf.set(p.id, p.userId);
-    const rail = railOf(p.paymentIntent, paidByMember.get(p.id));
-    if (rail === "unpaid") {
-      out.unpaid.push({ userId: p.userId, paymentId: p.id });
-    } else out[rail].push(p.userId);
-  }
-  for (const seat of seats) {
-    if (!paid.has(seat.userId)) out.free.push(seat.userId);
-  }
-  out.all = Array.from(new Set([...paid, ...out.free]));
-  return out;
-}
-
-/**
- * One email per rail; a class series refunds only the sessions not yet held.
- * A payer whose seat refund failed gets a neutral line, never a money claim.
- */
-function attendeeEmailGroups(
-  a: AttendeesByRail,
-  isClass: boolean,
-  failedPaymentIds: readonly string[],
-  disputedPaymentIds: readonly string[],
-  plans: ReadonlyMap<string, EventSeatPlan>,
-) {
-  const payers = (paymentIds: readonly string[]) =>
-    new Set(paymentIds.flatMap((id) => a.payerOf.get(id) ?? []));
-  const failed = payers(failedPaymentIds);
-  const disputed = payers(disputedPaymentIds);
-  const ok = (ids: string[]) =>
-    uniq(ids).filter((id) => !failed.has(id) && !disputed.has(id));
-  const cash = isClass
-    ? "Your refund for the sessions not yet held has started and usually reaches you in 5–7 working days."
-    : "Your full refund for this event has started and usually reaches you in 5–7 working days.";
-  return [
-    { userIds: ok(a.gateway), refundText: cash },
-    {
-      userIds: ok(a.credits),
-      refundText: "Your credits have been restored.",
-    },
-    {
-      userIds: ok(a.internal),
-      refundText:
-        "The amount has been returned to the sponsoring organisation's balance.",
-    },
-    ...a.unpaid.map(({ userId, paymentId }) => {
-      const plan = plans.get(paymentId);
-      return {
-        userIds: ok([userId]),
-        refundText:
-          (plan?.kind === "owe" &&
-            plan.member &&
-            unpaidChargeLine(plan.member)) ||
-          undefined,
-      };
-    }),
-    {
-      userIds: Array.from(failed),
-      refundText: "Your refund is being processed.",
-    },
-    {
-      userIds: Array.from(disputed),
-      refundText: REFUND_WAITS_FOR_DISPUTE_TEXT,
-    },
-    { userIds: uniq(a.free), refundText: undefined },
-  ].filter((g) => g.userIds.length > 0);
-}
-
-const uniq = (ids: string[]) => Array.from(new Set(ids));
-
-type NoticeCanceller = "expert" | "learner" | "system";
-
-/** Whose cancel the booked people are always told of. */
-function cancelNoticeKind(
-  byStaff: boolean,
-  byPayer: boolean,
-): RequiredNoticeKind {
-  if (byStaff) return "CANCELLED_BY_STAFF";
-  return byPayer ? "CANCELLED_BY_ORGANISATION" : "CANCELLED_BY_HOST";
-}
-
-// The name the cancellation email gives the canceller; an organisation is named, the platform reads "Familiarise".
-function cancellerName(
-  canceller: NoticeCanceller,
-  names: { expertName?: string; learnerName?: string },
-  organizationName?: string,
-): string {
-  if (canceller === "expert") {
-    return names.expertName || "The expert";
-  }
-  if (canceller === "learner") {
-    return names.learnerName || "The learner";
-  }
-  return organizationName || "Familiarise";
 }
 
 export async function POST(
@@ -1120,6 +934,61 @@ export async function POST(
     const hadExtras =
       !!(appointment.class ?? appointment.mentorship) &&
       (await hasExtrasAhead(prisma, appointmentId));
+    let canceller: NoticeCanceller = "system";
+    if (isExpertSideCancel) canceller = "expert";
+    else if (session.user.id === learnerUserId) canceller = "learner";
+    let noticeBy: CancelNoticeFacts["by"] = "learner";
+    if (staffCancel) noticeBy = "staff";
+    else if (actor.sponsorOrganizationId) noticeBy = "organisation";
+    else if (isExpertInitiated) noticeBy = "host";
+    let collaboratorIds: string[] = [];
+    if (appointment.webinar?.webinarPlan) {
+      collaboratorIds = await collaboratorUserIds(
+        "webinar",
+        appointment.webinar.webinarPlan.id,
+      );
+    } else if (appointment.class?.classPlan) {
+      collaboratorIds = await collaboratorUserIds(
+        "class",
+        appointment.class.classPlan.id,
+      );
+    }
+    const noticeFacts: CancelNoticeFacts = {
+      appointmentId,
+      organizationId: appointment.organizationId,
+      appointmentType,
+      planTitle,
+      expertUserId,
+      learnerUserId,
+      expertName,
+      learnerName,
+      collaboratorIds,
+      attendees,
+      startsAt,
+      ...(isPlan && {
+        plan: {
+          kind: appointment.class ? "class" : "mentorship",
+          // A released session has no time of its own to list.
+          sessions: (appointment.occurrences ?? [])
+            .filter(
+              (s) =>
+                s.completionStatus === "SCHEDULED" &&
+                s.startsAt > cancellationData.cancelledAt,
+            )
+            .map((s) => s.startsAt),
+        },
+      }),
+      actorUserId: session.user.id,
+      canceller,
+      by: noticeBy,
+      organizationName,
+      reason: reasonWithExtras(validatedData.reason || undefined, hadExtras),
+    };
+    const preparedEmails = await prepareEventEmails(
+      noticeFacts,
+      eventKind && eventId ? { kind: eventKind, id: eventId } : null,
+      cancellationData.cancelledAt,
+    );
     // Both lock tiers of a run share one deadline, minted when the run starts
     // and ending in time for the write to start before `commitBy`.
     const runCancel = async (captureLanded: boolean) => {
@@ -1576,7 +1445,23 @@ export async function POST(
 
               await declineOpenReschedules(tx, appointmentId, auditMeta);
 
+              // Last, so the notices say what this commit decided.
+              const notices = await stageCancelNotices(
+                tx,
+                noticeFacts,
+                {
+                  refundText: cancelMoneyText(
+                    owed,
+                    paidPayment,
+                    quote?.refundPaise ?? 0,
+                  ),
+                  eventPlans,
+                },
+                preparedEmails,
+              );
+
               return {
+                notices,
                 success: true,
                 cancellationReason: validatedData.reason,
                 cancelledAt: cancellationData.cancelledAt,
@@ -1637,6 +1522,7 @@ export async function POST(
       return NextResponse.json(withAmountCurrency(committed.replay));
     }
     const {
+      notices,
       holdNotices,
       paidPayment,
       quote,
@@ -1649,6 +1535,7 @@ export async function POST(
     } = committed;
     // The cancel is committed. From here a spent budget fails nothing: the refund
     // and revocation steps stop at the deadline and their sweeps finish them.
+    await flushNotificationsAfter(notices, "cancel-route");
     await flushBackupInterestNotices(holdNotices);
     await cancelGatewayOrders(
       gatewayCancels,
@@ -1740,240 +1627,6 @@ export async function POST(
       seatRevocation,
       deadline.until,
     );
-
-    let canceller: NoticeCanceller = "system";
-    if (isExpertSideCancel) canceller = "expert";
-    else if (session.user.id === learnerUserId) canceller = "learner";
-
-    // Notification metadata (for fire-and-forget notifications after transaction)
-    const notificationMeta = {
-      expertUserId,
-      learnerUserId,
-      expertName,
-      learnerName,
-      planTitle,
-      appointmentType,
-      dateTime: startsAt?.toISOString(),
-    };
-
-    // #1003 — every paid attendee of a cancelled group event has to hear about
-    // it too. They have no 1:1 counterpart on the booking, so they are read off
-    // the payments, exactly as the moderation bulk-cancel does.
-    const attendeeUserIds = attendees ? attendees.all : [];
-
-    // #1580 C-P1-5 — the event's accepted collaborators hear about it too.
-    let collaboratorIds: string[] = [];
-    if (appointment.webinar?.webinarPlan) {
-      collaboratorIds = await collaboratorUserIds(
-        "webinar",
-        appointment.webinar.webinarPlan.id,
-      );
-    } else if (appointment.class?.classPlan) {
-      collaboratorIds = await collaboratorUserIds(
-        "class",
-        appointment.class.classPlan.id,
-      );
-    }
-
-    // Fire-and-forget: notify both parties about cancellation
-    const userIds = Array.from(
-      new Set(
-        [
-          notificationMeta.expertUserId,
-          notificationMeta.learnerUserId,
-          ...attendeeUserIds,
-          ...collaboratorIds,
-        ].filter((id): id is string => !!id),
-      ),
-    );
-    // The host side cancelled: the buyer and every attendee hear it whatever
-    // their switches say; a staff cancel reaches every party but the actor.
-    let toldAlways: (string | undefined)[] = [];
-    if (staffCancel) toldAlways = userIds;
-    else if (isExpertInitiated || actor.sponsorOrganizationId) {
-      toldAlways = [learnerUserId, ...attendeeUserIds];
-    }
-    const bookedUserIds = toldAlways.filter(
-      (id): id is string => !!id && id !== session.user.id,
-    );
-    const shownReason = reasonWithExtras(
-      validatedData.reason || undefined,
-      hadExtras,
-    );
-    if (userIds.length > 0) {
-      // A refund still pending at the gateway has started; only a settled one is on its way.
-      const refundText =
-        refund?.status === "REFUNDED"
-          ? refund.rail === "CREDITS"
-            ? "Your credits have been restored."
-            : refund.rail === "INTERNAL"
-              ? "The amount has been returned to the sponsoring organisation's balance."
-              : // The amount is in paise, so the currency is INR by construction.
-                refundOnItsWay(refund.amountRefundedPaise, "INR")
-          : refund?.status === "PENDING" && refund.amountRefundedPaise > 0
-            ? refundStartedText(refund.amountRefundedPaise, "INR")
-            : undefined;
-      const outageNote =
-        refundText &&
-        outageRefundNote(owed?.reason, refund?.amountRefundedPaise ?? 0);
-      const listUrl = notificationHref(
-        appointment.organizationId,
-        "appointments",
-      );
-      const bellPayload = {
-        ...notificationScope(appointment.organizationId),
-        appointmentType: notificationMeta.appointmentType,
-        expertName: notificationMeta.expertName || "Expert",
-        learnerName: notificationMeta.learnerName || "Learner",
-        planTitle: planTitleOrSessionLabel(
-          notificationMeta.planTitle,
-          notificationMeta.appointmentType,
-        ),
-        dateTime: notificationMeta.dateTime,
-        reason: shownReason,
-        cancelledBy: canceller,
-        ...(organizationName ? { organizationName } : {}),
-      };
-      const requiredBell: TriggerOptions | undefined =
-        bookedUserIds.length > 0
-          ? {
-              required: {
-                kind: cancelNoticeKind(
-                  staffCancel,
-                  actor.sponsorOrganizationId !== null,
-                ),
-                recipients: bookedUserIds,
-              },
-            }
-          : undefined;
-      const now = Date.now();
-      const endedPlan = isPlan && {
-        plan: {
-          kind: appointment.class
-            ? ("class" as const)
-            : ("mentorship" as const),
-          title: bellPayload.planTitle,
-          // A released session has no time of its own to list.
-          sessions: (appointment.occurrences ?? [])
-            .filter(
-              (s) =>
-                s.completionStatus === "SCHEDULED" &&
-                s.startsAt.getTime() > now,
-            )
-            .map((s) => s.startsAt),
-        },
-      };
-      const emailArgs = {
-        appointmentId,
-        startsAt,
-        ...endedPlan,
-        cancelledBy: cancellerName(
-          canceller,
-          notificationMeta,
-          organizationName,
-        ),
-        reason: shownReason,
-        dashboardUrl: listUrl,
-      };
-      const attendeeGroups =
-        attendees && eventRefund
-          ? attendeeEmailGroups(
-              attendees,
-              !!appointment.class,
-              eventRefund.failures
-                .filter((f) => !f.waitsForDispute)
-                .map((f) => f.paymentId),
-              eventRefund.failures
-                .filter((f) => f.waitsForDispute)
-                .map((f) => f.paymentId),
-              eventPlans ?? new Map(),
-            )
-          : [];
-      const [bellResults, ...stagedEmailBatches] = await Promise.all([
-        // One bell per link, matching the emails: an event's attendees lost the booking with their seats.
-        Promise.all(
-          [
-            {
-              recipients: userIds.filter((id) => !attendeeUserIds.includes(id)),
-              openable: appointmentId,
-            },
-            {
-              recipients: userIds.filter((id) => attendeeUserIds.includes(id)),
-              openable: null,
-            },
-          ]
-            .filter((group) => group.recipients.length > 0)
-            .map((group) =>
-              notifyAppointmentCancelled(
-                group.recipients,
-                {
-                  ...bellPayload,
-                  ...bookingNoticeLink(group.openable, listUrl),
-                },
-                // A list-link bell still names its booking on the outbox row.
-                group.openable
-                  ? requiredBell
-                  : {
-                      ...requiredBell,
-                      entityRef: `appointment:${appointmentId}`,
-                    },
-              ).catch((err) => {
-                console.error(
-                  "Failed to send appointment cancellation notification:",
-                  err,
-                );
-                return [];
-              }),
-            ),
-        ).then((results) => results.flat()),
-        // Email is required only for buyers and attendees (`attendeeUserIds`);
-        // unlike the bell, the host side's copies follow their switches.
-        ...attendeeGroups.map((group) =>
-          stageAppointmentCancelledEmail(prisma, {
-            ...emailArgs,
-            userIds: group.userIds,
-            attendeeUserIds: group.userIds,
-            onCalendar: true,
-            refundText: group.refundText,
-            refundUserIds: group.refundText ? group.userIds : [],
-          }).catch(() => []),
-        ),
-        stageAppointmentCancelledEmail(prisma, {
-          appointmentId,
-          userIds: userIds.filter((id) => !attendeeUserIds.includes(id)),
-          attendeeUserIds: [learnerUserId],
-          startsAt,
-          ...endedPlan,
-          onCalendar: true,
-          cancelledBy: cancellerName(
-            canceller,
-            notificationMeta,
-            organizationName,
-          ),
-          reason: shownReason,
-          refundText: outageNote
-            ? `${refundText.replace(/\.$/, "")}. ${outageNote}`
-            : refundText,
-          refundUserIds: refund
-            ? [learnerUserId].filter((id): id is string => !!id)
-            : [],
-          // An event's ended seats get the list link above; the parties left can open the booking.
-          dashboardUrl: appointmentItemHref(appointmentId),
-        }).catch(() => []),
-      ]);
-      await flushNotificationsAfter(
-        {
-          bells: (bellResults ?? []).map((r) => r?.staged),
-          emails: [
-            {
-              rows: stagedEmailBatches.flat(),
-              emailType: "APPOINTMENT_CANCELLED",
-            },
-          ],
-        },
-        "cancel-route",
-      );
-    }
 
     return NextResponse.json(
       withAmountCurrency({ ...result, refund, eventRefund }),

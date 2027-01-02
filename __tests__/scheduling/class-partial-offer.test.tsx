@@ -169,8 +169,9 @@ describe("a class", () => {
       name: "Dates without a time",
     });
     expect(list).toHaveTextContent("Mon, 17 Jun is taken. Free instead:");
+    // The first date's times may be all there are, so "none is free" would be untrue.
     expect(list).toHaveTextContent(
-      "Mon, 24 Jun is outside your open hours. No other time is free",
+      "Mon, 24 Jun is outside your open hours. The free times left are offered for the other dates.",
     );
     const other = (name: RegExp) => within(list).getByRole("button", { name });
 
@@ -200,5 +201,22 @@ describe("a class", () => {
       "2030-06-20T21:00:00.000Z",
       "2030-06-20T21:30:00.000Z",
     ]);
+  });
+
+  it("gives a date's hour when the class has another session that day, and says when nothing is free at all", () => {
+    const dialog = renderGrid("class", {
+      placeableSessions: 1,
+      requiredSessions: 2,
+      mode: "auto",
+      shortPlan: {
+        placedStarts: ["2030-06-17T14:00:00.000Z"],
+        missingDates: [
+          { startsAt: "2030-06-17T22:00:00.000Z", reason: "taken", free: [] },
+        ],
+      },
+    });
+    expect(dialog).toHaveTextContent(
+      "Mon, 17 Jun at 6:00 pm is taken. No other time is free between this class's first and last day.",
+    );
   });
 });

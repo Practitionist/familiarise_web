@@ -1,6 +1,7 @@
 import { z } from "zod";
-import type { ParticipantStatus } from "@prisma/client";
+import type { ParticipantStatus, PlatformRole, Prisma } from "@prisma/client";
 
+import { isBackofficeRole } from "@/lib/auth/operator-session-policy";
 import type { Tx } from "@/lib/prisma";
 
 /** Why an event seat moved; every SEAT history row carries exactly one. */
@@ -115,6 +116,73 @@ export async function latestSeatReasons(
 }
 
 const RELEASED_SEAT_STATUSES: readonly string[] = ["CANCELLED", "REFUNDED"];
+/** The rows that moved a seat from a live status to a released one, latest first. */
+const releaseRows = (participantIds: readonly string[]) =>
+  ({
+    where: {
+      entity: "SEAT",
+      entityId: { in: [...participantIds] },
+      toStatus: { in: [...RELEASED_SEAT_STATUSES] },
+      fromStatus: { notIn: [...RELEASED_SEAT_STATUSES] },
+    },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+  }) satisfies Prisma.BookingStatusHistoryFindManyArgs;
+
+/** Whether a removal was our own team's: staff who are not the event's expert themselves. */
+export const removedByOurTeam = (
+  actor: { id: string; role: PlatformRole } | null | undefined,
+  expertUserId: string | undefined,
+): boolean => isBackofficeRole(actor?.role) && actor?.id !== expertUserId;
+
+const REMOVAL_REASONS: readonly (string | null)[] = [
+  "organiser_removal",
+  "conduct_removal",
+] satisfies SeatHistoryReason[];
+
+/** Who ended a released seat by removing its learner: the host's side, or someone we don't name. */
+export type SeatRemovedBy = "HOST" | "OTHER";
+
+function removedBy(
+  row: {
+    reason: string | null;
+    actorUser: { id: string; role: PlatformRole } | null;
+  },
+  expertUserId: string | undefined,
+): SeatRemovedBy | null {
+  if (!REMOVAL_REASONS.includes(row.reason)) return null;
+  return row.actorUser && !removedByOurTeam(row.actorUser, expertUserId)
+    ? "HOST"
+    : "OTHER";
+}
+
+export type SeatRelease = { at: Date; removedBy: SeatRemovedBy | null };
+
+/** Each seat's latest release, with who removed it when it was a removal; lifting the block later changes neither. */
+export async function readSeatReleases(
+  db: Pick<Tx, "bookingStatusHistory">,
+  seats: readonly { id: string; expertUserId: string | undefined }[],
+): Promise<Map<string, SeatRelease>> {
+  const releases = new Map<string, SeatRelease>();
+  if (seats.length === 0) return releases;
+  const rows = await db.bookingStatusHistory.findMany({
+    ...releaseRows(seats.map((seat) => seat.id)),
+    select: {
+      entityId: true,
+      createdAt: true,
+      reason: true,
+      actorUser: { select: { id: true, role: true } },
+    },
+  });
+  const expertOf = new Map(seats.map((seat) => [seat.id, seat.expertUserId]));
+  for (const row of rows) {
+    if (releases.has(row.entityId)) continue;
+    releases.set(row.entityId, {
+      at: row.createdAt,
+      removedBy: removedBy(row, expertOf.get(row.entityId)),
+    });
+  }
+  return releases;
+}
 
 /**
  * When each seat was last released: its latest SEAT row that moved it from a
@@ -127,13 +195,7 @@ export async function seatReleasedAt(
   const released = new Map<string, Date>();
   if (participantIds.length === 0) return released;
   const rows = await db.bookingStatusHistory.findMany({
-    where: {
-      entity: "SEAT",
-      entityId: { in: [...participantIds] },
-      toStatus: { in: [...RELEASED_SEAT_STATUSES] },
-      fromStatus: { notIn: [...RELEASED_SEAT_STATUSES] },
-    },
-    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    ...releaseRows(participantIds),
     select: { entityId: true, createdAt: true },
   });
   for (const row of rows) {

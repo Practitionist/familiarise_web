@@ -2,7 +2,6 @@
 // and search outside the write transaction, the short write, then release.
 
 import prisma from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import {
   AllocationResult,
   type AllocationTxOptions,
@@ -66,7 +65,6 @@ import {
   resolveAllocationModeAndPastSlots,
   tentativeSlotCountOf,
 } from "@/lib/booking/allocation/counts";
-import type { AppointmentWithSlots } from "@/lib/booking/allocation/types";
 import {
   assertHeldSessionCountInTx,
   assertExpectedTentativeSlotCount,
@@ -76,6 +74,10 @@ import {
   mustBeUnscheduled,
   assertGroupEventUnsoldInTx,
 } from "@/lib/booking/allocation/guards";
+import {
+  giveUpMovedSessionsInTx,
+  readEventAppointments,
+} from "@/lib/booking/open-move";
 import {
   resolveConsumedPreferenceRequests,
   findAllocationPreference,
@@ -184,12 +186,25 @@ export async function autoAllocate(
     );
     if (lockedReplay) return lockedReplay;
 
+    // The sessions a move would replace read as given up; they stay booked until the write below.
+    const existingAppointments = await readEventAppointments(
+      prisma,
+      eventType,
+      eventId,
+    );
+    const releasedOccurrenceIds = releasedOccurrenceIdsOf(existingAppointments);
+
     // Multi-tab guard: a fresh dialog allocation must 409 if another
     // session already allocated this event (re-checked in-txn below).
     // a mentorship decides after its rows are read: with held
     // sessions the next cycle appends, so the flag is ignored there.
     if (mustBeUnscheduled(eventType, initialAllocation)) {
-      await assertNoConfirmedSlots(prisma, eventType, eventId);
+      await assertNoConfirmedSlots(
+        prisma,
+        eventType,
+        eventId,
+        releasedOccurrenceIds,
+      );
     }
 
     // #908 — read/search/validate run OUTSIDE the write transaction, but still
@@ -207,17 +222,6 @@ export async function autoAllocate(
       eventData;
     if (eventData.checkoutInProgress) throw checkoutInProgressError();
 
-    // CRITICAL FIX: Check for existing appointments to detect reschedule scenario
-    // If tentative slots exist, this is a reschedule and we should preserve the original slot count
-    const relationField = eventType;
-    const existingAppointments: AppointmentWithSlots[] =
-      await prisma.appointment.findMany({
-        where: {
-          [`${relationField}Id`]: eventId,
-        } as Prisma.AppointmentWhereInput,
-        include: { occurrences: true },
-      });
-
     // Confirmed coverage in 30-minute INTERVALS: the guards below compare
     // it with calculateRequiredSlots, which counts intervals, while a row is
     // one whole call since #1554. The tentative count stays in rows — that
@@ -231,8 +235,8 @@ export async function autoAllocate(
       tentativeSlotCountOf(existingAppointments),
       expectedTentativeSlotCount,
     );
-    // A reschedule is a live RELEASE (tentative + RESCHEDULED), not mere
-    // tentativeness: fresh requests already carry tentative holds.
+    // A reschedule replaces sessions on the move, not mere tentative ones:
+    // fresh requests already carry tentative holds.
     const isReschedule = releasedSessionCountOf(existingAppointments) > 0;
     const leadTimeMs = replacementLeadMs(
       isReschedule,
@@ -279,7 +283,12 @@ export async function autoAllocate(
         )
       : 0;
     if (initialAllocation && eventType === "mentorship" && !isTopUp) {
-      await assertNoConfirmedSlots(prisma, eventType, eventId);
+      await assertNoConfirmedSlots(
+        prisma,
+        eventType,
+        eventId,
+        releasedOccurrenceIds,
+      );
     }
     /**
      * The answer a top-up gives when it writes nothing — the plan is already
@@ -353,9 +362,7 @@ export async function autoAllocate(
     // blocking candidates and its week and day must keep counting.
     const appointmentIdsToExclude =
       isReschedule || isTopUp ? [] : existingAppointments.map((a) => a.id);
-    const occurrenceIdsToExclude = isReschedule
-      ? releasedOccurrenceIdsOf(existingAppointments)
-      : [];
+    const occurrenceIdsToExclude = releasedOccurrenceIds;
     // The event's own wrapper never clashes with itself for a co-host.
     const ownAppointmentIds = existingAppointments.map((a) => a.id);
 
@@ -399,9 +406,7 @@ export async function autoAllocate(
       );
     }
 
-    // #1065 — captured BEFORE the write txn deletes these rows. Empty for a
-    // fresh allocation, which is exactly when a preference must not apply.
-    const releasedOccurrenceIds = releasedOccurrenceIdsOf(existingAppointments);
+    // Empty for a fresh allocation, which is exactly when a preference must not apply.
     const preference = await findAllocationPreference(releasedOccurrenceIds);
 
     // Every profile these times make busy (host, ACCEPTED co-hosts, an expert
@@ -592,12 +597,17 @@ export async function autoAllocate(
           idempotencyKey,
           // #1766 — a next-cycle append is not a fresh allocation.
           isFreshAllocation && !isTopUp,
+          undefined,
+          releasedOccurrenceIds,
         );
         if (lockedReplay) return lockedReplay;
         // The plan row is the first row lock, after the event's advisory lock
         // and before any read of the team, so a co-host accept and this write
         // queue on one plan.
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
+        await giveUpMovedSessionsInTx(tx, releasedOccurrenceIds, {
+          actorUserId: txOptions.actorUserId,
+        });
         // A sold webinar or class has its own doors for a move and for new dates.
         await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — a stale tab must not append a second cycle: re-count the

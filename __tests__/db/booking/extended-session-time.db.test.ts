@@ -117,10 +117,13 @@ describe("the minutes after a session's booked end", () => {
 });
 
 describe("what is offered after a session's booked end", () => {
-  /** The expert's public grid around the session: each cell's status, and its tag. */
-  async function gridAround(expertProfileId: string, at: Date) {
+  const midnightBefore = (at: Date) => {
     const day = new Date(at);
     day.setUTCHours(0, 0, 0, 0);
+    return day;
+  };
+  /** The expert's public grid for the day from `day` on: each cell's status, and its tag. */
+  async function gridFrom(expertProfileId: string, day: Date) {
     const query = `startDateInUtc=${day.toISOString()}&endDateInUtc=${new Date(day.getTime() + 24 * HOUR_MS).toISOString()}&timezone=UTC`;
     const res = await readGrid(
       new NextRequest(
@@ -140,25 +143,32 @@ describe("what is offered after a session's booked end", () => {
     };
   }
 
-  it("the grid paints the extra minutes taken, and a page already open asks again", async () => {
-    const { host, endsAt } = await seedSession(0);
-    await publishEveryHour(host);
-    const before = await gridAround(host.expertProfileId, endsAt);
-    expect(before.statusAt(endsAt)).toBe("available");
+  it.each([
+    ["the day's midnight", midnightBefore],
+    ["the session's booked end", (endsAt: Date) => endsAt],
+  ])(
+    "a grid that starts at %s paints the extra minutes taken, and a page already open asks again",
+    async (_from, startOf) => {
+      const { host, endsAt } = await seedSession(0);
+      await publishEveryHour(host);
+      const day = startOf(endsAt);
+      const before = await gridFrom(host.expertProfileId, day);
+      expect(before.statusAt(endsAt)).toBe("available");
 
-    await prisma.meeting.updateMany({
-      where: {
-        occurrence: { expertProfileId: host.expertProfileId },
-      },
-      data: { extendedSeconds: 900, extensionsUsed: 1 },
-    });
-    const after = await gridAround(host.expertProfileId, endsAt);
-    expect(after.statusAt(endsAt)).toBe("partially-booked");
-    expect(after.statusAt(new Date(endsAt.getTime() + HALF_HOUR_MS))).toBe(
-      "available",
-    );
-    expect(after.etag).not.toBe(before.etag);
-  });
+      await prisma.meeting.updateMany({
+        where: {
+          occurrence: { expertProfileId: host.expertProfileId },
+        },
+        data: { extendedSeconds: 900, extensionsUsed: 1 },
+      });
+      const after = await gridFrom(host.expertProfileId, day);
+      expect(after.statusAt(endsAt)).toBe("partially-booked");
+      expect(after.statusAt(new Date(endsAt.getTime() + HALF_HOUR_MS))).toBe(
+        "available",
+      );
+      expect(after.etag).not.toBe(before.etag);
+    },
+  );
 
   it.each(["the expert's", "the learner's"])(
     "auto-schedule passes over the extra minutes of %s session",

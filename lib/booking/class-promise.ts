@@ -13,7 +13,9 @@ import type { Tx } from "@/lib/prisma";
 const PROMISE_SELECT = {
   schedulingTimezone: true,
   promisedTimes: true,
-  classPlan: { select: { sessionsPerWeek: true } },
+  classPlan: {
+    select: { sessionsPerWeek: true, sessionDurationInHours: true },
+  },
 } satisfies Prisma.ClassSelect;
 
 /**
@@ -48,6 +50,7 @@ export async function storeClassPromise(
           starts,
           zone,
           perWeek: cls.classPlan.sessionsPerWeek,
+          sessionMinutes: cls.classPlan.sessionDurationInHours * 60,
           stored: cls.promisedTimes,
         });
   await tx.class.updateMany({
@@ -71,6 +74,7 @@ export async function promiseMovedSeries(
     starts,
     zone: cls.schedulingTimezone,
     perWeek: cls.classPlan.sessionsPerWeek,
+    sessionMinutes: cls.classPlan.sessionDurationInHours * 60,
     stored: cls.promisedTimes,
   });
   if (promisedTimes.length === 0) return;

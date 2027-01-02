@@ -15,11 +15,15 @@ import {
 import {
   reportPartialRestore,
   restoreRescheduledBooking,
+  type MoveEndState,
 } from "@/lib/booking/reschedule-restore";
 import { IllegalTransitionError } from "@/lib/enterprise/transitions";
 import { isExclusionViolation } from "@/lib/db/pg-errors";
-import { EMAIL_BUDGET_MS } from "@/lib/email";
-import { notifyRescheduleRestored } from "@/lib/booking/reschedule-outcome-notice";
+import type { StagedNotificationBundle } from "@/lib/novu/stage-then-attempt";
+import {
+  sendMoveNotices,
+  stageMoveEnding,
+} from "@/lib/booking/reschedule-outcome-notice";
 import {
   actsForRescheduleSide,
   learnerUserIdOf,
@@ -128,8 +132,8 @@ export async function rescheduleWithdrawAuthority(
 }
 
 /**
- * The initiating side takes its reschedule back, and the booking returns to
- * exactly what it was, through the restore expiry and decline share
+ * The initiating side takes its reschedule back, and the booking stays exactly
+ * as it was, through the ending expiry and decline share
  * (`lib/booking/reschedule-restore.ts`).
  */
 export async function withdrawRescheduleRequest(args: {
@@ -147,6 +151,8 @@ export async function withdrawRescheduleRequest(args: {
   refusalNow?: () => Promise<WithdrawRefusal | null>;
 }): Promise<{
   withdrawn: boolean;
+  /** Set when a session it named was dropped or cancelled meanwhile, so it does not stand. */
+  sessionGone?: boolean;
   reason?: string;
   refusal?: WithdrawRefusal;
 }> {
@@ -189,7 +195,8 @@ export async function withdrawRescheduleRequest(args: {
     return { withdrawn: false, reason: "PROPOSAL_NOT_OPEN" };
   }
 
-  let restored = 0;
+  let end: MoveEndState = { restored: 0, gone: 0 };
+  let notices: StagedNotificationBundle = {};
   let refusal: WithdrawRefusal | null = null;
   try {
     // #1583 A-P0-04 — the withdraw is a lifecycle mutation like accept and
@@ -199,8 +206,7 @@ export async function withdrawRescheduleRequest(args: {
       if (refused) return refused;
       await prisma.$transaction(async (tx) => {
         // The CAS is the guard: if the other party answered while we were
-        // deciding, this matches zero rows and throws rather than un-releasing
-        // slots that a concurrent accept has already re-confirmed.
+        // deciding, this matches zero rows and throws.
         await transitionRescheduleRequest(tx, {
           actorUserId: withdrawnById,
           appointmentId: request.appointmentId,
@@ -209,11 +215,18 @@ export async function withdrawRescheduleRequest(args: {
           data: { resolvedById: withdrawnById },
         });
 
-        restored = await restoreRescheduledBooking(tx, request, {
+        end = await restoreRescheduledBooking(tx, request, {
           actorUserId: withdrawnById,
           reason: "reschedule withdrawn",
           op: "reschedule-withdraw",
         });
+        // Both parties hear the booking keeps its original time, while it has one.
+        if (notify) {
+          notices = await stageMoveEnding(tx, {
+            requestId: request.id,
+            outcome: "WITHDRAWN",
+          });
+        }
       });
       return null;
     });
@@ -225,10 +238,9 @@ export async function withdrawRescheduleRequest(args: {
     if (err instanceof IllegalTransitionError) {
       return { withdrawn: false, reason: "PROPOSAL_NOT_OPEN" };
     }
-    // #1846 SM-B15 — the original time was booked while the proposal was open,
-    // so flipping the released rows back to confirmed hits the overlap
-    // constraint. The transaction rolled back whole, so the proposal is still
-    // open and nothing moved; that is an answer (409), not a fault (500).
+    // Only a session an earlier build released can have lost its time: the
+    // overlap constraint refuses the flip back, the transaction rolled back
+    // whole, and the open proposal is an answer (409), not a fault (500).
     if (isExclusionViolation(err)) {
       return { withdrawn: false, reason: "ORIGINAL_TIME_TAKEN" };
     }
@@ -252,17 +264,9 @@ export async function withdrawRescheduleRequest(args: {
 
   if (refusal) return { withdrawn: false, reason: refusal, refusal };
 
-  reportPartialRestore(request, restored, "reschedule-withdraw");
+  reportPartialRestore(request, end, "reschedule-withdraw");
 
-  // PR 2e — the initiator withdrew their own proposal; both parties learn
-  // the booking stays at its original times.
-  if (notify) {
-    await notifyRescheduleRestored(
-      rescheduleRequestId,
-      "WITHDRAWN",
-      EMAIL_BUDGET_MS.REQUEST,
-    );
-  }
+  await sendMoveNotices(notices, "reschedule-withdraw");
 
-  return { withdrawn: true };
+  return { withdrawn: true, sessionGone: end.gone > 0 || undefined };
 }

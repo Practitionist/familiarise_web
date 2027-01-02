@@ -15,7 +15,9 @@ const at = (day: number, hour = 18) =>
 const MONDAY = { weekday: 1, startMinutes: 18 * 60 };
 const mondays = [4, 11, 18, 25].map((day) => at(day));
 const promise = (starts: Date[], perWeek = 1, stored: number[] = []) =>
-  fromPromisedTimes(promiseOf({ starts, zone: ZONE, perWeek, stored }));
+  fromPromisedTimes(
+    promiseOf({ starts, zone: ZONE, perWeek, sessionMinutes: 60, stored }),
+  );
 
 describe("what a class promises", () => {
   it("is its weekday and usual time, on the class's own clock", () => {
@@ -23,6 +25,18 @@ describe("what a class promises", () => {
     // Half past midnight on Tuesday in India is still Monday in UTC.
     const late = new Date("2027-01-04T19:00:00.000Z");
     expect(promise([late])).toEqual([{ weekday: 2, startMinutes: 30 }]);
+  });
+
+  it("has both hours of a day it meets twice on, not two hours of one session", () => {
+    const twice = mondays.flatMap((_, i) => [at(4 + 7 * i, 10), at(4 + 7 * i)]);
+    expect(promise(twice, 2)).toEqual([
+      { weekday: 1, startMinutes: 10 * 60 },
+      MONDAY,
+    ]);
+    const halfHourLate = new Date(at(25).getTime() + 30 * 60_000);
+    expect(promise([...mondays.slice(0, 3), halfHourLate], 2)).toEqual([
+      MONDAY,
+    ]);
   });
 
   it("is nothing when its days vary, as its page says", () => {

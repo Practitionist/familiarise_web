@@ -8,9 +8,9 @@ last-reviewed: 2027-01-01
 
 # Booking rules at a glance
 
-The rules and their numbers, one table per product. Shared rules come first.
+One table per product.
 
-**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: they, in their own pages. A test compares these numbers with the code.
+**Who can change it:** **Code**: only a code change. **Expert**: the expert, on the plan or in settings. **Admin** and **Organisation**: in their own pages. Tests check the numbers.
 
 A **strike** is a private mark on an expert's record. A **miss** is a session the expert's side cancelled or did not hold.
 
@@ -33,6 +33,7 @@ A **strike** is a private mark on an expert's record. A **miss** is a session th
 | A13 | Accounts that can't book, request a session or take a product                         | Staff and admin                       | Code              | `refuseBackofficeBuyer` (`lib/auth/backoffice-buyer.ts`)                  | [Trials](./09-trials.md)                                |
 | A14 | No new bookings while the learner's account deletion request is open                  | Until it is taken back or refused     | Code              | `assertAccountTakesBookingsInTx` (`lib/booking/account-closing.ts`)       | [Trials](./09-trials.md)                                |
 | A15 | Teams an expert may join while an organisation holds them exclusively                 | That organisation's plans             | Code              | `inviteCollaborator` (`lib/collaborators/service.ts`)                     | [Teams](../collaborators/02-permissions-and-roles.md)   |
+| A16 | One email asks for a review                                                           | 1 to 7 days after the end             | Code              | `REVIEW_FROM_DAYS` (`lib/booking/learner-follow-ups.ts`)                  | [After the sale](./25-rules-after-the-sale.md)          |
 
 An expert who cancels a confirmed booking gets one strike; their organisation and our staff cause none.
 
@@ -73,12 +74,12 @@ An expert who cancels a confirmed booking gets one strike; their organisation an
 | C14 | Refund when the learner cancels                                 | 24 hours before: 100%; 2 hours before: 50%; later: 0% | Organisation, when it pays | `PLATFORM_DEFAULT_TIERS` (`lib/payments/operations/cancellation-policy.ts`)               | [Cancelling](./08-cancellation-flow.md)                 |
 | C15 | The expert does not come                                        | Full refund and one strike                            | Code                       | `confirmClosedOutcomes` (`lib/booking/session-outcome-sweep.ts`)                          | [Outcomes](./26-session-outcomes.md)                    |
 | C16 | The expert leaves too early: refund after                       | 14 days                                               | Code                       | `MAKEUP_WINDOW_DAYS` (`lib/booking/misses.ts`)                                            | [Outcomes](./26-session-outcomes.md)                    |
-| C17 | Moved and left without a time: cancelled and refunded after     | 7 days, or 48 hours after the old start if sooner     | Code                       | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                                       | [Moving](./07-rescheduling-flow.md)                     |
+| C17 | Older move, no time left: refunded after                        | 7 days, or 48 hours after the old start if sooner     | Code                       | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                                       | [Moving](./07-rescheduling-flow.md)                     |
 | C18 | The expert's pay is released after the session                  | 48 hours                                              | Code                       | `PAYOUT_CONSTANTS` (`lib/payments/payouts/constants.ts`)                                  | [Payouts](../finance/40-payouts/01-how-payouts-work.md) |
 
 ## 3. Mentorships
 
-Moves and the learner's refund follow C11 to C14. The refund is on the sessions not yet held.
+A session keeps its time until a move is accepted. Moves and the learner's refund follow C11 to C14. The refund is on the sessions not yet held.
 
 | Id  | Rule                                                                                                 | Number                                                                 | Who can change it | Enforced by                                                                 | Why                                                     |
 | --- | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ----------------- | --------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -100,8 +101,9 @@ Moves and the learner's refund follow C11 to C14. The refund is on the sessions 
 | M16 | A session has ended with no result yet when the plan is cancelled                                    | Its result decides: held, the expert is paid; not held, it is refunded | Code              | `resolveBookingRefundContext` (`lib/booking/cancellation-scope.ts`)         | [Cancelling](./08-cancellation-flow.md)                 |
 | M17 | Too few open hours never stop a sale: the buyer ticks that some first sessions have no time yet      | Counted over the first four weeks, or the whole of a shorter plan      | Code              | `assertMentorshipDemandRoom` (`lib/payments/checkout/mentorship-demand.ts`) | [Plans](./16-recurring-events-journey.md)               |
 | M18 | A plan starts in its expert's first week with free time; with none, not sold                         | Up to 90 days ahead                                                    | Code              | `judgePlanStart` (`lib/booking/plan-start.ts`)                              | [Plans](./16-recurring-events-journey.md)               |
+| M19 | The learner hears that the plan ends                                                                 | 7 days ahead                                                           | Code              | `ENDING_FROM_DAYS` (`lib/booking/learner-follow-ups.ts`)                    | [Plans](./16-recurring-events-journey.md)               |
 
-**M18** (owner, 1 January 2027). Full until 7 January: starts on 8 January. Full until 1 April: not sold; the expert hears it, weekly at most.
+**M18.** Full until 7 January: starts 8 January. Full until 1 April: not sold; the expert is told.
 
 ## 4. Webinars
 
@@ -152,7 +154,7 @@ A missed class session is not a strike. It counts towards K9.
 | T5  | Notice to book                                                 | 15 minutes if free, 2 hours if paid                    | Code                           | `leadMsFor` (`lib/booking/lead-time.ts`)                            | [Trials](./09-trials.md) |
 | T6  | Moves                                                          | 1 by each side, 24 hours ahead                         | Code                           | `MAX_TRIAL_RESCHEDULES_PER_SIDE` (`lib/booking/reschedule-caps.ts`) | [Trials](./09-trials.md) |
 | T7  | The expert does not come                                       | Full refund and one strike; the learner may book again | Code                           | `freeTrialPair` (`lib/trials/free-trial-pair.ts`)                   | [Trials](./09-trials.md) |
-| T8  | Moved and left without a time: ended and refunded after        | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
+| T8  | Older move, no time left: refunded after                       | 7 days                                                 | Code                           | `PARKED_MAX_DAYS` (`lib/booking/parked-booking.ts`)                 | [Trials](./09-trials.md) |
 | T9  | A trial counts as leading to a plan bought within              | 30 days                                                | Code                           | `TRIAL_CONVERSION_WINDOW_MS` (`lib/trials/conversion.ts`)           | [Trials](./09-trials.md) |
 | T10 | Free trials for a learner who has not paid for a booking since | 3 in 30 days                                           | Code                           | `MAX_FREE_TRIALS` (`lib/trials/free-trial-limit.ts`)                | [Trials](./09-trials.md) |
 
@@ -212,4 +214,4 @@ Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,
 
 ## Deprecated & Superseded Approaches
 
-- The numbers kept only in each topic page, with no list of who may change them.
+- Numbers in topic pages only.

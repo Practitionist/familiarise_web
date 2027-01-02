@@ -94,7 +94,7 @@ async function confirmWithReason() {
       target: { value: "Expert asked to move it" },
     },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Release" }));
+  fireEvent.click(screen.getByRole("button", { name: "Ask for a new time" }));
   await waitFor(() => expect(mockFetchWithReauth).toHaveBeenCalled());
   const [url, init] = mockFetchWithReauth.mock.calls[0] as [
     string,
@@ -116,18 +116,17 @@ afterEach(() => {
   global.fetch = originalFetch;
 });
 
-describe("BookingOpsPanel offers no release the server refuses", () => {
-  const releases = () => screen.queryAllByRole("button", { name: /^Release/ });
+describe("BookingOpsPanel offers no move the server refuses", () => {
+  const movers = () =>
+    screen.queryAllByRole("button", { name: "Ask for a new time" });
 
   it("offers none on an extra session, and names it", async () => {
     serve(view({ type: "EXTRA_SESSION", mentorshipId: null }));
     renderPanel();
     expect(
-      await screen.findByText(
-        "This extra session can't be released from here.",
-      ),
+      await screen.findByText("This extra session can't be moved from here."),
     ).toBeInTheDocument();
-    expect(releases()).toHaveLength(0);
+    expect(movers()).toHaveLength(0);
   });
 
   it.each(["WEBINAR", "CLASS", "TRIAL"] as const)(
@@ -135,10 +134,8 @@ describe("BookingOpsPanel offers no release the server refuses", () => {
     async (type) => {
       serve(view({ type, mentorshipId: null }));
       renderPanel();
-      expect(
-        await screen.findByText(/can't be released from here/),
-      ).toBeTruthy();
-      expect(releases()).toHaveLength(0);
+      expect(await screen.findByText(/can't be moved from here/)).toBeTruthy();
+      expect(movers()).toHaveLength(0);
     },
   );
 
@@ -147,30 +144,30 @@ describe("BookingOpsPanel offers no release the server refuses", () => {
       view({ sessions: [session("a", 1, 3 * DAY), session("b", 2, 10 * DAY)] }),
     );
     renderPanel();
-    await screen.findAllByRole("button", { name: "Release for rescheduling" });
-    expect(releases()).toHaveLength(2);
+    await screen.findAllByRole("button", { name: "Ask for a new time" });
+    expect(movers()).toHaveLength(2);
   });
 
   it.each(["CONSULTATION", "MENTORSHIP"] as const)(
-    "greys the release of a %s session inside 24 hours, with the reason",
+    "greys the move of a %s session inside 24 hours, with the reason",
     async (type) => {
       serve(view({ type, sessions: [session("soon", 1, DAY / 2)] }));
       renderPanel();
       expect(
         await screen.findByText("Starts in less than 24 hours."),
       ).toBeTruthy();
-      releases().forEach((button) => expect(button).toBeDisabled());
+      movers().forEach((button) => expect(button).toBeDisabled());
     },
   );
 });
 
 describe("BookingOpsPanel reschedule door", () => {
-  it("releases a consultation through the staff door with a reason", async () => {
+  it("moves a consultation through the staff door with a reason", async () => {
     serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Release booking for rescheduling",
+        name: "Ask for a new time",
       }),
     );
     const { url, body } = await confirmWithReason();
@@ -178,11 +175,11 @@ describe("BookingOpsPanel reschedule door", () => {
     expect(body).toEqual({ reason: "Expert asked to move it" });
   });
 
-  it("releases one live session of a mentorship, and offers none for a past one", async () => {
+  it("moves one live session of a mentorship, and offers none for a past one", async () => {
     serve(view());
     renderPanel();
     const perSession = await screen.findAllByRole("button", {
-      name: "Release for rescheduling",
+      name: "Ask for a new time",
     });
     expect(perSession).toHaveLength(1);
     fireEvent.click(perSession[0]);
@@ -194,24 +191,19 @@ describe("BookingOpsPanel reschedule door", () => {
     });
   });
 
-  it("offers no per-session release on a consultation", async () => {
+  it("offers one button for a consultation, for the whole booking", async () => {
     serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     expect(
-      await screen.findByRole("button", {
-        name: "Release booking for rescheduling",
-      }),
-    ).toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Release for rescheduling" }),
-    ).toBeNull();
+      await screen.findAllByRole("button", { name: "Ask for a new time" }),
+    ).toHaveLength(1);
   });
 
   it("hides the door when no session still holds a future time", async () => {
     serve(view({ sessions: [session("past-1", 1, -2 * DAY, "COMPLETED")] }));
     renderPanel();
     await screen.findByText("Sessions");
-    expect(screen.queryByRole("button", { name: /rescheduling/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /new time/ })).toBeNull();
   });
 
   it("hides the door from a viewer without appointments.manage", async () => {
@@ -219,24 +211,22 @@ describe("BookingOpsPanel reschedule door", () => {
     serve(view());
     renderPanel();
     await screen.findByText("Sessions");
-    expect(screen.queryByRole("button", { name: /rescheduling/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /new time/ })).toBeNull();
   });
 
-  it("says the expert places the new time after a release, and when the old one comes back", async () => {
+  it("says the session stays on until the expert sets a new time", async () => {
     serve(view({ type: "CONSULTATION", mentorshipId: null }));
     renderPanel();
     fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Release booking for rescheduling",
-      }),
+      await screen.findByRole("button", { name: "Ask for a new time" }),
     );
-    const copy = await screen.findByText(/Releases every live session/);
+    const copy = await screen.findByText(/Covers every session still to come/);
+    expect(copy).toHaveTextContent("This asks the expert for a new time");
     expect(copy).toHaveTextContent(
-      "This only releases the time: the expert places the new time",
+      "Until one is set the session keeps its time and can be held",
     );
     expect(copy).toHaveTextContent(
-      "If no new time is placed within 72 hours, or before the session if that is sooner, the original time is put back",
+      "If no new time is set within 72 hours, or 24 hours before the session if that is sooner, nothing changes",
     );
-    expect(copy.textContent).not.toMatch(/customer picks/i);
   });
 });

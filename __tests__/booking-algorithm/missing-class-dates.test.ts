@@ -135,6 +135,45 @@ describe("the dates a class search could not fill", () => {
     );
   });
 
+  it("a class that meets twice on its day is missing only the session that day lacks", () => {
+    const dates = search(
+      {
+        placed: [
+          "2027-01-04T10:00:00Z",
+          "2027-01-04T18:00:00Z",
+          "2027-01-11T10:00:00Z",
+        ].map((iso) => new Date(iso)),
+        sessionsPerWeek: 2,
+        until: new Date("2027-01-18T00:00:00Z"),
+      },
+      [["2027-01-12T17:00:00Z", "2027-01-12T20:00:00Z"]],
+      [],
+    );
+    expect(dates).toEqual([
+      {
+        startsAt: "2027-01-11T18:00:00.000Z",
+        reason: "closed",
+        free: ["2027-01-12T18:00:00.000Z"],
+      },
+    ]);
+  });
+
+  it("a usual day whose one session was placed at another hour is not missing", () => {
+    expect(
+      search(
+        {
+          placed: [
+            "2027-01-04T18:00:00Z",
+            "2027-01-11T18:00:00Z",
+            "2027-01-18T16:00:00Z",
+          ].map((iso) => new Date(iso)),
+        },
+        undefined,
+        undefined,
+      ).map((date) => date.startsAt),
+    ).toEqual(["2027-01-25T18:00:00.000Z"]);
+  });
+
   it("has nothing to say about a class with no usual time yet", () => {
     expect(search({ placed: [] })).toEqual([]);
   });

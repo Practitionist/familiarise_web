@@ -90,6 +90,11 @@ export function MobilePickTimes({
   // Released sessions get new times all together; an open week may be filled in parts.
   const canSavePart = eventType === "mentorship" && !releasing;
 
+  const saveLabel =
+    missing > 0 && picks.length > 0
+      ? `Save ${picks.length} of ${needed}`
+      : "Save times";
+
   const submit = async () => {
     const { response, keep } = await save(picks, {
       initialAllocation: !releasing,
@@ -128,7 +133,11 @@ export function MobilePickTimes({
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div className="min-h-0 flex-1 space-y-6 overflow-y-auto pb-4">
+      {/* Held still while a save runs: its answer is about these picks. */}
+      <fieldset
+        disabled={busy}
+        className="min-h-0 min-w-0 flex-1 space-y-6 overflow-y-auto pb-4"
+      >
         <div className="flex justify-center rounded-lg border border-border p-4 text-center">
           <MobileAutoSchedule
             eventType={eventType}
@@ -180,7 +189,7 @@ export function MobilePickTimes({
             />
           </section>
         )}
-      </div>
+      </fieldset>
       {needed > 0 && (
         <div className="shrink-0 space-y-2 border-t border-border bg-background py-3">
           {refusal && (
@@ -202,11 +211,7 @@ export function MobilePickTimes({
             }
             onClick={() => void submit()}
           >
-            {busy
-              ? "Saving…"
-              : missing > 0 && picks.length > 0
-                ? `Save ${picks.length} of ${needed}`
-                : "Save times"}
+            {busy ? "Saving…" : saveLabel}
           </Button>
         </div>
       )}

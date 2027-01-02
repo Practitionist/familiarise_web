@@ -100,6 +100,7 @@ export function PartialOfferDialog({
         {missingDates.length > 0 && (
           <MissingDates
             dates={missingDates}
+            placedStarts={offer?.shortPlan?.placedStarts ?? []}
             zone={zone}
             chosen={chosen}
             onChoose={choose}

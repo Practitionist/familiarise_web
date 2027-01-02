@@ -3,6 +3,8 @@ import { mentorshipIsOver, type PlanEndShape } from "@/lib/booking/entitlement";
 
 import type { BucketInput } from "./bucket";
 import { openProposalTarget } from "./learner-affordances";
+import { isSessionOnTheMove } from "./open-move";
+import { isReleasedForReschedule } from "@/utils/scheduling-engine/types";
 import { refundStillOwedPaise } from "./payment-display";
 import { isUnpaidSeat } from "./status";
 import { toDate, type AppointmentVM, type OccurrenceVM } from "./view-model";
@@ -147,8 +149,8 @@ export function listStatusFacts(
     .map((p) => toDate(p.expiresAt!))
     .sort((a, b) => a.getTime() - b.getTime());
   const proposal = openProposalTarget([appointment])?.proposal;
-  const original = occurrences.find(
-    (o) => o.isTentative && o.completionStatus === "RESCHEDULED",
+  const original = occurrences.find((o) =>
+    isSessionOnTheMove({ ...o, id: o.occurrenceId }, proposal),
   );
   // By the proposer's id once the session is known, else the list's own side.
   let mine: boolean | undefined;
@@ -184,8 +186,17 @@ export function listStatusFacts(
       ? {
           by: moveSide(proposal.initiatorRole),
           mine,
+          // The client answers the expert's move; the expert answers any other.
+          toAnswer: viewer
+            ? (viewer.side === "EXPERT") !==
+              (proposal.initiatorRole === "EXPERT")
+            : undefined,
           proposedStartsAt: proposal.proposedTimes[0]?.startsAt ?? null,
           originalStartsAt: original?.startsAt ?? null,
+          // Without the session, only an earlier build's move carries its parent's old status.
+          releasedFirst: original
+            ? isReleasedForReschedule(original)
+            : !!proposal.originStatus,
           expiresAt: proposal.expiresAt,
         }
       : null,
@@ -262,7 +273,7 @@ export function bucketFactsOf(
     holdOpen,
     paid: facts.paid,
     moving: !!facts.reschedule,
-    moveMine: facts.reschedule?.mine,
+    moveToAnswer: facts.reschedule?.toAnswer,
     unpaidSeat: isUnpaidSeat({
       seatStatus: booking.seatStatus,
       paid: facts.paid,

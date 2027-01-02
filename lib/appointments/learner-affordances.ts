@@ -55,8 +55,10 @@ export interface OpenRescheduleProposal {
   expiresAt: string | Date;
   initiatorRole: string;
   initiatedById: string;
-  /** The parent's status before a whole-booking move parked it at PENDING. */
+  /** The parent's status before an earlier build's whole-booking move parked it at PENDING. */
   originStatus?: string | null;
+  /** The sessions it would move, each booked at its own time until it is accepted. */
+  releasedOccurrenceIds?: string[];
   proposedTimes: {
     startsAt: string | Date;
     endsAt: string | Date;

@@ -15,6 +15,7 @@ import {
   postToAppointment as post,
   seedScheduledFreeTrial,
 } from "./harness-host";
+import { asReleasedFirst } from "./harness-moves";
 
 const sessionUser = vi.hoisted(() => ({
   current: null as null | Record<string, unknown>,
@@ -134,10 +135,11 @@ describe("trial reschedule on the database", () => {
     );
     expect(proposed.status).toBe(200);
     expect((await proposed.json()).outcome).toBe("AWAITING_ANSWER");
+    // On at its own time until the learner answers.
     expect(await sessionOf(trial.appointmentId)).toEqual({
       startsAt,
-      completionStatus: "RESCHEDULED",
-      isTentative: true,
+      completionStatus: "SCHEDULED",
+      isTentative: false,
     });
 
     asLearner();
@@ -167,7 +169,7 @@ describe("trial reschedule on the database", () => {
     expect((await again.json()).code).toBe("EXPERT_RESCHEDULE_CAP");
   });
 
-  it("a declined move restores the original time and costs the expert nothing", async () => {
+  it("a declined move keeps the original time and costs the expert nothing", async () => {
     const { trial, startsAt, asLearner, asExpert } = await scheduledTrial();
     asExpert();
     await post(
@@ -203,7 +205,7 @@ describe("trial reschedule on the database", () => {
     expect(again.status).toBe(200);
   });
 
-  it("a decline whose original time was taken says the trial ends, not that the expert sets a time", async () => {
+  it("a trial an older build released, its time taken since, is said to end when the move is declined", async () => {
     const { host, trial, startsAt, asLearner, asExpert } =
       await scheduledTrial();
     asExpert();
@@ -213,6 +215,7 @@ describe("trial reschedule on the database", () => {
       trial.appointmentId,
       proposal(hoursAhead(24 * 6)),
     );
+    await asReleasedFirst(trial.appointmentId, { wholeBooking: false });
     await seedOneToOne(
       "consultation",
       host,

@@ -1227,7 +1227,8 @@ export function OnboardingWizard({
 
   if (finished) return <OnboardingFinished {...finished} />;
 
-  const saving = draftLoaded && !draftConflict && !draftOverBudget;
+  const saving =
+    draftLoaded && !draftConflict && !draftOverBudget && !appUpdated;
   const help = (
     <div className={cn("space-y-3", MUTED)}>
       <p>

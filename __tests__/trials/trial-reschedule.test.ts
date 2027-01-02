@@ -3,8 +3,8 @@
  */
 
 /**
- * Confirming a trial reschedule moves the one released session in place onto
- * the proposal's single window and closes the proposal in the same
+ * Confirming a trial reschedule gives up the session's old time, moves it in
+ * place onto the proposal's single window and closes the proposal in the same
  * transaction; an expert's proposal never auto-confirms; a window that is
  * not the trial's length, too soon, outside open hours or taken writes
  * nothing. Each side may move a trial once.
@@ -79,6 +79,18 @@ vi.mock("../../lib/booking/transitions", () => ({
   transitionOccurrenceCompletion: (...a: unknown[]) =>
     transitionOccurrenceCompletion(...(a as [])),
 }));
+const giveUpMovedSessionsInTx = vi.hoisted(() => vi.fn(async () => undefined));
+vi.mock("../../lib/booking/open-move", () => ({
+  giveUpMovedSessionsInTx: (...a: unknown[]) =>
+    giveUpMovedSessionsInTx(...(a as [])),
+}));
+vi.mock("../../lib/payments/payouts/earnings-hold", () => ({
+  restoreEarningsHold: vi.fn(async () => undefined),
+}));
+vi.mock("../../lib/booking/reschedule-outcome-notice", () => ({
+  stageMoveAccepted: vi.fn(async () => ({})),
+  sendMoveNotices: vi.fn(async () => undefined),
+}));
 vi.mock("../../lib/trials/book-trial", () => ({
   lockTrialPick: (...a: unknown[]) => lockTrialPick(...(a as [])),
   lockTrialPickInTx: (...a: unknown[]) => lockTrialPickInTx(...(a as [])),
@@ -93,15 +105,6 @@ vi.mock("../../utils/appointmentlock", () => ({
   AppointmentBusyError: class extends Error {},
   BookingLockUnavailableError: class extends Error {},
   LearnerBookingBusyError: class extends Error {},
-}));
-vi.mock("../../lib/novu/service", () => ({
-  notifyAppointmentRescheduled: vi.fn(async () => []),
-}));
-vi.mock("../../lib/email/senders/booking", () => ({
-  stageAppointmentRescheduledEmail: vi.fn(async () => []),
-}));
-vi.mock("../../lib/novu/stage-then-attempt", () => ({
-  flushNotificationsAfter: vi.fn(async () => undefined),
 }));
 
 import {
@@ -120,11 +123,11 @@ const atom = (start: Date, i = 0) => ({
   endsAt: new Date(start.getTime() + (i + 1) * 30 * 60_000),
 });
 const OLD_START = new Date("2026-11-12T10:00:00.000Z");
-/** The released session, still at its booked times. */
-const releasedSession = (minutes: number) => ({
+/** The session on the move, still at its booked times. */
+const bookedSession = (minutes: number) => ({
   startsAt: OLD_START,
   endsAt: new Date(OLD_START.getTime() + minutes * 60_000),
-  completionStatus: "RESCHEDULED",
+  completionStatus: "SCHEDULED",
   deletedAt: null,
 });
 
@@ -138,7 +141,7 @@ function openRequest(overrides: Record<string, unknown> = {}) {
     releasedOccurrenceIds: ["occ-1"],
     proposedTimes: [atom(NEW_START)],
     appointment: {
-      occurrences: [releasedSession(30)],
+      occurrences: [bookedSession(30)],
       trial: {
         expertProfileId: "cp-1",
         expertProfile: { userId: "u-expert" },
@@ -275,7 +278,7 @@ describe("confirmTrialProposal", () => {
       ...request,
       appointment: {
         ...request.appointment,
-        occurrences: [releasedSession(60)],
+        occurrences: [bookedSession(60)],
       },
     };
     const out = await confirmTrialProposal({
@@ -471,7 +474,7 @@ describe("a trial move that waits for its proposal's row", () => {
     expect(transitionOccurrenceCompletion).toHaveBeenCalledTimes(1);
   });
 
-  it("locks the proposal's row, then the released session's, before the closing write", async () => {
+  it("locks the proposal's row, then the session's, and gives the old time up before the closing write", async () => {
     const out = await confirmTrialProposal({
       rescheduleRequestId: "rr-1",
       to: "AUTO_ACCEPTED",
@@ -482,10 +485,12 @@ describe("a trial move that waits for its proposal's row", () => {
     const [slotLocks] = lockTrialPickInTx.mock.invocationCallOrder;
     const [proposalLock] = lockProposalRow.mock.invocationCallOrder;
     const [sessionLock] = lockSessionRows.mock.invocationCallOrder;
+    const [givingUp] = giveUpMovedSessionsInTx.mock.invocationCallOrder;
     const [closingWrite] = closeConfirmedProposal.mock.invocationCallOrder;
     expect(slotLocks).toBeLessThan(proposalLock);
     expect(proposalLock).toBeLessThan(sessionLock);
-    expect(sessionLock).toBeLessThan(closingWrite);
+    expect(sessionLock).toBeLessThan(givingUp);
+    expect(givingUp).toBeLessThan(closingWrite);
   });
 
   it("a proposal someone else closed during the wait keeps its no-longer-open answer, and writes nothing", async () => {

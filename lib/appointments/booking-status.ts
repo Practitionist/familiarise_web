@@ -68,8 +68,12 @@ export interface OpenRescheduleInput {
   by: "EXPERT" | "REQUESTER" | "OPERATOR";
   /** The viewer proposed it; undefined when the read cannot say (then the side decides). */
   mine?: boolean;
+  /** The viewer's side answers it, by accepting, declining or setting the time. */
+  toAnswer?: boolean;
   proposedStartsAt: Date | string | null;
   originalStartsAt: Date | string | null;
+  /** An earlier build gave the time up when the move was asked for, so it may be taken meanwhile. */
+  releasedFirst?: boolean;
   expiresAt: Date | string | null;
 }
 
@@ -84,6 +88,8 @@ export interface BookingStatusFacts {
   seatStatus?: string | null;
   /** When that seat was given back, for its reason line. */
   seatReleasedAt?: Date | string | null;
+  /** Set when that seat was ended by removing its learner: by the host's side, or by our team or nobody we can name. */
+  seatRemovedBy?: "HOST" | "OTHER" | null;
   /** The row is a whole webinar or class (a back-office list), not a seat. */
   eventView?: boolean;
   /** A charge on the booking succeeded. */
@@ -526,9 +532,11 @@ function reasonOf(
       const asked = proposed
         ? `${who} proposed ${dayTime(proposed)}`
         : `${who} asked for a new time`;
-      const line = original
-        ? `${asked}; originally ${dayTime(original)}.`
-        : `${asked}.`;
+      const until = proposed ? "that is accepted" : "one is set";
+      const place = r.releasedFirst
+        ? `originally ${original && dayTime(original)}`
+        : `it stays on ${original && dayTime(original)} until ${until}`;
+      const line = original ? `${asked}; ${place}.` : `${asked}.`;
       const by = asDate(r.expiresAt);
       if (!by) return line;
       const answerer = r.by === "EXPERT" ? payer : expert;
@@ -537,12 +545,10 @@ function reasonOf(
       const ask = answersHere
         ? `Answer by ${dayTime(by)}.`
         : `${cap(answerer)} has until ${dayTime(by)} to answer.`;
-      // A move opened inside 24 hours lapses before the join window and the original stands.
-      const otherwise =
-        original && isShortNotice(original.getTime(), now.getTime())
-          ? "If nobody answers by then, the original time stands."
-          : "If nobody answers by then, the original time stands where it is still free.";
-      return `${line} ${ask} ${otherwise}`;
+      const kept =
+        !r.releasedFirst ||
+        (original && isShortNotice(original.getTime(), now.getTime()));
+      return `${line} ${ask} If nobody answers by then, the original time stands${kept ? "" : " where it is still free"}.`;
     }
     case "CONFIRMED":
       if (f.paid && f.sessions?.allTentative) {
@@ -599,9 +605,13 @@ function endedReason(
         ? "You withdrew this request."
         : `${cap(payer)} withdrew this request.`;
     case "SEAT_RELEASED": {
-      // The seat row does not record whether the learner left or was removed.
       const at = asDate(f.seatReleasedAt);
-      return `Your place on this event was released${at ? ` on ${day(at)}` : ""}.`;
+      const when = at ? ` on ${day(at)}` : "";
+      if (f.seatRemovedBy === "HOST")
+        return `The host removed you from this event${when}.`;
+      return f.seatRemovedBy === "OTHER"
+        ? `You were removed from this event${when}.`
+        : `Your place on this event was released${when}.`;
     }
     case "APPROVAL_WITHDRAWN":
       return isExpert

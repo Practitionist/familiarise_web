@@ -222,3 +222,22 @@ it("an organisation acting for the expert gets the same picker on a wide screen,
     screen.getByText("weekly pattern, the expert's hours only"),
   ).toBeInTheDocument();
 });
+
+it("holds the picks still while they are being saved, and frees them when the save fails", async () => {
+  partClass();
+  let fail: (reason: Error) => void = () => undefined;
+  fetchMock.mockImplementation(
+    () => new Promise((_resolve, reject) => (fail = reject)),
+  );
+  picker.next = [APRIL(8), APRIL(9)];
+  press("pick");
+  press("Set 1 of 2");
+  await waitFor(() => expect(fetchMock).toHaveBeenCalled());
+  expect(screen.getByRole("button", { name: "pick" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: /^Remove/ })).toBeDisabled();
+
+  fail(new Error("Failed to fetch"));
+  expect(await screen.findByRole("alert")).toBeVisible();
+  press("pick");
+  expect(screen.getAllByRole("button", { name: /^Remove/ })).toHaveLength(2);
+});
