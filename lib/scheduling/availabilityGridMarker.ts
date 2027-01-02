@@ -58,6 +58,8 @@ export interface AvailabilityGridMarker {
    * the count is what moves the tag (#1697 item 1).
    */
   slotRowCount: number;
+  /** Minutes granted past booked ends, in seconds: an extension writes the room, never the slot row. */
+  extendedSeconds?: number;
   /**
    * Co-host seats held by this expert (and the learner, if given). Accepting (or losing) a co-host
    * seat changes which appointments the grid counts as busy without touching
@@ -279,9 +281,10 @@ export async function readAvailabilityGridMarker(
               AND o."expertProfileId" = ${proposerKey})
     ),
     window_slots AS (
-      SELECT o."updatedAt"
+      SELECT o."updatedAt", m."extendedSeconds"
         FROM "AppointmentOccurrence" o
         JOIN reach r ON r.id = o."appointmentId"
+        LEFT JOIN "Meeting" m ON m."appointmentOccurrenceId" = o.id
        WHERE o."startsAt" < ${window.endsAt}
          AND o."endsAt" > ${window.startsAt}
     )
@@ -313,6 +316,7 @@ export async function readAvailabilityGridMarker(
          JOIN reach r ON r.id = p."appointmentId") AS "paymentsUpdatedAt",
       (SELECT max(ws."updatedAt") FROM window_slots ws) AS "slotsUpdatedAt",
       (SELECT count(*) FROM window_slots ws)::int AS "slotRowCount",
+      (SELECT coalesce(sum(ws."extendedSeconds"), 0) FROM window_slots ws)::int AS "extendedSeconds",
       (SELECT count(*) FROM proposed)::int AS "proposedTimeCount",
       (SELECT max(pr."updatedAt") FROM proposed pr) AS "proposalsUpdatedAt",
       (SELECT max(cb."updatedAt")
@@ -511,6 +515,7 @@ export function availabilityGridEtag(
     iso(marker.participantsUpdatedAt ?? null),
     // Appended only when set, so every other request keeps its tag.
     ...(key.excludedAppointmentId ? [`x:${key.excludedAppointmentId}`] : []),
+    ...(marker.extendedSeconds ? [`e:${marker.extendedSeconds}`] : []),
     ...(key.coHostClosed ? ["c:1"] : []),
     ...(key.proposals
       ? [

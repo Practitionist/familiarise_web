@@ -23,6 +23,7 @@ import {
   type AllocationPreference,
 } from "@/utils/scheduling-engine/preferenceScoring";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
+import { asHeld, EXTENSION_READ } from "@/utils/scheduling-engine/extendedTime";
 import {
   buildExpertOccupancyWhere,
   LIVE_OCCUPANCY_READ,
@@ -243,6 +244,7 @@ export async function findAvailableSlots(
             ? { id: { notIn: excludeOccurrenceIds } }
             : {}),
         },
+        include: EXTENSION_READ,
       },
       // What isOccupiedByLiveAppointment reads to drop a dead hold, matching
       // what the validator skips.
@@ -263,7 +265,7 @@ export async function findAvailableSlots(
       )
       .flatMap((appointment) =>
         appointment.occurrences.flatMap((slot) =>
-          intervalStartsOf(slot).map((start) => start.toISOString()),
+          intervalStartsOf(asHeld(slot)).map((start) => start.toISOString()),
         ),
       ),
   );
@@ -314,6 +316,7 @@ export async function findAvailableSlots(
               ? { id: { notIn: excludeOccurrenceIds } }
               : {}),
           },
+          include: EXTENSION_READ,
         },
         ...LIVE_OCCUPANCY_READ,
       },
@@ -324,7 +327,7 @@ export async function findAvailableSlots(
       )
       .flatMap((appointment) =>
         appointment.occurrences.flatMap((slot) =>
-          intervalStartsOf(slot).map((start) => start.toISOString()),
+          intervalStartsOf(asHeld(slot)).map((start) => start.toISOString()),
         ),
       )
       .forEach((iso) => bookedSlots.add(iso));

@@ -5,9 +5,12 @@
  */
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { NextRequest } from "next/server";
 import prisma from "../../../lib/prisma";
 import { findLearnerClashes } from "../../../lib/payments/checkout/occupancy-validate";
 import { assertExpertAvailableForWindows } from "../../../lib/collaborators/availability";
+import { findAvailableSlots } from "../../../lib/booking/allocation/search/find-available-slots";
+import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { ScheduleValidationService } from "../../../utils/scheduling-engine/ScheduleValidationService";
 import {
   futureAt,
@@ -16,6 +19,7 @@ import {
   seedLearner,
   seedOneToOne,
 } from "./harness";
+import { publishEveryHour } from "./harness-host";
 
 const HALF_HOUR_MS = HOUR_MS / 2;
 
@@ -110,4 +114,80 @@ describe("the minutes after a session's booked end", () => {
     const plain = await seedSession(0);
     expect(await takenAt(plain, plain.endsAt)).toEqual(ALL(false));
   });
+});
+
+describe("what is offered after a session's booked end", () => {
+  /** The expert's public grid around the session: each cell's status, and its tag. */
+  async function gridAround(expertProfileId: string, at: Date) {
+    const day = new Date(at);
+    day.setUTCHours(0, 0, 0, 0);
+    const query = `startDateInUtc=${day.toISOString()}&endDateInUtc=${new Date(day.getTime() + 24 * HOUR_MS).toISOString()}&timezone=UTC`;
+    const res = await readGrid(
+      new NextRequest(
+        `https://x.test/api/scheduling/availability-with-allocation/${expertProfileId}?${query}`,
+      ),
+      { params: Promise.resolve({ expertId: expertProfileId }) },
+    );
+    const body: {
+      data: Record<string, { startsAt: string; bookingStatus: string }[]>;
+    } = await res.json();
+    const cells = Object.values(body.data).flat();
+    return {
+      etag: res.headers.get("ETag"),
+      statusAt: (start: Date) =>
+        cells.find((cell) => cell.startsAt === start.toISOString())
+          ?.bookingStatus,
+    };
+  }
+
+  it("the grid paints the extra minutes taken, and a page already open asks again", async () => {
+    const { host, endsAt } = await seedSession(0);
+    await publishEveryHour(host);
+    const before = await gridAround(host.expertProfileId, endsAt);
+    expect(before.statusAt(endsAt)).toBe("available");
+
+    await prisma.meeting.updateMany({
+      where: {
+        occurrence: { expertProfileId: host.expertProfileId },
+      },
+      data: { extendedSeconds: 900, extensionsUsed: 1 },
+    });
+    const after = await gridAround(host.expertProfileId, endsAt);
+    expect(after.statusAt(endsAt)).toBe("partially-booked");
+    expect(after.statusAt(new Date(endsAt.getTime() + HALF_HOUR_MS))).toBe(
+      "available",
+    );
+    expect(after.etag).not.toBe(before.etag);
+  });
+
+  it.each(["the expert's", "the learner's"])(
+    "auto-schedule passes over the extra minutes of %s session",
+    async (whose) => {
+      const { host, learner, endsAt } = await seedSession(900);
+      const expert = whose === "the expert's" ? host : await seedHost();
+      const starts = await findAvailableSlots(
+        prisma,
+        {
+          userId: expert.userId,
+          scheduleType: "CUSTOM",
+          availabilityWindowsWeekly: [],
+          availabilityWindowsCustom: [
+            {
+              startsAt: endsAt,
+              endsAt: new Date(endsAt.getTime() + HOUR_MS),
+            },
+          ],
+        },
+        1,
+        1,
+        "consultation",
+        { totalSessions: 1, sessionDurationInHours: 0.5 },
+        [],
+        [],
+        learner.userId,
+        expert.expertProfileId,
+      );
+      expect(starts).toEqual([new Date(endsAt.getTime() + HALF_HOUR_MS)]);
+    },
+  );
 });

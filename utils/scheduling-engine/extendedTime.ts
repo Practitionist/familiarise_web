@@ -11,12 +11,22 @@ export const EXTENSION_READ = {
   meeting: { select: { extendedSeconds: true } },
 } satisfies Prisma.AppointmentOccurrenceSelect;
 
-/** When a session stops holding its time: its booked end, or the end of its extended room. */
-export const heldUntil = (session: {
+/** A session read with {@link EXTENSION_READ}. */
+export interface HeldSession {
+  startsAt: Date;
   endsAt: Date;
   meeting?: { extendedSeconds: number } | null;
-}): Date =>
+}
+
+/** When a session stops holding its time: its booked end, or the end of its extended room. */
+export const heldUntil = (session: Omit<HeldSession, "startsAt">): Date =>
   resolveRoomEndsAt(session.endsAt, session.meeting?.extendedSeconds ?? 0);
+
+/** The session as the busy time it takes, for a reader that compares start and end. */
+export const asHeld = <S extends HeldSession>(session: S): S => ({
+  ...session,
+  endsAt: heldUntil(session),
+});
 
 /** The sessions that hold any part of `window`, an extended one's extra minutes included. */
 export function holdsTimeDuring(window: {

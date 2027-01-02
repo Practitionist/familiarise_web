@@ -19,6 +19,12 @@ import {
   buildExpertOccupancyWhere,
   OCCUPYING_OCCURRENCE_WHERE,
 } from "@/utils/scheduling-engine/occupancyPolicy";
+import {
+  asHeld,
+  EXTENSION_READ,
+  holdsTimeDuring,
+  type HeldSession,
+} from "@/utils/scheduling-engine/extendedTime";
 import { isOccupiedByLiveAppointment } from "@/utils/scheduling-engine/ScheduleValidationService";
 import { getSession } from "@/lib/auth-server";
 import {
@@ -822,24 +828,7 @@ export async function GET(
       occurrences: {
         some: {
           ...OCCUPYING_OCCURRENCE_WHERE,
-          OR: [
-            {
-              startsAt: {
-                gte: startDate,
-                lt: endDate,
-              },
-            },
-            {
-              endsAt: {
-                gt: startDate,
-                lte: endDate,
-              },
-            },
-            {
-              startsAt: { lte: startDate },
-              endsAt: { gte: endDate },
-            },
-          ],
+          ...holdsTimeDuring({ startsAt: startDate, endsAt: endDate }),
         },
       },
     };
@@ -852,8 +841,7 @@ export async function GET(
     // fetched on every 60s poll.
     const windowOccurrencesWhere = {
       ...OCCUPYING_OCCURRENCE_WHERE,
-      startsAt: { lt: endDate },
-      endsAt: { gt: startDate },
+      ...holdsTimeDuring({ startsAt: startDate, endsAt: endDate }),
     };
 
     // The moved or re-planned event's own appointment, left out of host and co-host occupancy.
@@ -881,7 +869,7 @@ export async function GET(
     // #997 Phase 2 — two separate queries (rather than one conditionally-built
     // `include`) so the PUBLIC path (majority of traffic — learner/trials
     // browsing) never pays for the extra plan-title/participant-name joins.
-    let rawSlotsOfAppointment: { id: string; startsAt: Date; endsAt: Date }[];
+    let rawSlotsOfAppointment: (HeldSession & { id: string })[];
     let overlapMetaIndex: Map<number, OverlapAppointmentMeta[]> = new Map();
     let detailAppointments: AppointmentForOverlapMeta[] = [];
     const occupancyNow = now;
@@ -916,7 +904,10 @@ export async function GET(
             ],
           },
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             ...LIVE_OCCUPANCY_SELECT,
           },
         })
@@ -943,7 +934,10 @@ export async function GET(
               ],
             },
             include: {
-              occurrences: { where: windowOccurrencesWhere },
+              occurrences: {
+                where: windowOccurrencesWhere,
+                include: EXTENSION_READ,
+              },
               ...LIVE_OCCUPANCY_SELECT,
             },
           })
@@ -955,7 +949,10 @@ export async function GET(
           relationLoadStrategy: "join",
           where: occupiedAppointmentWhere,
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             consultation: {
               select: {
                 status: true,
@@ -1013,7 +1010,10 @@ export async function GET(
           where: occupiedAppointmentWhere,
           // Same tombstone + window exclusion as the detail branch above.
           include: {
-            occurrences: { where: windowOccurrencesWhere },
+            occurrences: {
+              where: windowOccurrencesWhere,
+              include: EXTENSION_READ,
+            },
             ...LIVE_OCCUPANCY_SELECT,
           },
         }),
@@ -1028,7 +1028,7 @@ export async function GET(
     // No overlap metadata is attached to these: the expert may see that the
     // time is taken, not what it is taken by (ADR 20). Already resolved by the
     // Promise.all above — this await does not add a round-trip.
-    const otherPartySlots: { startsAt: Date; endsAt: Date }[] = [];
+    const otherPartySlots: HeldSession[] = [];
     let callerSessions: { startsAt: Date; endsAt: Date }[] = [];
     if (learnerUserId || coHostProfiles.length > 0) {
       const [learnerAppointments, coHostAppointments] = await Promise.all([
@@ -1038,7 +1038,7 @@ export async function GET(
       if (learnerIsCaller) {
         callerSessions = learnerAppointments
           .filter((appt) => isOccupiedByLiveAppointment(appt, occupancyNow))
-          .flatMap((appt) => appt.occurrences);
+          .flatMap((appt) => appt.occurrences.map(asHeld));
       }
 
       const seen = new Set(rawSlotsOfAppointment.map((s) => s.id));
@@ -1055,7 +1055,7 @@ export async function GET(
     }
     // Another party's busy time over a host hold leaves the cell booked.
     const heldBuckets = includeAppointmentDetails
-      ? buildHeldBuckets(detailAppointments, otherPartySlots)
+      ? buildHeldBuckets(detailAppointments, otherPartySlots.map(asHeld))
       : new Set<number>();
 
     // Occupied time clipped to the window; an impossible row is dropped and
@@ -1068,7 +1068,7 @@ export async function GET(
       Math.ceil(endDate.getTime() / THIRTY_MIN_MS) * THIRTY_MIN_MS,
     );
     const occupiedSlots = occupiedIntervalsIn(
-      rawSlotsOfAppointment,
+      rawSlotsOfAppointment.map(asHeld),
       { start: startDate, end: cellsEnd },
       occupiedFindings.sink,
     );
