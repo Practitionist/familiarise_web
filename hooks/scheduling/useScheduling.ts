@@ -90,7 +90,7 @@ type AllocationFailureAction =
 /** @param result the failed attempt, with the server's `errorCode` when it sent
  * one. The message is deliberately NOT a parameter: it is a sentence, and a
  * sentence must never decide what the UI does. */
-function classifyAllocationFailure(
+export function classifyAllocationFailure(
   result: AllocationResult,
 ): AllocationFailureAction {
   if (result.httpStatus === 429) return "rate-limited";

@@ -1,7 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
 import { X } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
@@ -9,10 +8,8 @@ import { toast } from "@/components/ui/use-toast";
 import { classProgress, classRunLine } from "@/lib/appointments/class-progress";
 import { fullClassDays, holdsItsDay } from "@/lib/booking/class-day-counts";
 import { timingsSaved } from "@/lib/scheduling/allocationMessages";
-import { AllocationService } from "@/lib/scheduling/allocationService";
+import { useHandPickedSave } from "@/hooks/scheduling/useHandPickedSave";
 import { pickLabel } from "@/lib/scheduling/day-list";
-import { atomsOf } from "@/lib/scheduling/session-atoms";
-import { invalidateAvailability } from "@/lib/scheduling/use-availability-window";
 import { SingleTimePicker, type SingleTimeValue } from "./SingleTimePicker";
 import type { TimePickerSubject } from "./time-picker-policy";
 
@@ -37,7 +34,6 @@ export function MobileSetTimes({
   zone: string;
   onDone: () => void;
 }>) {
-  const queryClient = useQueryClient();
   const isClass = subject.eventType === "class";
   const sessionMinutes = Math.round(
     (subject.sessionDurationInHours ?? subject.durationInHours ?? 1) * 60,
@@ -51,14 +47,20 @@ export function MobileSetTimes({
     : 1;
 
   const [picks, setPicks] = useState<SingleTimeValue[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  // One key per attempt: a retry after a lost answer replays the first save.
-  const attemptKeyRef = useRef<string | null>(null);
+  const {
+    busy,
+    refusal,
+    picksChanged,
+    save: saveTimes,
+  } = useHandPickedSave({
+    eventType: subject.eventType,
+    eventId,
+    expertId: subject.expertProfileId,
+    zone,
+  });
 
   const choose = (next: SingleTimeValue[]) => {
-    attemptKeyRef.current = null;
-    setRefusal(null);
+    picksChanged();
     setPicks(
       [...next].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)),
     );
@@ -98,56 +100,20 @@ export function MobileSetTimes({
   const missing = needed - picks.length;
 
   const save = async () => {
-    setBusy(true);
-    setRefusal(null);
-    // Random v4, not newId(): an idempotency key.
-    attemptKeyRef.current ??= globalThis.crypto.randomUUID();
-    const response = await AllocationService.allocateSlots(
-      subject.eventType,
-      eventId,
-      atomsOf(picks).map((atom) => ({
-        startTime: new Date(atom.startsAt),
-        endTime: new Date(atom.endsAt),
-        isAvailable: true,
-        isBooked: false,
-      })),
-      { idempotencyKey: attemptKeyRef.current, displayZone: zone },
-    ).catch(() => null);
-    setBusy(false);
-    if (response?.success) {
-      attemptKeyRef.current = null;
-      toast(
-        picks.length < needed
-          ? {
-              title: "Sessions scheduled",
-              description: `${missing} more ${missing === 1 ? "session needs a time" : "sessions need times"} before the class can be sold.`,
-            }
-          : timingsSaved(response, { zone }),
-      );
-      onDone();
+    const { response, keep } = await saveTimes(picks);
+    if (!response?.success) {
+      setPicks(keep);
       return;
     }
-    // Only a refusal is definite; a fault may have saved, so its retry replays the key.
-    const status = response?.httpStatus ?? 500;
-    if (status >= 400 && status < 500) attemptKeyRef.current = null;
-    const taken = new Set(
-      response?.takenSlotStarts?.map((start) => Date.parse(start)),
+    toast(
+      picks.length < needed
+        ? {
+            title: "Sessions scheduled",
+            description: `${missing} more ${missing === 1 ? "session needs a time" : "sessions need times"} before the class can be sold.`,
+          }
+        : timingsSaved(response, { zone }),
     );
-    if (taken.size > 0) {
-      setPicks((all) =>
-        all.filter(
-          (pick) =>
-            !atomsOf([pick]).some((atom) =>
-              taken.has(Date.parse(atom.startsAt)),
-            ),
-        ),
-      );
-    }
-    setRefusal(
-      response?.error ??
-        "We couldn't reach the server. Check your connection and try again.",
-    );
-    void invalidateAvailability(queryClient, subject.expertProfileId);
+    onDone();
   };
 
   const label =

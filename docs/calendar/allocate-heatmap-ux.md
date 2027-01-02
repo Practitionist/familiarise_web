@@ -121,13 +121,18 @@ The two reschedule pages and the free rebook pass `pageScroll` to the grid, so n
 2. **New times.** The grid, or the day list on a phone.
 3. **Review and send.** The footer stays pinned to the bottom with "1 of 1 time picked", Cancel, "Any time works" and the submit.
 
-### On a phone, allocation is one button
+### On a phone, a 1:1 or a mentorship is set from the day list
 
-The allocate grid needs a wide screen. Below it the page offers `MobileAutoSchedule`: the plan-week line the grid's tray uses (`mentorshipCycleHeading`), the zone, and "Auto-schedule 2 sessions". When only some of the sessions fit, it opens the same "Only 1 of 2 sessions fit" question as the grid (`PartialOfferDialog`) and places nothing until "Schedule 1 now" is pressed. When none fit it links to the hours page.
+Below 1024 px the allocate page shows `MobilePickTimes`, with two ways:
+
+- **Auto-schedule** (`MobileAutoSchedule`), under the plan-week line, with the grid's "Only 1 of 2 sessions fit" question.
+- **By hand**, from the list learners move a session with (`MobileDayListPicker`): times in the open hours that are free for both. A time may take the booking's own held or moving one. Part of a mentorship's week can be saved; sessions being moved get their times together.
+
+A save sends what the grid sends for the same picks (`useHandPickedSave`, shared with the next section). A time taken meanwhile leaves the picks and the reason shows; the others stay. Only the grid places outside the open hours. List or grid is chosen when the page opens, so turning the phone keeps the picks.
 
 ### On a phone, a webinar or class gets its times one by one
 
-The page behind "Set times" for a webinar or class (`ManageTimingsClient`) shows `MobileSetTimes` instead of the week grid below 1024 px. It uses `SingleTimePicker`, inside the host's published hours, and saves by hand through the allocator like the grid. A webinar gets its one time. A class with some sessions scheduled asks only for the ones still missing: the picker leaves out the saved sessions, the times already picked and the days that are full, and the button reads "Set 1 of 2" until every one is picked. The allocator adds a hand pick of at most the missing count, so the scheduled sessions stay. A class with nothing scheduled opens on the weekly pattern and, by hand, is saved only when every session has a time. A time someone took meanwhile leaves the list and the reason shows; the other picks stay. The screen is chosen once, when the page opens, so turning the phone never loses the picks.
+The page behind "Set times" for a webinar or class (`ManageTimingsClient`) shows `MobileSetTimes` instead of the week grid below 1024 px. It uses `SingleTimePicker`, inside the host's published hours. A webinar gets its one time. A class with some sessions scheduled asks only for the ones still missing: the picker leaves out the saved sessions, the times already picked and the days that are full, and the button reads "Set 1 of 2" until every one is picked. The scheduled sessions stay. A class with nothing scheduled opens on the weekly pattern and, by hand, is saved only when every session has a time.
 
 ## 10. Saved picks, the leave guard and Next request
 
@@ -139,7 +144,8 @@ The allocate page links on to the next booking that awaits the expert: its serve
 
 ## Deprecated & Superseded Approaches
 
-- **A webinar's times on a computer only.** On a phone the page behind "Set times" said "Please access this on desktop for now", and a part-scheduled class could only be planned again from a weekly pattern, which replaced its sessions. Both now use `MobileSetTimes`.
+- **Auto-schedule as the phone's only way to place a 1:1 or a mentorship.** An expert who wanted another time had to find a computer.
+- **A webinar's times on a computer only.** On a phone the page behind "Set times" asked for a desktop, and a part-scheduled class could only be planned again from a weekly pattern, which replaced its sessions. Both now use `MobileSetTimes`.
 - **A phone top-up that placed part of a week without asking.** It sent `allowPartial` with the first request. It now asks first, as the grid does.
 - **Three scroll areas on a reschedule page.** The session list, the grid and the tray each scrolled inside a page of fixed height, which left a sliver of the grid and could push the submit out of view.
 - **A draft's placed sessions painted Open.** Only a published webinar or class counted as busy, so the sessions the allocator had confirmed for a draft read as free time on every grid and were refused only at save. They now read as booked, labelled "Draft class" for their host.

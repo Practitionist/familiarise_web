@@ -740,11 +740,11 @@ never offered to a buyer, because every writer refuses a half-taken half-hour.
 A time over a booking is counted as taken; one the request door reported held
 is shown taken with "Notify me". It reads one month through `useAvailabilityMonth`.
 
-The expert's allocate and availability grids stay desktop-only behind
-`DesktopOnlyNotice`. On a phone the allocate page shows "Auto-schedule in my open
-hours" under the notice (`components/scheduling/MobileAutoSchedule.tsx`): one
-auto-mode allocation of a consultation or mentorship, with `topUp` (and
-`allowPartial`) for a plan that already holds confirmed sessions. The timings
+The expert's week grids need 1024 px (`DesktopOnlyNotice`). Below it the allocate
+page shows `MobilePickTimes` for a consultation or mentorship: one auto-mode
+allocation (`MobileAutoSchedule`, with `topUp` for a plan that holds confirmed
+sessions), or a hand save from the learner's day list, which sends what the grid
+sends for the same picks. The timings
 page of a webinar or class shows `MobileSetTimes` instead of the grid: one time
 at a time through `SingleTimePicker`, and for a part-scheduled class only the
 missing sessions, which the allocator adds.

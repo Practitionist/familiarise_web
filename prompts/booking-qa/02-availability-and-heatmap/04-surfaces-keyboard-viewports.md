@@ -70,7 +70,7 @@ Each grid page sets a policy: submit label, hint line, lead time and mode. Read 
 
 **Expect:**
 
-- Step 1: hint "Choose when this runs. Green is free on your calendar; anything else is already taken."; the webinar's session as a "This booking" block; submit "Save timings"; no "Place outside my hours" checkbox and no "Save N now" in the tray. At 390×844 the desktop-only notice: "Please access this on desktop for now" / "Choosing times needs a wider screen than this one. Everything else in your dashboard works here."
+- Step 1: hint "Choose when this runs. Green is free on your calendar; anything else is already taken."; the webinar's session as a "This booking" block; submit "Save timings"; no "Place outside my hours" checkbox and no "Save N now" in the tray. At 390×844 the month and the day's times (`MobileSetTimes`), with no desktop-only notice; a wide window made narrow reads "This window is too narrow for the calendar".
 - Step 2: no grid. "This booking already has a time. Use Reschedule to move it." with a **Reschedule** link to `…/appointments/[F-BUSY aid]/reschedule`. If F-BUSY's session has already ended when you run this, the URL redirects to `…/requests/[F-BUSY rid]/allocate?type=consultation` instead, and that page shows the same sentence and link; that redirect is expected, not a failure (a mentorship in the same state lands on its allocate grid).
 - Step 3: the browser lands on `/dashboard/expert/[H1 cid]/requests/[G-REQ rid]/allocate?type=consultation` (the allocate grid, with B2's busy time greyed).
 

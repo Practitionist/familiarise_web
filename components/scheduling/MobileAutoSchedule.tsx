@@ -107,7 +107,7 @@ export function MobileAutoSchedule({
         setNothingFits(short);
         setRefusal(
           response.error ??
-            "We couldn't place the times just now. Try again, or pick them on a computer.",
+            "We couldn't place the times just now. Try again, or pick them yourself.",
         );
         return;
       }
