@@ -46,6 +46,17 @@ Saving sends `PATCH /api/bookings/classes/[classId]/allocate` with `{ isAuto: fa
 
 **Probe further:** double-click Schedule: one allocation, the second replays or is refused (depth in 09).
 
+## CL-14b — One date that does not work
+
+**Steps:** in a fresh scheduler for a weekly class, read the first and last day over the dates. **Skip** the fourth date, **Undo** it, then **Move** it two days later and save.
+
+**Expect:**
+
+- Skip: the date is struck through in its place, one date is added at the end, the count of sessions is unchanged and the last day is a week later. Undo puts both back.
+- Move: a dialog with the month and times; the class's other dates are not offered. Afterwards only that row changes, with "Moved from …".
+- The network save carries exactly the dates shown. A moved date that overlaps another one disables Schedule and says so.
+- "Move sessions" on a sold class offers neither.
+
 ## CL-15 — Pattern problems
 
 **Steps (in a fresh scheduler for `qa-CL-08`):**
