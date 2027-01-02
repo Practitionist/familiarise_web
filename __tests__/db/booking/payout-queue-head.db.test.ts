@@ -2,7 +2,7 @@
  * A run sends at most so many payouts, and checks the balance for those alone. One whose payment has money owed on it
  * can't be sent, so it takes no place in that check and never keeps a larger payout behind it waiting.
  */
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import "./harness-payout-mock-setup";
 import prisma from "../../../lib/prisma";
 import { assertPayoutBalance } from "../../../lib/payments/payouts/balance-preflight";
@@ -21,6 +21,21 @@ import { payoutDoublesForSuite, razorpayX } from "./harness-payout-mocks";
 
 const SMALL = 30_000;
 const LARGE = 5_000_000;
+/** Two held payouts at the head, one behind them that can go, and what RazorpayX holds. */
+const QUEUES = [
+  ["₹50,000 goes although two ₹300 ahead of it are held", SMALL, LARGE, LARGE],
+  [
+    "₹300 goes although RazorpayX holds too little for the two ₹50,000 held ahead of it",
+    LARGE,
+    SMALL,
+    1_000_000,
+  ],
+] as const;
+const holds = (balancePaise: number) =>
+  vi.mocked(assertPayoutBalance).mockImplementation(async (paise) => ({
+    ok: paise <= balancePaise,
+    balancePaise,
+  }));
 
 payoutDoublesForSuite();
 openPayoutControlsForSuite();
@@ -29,12 +44,6 @@ beforeAll(() => {
 });
 afterAll(() => {
   delete process.env.ENABLE_LIVE_PAYOUTS;
-});
-beforeEach(() => {
-  vi.mocked(assertPayoutBalance).mockImplementation(async () => ({
-    ok: true,
-    balancePaise: null,
-  }));
 });
 
 const oweRefund = (paymentId: string) =>
@@ -49,7 +58,8 @@ const oweRefund = (paymentId: string) =>
     select: { id: true },
   });
 
-it("an expert's ₹50,000 goes although two ₹300 payouts ahead of it are held", async () => {
+it.each(QUEUES)("an expert's %s", async (_name, ahead, behind, balance) => {
+  holds(balance);
   await prisma.expertPayout.updateMany({
     where: { status: "APPROVED" },
     data: { status: "CANCELLED" },
@@ -63,13 +73,13 @@ it("an expert's ₹50,000 goes although two ₹300 payouts ahead of it are held"
     );
     return { earning, payout: await mintApproved(host.expertProfileId) };
   };
-  const held = [await seed(SMALL), await seed(SMALL)];
+  const held = [await seed(ahead), await seed(ahead)];
   for (const { earning } of held) await oweRefund(earning.paymentId);
-  const { payout } = await seed(LARGE);
+  const { payout } = await seed(behind);
 
   await processApprovedPayouts({ limit: 2 });
 
-  expect(vi.mocked(assertPayoutBalance)).toHaveBeenCalledWith(LARGE);
+  expect(vi.mocked(assertPayoutBalance)).toHaveBeenCalledWith(behind);
   expect(razorpayX.createPayout).toHaveBeenCalledTimes(1);
   expect(
     await prisma.expertPayout.findUniqueOrThrow({
@@ -87,28 +97,36 @@ it("an expert's ₹50,000 goes although two ₹300 payouts ahead of it are held"
   }
 });
 
-it("an organisation's ₹50,000 goes although two ₹300 payouts ahead of it are held", async () => {
-  await prisma.organizationPayout.updateMany({
-    where: { status: "APPROVED" },
-    data: { status: "CANCELLED" },
-  });
-  const seed = async (share: number) => {
-    const { orgId } = await seedOrg("WALLET");
-    const { host } = await seedPayee();
-    const earning = await seedReadyOrgShare(orgId, host.expertProfileId, share);
-    return { earning, payoutId: await approvedOrgPayout(orgId) };
-  };
-  const held = [await seed(SMALL), await seed(SMALL)];
-  for (const { earning } of held) await oweRefund(earning.paymentId);
-  const { payoutId } = await seed(LARGE);
+it.each(QUEUES)(
+  "an organisation's %s",
+  async (_name, ahead, behind, balance) => {
+    holds(balance);
+    await prisma.organizationPayout.updateMany({
+      where: { status: "APPROVED" },
+      data: { status: "CANCELLED" },
+    });
+    const seed = async (share: number) => {
+      const { orgId } = await seedOrg("WALLET");
+      const { host } = await seedPayee();
+      const earning = await seedReadyOrgShare(
+        orgId,
+        host.expertProfileId,
+        share,
+      );
+      return { earning, payoutId: await approvedOrgPayout(orgId) };
+    };
+    const held = [await seed(ahead), await seed(ahead)];
+    for (const { earning } of held) await oweRefund(earning.paymentId);
+    const { payoutId } = await seed(behind);
 
-  await processPendingOrgPayouts({ limit: 2 });
+    await processPendingOrgPayouts({ limit: 2 });
 
-  expect(
-    await prisma.organizationPayout.findUniqueOrThrow({
-      where: { id: payoutId },
-      select: { status: true },
-    }),
-  ).toEqual({ status: "PROCESSING" });
-  expect(razorpayX.createPayout).toHaveBeenCalledTimes(1);
-});
+    expect(
+      await prisma.organizationPayout.findUniqueOrThrow({
+        where: { id: payoutId },
+        select: { status: true },
+      }),
+    ).toEqual({ status: "PROCESSING" });
+    expect(razorpayX.createPayout).toHaveBeenCalledTimes(1);
+  },
+);

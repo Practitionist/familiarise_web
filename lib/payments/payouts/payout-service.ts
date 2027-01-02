@@ -1622,14 +1622,16 @@ export async function processApprovedPayouts(
         .filter((p) => !plannedCapWaits.has(p.id))
         .slice(0, starts)
         .reduce((s, p) => s + p.amountPaise, 0);
-    let batchTotalPaise = goingPaise(disbursable, opts.limit);
+    const batchTotalPaise = goingPaise(disbursable, opts.limit);
     const preflight = await assertPayoutBalance(batchTotalPaise);
     if (!preflight.ok) {
       console.warn(`[Payouts] Holding approved batch — ${preflight.reason}`);
       return failedPractice;
     }
 
-    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass a total the balance read covers.
+    // A held payout is passed, so it never blocks the ones behind it; the amounts started never pass the balance read,
+    // so one that is stopped at its claim gives its share back. Where no balance was read, they stay within the total asked about.
+    let coveredPaise = preflight.balancePaise ?? batchTotalPaise;
     let startedPaise = 0;
     const capWaits: Array<{ payoutId: string; amountPaise: number }> = [];
     const capsBiting = new Set<DailyPayoutCap>();
@@ -1662,20 +1664,7 @@ export async function processApprovedPayouts(
       ) {
         break;
       }
-      if (startedPaise + payout.amountPaise > batchTotalPaise) {
-        // A row the check summed that did not start (a dispute or refund hold) gives its share back: what the
-        // run can still send is summed again and checked against the balance already read, with no new call.
-        const wantedPaise =
-          startedPaise +
-          goingPaise(disbursable.slice(index), startsLeft(opts.limit, results));
-        if (
-          typeof preflight.balancePaise !== "number" ||
-          wantedPaise > preflight.balancePaise
-        ) {
-          continue;
-        }
-        batchTotalPaise = wantedPaise;
-      }
+      if (startedPaise + payout.amountPaise > coveredPaise) continue;
       const result = await processSinglePayout(payout, failures, opts.signal);
       results.push(result);
       if (!result.skipped) startedPaise += payout.amountPaise;
@@ -1691,10 +1680,10 @@ export async function processApprovedPayouts(
         const wantedPaise =
           startedPaise + goingPaise(rest, startsLeft(opts.limit, results));
         if (
-          wantedPaise > batchTotalPaise &&
+          wantedPaise > coveredPaise &&
           (await assertPayoutBalance(wantedPaise)).ok
         ) {
-          batchTotalPaise = wantedPaise;
+          coveredPaise = wantedPaise;
         }
       }
     }

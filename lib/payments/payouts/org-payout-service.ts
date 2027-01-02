@@ -2074,37 +2074,19 @@ export async function processPendingOrgPayouts(
 
   // Account refusals and shortfalls are reported once per run; each payout keeps its own reason.
   const refusals = createRunFailureReporter("payments");
-  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass a total the balance read covers.
+  // A held payout is passed, so it never blocks the ones behind it; the amounts claimed never pass the balance read.
   let claimedPaise = 0;
-  let coveredPaise = checkedPaise;
+  const coveredPaise = balance.balancePaise ?? checkedPaise;
   let started = 0;
   const run = [
     ...pending.filter((p) => practiceIds.has(p.id)),
     ...(balance.ok ? payable : []),
   ];
-  for (const [index, p] of run.entries()) {
+  for (const p of run) {
     if (opts.signal?.aborted) break;
     const practice = practiceIds.has(p.id);
     if (!practice && opts.limit !== undefined && started >= opts.limit) break;
-    if (!practice && claimedPaise + p.amountPaise > coveredPaise) {
-      // A row the check summed that was not claimed gives its share back: what the pass can still claim is
-      // summed again and checked against the balance already read, with no new call.
-      const left = opts.limit === undefined ? undefined : opts.limit - started;
-      const wantedPaise =
-        claimedPaise +
-        run
-          .slice(index)
-          .filter((r) => !practiceIds.has(r.id))
-          .slice(0, left)
-          .reduce((s, r) => s + r.amountPaise, 0);
-      if (
-        typeof balance.balancePaise !== "number" ||
-        wantedPaise > balance.balancePaise
-      ) {
-        continue;
-      }
-      coveredPaise = wantedPaise;
-    }
+    if (!practice && claimedPaise + p.amountPaise > coveredPaise) continue;
     try {
       const out = await processOrgPayoutClaim(p.id, opts.signal);
       if (out.claimed || out.accountRefusal) {
