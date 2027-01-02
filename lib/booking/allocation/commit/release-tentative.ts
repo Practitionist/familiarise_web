@@ -1,6 +1,7 @@
 // Frees the rows a re-plan or a reschedule replaces and keeps the appointment, so its id outlives every plan.
 
 import { liveLearnerSeat } from "@/lib/booking/participants";
+import { transitionOccurrenceCompletion } from "@/lib/booking/transitions";
 import type { Tx } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import {
@@ -61,7 +62,12 @@ export async function deleteExistingAppointments(
         // Live learner seats only, to re-seat on the replacement
         // appointments. The host's row and staff rows are never carried.
         participants: { where: liveLearnerSeat(), select: { userId: true } },
-        occurrences: true,
+        occurrences: {
+          include: {
+            meeting: { select: { id: true } },
+            _count: { select: { incidentRemedies: true } },
+          },
+        },
       },
     });
 
@@ -97,13 +103,28 @@ export async function deleteExistingAppointments(
             isTentative: true,
             completionStatus: "RESCHEDULED",
             deletedAt: null,
+            meeting: { is: null },
+            incidentRemedies: { none: {} },
           },
         });
+        // A session whose room was opened, or that carries a remedy, stays as
+        // history: its Meeting row is what the room's call is ended from.
+        const keptAsHistory = released.filter(
+          (slot) => slot.meeting || (slot._count?.incidentRemedies ?? 0) > 0,
+        );
+        if (keptAsHistory.length > 0) {
+          await transitionOccurrenceCompletion(tx, {
+            where: { id: { in: keptAsHistory.map((slot) => slot.id) } },
+            to: "CANCELLED",
+            fromIn: ["RESCHEDULED"],
+            data: { deletedAt: new Date() },
+          });
+        }
 
         // The booking stays, paid or free, so its id and move history outlive
         // the move. Emptied, it drops the replaced batch's key as a re-plan does.
         const hasRemaining = appointment.occurrences.some(
-          (slot) => !isReleasedForReschedule(slot),
+          (slot) => !slot.deletedAt && !isReleasedForReschedule(slot),
         );
         if (!hasRemaining) {
           await clearReplacedBatchKey(tx, appointment.id);

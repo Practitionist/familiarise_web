@@ -144,6 +144,7 @@ export const staffAppointmentSchema = z.object({
       status: z.nativeEnum(RescheduleRequestStatus),
       initiatorRole: z.nativeEnum(RescheduleInitiatorRole),
       expiresAt: z.string(),
+      releasedFirst: z.boolean().optional(),
     })
     .nullable(),
   createdAt: z.string(),

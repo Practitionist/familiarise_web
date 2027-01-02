@@ -1,5 +1,5 @@
 /**
- * What an organisation's "Reschedule" releases: never something the server
+ * What an organisation's "Reschedule" asks to move: never something the server
  * refuses. A mentorship moves one plan week at a time and nothing moves inside
  * 24 hours.
  */
@@ -38,14 +38,22 @@ const plan = {
 };
 
 describe("orgRescheduleTarget", () => {
-  it("releases a consultation whole", () => {
+  it("moves a consultation whole", () => {
     expect(orgRescheduleTarget([at("a", 48)], null, NOW)).toEqual({
       sessions: [at("a", 48)],
       blockedBecause: null,
     });
   });
 
-  it("releases a mentorship's earliest week that can still move", () => {
+  it("names the open request, never an empty schedule, while someone's move is open", () => {
+    expect(orgRescheduleTarget([at("a", 48)], null, NOW, true)).toEqual({
+      sessions: [],
+      blockedBecause:
+        "Someone already asked to move this booking. That request has to end first.",
+    });
+  });
+
+  it("moves a mentorship's earliest week that can still move", () => {
     const target = orgRescheduleTarget(
       [at("soon", 10), at("w1", 72), at("w2", 200)],
       plan,
@@ -95,10 +103,12 @@ describe("the organisation's Reschedule", () => {
     post.mockReset().mockResolvedValue(Response.json({}));
   });
 
-  it("names the one week it releases, and sends only those sessions", async () => {
+  it("names the one week it moves, and sends only those sessions", async () => {
     show({ sessions: [at("w1", 72)], blockedBecause: null });
     fireEvent.click(screen.getByRole("button", { name: "Ask to move it" }));
-    expect(await screen.findByText(/1 session is released/)).toBeTruthy();
+    expect(
+      await screen.findByText(/new times for 1 session, from/),
+    ).toBeTruthy();
     fireEvent.change(screen.getByRole("textbox"), {
       target: { value: "The learner travels that week" },
     });

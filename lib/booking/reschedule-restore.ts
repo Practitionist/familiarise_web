@@ -20,23 +20,14 @@ import {
 } from "./transitions";
 
 /**
- * Put a booking back exactly as it was before a reschedule released it. Three
- * endings share it (#1846): the initiator's withdrawal, expiry, where nobody
- * decided and the booking keeps its original times (#1527 decision 9), and a
- * decline, where the counterparty said no to the NEW time — which is not the
- * same as saying yes to losing the old one.
+ * How a move that set no new time ends: withdrawn, declined or expired. Every
+ * session it named kept its time, so the ending changes nothing else and costs
+ * nobody a reschedule.
  *
- * This is cheap for one reason worth stating: a reschedule never rewrites
- * `startsAt`. The released rows still carry their original times, so restoring
- * is flipping two flags, not replaying data from a snapshot. (Auto-confirm is
- * the only path that ever wrote proposed times onto rows, and it no longer
- * does — it hands them to the allocator instead.)
- *
- * The flip back to non-tentative can meet `occurrence_no_confirmed_overlap`
- * (SQLSTATE 23P01) when the expert's original time was taken while the
- * proposal was open. That aborts the caller's transaction; each caller decides
- * what the answer is (a typed 409 for withdraw, an unrestored expiry for the
- * sweep, a parked booking for a decline) — see {@link isRestoreMiss}.
+ * A move opened by a build that released its sessions first is put back here
+ * from its stored origin. Its original time may have been taken meanwhile: the
+ * flip back then meets `occurrence_no_confirmed_overlap` and aborts the
+ * caller's transaction, which answers it ({@link isRestoreMiss}).
  */
 
 export interface RestorableRequest {
@@ -118,16 +109,9 @@ function restoreTargetFor(
 }
 
 /**
- * Move the parent request back off PENDING — the state a whole-booking
- * reschedule pushed it into.
- *
- * Shared by the restore and the park: the two differ only in whether the slots
- * came back, and both must land the parent somewhere, because PENDING with no
- * live session and no open proposal is exactly the shape the 48-hour "paid but
- * never allocated" sweep selects — and that sweep refunds in full
- * (`expireUnallocatedPaidMentorships`). A paid booking whose expert
- * answered a reschedule would otherwise be refunded for a decision a human
- * made. See {@link parkParentForUnrestoredEnding}.
+ * Moves the parent of a move that released its sessions back off PENDING. Left
+ * there with no live session and no open request, a paid booking is what the
+ * 48-hour unallocated sweep refunds in full.
  */
 export async function settleParentAfterReschedule(
   tx: RestoreTx,
@@ -250,25 +234,54 @@ async function heldAtRelease(
   return paid > 0 ? new Set() : new Set(held);
 }
 
+/** What an ended move leaves of the sessions it named. */
+export interface MoveEndState {
+  /** Booked at their own time. */
+  restored: number;
+  /** No longer booked, for a reason of their own such as a drop: the move owes them no time. */
+  gone: number;
+}
+
 /**
- * Restore the released slots and the parent request on the caller's
- * transaction. The caller has already ended the proposal through its CAS, so
- * a concurrent answer has lost before this runs. Returns how many slots came
- * back.
+ * Ends the move on the caller's transaction, which has already closed the
+ * request through its CAS, and says what stands of the sessions it named.
  */
 export async function restoreRescheduledBooking(
   tx: RestoreTx,
   request: RestorableRequest,
   meta: RestoreMeta,
+): Promise<MoveEndState> {
+  const named = {
+    id: { in: request.releasedOccurrenceIds },
+    deletedAt: null,
+  };
+  const releasedFirst = await tx.appointmentOccurrence.findMany({
+    where: { ...named, completionStatus: { in: ["RESCHEDULED"] } },
+    select: { id: true },
+  });
+  if (releasedFirst.length > 0) {
+    return {
+      restored: await restoreReleasedSessions(tx, request, meta),
+      gone: 0,
+    };
+  }
+  await tx.rescheduleRequest.updateMany({
+    where: { id: request.id },
+    data: { restoredAt: new Date() },
+  });
+  const { length: restored } = await tx.appointmentOccurrence.findMany({
+    where: { ...named, completionStatus: "SCHEDULED" },
+    select: { id: true },
+  });
+  return { restored, gone: request.releasedOccurrenceIds.length - restored };
+}
+
+/** Puts the sessions an earlier build released, and their parent, back as the release found them. */
+async function restoreReleasedSessions(
+  tx: RestoreTx,
+  request: RestorableRequest,
+  meta: RestoreMeta,
 ): Promise<number> {
-  // Reverses exactly what the reschedule did to these rows. The from-set
-  // rides in `fromIn` rather than the WHERE (the helper overwrites
-  // `completionStatus` there), and `allowZero` keeps the outcome intact:
-  // restoring nothing means the released rows are gone, which is what an
-  // allocation replacing them does, not a lost CAS.
-  // No appointmentId: a whole-subscription reschedule releases slots across
-  // sibling appointments, so each row's history belongs to the appointment it
-  // actually sits on, not to the one the proposal was opened against.
   // Each row goes back as the release found it: firm, or an unpaid hold.
   const held = await heldAtRelease(tx, request);
   // A frozen booking takes no session back: the released rows return to the
@@ -316,33 +329,13 @@ export async function restoreRescheduledBooking(
     // The sessions are back where they were, so the payout wait is too.
     await restoreEarningsHold(tx, request.appointmentId);
   }
-
   return restored;
 }
 
 /**
- * Park the parent of an ending whose restore could NOT land, so the booking
- * stops being the shape the refunding sweeps select.
- *
- * The declined-reschedule case: the counterparty said no, the original time was
- * taken while the proposal was open, so the sessions stay released and a human
- * has to place them. Leaving the parent in PENDING is not a neutral waiting
- * state — `expireUnallocatedPaidMentorships` matches PENDING + zero live
- * session + no open proposal + a payment captured over 48h ago, and refunds the
- * plan in full. A DECLINED proposal is no longer open, so the decline is
- * precisely what makes the booking match.
- *
- * There is no enum state for "a human must place these times": every candidate
- * is either already the swept state or a terminal one, and the schema is frozen
- * pre-launch, so the parent is settled to its ORIGIN instead — which for a paid
- * booking is APPROVED, out of the 48h cohort's reach. Durability for the
- * sessions still needing times is the caller's job: `AppointmentStatus` cannot
- * express it, so it must be signalled (see `declineProposal`).
- *
- * Returns the parent's state once settled, or null when the booking has no
- * 1:1 parent to settle. A state other than the origin comes back when there
- * was nothing to move — a partial proposal never flipped the parent, and a
- * never-approved one has no origin to restore to.
+ * Parks the parent of a released-first move whose original time was taken: it
+ * goes back to its origin status, out of the 48-hour unallocated refund's
+ * reach, while its sessions wait for the expert. Returns the status it holds.
  *
  * It runs in a savepoint and hands a failed park back as `parkError`, so the
  * caller's ending still commits. Anything it throws left `tx` unusable.
@@ -419,10 +412,10 @@ export function isRestoreMiss(error: unknown): boolean {
  */
 export function reportPartialRestore(
   request: Pick<RestorableRequest, "id" | "releasedOccurrenceIds">,
-  restored: number,
+  { restored, gone }: MoveEndState,
   op: string,
 ): void {
-  if (restored === request.releasedOccurrenceIds.length) return;
+  if (restored + gone === request.releasedOccurrenceIds.length) return;
   reportSentryError(
     new Error(
       `${op}: restored ${restored} of ${request.releasedOccurrenceIds.length} released slots.`,

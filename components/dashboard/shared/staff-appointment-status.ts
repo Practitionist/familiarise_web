@@ -66,6 +66,7 @@ function staffBookingStatus(appointment: StaffAppointment) {
             by: moveSide(appointment.reschedule.initiatorRole),
             proposedStartsAt: null,
             originalStartsAt: null,
+            releasedFirst: appointment.reschedule.releasedFirst,
             expiresAt: appointment.reschedule.expiresAt,
           }
         : null,

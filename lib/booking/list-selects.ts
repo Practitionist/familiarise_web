@@ -113,6 +113,7 @@ export const APPOINTMENT_LIST_SELECT = {
         reason: true,
         expiresAt: true,
         originStatus: true,
+        releasedOccurrenceIds: true,
         initiatorRole: true,
         // only auto-allocate reads these; an expert placing times by
         // hand on the grid would otherwise have no idea one was stated, which

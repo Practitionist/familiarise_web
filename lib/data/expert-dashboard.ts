@@ -373,6 +373,7 @@ const appointmentSelect = {
       initiatorRole: true,
       initiatedById: true,
       originStatus: true,
+      releasedOccurrenceIds: true,
       proposedTimes: {
         orderBy: { startsAt: "asc" as const },
         take: 1,

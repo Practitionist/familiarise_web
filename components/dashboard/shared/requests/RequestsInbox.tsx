@@ -156,12 +156,20 @@ const requestPath = (row: InboxRowInput) =>
 /** Answering a reschedule from the inbox: turn the client's down, or take yours back. */
 type ProposalAnswer = "keep-original" | "withdraw-proposal";
 
-/** The released time a reschedule would move away from, for the dialog copy. */
+/** The time a move would leave, for the dialog copy. */
 function originalTimeOf(row: InboxRowInput, viewer: ViewerZone): string {
   const released = row.slots.find((s) => s.completionStatus === "RESCHEDULED");
   return released
     ? formatDateTime(released.startsAt, viewer)
     : "its original time";
+}
+
+/** What turning a move down or taking it back leaves; a session an earlier build released returns only to a free time. */
+function keepsText(row: InboxRowInput, viewer: ViewerZone): string {
+  const time = originalTimeOf(row, viewer);
+  return row.presentation.reschedule?.releasedFirst
+    ? `goes back to ${time}, if that time is still free`
+    : `stays at ${time}`;
 }
 
 /**
@@ -1170,9 +1178,9 @@ export function RequestsInbox({
             </AlertDialogTitle>
             <AlertDialogDescription>
               {answerTarget?.answer === "withdraw-proposal"
-                ? `${answerTarget.row.requester.name}'s booking goes back to ${originalTimeOf(answerTarget.row, viewer)}, if that time is still free.`
+                ? `${answerTarget.row.requester.name}'s booking ${keepsText(answerTarget.row, viewer)}.`
                 : answerTarget
-                  ? `We'll tell ${answerTarget.row.requester.name} you can't do the new time. Their booking stays at ${originalTimeOf(answerTarget.row, viewer)}. Nothing is refunded or cancelled.`
+                  ? `We'll tell ${answerTarget.row.requester.name} you can't do the new time. Their booking ${keepsText(answerTarget.row, viewer)}. Nothing is refunded or cancelled.`
                   : null}
             </AlertDialogDescription>
           </AlertDialogHeader>
