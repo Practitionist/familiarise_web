@@ -3,7 +3,7 @@ title: Staff refund limits
 type: reference
 audience: engineers who add or change a door that refunds
 status: live
-last-reviewed: 2026-12-29
+last-reviewed: 2027-01-01
 ---
 
 # Staff refund limits
@@ -20,6 +20,7 @@ The doors, and what each one counts:
 | Door                                                                   | Action                        | Amount                                                                                                                                                                                                                                                                                                                              |
 | ---------------------------------------------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Support refund approval                                                | `support.refund.review`       | The recommendation's amount.                                                                                                                                                                                                                                                                                                        |
+| Waive a member's unpaid extra charge                                   | `support.charge.waive`        | The charge, as the page showed it. No money moves, but we give it up.                                                                                                                                                                                                                                                               |
 | Platform cancel                                                        | `appointment.cancel.platform` | What the cancel gives back: on a call or a mentorship, the quote the operator confirmed; on a class or webinar, each seat's own refund from the dialog's quote (`quoteWholeEventRefunds`), so a class part-way through counts only the sessions not held. A booking or seat paid in referral credit counts the credit it gets back. |
 | Set an outcome that voids a session                                    | `session.set-outcome`         | What the void can refund, below.                                                                                                                                                                                                                                                                                                    |
 | Confirm such an outcome                                                | `session.confirm-outcome`     | The same.                                                                                                                                                                                                                                                                                                                           |
@@ -64,7 +65,7 @@ An admin takes neither lock below, so the money can change after a staff decisio
 
 ## Two locks, from the check to the stored decision
 
-`lockStaffRefunds` takes two Redis locks before the price is read: the staff member's own, so their parallel actions cannot pass the rolling limit together, and the booking's (`staff-refund-booking:<appointmentId>`), so two members deciding on one payment cannot pass the per-payment limit together. Every door above takes both, so the second one reads what the first stored. A taken lock is refused at once, with 409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`, and never waited for; both come before the appointment lock and every row lock, so they add no deadlock.
+`lockStaffRefunds` takes two Redis locks before the price is read: the staff member's own, so their parallel actions cannot pass the rolling limit together, and the booking's (`staff-refund-booking:<appointmentId>`), so two members deciding on one payment cannot pass the per-payment limit together. Every door above takes both, so the second one reads what the first stored. The waiver is the exception: its second lock is on the charge (`overageEventId`), because it gives up that charge and refunds no payment of the booking. A taken lock is refused at once, with 409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`, and never waited for; both come before the appointment lock and every row lock, so they add no deadlock.
 
 | Outcome                                            | Locks                                                  | Reservation                        |
 | -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------- |

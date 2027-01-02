@@ -12,9 +12,13 @@ export const SESSION_REFUND_ACTIONS = [
 /** An organiser's removal of an attendee, taken by staff. */
 export const SEAT_REMOVAL_ACTION = "appointment.seat.remove";
 
-/** The audit-log actions that send a refund every time their row holds an amount. */
+/** Lets a member off an extra charge they have not paid: money we give up, so it counts as a refund does. */
+export const WAIVE_CHARGE_ACTION = "support.charge.waive";
+
+/** The audit-log actions that send a refund, or give up a charge, every time their row holds an amount. */
 export const DIRECT_REFUND_ACTIONS = [
   "support.refund.review",
+  WAIVE_CHARGE_ACTION,
   "appointment.cancel.platform",
   SEAT_REMOVAL_ACTION,
 ] as const;

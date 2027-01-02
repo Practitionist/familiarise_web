@@ -153,6 +153,7 @@ export const ACTION_WORDS: Record<string, string> = {
   "support.complaint.record": "Noted a complaint",
   "support.hold.apply": "Kept a case’s records",
   "support.hold.release": "Stopped keeping a case’s records",
+  "support.charge.waive": "Waived a member’s unpaid extra charge",
   "support.recommendation.void": "Took back a refund recommendation",
   "support.refund.review": "Decided on a case’s refund",
   "sweep.settle-session": "Settled a cancelled class session",

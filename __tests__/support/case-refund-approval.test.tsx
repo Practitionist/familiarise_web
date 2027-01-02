@@ -53,6 +53,7 @@ const base: CaseResolution = {
   decisions: [],
   recommendations: [recommendation],
   holds: [],
+  memberCharges: [],
   evidenceRequests: [],
   recipients: [],
   canManage: true,
