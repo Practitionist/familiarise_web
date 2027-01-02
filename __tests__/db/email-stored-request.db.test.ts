@@ -184,3 +184,35 @@ describe("the stored request", () => {
     });
   });
 });
+
+it("a notice that waited over three days is dropped instead of sent late", async () => {
+  const domain = `${randomUUID()}.stored.test`;
+  const to = (name: string) => `${name}@${domain}`;
+  const day = 24 * 60 * 60_000;
+  for (const [name, type] of [
+    ["review", "REVIEW_REQUEST"],
+    ["ending", "MENTORSHIP_ENDING"],
+    ["receipt", "REFUND_PROCESSED"],
+  ]) {
+    await stage(envelope(to(name)), type);
+  }
+  await prisma.emailOutbox.updateMany({
+    where: { recipient: { endsWith: domain } },
+    data: {
+      createdAt: new Date(Date.now() - 4 * day),
+      nextRetryAt: new Date(Date.now() - 1_000),
+    },
+  });
+  const send = vi.fn().mockResolvedValue({
+    data: { id: `re-${randomUUID()}` },
+    error: null,
+    headers: null,
+  });
+  await runEmailRetryTick({
+    prisma: scopedRelayStore(domain).store,
+    resend: { emails: { send }, batch: { send: vi.fn() } },
+  });
+  expect(send.mock.calls.map(([request]) => request.to)).toEqual([
+    to("receipt"),
+  ]);
+});

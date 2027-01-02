@@ -88,6 +88,8 @@ export interface BookingStatusFacts {
   seatStatus?: string | null;
   /** When that seat was given back, for its reason line. */
   seatReleasedAt?: Date | string | null;
+  /** Set when that seat was ended by removing its learner: by the host's side, or by our team or nobody we can name. */
+  seatRemovedBy?: "HOST" | "OTHER" | null;
   /** The row is a whole webinar or class (a back-office list), not a seat. */
   eventView?: boolean;
   /** A charge on the booking succeeded. */
@@ -603,9 +605,13 @@ function endedReason(
         ? "You withdrew this request."
         : `${cap(payer)} withdrew this request.`;
     case "SEAT_RELEASED": {
-      // The seat row does not record whether the learner left or was removed.
       const at = asDate(f.seatReleasedAt);
-      return `Your place on this event was released${at ? ` on ${day(at)}` : ""}.`;
+      const when = at ? ` on ${day(at)}` : "";
+      if (f.seatRemovedBy === "HOST")
+        return `The host removed you from this event${when}.`;
+      return f.seatRemovedBy === "OTHER"
+        ? `You were removed from this event${when}.`
+        : `Your place on this event was released${when}.`;
     }
     case "APPROVAL_WITHDRAWN":
       return isExpert

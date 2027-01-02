@@ -231,7 +231,8 @@ function withReleasedSeat(
         id: string;
         participants?: ReadonlyArray<{
           status: string;
-          updatedAt?: Date | string;
+          releasedAt?: Date | string;
+          removedBy?: "HOST" | "OTHER" | null;
         }>;
       }
     | null
@@ -245,7 +246,8 @@ function withReleasedSeat(
       kind: vm.kind,
       status: eventStatus,
       seatStatus: seat?.status,
-      seatReleasedAt: seat?.updatedAt ?? null,
+      seatReleasedAt: seat?.releasedAt ?? null,
+      seatRemovedBy: seat?.removedBy,
       history: vm.history,
       refundOnItsWay: vm.refundOnItsWay,
     },
@@ -260,7 +262,8 @@ function withReleasedSeat(
     // A released seat has no session ahead and one released line, wherever the row is drawn.
     nextAt: null,
     seatStatus: seat?.status,
-    seatReleasedAt: seat?.updatedAt ?? null,
+    seatReleasedAt: seat?.releasedAt ?? null,
+    seatRemovedBy: seat?.removedBy,
     meta: line,
     raw: { ...vm.raw, rawOccurrences: [] },
   };

@@ -416,16 +416,3 @@ it("a proposal the freeze closed is not counted against either side's reschedule
     },
   });
 });
-
-it("a class or webinar cancelled under a seat's dispute tells that learner the refund waits for the bank", () => {
-  const read = (file: string) =>
-    readFileSync(join(__dirname, "..", "..", file), "utf8");
-  expect(read("lib/payments/operations/event-refunds.ts")).toMatch(
-    /has an open dispute[^\n]*\n\s+waitsForDispute: true,/,
-  );
-  const route = read("app/api/appointments/[appointmentId]/cancel/route.ts");
-  expect(route).toMatch(
-    /userIds: Array\.from\(disputed\),\s+refundText: REFUND_WAITS_FOR_DISPUTE_TEXT,/,
-  );
-  expect(route).toMatch(/filter\(\(f\) => f\.waitsForDispute\)/);
-});

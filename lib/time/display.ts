@@ -64,6 +64,11 @@ export function formatDateTimeLabel(date: Date, opts?: DisplayOpts): string {
   return `${formatDayLabel(date, opts)}, ${formatClockTime(date, opts)}`;
 }
 
+/** "Thu 24 Sep, 2:00 pm IST": the zone once, also on a time the clocks repeat. */
+export function formatZonedDateTime(date: Date, zone: string): string {
+  return `${formatDayLabel(date, { zone })}, ${gridClock(date, zone)} ${zoneLabel(date, zone)}`;
+}
+
 /** "Thu" — the weekday over a grid column. */
 export function formatWeekdayShort(date: Date, opts?: DisplayOpts): string {
   return formatter({ weekday: "short" }, opts).format(date);

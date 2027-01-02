@@ -242,17 +242,16 @@ vi.mock("../../../lib/novu/stage-then-attempt", () => ({
   __esModule: true,
   flushNotificationsAfter: async () => undefined,
 }));
-vi.mock("../../../lib/email", () => ({
-  __esModule: true,
-  refundOnItsWay: () => "refund",
-}));
 const mockStageCancelled = vi.hoisted(() =>
   vi.fn(async (..._a: unknown[]) => [] as never[]),
 );
-vi.mock("../../../lib/email/senders/booking", () => ({
-  __esModule: true,
-  stageAppointmentCancelledEmail: (...a: unknown[]) => mockStageCancelled(...a),
-}));
+vi.mock("../../../lib/email/senders/booking", async () =>
+  (
+    await vi.importActual<typeof import("../../fixtures/no-cancel-emails")>(
+      "../../fixtures/no-cancel-emails",
+    )
+  ).noCancelEmails(mockStageCancelled),
+);
 import { NextRequest } from "next/server";
 import { notifyAppointmentCancelled } from "../../../lib/novu";
 import { POST } from "../../../app/api/appointments/[appointmentId]/cancel/route";
@@ -315,6 +314,7 @@ describe("cancel route: refund owed durability", () => {
           new RegExp(`/dashboard/go/auto/appointments/${APPT}$`),
         ),
       }),
+      undefined,
     );
   });
 

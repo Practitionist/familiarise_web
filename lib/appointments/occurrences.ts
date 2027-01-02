@@ -628,6 +628,7 @@ type ChipVM = Pick<AppointmentVM, "status" | "kind"> &
       | "bookingSource"
       | "seatStatus"
       | "seatReleasedAt"
+      | "seatRemovedBy"
       | "paid"
       | "payDeadline"
       | "payLapsed"
@@ -651,6 +652,7 @@ function rowBookingStatus(vm: ChipVM, role: "learner" | "expert") {
       source: vm.bookingSource,
       seatStatus: vm.seatStatus,
       seatReleasedAt: vm.seatReleasedAt,
+      seatRemovedBy: vm.seatRemovedBy,
       paid: vm.paid,
       payDeadline: vm.payDeadline,
       payLapsed: vm.payLapsed,

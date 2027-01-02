@@ -18,7 +18,7 @@ import {
   Video,
 } from "lucide-react";
 import { MAX_GROUP_SESSION_PARTICIPANTS } from "@/lib/events/capacity";
-import { newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
+import { CLASS_PAY_COPY, newExpertHoldCopy } from "@/lib/dashboard/hold-copy";
 import { PAYOUT_CONSTANTS } from "@/lib/payments/payouts/constants";
 import { TRIAL_DURATION_MINUTES } from "@/schemas/trial-length";
 import {
@@ -209,7 +209,7 @@ const priceField = (
 const MENTORSHIP_PAY_NOTE = `You're paid for each week after its sessions are delivered and a ${PAYOUT_CONSTANTS.HOLD_PERIOD_HOURS.MENTORSHIP / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 /** When a class's expert is paid: for each session held, and the new-expert days on top. */
-const CLASS_PAY_NOTE = `You're paid for each session after it is held and a ${PAYOUT_CONSTANTS.CLASS_SESSION_HOLD_HOURS / 24}-day hold, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
+const CLASS_PAY_NOTE = `You're paid for ${CLASS_PAY_COPY}, in the Tuesday payout after that. ${newExpertHoldCopy()}`;
 
 const durationHoursField = (span: 2 | 3): FieldSpec => ({
   name: "durationInHours",
