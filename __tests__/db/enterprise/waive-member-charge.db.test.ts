@@ -295,6 +295,17 @@ describe("who may waive, and what is kept of it", () => {
         reason: REASON,
       },
     ]);
+
+    // The last write of the log row can fail after the waiver: the row still says why.
+    await prisma.opsActionLog.update({
+      where: { id: log.id },
+      data: { after: { status: "REQUESTED", caseId } },
+    });
+    const unfinished = await readCaseResolution(caseId, {
+      userId: adminId,
+      role: "ADMIN",
+    });
+    expect(unfinished?.memberCharges).toMatchObject([{ reason: REASON }]);
   });
   it("not a charge that was paid, that changed since it was shown, or of another booking", async () => {
     const c = { ...(await booked("INVOICE")), chargePaise: 335_400 };

@@ -37,3 +37,8 @@ A member owes ₹3,354.00 by card and has not paid, and our team gives the booki
 | Waiving it                     | `lib/payments/operations/waive-member-charge.ts`, `lib/support/waive-charge-door.ts`, `lib/support/case-charges.ts`      |
 | A waived session at the close  | `lib/payments/billing/plan-payers-read.ts`, `lib/payments/billing/removed-sessions.ts`                                   |
 | Tests                          | `__tests__/db/enterprise/unpaid-charge-written-off.db.test.ts`, `__tests__/db/enterprise/waive-member-charge.db.test.ts` |
+
+## Deprecated & Superseded Approaches
+
+- Closing an unpaid charge with its booking without a date or a reason, or with "Its sessions were never held".
+- Telling support to cancel the whole booking because nothing could end the charge alone.

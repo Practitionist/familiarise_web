@@ -762,7 +762,7 @@ export function StaffCaseResolution({
           button="Open"
           buttonName="Open the member’s extra charge"
           heading="Extra charge past the sponsor’s limit"
-          description="Waiving ends the charge: the member is not asked again, the sponsor is not billed, and money that still arrives is returned. The member is told. It can’t be undone."
+          description="Waiving ends the charge: the member is not asked again, the sponsor is not billed, and money that still arrives is returned. If the sponsor’s invoice already has it, a credit note takes it off; an administrator is told when its GST is left there. The member is told. It can’t be undone."
         >
           {() => <MemberChargesPanel data={data} busy={busy} run={run} />}
         </ActRow>

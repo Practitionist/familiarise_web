@@ -1,5 +1,6 @@
 /** The extra charges a case may waive: a member's, for a session past their sponsor's limit, on the payments the case is about. */
 import type { Prisma, SupportCase } from "@prisma/client";
+import { z } from "zod";
 
 import { WAIVED_REASONS } from "@/lib/payments/billing/overage-transitions";
 import type { PrismaLike } from "@/lib/prisma";
@@ -67,6 +68,9 @@ export async function unpaidCaseCharge(
   });
 }
 
+const isDone = (after: unknown): boolean =>
+  z.object({ status: z.literal("SUCCEEDED") }).safeParse(after).success;
+
 /** What the case page shows: each charge still asked, and each one our team waived with why. */
 export async function readCaseCharges(
   db: Pick<PrismaLike, "supportCaseSubject" | "overageEvent" | "opsActionLog">,
@@ -109,15 +113,24 @@ export async function readCaseCharges(
           action: WAIVE_CHARGE_ACTION,
           targetKind: "OverageEvent",
           targetId: { in: waived.map((row) => row.id) },
-          after: { path: ["status"], equals: "SUCCEEDED" },
+          OR: ["SUCCEEDED", "REQUESTED"].map((status) => ({
+            after: { path: ["status"], equals: status },
+          })),
         },
-        select: { targetId: true, reason: true },
+        // A row whose last write failed after the waiver stays "REQUESTED" and still says why.
+        orderBy: [{ createdAt: "desc" }],
+        select: { targetId: true, reason: true, after: true },
       })
     : [];
+  const reasonOf = (id: string): string | null => {
+    const own = log.filter((entry) => entry.targetId === id);
+    const done = own.find((entry) => isDone(entry.after));
+    return (done ?? own[0])?.reason ?? null;
+  };
   return rows.map((row) => ({
     id: row.id,
     amountPaise: row.marginalPaise,
     waivedAt: row.chargeStatus === "REVERSED" ? row.reversedAt : null,
-    reason: log.find((entry) => entry.targetId === row.id)?.reason ?? null,
+    reason: row.chargeStatus === "REVERSED" ? reasonOf(row.id) : null,
   }));
 }

@@ -65,7 +65,7 @@ An admin takes neither lock below, so the money can change after a staff decisio
 
 ## Two locks, from the check to the stored decision
 
-`lockStaffRefunds` takes two Redis locks before the price is read: the staff member's own, so their parallel actions cannot pass the rolling limit together, and the booking's (`staff-refund-booking:<appointmentId>`), so two members deciding on one payment cannot pass the per-payment limit together. Every door above takes both, so the second one reads what the first stored. A taken lock is refused at once, with 409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`, and never waited for; both come before the appointment lock and every row lock, so they add no deadlock.
+`lockStaffRefunds` takes two Redis locks before the price is read: the staff member's own, so their parallel actions cannot pass the rolling limit together, and the booking's (`staff-refund-booking:<appointmentId>`), so two members deciding on one payment cannot pass the per-payment limit together. Every door above takes both, so the second one reads what the first stored. The waiver is the exception: its second lock is on the charge (`overageEventId`), because it gives up that charge and refunds no payment of the booking. A taken lock is refused at once, with 409 `STAFF_REFUND_IN_PROGRESS` or `BOOKING_REFUND_IN_PROGRESS`, and never waited for; both come before the appointment lock and every row lock, so they add no deadlock.
 
 | Outcome                                            | Locks                                                  | Reservation                        |
 | -------------------------------------------------- | ------------------------------------------------------ | ---------------------------------- |

@@ -190,7 +190,7 @@ A paid trial is paid for as in C8, and the learner's refund follows C14.
 | O19 | It only pays: when it sees attendance, or a no-show case                                  | After 48 hours, or once a report is settled                                                                                     | Code              | `readOpenVerdicts` (`lib/booking/payer-attendance.ts`)                                                      | [Outcomes](./26-session-outcomes.md)                                                                              |
 | O20 | A member's unpaid extra charge, once support refunds all or waives it                     | Nobody owes it                                                                                                                  | Our team          | `waiveMemberCharge`                                                                                         | [Given up](../finance/50-b2b/08-charges-we-give-up.md)                                                            |
 
-Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600. Once invoiced, a full refund credits the ₹600.
+Example for O6: a ₹3,000 booking is ₹2,400 the organisation's and ₹600 the member's. Half is refunded, then the member never pays: the organisation is billed ₹300 of the ₹600. Once invoiced, a full refund credits that ₹300.
 
 Example for O11: half of ₹11,800 credits ₹5,900; past the GST cut-off, ₹5,000. O13: 4 sessions, limit 3, 3 held: the sponsor gets the 4th's price back, or only its GST if the member paid.
 
