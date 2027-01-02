@@ -221,6 +221,39 @@ describe("a draft that loads late", () => {
   }, 15_000);
 });
 
+describe("a deploy while the form is open", () => {
+  /** What Next throws in the browser once the server no longer knows this build's actions. */
+  const oldBuild = () =>
+    Object.assign(
+      new Error('Server Action "7f" was not found on the server.'),
+      {
+        name: "UnrecognizedActionError",
+      },
+    );
+
+  it("says so at the first save that can't land, with a refresh, and not a fault to retry", async () => {
+    h.save.mockRejectedValue(oldBuild());
+    open();
+    const field = await nameField();
+    await waitFor(() => expect(h.load).toHaveBeenCalled());
+    type(field, "Aman Verma");
+    expect(
+      await screen.findByText("The app was updated", {}, SAVE_WAIT),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  }, 15_000);
+
+  it("a save that fails for another reason shows nothing, as before", async () => {
+    h.save.mockRejectedValue(new TypeError("Failed to fetch"));
+    open();
+    const field = await nameField();
+    await waitFor(() => expect(h.load).toHaveBeenCalled());
+    type(field, "Aman Verma");
+    await waitFor(() => expect(h.save).toHaveBeenCalled(), SAVE_WAIT);
+    expect(screen.queryByText("The app was updated")).toBeNull();
+  }, 15_000);
+});
+
 describe("leaving", () => {
   it("saves the last keystrokes before signing out", async () => {
     open();

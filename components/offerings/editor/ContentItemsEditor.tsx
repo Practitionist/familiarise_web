@@ -10,7 +10,13 @@
  */
 
 import * as React from "react";
-import { useFieldArray, type Control, type FieldValues } from "react-hook-form";
+import {
+  get,
+  useFieldArray,
+  useFormState,
+  type Control,
+  type FieldValues,
+} from "react-hook-form";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -41,6 +47,11 @@ export function ContentItemsEditor<T extends FieldValues = FieldValues>({
     control,
     name: name as never,
   });
+
+  // What is wrong with the list itself: none added, or two with one title.
+  const { errors } = useFormState({ control, name: name as never });
+  const listError: unknown =
+    get(errors, `${name}.root.message`) ?? get(errors, `${name}.message`);
 
   const addItem = () => {
     // Derived from the highest order in use, not the array length: `remove`
@@ -218,6 +229,12 @@ export function ContentItemsEditor<T extends FieldValues = FieldValues>({
           </div>
         </div>
       ))}
+
+      {typeof listError === "string" && (
+        <p role="alert" className="text-sm font-medium text-destructive">
+          {listError}
+        </p>
+      )}
 
       <Button type="button" variant="outline" onClick={addItem}>
         <Plus className="mr-2 h-4 w-4" />

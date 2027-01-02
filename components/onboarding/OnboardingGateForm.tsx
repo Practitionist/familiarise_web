@@ -17,6 +17,7 @@ import {
   StepActions,
 } from "@/components/onboarding/parts";
 import { cn } from "@/utils/tailwind";
+import { isStaleDeployError } from "@/lib/errors/classification/client-failure";
 import { completeOnboardingGateAction } from "@/actions/onboarding-gate.action";
 import { DATE_OF_BIRTH_HELPER, DateOfBirthSchema } from "@/lib/compliance/age";
 import {
@@ -66,8 +67,12 @@ export function OnboardingGateForm({
       }
       if (result.field === "dateOfBirth") setDobError(result.error);
       else setError(result.error);
-    } catch {
-      setError("We couldn't save that. Check your connection and try again.");
+    } catch (caught) {
+      setError(
+        isStaleDeployError(caught)
+          ? "The app was updated while this page was open. Refresh the page to continue."
+          : "We couldn't save that. Check your connection and try again.",
+      );
     }
     submittingRef.current = false;
     setIsSubmitting(false);

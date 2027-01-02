@@ -63,6 +63,7 @@ import { OnboardingNotice } from "@/components/onboarding/OnboardingNotice";
 import { DeleteUnfinishedAccount } from "@/components/onboarding/DeleteUnfinishedAccount";
 import { UNFINISHED_ACCOUNT_TTL_DAYS } from "@/lib/auth/unfinished-account";
 import { useToast } from "@/hooks/use-toast";
+import { isStaleDeployError } from "@/lib/errors/classification/client-failure";
 import { useSession } from "@/lib/auth-client";
 import { signOutEverywhere } from "@/lib/auth/sign-out";
 import {
@@ -480,6 +481,8 @@ export function OnboardingWizard({
     string | null
   >(null);
   const [draftOverBudget, setDraftOverBudget] = useState(false);
+  // This tab is older than the running app: nothing it sends can land until a reload.
+  const [appUpdated, setAppUpdated] = useState(false);
   // The draft could not be loaded, so autosave stays off for this visit.
   const [draftUnavailable, setDraftUnavailable] = useState(false);
   // Another tab or device saved a newer draft; this tab stopped saving.
@@ -712,7 +715,8 @@ export function OnboardingWizard({
             });
           }
         })
-        .catch(() => {
+        .catch((error: unknown) => {
+          if (isStaleDeployError(error)) setAppUpdated(true);
           trackOnboardingEvent("draft_save_failed", { error: "unreachable" });
         });
     },
@@ -1143,6 +1147,11 @@ export function OnboardingWizard({
         router.replace("/dashboard");
       }
     } catch (error: unknown) {
+      if (isStaleDeployError(error)) {
+        setAppUpdated(true);
+        window.scrollTo(0, 0);
+        return;
+      }
       // A synthetic error carrying only the error NAME: the raw exception can
       // carry submitted field values.
       trackOnboardingEvent("submit_error", { error: "unhandled_exception" });
@@ -1287,6 +1296,24 @@ export function OnboardingWizard({
           onPointerDownCapture={markInteracted}
           onKeyDownCapture={markInteracted}
         >
+          {appUpdated && (
+            <OnboardingNotice
+              title="The app was updated"
+              actions={
+                <button
+                  type="button"
+                  onClick={() => window.location.reload()}
+                  className={ACTION_LINK}
+                >
+                  Refresh
+                </button>
+              }
+            >
+              This page is an older version, so your answers can’t be saved from
+              it. Refresh to carry on from your last saved answers.
+            </OnboardingNotice>
+          )}
+
           {missingProfile && (
             <OnboardingNotice
               title="Your account is ready, but its profile is missing"

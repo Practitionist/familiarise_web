@@ -83,6 +83,20 @@ export function isChunkLoadError(error: unknown): boolean {
   return false;
 }
 
+/** The browser's own name for a server action the running build no longer has. */
+const UNKNOWN_ACTION_ERROR_NAME = "UnrecognizedActionError";
+
+/** This tab is older than the running build: a chunk, or a server action, is gone. Only a reload fixes it. */
+export function isStaleDeployError(error: unknown): boolean {
+  if (isChunkLoadError(error)) return true;
+  for (const link of errorChain(error)) {
+    if (link instanceof Error && link.name === UNKNOWN_ACTION_ERROR_NAME) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export type ClientFailureKind = "stale-deploy" | "refusal" | "unknown";
 
 export interface ClientFailure {
@@ -104,7 +118,7 @@ export function describeClientFailure(
   error: unknown,
   { title }: DescribeClientFailureOpts,
 ): ClientFailure {
-  if (isChunkLoadError(error)) {
+  if (isStaleDeployError(error)) {
     return {
       kind: "stale-deploy",
       title: "The app was updated",
