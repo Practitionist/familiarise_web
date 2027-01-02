@@ -218,3 +218,20 @@ beforeEach(() => {
 afterEach(() => {
   global.fetch = originalFetch;
 });
+
+/** Every link to one person's money, or to the person, passes on the case this screen was opened for. */
+export function expectLinksToKeepCase(caseId: string, atLeast: number) {
+  const links = [...document.querySelectorAll("a")]
+    .map((a) => a.getAttribute("href") ?? "")
+    .filter((href) =>
+      /^\/dashboard\/\w+\/(users\/|payments\/|disputes\/|payouts\/|trace\?|money\/payouts\?)/.test(
+        href,
+      ),
+    );
+  expect(links.length).toBeGreaterThanOrEqual(atLeast);
+  expect(
+    links.filter(
+      (href) => new URLSearchParams(href.split("?")[1]).get("case") !== caseId,
+    ),
+  ).toEqual([]);
+}

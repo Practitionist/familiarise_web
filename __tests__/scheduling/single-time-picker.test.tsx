@@ -12,6 +12,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 let mockMonth: Record<string, unknown[]> = {};
 let mockReadAt = 0;
 let mockMonthLead: unknown = vi.hoisted(() => undefined);
+const mockMonthProposals = vi.hoisted((): unknown[] => []);
 vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   ...(await vi.importActual<
     typeof import("@/lib/scheduling/use-availability-window")
@@ -19,11 +20,14 @@ vi.mock("@/lib/scheduling/use-availability-window", async () => ({
   useAvailabilityMonth: ({
     timezone,
     lead,
+    proposals,
   }: {
     timezone: string | null;
     lead?: unknown;
+    proposals?: unknown;
   }) => {
     mockMonthLead = lead;
+    mockMonthProposals.push(proposals);
     return monthAnswer(timezone);
   },
 }));
@@ -335,4 +339,43 @@ it("shows a host a co-host's closed time as its own state that cannot be picked"
   fireEvent.click(screen.getByRole("switch"));
   fireEvent.click(time(/^3:00 pm to 4:00 pm, outside a co-host's hours/));
   expect(onPick).not.toHaveBeenCalled();
+});
+
+it("tells a host which free time is already proposed to a learner, and still takes it", () => {
+  const onPick = vi.fn();
+  mockMonth = {
+    "2026-11-04": atoms(9, 12).map((cell, i) =>
+      i < 2 ? { ...cell, proposed: "Proposed to Charlotte Reed" } : cell,
+    ),
+  };
+  render(<Harness audience="host" purpose="makeup" onPick={onPick} />);
+  const nine = time(/^9:00 am to 10:00 am, free\. Proposed to Charlotte Reed$/);
+  expect(
+    screen.getAllByText("Proposed to Charlotte Reed, not held"),
+  ).toHaveLength(2);
+  fireEvent.click(nine);
+  expect(onPick).toHaveBeenCalledWith(
+    expect.objectContaining({ startsAt: "2026-11-04T09:00:00.000Z" }),
+  );
+});
+
+it("tells an expert moving a trial, who picks inside their open hours, which times they have proposed", () => {
+  mockMonth = {
+    "2026-11-04": atoms(9, 12).map((cell, i) =>
+      i < 2 ? { ...cell, proposed: "Proposed to Charlotte Reed" } : cell,
+    ),
+  };
+  mockMonthProposals.length = 0;
+  render(
+    <Harness
+      audience="buyer"
+      purpose="reschedule"
+      proposals
+      onPick={vi.fn()}
+    />,
+  );
+  expect(mockMonthProposals).toContain(true);
+  expect(
+    time(/^9:00 am to 10:00 am, free\. Proposed to Charlotte Reed$/),
+  ).toBeEnabled();
 });

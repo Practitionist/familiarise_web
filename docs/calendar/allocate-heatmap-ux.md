@@ -45,7 +45,7 @@ Busy and picked time is drawn as one block per run, not a pill per half-hour. `b
 
 ## 4. Hover ghost and whole-session picks
 
-When the pointer or keyboard focus rests on a free cell in allocate or select mode, the grid draws a dashed ghost over exactly the atoms a click would pick ("New session · 10:00 am–11:00 am"). The click and the ghost share one function, `expandToSession` in `lib/scheduling/week-grid-model.ts`: it grows forward from the cell, else backward, else both ways, over atoms that `isFreeAtom` in `UnifiedCalendar.tsx` accepts. The ghost is drawn in the open family, and when no whole session fits it turns to the alert family and says "Doesn't fit here", and a click shows the `notEnoughConsecutive` toast. A session that crosses midnight draws one ghost piece per day column. The ghost clears when the pointer or focus leaves the grid.
+When the pointer or focus rests on a free cell in allocate or select mode, the grid draws a dashed ghost over exactly the atoms a click would pick. The click, the ghost and the cell's name share `expandToSession`, which grows forward from the cell, else backward, else both ways. When no session fits, the ghost turns to the alert family and gives the reason. See [picking a session](./02-picking-a-session.md), which also covers the dotted outline of a proposed time. A session that crosses midnight draws one piece per day column.
 
 Clicking any atom of a picked session removes that whole session and nothing else. `splitIntoSessions` (`lib/scheduling/calendarUtils.ts`) cuts each same-day run of picks into session-length pieces from its start, so two back-to-back picks stay two sessions, and the click hands that piece's atoms to the selection hook's `removeSlots`.
 

@@ -21,6 +21,7 @@ import {
   serve,
   toast,
   type,
+  expectLinksToKeepCase,
 } from "./console-page";
 import { bodyOf } from "./route-body";
 
@@ -323,6 +324,20 @@ it("each opening reads the payout, so that it is logged", () =>
     PAGE,
     detail(),
   ));
+
+it("one payout passes on the case it was opened for, to the person and to what was paid", async () => {
+  serve({
+    [PAGE]: detail({
+      earnings: [{ ...detail().earnings[0], booking: null }],
+      earningsTotal: 1,
+    }),
+  });
+  renderConsole(<PayoutPage payoutId={ID} livePayoutsEnabled />, {
+    path: "?case=case-1",
+  });
+  await screen.findByRole("heading", { level: 1, name: /Rohan Kapoor/ });
+  expectLinksToKeepCase("case-1", 2);
+});
 
 describe("one payout", () => {
   it("says why it waits, what is in it by booking, and that tax comes later", async () => {
@@ -954,6 +969,12 @@ describe("held pay", () => {
       },
       { query },
     );
+
+  it("passes on the case it was opened for", async () => {
+    openEarnings([earning()], {}, "&case=case-1");
+    await row("Rohan Kapoor");
+    expectLinksToKeepCase("case-1", 1);
+  });
 
   it("says what holds it, and lifts only an admin's own hold", async () => {
     openEarnings(

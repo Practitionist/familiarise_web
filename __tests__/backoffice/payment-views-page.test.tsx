@@ -11,9 +11,11 @@ import {
   renderConsole,
   row,
   serve,
+  expectLinksToKeepCase,
 } from "./console-page";
 
 import { PaymentViewsTab } from "@/components/dashboard/backoffice/money/PaymentViewsTab";
+import { TraceTimeline } from "@/components/dashboard/backoffice/trace/TraceTimeline";
 import { EntityTraceView } from "@/components/dashboard/backoffice/EntityTraceView";
 import { RefundDoorDialog } from "@/components/dashboard/backoffice/money/RefundDoorDialog";
 import { PaymentsList } from "@/components/dashboard/backoffice/payments/PaymentsList";
@@ -185,6 +187,62 @@ it("a trace shown again from the router's own copy is read again, and its links 
   first.unmount();
   renderConsole(trace, { path });
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("one payment passes on the case it was opened for, to its people, earnings, payout, dispute and trace", async () => {
+  serve({
+    [`/api/admin/payments/${PAYMENT.id}`]: {
+      ...DETAIL,
+      disputes: [
+        {
+          id: "d-1",
+          disputeId: "disp_1",
+          amountPaise: 118_000,
+          currency: "INR",
+          status: "LOST",
+          reason: "fraudulent",
+          createdAt: PAYMENT.createdAt,
+        },
+      ],
+      earnings: [
+        {
+          id: "e-1",
+          expertProfileId: "cp-1",
+          expertSharePaise: 90_000,
+          platformFeePaise: 10_000,
+          status: "PAID_OUT",
+          expert: { id: "u-2", name: "Dev", email: "d@x.test" },
+          payout: { id: "po-1", status: "COMPLETED" },
+        },
+      ],
+    },
+  });
+  renderConsole(<PaymentDetailPage paymentId={PAYMENT.id} />, {
+    path: `?case=${CASE}`,
+  });
+  await screen.findByRole("heading", { level: 1, name: /Riya/ });
+  expectLinksToKeepCase(CASE, 5);
+});
+
+it("one payment's trace passes on the case it was opened for", () => {
+  renderConsole(
+    <TraceTimeline
+      trace={{
+        kind: "payment",
+        id: PAYMENT.id,
+        paymentIds: [PAYMENT.id, "0199a1b2-0000-7000-8000-0000000000ee"],
+        appointmentId: null,
+        customer: { id: USER, name: "Riya", email: "r@x.test" },
+        buyerIds: [USER],
+        userId: USER,
+        rows: [],
+        sources: [],
+        sentryHref: null,
+      }}
+    />,
+    { path: `/trace?kind=payment&id=${PAYMENT.id}&case=${CASE}` },
+  );
+  expectLinksToKeepCase(CASE, 3);
 });
 
 const VIEWS = {

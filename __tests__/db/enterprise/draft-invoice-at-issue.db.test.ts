@@ -21,9 +21,12 @@ import {
   issueDraftOrgInvoice,
 } from "../../../lib/payments/billing/create-org-invoice";
 import { rollupOrgInvoiceAccruals } from "../../../lib/payments/billing/invoice-rollup";
-import prisma from "../../../lib/prisma";
+import { supplierStateCode } from "../../../lib/payments/billing/consumer-invoice";
+import { mintLicenceInvoice } from "../../../lib/payments/billing/licence-invoice";
+import prisma, { type Tx } from "../../../lib/prisma";
 import { runAsRegisteredPlatform } from "../../fixtures/gst-registered";
 import { seedLearner } from "../booking/harness";
+import { waitForLockWaiters } from "../seed";
 
 runAsRegisteredPlatform();
 
@@ -79,23 +82,50 @@ const order = async ({ orgId }: Org, paise = 5 * TOTAL) =>
 const leftOn = async (id: string) =>
   (await prisma.purchaseOrder.findUniqueOrThrow({ where: { id } }))
     .remainingAmountPaise;
-const draft = async ({ orgId }: Org, purchaseOrderId: string | null = null) =>
-  (
-    await prisma.$transaction((tx) =>
-      createOrgInvoice(tx, {
-        orgId,
-        actorOrgMembershipId: null as never,
-        input: {
-          items: [
-            { description: "Programme", quantity: 1, unitPrice: 100_000 },
-          ],
-          dueDate: new Date(Date.now() + 30 * 86_400_000),
-          issueImmediately: false,
-          purchaseOrderId,
-        },
-      }),
-    )
-  ).invoice;
+const raise = (
+  tx: Tx,
+  { orgId }: Org,
+  purchaseOrderId: string | null,
+  issueImmediately: boolean,
+) =>
+  createOrgInvoice(tx, {
+    orgId,
+    actorOrgMembershipId: null as never,
+    input: {
+      items: [{ description: "Programme", quantity: 1, unitPrice: 100_000 }],
+      dueDate: new Date(Date.now() + 30 * 86_400_000),
+      issueImmediately,
+      purchaseOrderId,
+    },
+  });
+const draft = async (org: Org, purchaseOrderId: string | null = null) =>
+  (await prisma.$transaction((tx) => raise(tx, org, purchaseOrderId, false)))
+    .invoice;
+/** What the licence job writes for one period of ₹1,000.00 and its GST, to run in a transaction. */
+async function licenceBill({ orgId, billingAccountId }: Org, month = 1) {
+  const org = await prisma.organization.findUniqueOrThrow({
+    where: { id: orgId },
+  });
+  const contract = await prisma.contract.create({
+    data: {
+      organizationId: orgId,
+      billingAccountId,
+      status: "EXPIRED",
+      effectiveFrom: new Date("2027-01-01T00:00:00+05:30"),
+    },
+  });
+  return (tx: Tx) =>
+    mintLicenceInvoice(tx, {
+      org,
+      billingAccountId,
+      contractId: contract.id,
+      paymentTermsDays: 30,
+      lines: [{ description: "Licence", quantity: 1, unitPricePaise: 100_000 }],
+      cycleStart: new Date(`2027-0${month}-01T00:00:00+05:30`),
+      cycleEnd: new Date(`2027-0${month + 1}-01T00:00:00+05:30`),
+      supplierStateCode: supplierStateCode(),
+    });
+}
 const issue = (
   { orgId }: Org,
   invoiceId: string,
@@ -250,7 +280,7 @@ it("a monthly run bills what was booked before its cut-off, however late it runs
     (
       await prisma.organizationInvoice.findMany({
         where: { organizationId: org.orgId },
-        orderBy: { createdAt: "asc" },
+        orderBy: [{ createdAt: "asc" }, { id: "asc" }],
       })
     ).map((i) => i.totalPaise);
   await settleInvoiceAccruals({ windowStart: cutOff, limit: 500 });
@@ -294,3 +324,62 @@ it("one licence period holds one live automatic invoice", async () => {
   expect((await issue(org, id)).purchaseOrderId).toBeNull();
   expect(await leftOn(po)).toBe(5 * TOTAL);
 });
+
+it.each<[string, (org: Org, po: string) => Promise<() => Promise<unknown>>]>([
+  [
+    "an invoice raised by hand",
+    async (org, po) => () =>
+      prisma.$transaction((tx) => raise(tx, org, po, true)),
+  ],
+  [
+    "the issue of a draft that names its order",
+    async (org, po) => {
+      const { id } = await draft(org, po);
+      return () => issue(org, id);
+    },
+  ],
+  [
+    "the monthly bill",
+    async (org) => {
+      await booking(org, new Date());
+      return () => rollupOrgInvoiceAccruals({ organizationId: org.orgId });
+    },
+  ],
+  [
+    "another licence bill",
+    async (org) => {
+      const bill = await licenceBill(org, 2);
+      return () => prisma.$transaction(bill);
+    },
+  ],
+])(
+  "%s and a licence bill on one order both go through, neither holding what the other waits for",
+  async (_label, prepare) => {
+    const org = await seedOrg({ requiresPO: true });
+    const po = await order(org);
+    const bill = await licenceBill(org);
+    const other = await prepare(org, po);
+    let racing: Promise<PromiseSettledResult<unknown>[]> | undefined;
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.$queryRaw`SELECT 1 FROM "PurchaseOrder" WHERE "id" = ${po}::uuid FOR UPDATE`;
+        racing = Promise.allSettled([other()]);
+        await waitForLockWaiters(1);
+        await bill(tx);
+      },
+      { timeout: 20_000 },
+    );
+    expect(await racing).toMatchObject([{ status: "fulfilled" }]);
+
+    const issued = await prisma.organizationInvoice.findMany({
+      where: { organizationId: org.orgId },
+      select: { status: true, invoiceNumber: true },
+    });
+    expect(issued.map((i) => i.status)).toEqual(["ISSUED", "ISSUED"]);
+    expect(issued.map((i) => i.invoiceNumber.slice(-4)).sort()).toEqual([
+      "0001",
+      "0002",
+    ]);
+    expect(await leftOn(po)).toBe(3 * TOTAL);
+  },
+);

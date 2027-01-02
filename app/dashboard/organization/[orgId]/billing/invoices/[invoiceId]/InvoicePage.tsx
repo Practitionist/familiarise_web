@@ -30,7 +30,10 @@ import {
   refusalText,
   sendJson,
 } from "@/lib/dashboard/org-commerce/request";
-import { invoiceNumberText } from "@/lib/payments/billing/draft-number";
+import {
+  invoiceNumberText,
+  isDraftNumber,
+} from "@/lib/payments/billing/draft-number";
 import { useOrgRole, useRequireOrgAccess } from "../../../useOrgRole";
 import {
   billingKey,
@@ -397,7 +400,13 @@ export function InvoicePage({
         <AskUsDialog
           title="Ask about this invoice"
           description="We’ll reply in Help & support."
-          subject={`Question about invoice ${number} from ${orgName}`}
+          subject={
+            isDraftNumber(invoice.invoiceNumber)
+              ? `Question about the draft invoice of ${rupees(invoice.totalPaise)} from ${orgName}`
+              : `Question about invoice ${number} from ${orgName}`
+          }
+          // A draft takes its number later, so the id is what still finds it then.
+          reference={`Invoice id: ${invoice.id}`}
           about={
             can("supportCases.billing.manage")
               ? { organizationId: orgId }

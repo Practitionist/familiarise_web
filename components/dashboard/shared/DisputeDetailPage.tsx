@@ -72,6 +72,7 @@ function paymentLines(
   dispute: DisputeDetails,
   payment: NonNullable<DisputeDetails["payment"]>,
   basePath: string,
+  caseId: string | null,
 ): (Line | false)[] {
   const { booking, user } = payment;
   const state = disputeStateOf(dispute.status);
@@ -88,7 +89,10 @@ function paymentLines(
       "By",
       <Link
         key="user"
-        href={`${basePath}/users/${encodeURIComponent(user.id)}`}
+        href={forCase(
+          `${basePath}/users/${encodeURIComponent(user.id)}`,
+          caseId,
+        )}
         className="font-medium underline underline-offset-4"
       >
         {user.name ?? "Removed user"}
@@ -478,7 +482,14 @@ export function DisputeDetailPage({
             {receipt ? (
               <Lines items={receiptLines(dispute, receipt, basePath)} />
             ) : dispute.payment ? (
-              <Lines items={paymentLines(dispute, dispute.payment, basePath)} />
+              <Lines
+                items={paymentLines(
+                  dispute,
+                  dispute.payment,
+                  basePath,
+                  view.caseId,
+                )}
+              />
             ) : (
               <p className="px-4 py-4 text-sm text-muted-foreground sm:px-5">
                 The payment’s record is gone.

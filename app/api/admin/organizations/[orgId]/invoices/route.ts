@@ -49,5 +49,10 @@ export const POST = withOpsAction(
       };
     },
   },
-  { stepUp: true, strictBody: true },
+  {
+    stepUp: true,
+    strictBody: true,
+    // Retried when a licence run or another issue holds the same rows.
+    serializable: true,
+  },
 );

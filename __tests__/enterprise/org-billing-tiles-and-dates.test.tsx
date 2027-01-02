@@ -68,7 +68,13 @@ vi.mock("../../lib/auth-client", async () =>
 );
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import type { ReactNode } from "react";
 import { hydrateRoot } from "react-dom/client";
 import { renderToString } from "react-dom/server";
@@ -250,6 +256,50 @@ describe("one instant prints one day in a Los Angeles browser", () => {
     expect(screen.getByText("20 October 2026 to 20 October 2026")).toBeTruthy();
     expect(screen.getByText("20 October 2026")).toBeTruthy();
   });
+});
+
+it("a question about a draft says which draft, and keeps its id once it is sent and numbered", async () => {
+  const asked: { title: string; description: string }[] = [];
+  const invoice = {
+    id: "inv-9",
+    invoiceNumber: "DRAFT_0A1B2C3D4E",
+    status: "DRAFT",
+    totalPaise: 118_000,
+    outstandingPaise: 118_000,
+    subtotalPaise: 100_000,
+    igstPaise: 18_000,
+    cgstPaise: 0,
+    sgstPaise: 0,
+    issuedAt: null,
+    dueDate: LATE_UTC,
+    paidAt: null,
+    lineGroups: [],
+    contractTerm: null,
+    creditNotes: [],
+  };
+  global.fetch = vi.fn(async (_url: string, init?: RequestInit) => {
+    if (init?.method === "POST") asked.push(JSON.parse(String(init.body)));
+    return {
+      ok: true,
+      status: 200,
+      json: async () =>
+        init?.method === "POST"
+          ? { data: { id: "case-1", referenceNumber: "1042" } }
+          : { invoice },
+    };
+  }) as unknown as typeof fetch;
+  render(wrap(<InvoicePage orgId="org-1" invoiceId="inv-9" />));
+  await screen.findByText("Total");
+  fireEvent.click(screen.getByRole("button", { name: /Ask/ }));
+  fireEvent.change(await screen.findByLabelText("What looks wrong?"), {
+    target: { value: "Why is this amount wrong?" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => expect(asked).toHaveLength(1));
+  expect(asked[0].title).toContain("the draft invoice of ₹1,180");
+  expect(asked[0].description).toBe(
+    "What looks wrong?\nWhy is this amount wrong?\n\nInvoice id: inv-9",
+  );
 });
 
 describe("credit of an earlier invoice on the invoice's page", () => {

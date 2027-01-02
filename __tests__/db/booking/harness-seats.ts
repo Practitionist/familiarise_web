@@ -8,11 +8,16 @@ import { HOUR_MS, futureAt, seedHost, type SeededHost } from "./harness";
 
 /** A verified host with a published webinar of `capacity` seats at `startsAt`. */
 export async function seedWebinar(
-  args: { capacity: number; startsAt?: Date; price?: number } = {
+  args: {
+    capacity: number;
+    startsAt?: Date;
+    price?: number;
+    host?: SeededHost;
+  } = {
     capacity: 20,
   },
 ) {
-  const host = await seedHost();
+  const host = args.host ?? (await seedHost());
   await prisma.expertProfile.update({
     where: { id: host.expertProfileId },
     data: { verificationStatus: "VERIFIED" },

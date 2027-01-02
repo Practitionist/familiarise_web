@@ -5,6 +5,7 @@ import { CopyId } from "@/components/dashboard/backoffice/CopyId";
 import { Panel } from "@/components/dashboard/Panel";
 import { KeyValueList } from "@/components/dashboard/Section";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
+import { useCaseLink } from "@/hooks/usePaymentView";
 import { REFUND_PURPOSE_COPY } from "@/lib/booking/refund-purpose-choice";
 import { paymentLegLabel } from "@/lib/labels/money-labels";
 import {
@@ -42,6 +43,7 @@ function EarningLine({
   currency: string;
   links: MoneyTrailLinks;
 }>) {
+  const keepCase = useCaseLink();
   const name = earning.expert.name ?? earning.expert.email;
   const amount = formatCurrencyAmount(earning.expertSharePaise, currency);
   return (
@@ -49,7 +51,9 @@ function EarningLine({
       <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
         {links.canOpenEarnings ? (
           <Link
-            href={`${links.basePath}/money/payouts?tab=earnings&expertProfileId=${encodeURIComponent(earning.expertProfileId)}`}
+            href={keepCase(
+              `${links.basePath}/money/payouts?tab=earnings&expertProfileId=${encodeURIComponent(earning.expertProfileId)}`,
+            )}
             className={LINK}
           >
             {amount}
@@ -60,7 +64,9 @@ function EarningLine({
         <span>to</span>
         {links.canOpenUsers ? (
           <Link
-            href={`${links.basePath}/users/${encodeURIComponent(earning.expert.id)}`}
+            href={keepCase(
+              `${links.basePath}/users/${encodeURIComponent(earning.expert.id)}`,
+            )}
             className={LINK}
           >
             {name}
@@ -77,7 +83,9 @@ function EarningLine({
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
           {links.canOpenPayouts ? (
             <Link
-              href={`${links.basePath}/money/payouts?status=all&q=${encodeURIComponent(earning.payout.id)}`}
+              href={keepCase(
+                `${links.basePath}/money/payouts?status=all&q=${encodeURIComponent(earning.payout.id)}`,
+              )}
               className={LINK}
             >
               Payout

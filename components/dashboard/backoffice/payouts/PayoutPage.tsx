@@ -22,7 +22,7 @@ import { Panel, PanelRow, PanelRows } from "@/components/dashboard/Panel";
 import { PanelRowsSkeleton } from "@/components/dashboard/PanelRowsSkeleton";
 import { StatusBadge } from "@/components/dashboard/StatusBadge";
 import { Button } from "@/components/ui/button";
-import { usePaymentView } from "@/hooks/usePaymentView";
+import { useCaseLink, usePaymentView } from "@/hooks/usePaymentView";
 import { readListBody } from "@/lib/backoffice/money-list-schemas";
 import {
   paymentViewHeaders,
@@ -273,6 +273,7 @@ function WhatsInIt({
   basePath: string;
   children?: React.ReactNode;
 }>) {
+  const keepCase = useCaseLink();
   const { recoveredPaise, tdsPaise, tdsCreditPaise, sentPaise } = payout;
   const groups = groupEarnings(payout.earnings);
   const left = payout.earningsTotal - payout.earnings.length;
@@ -283,7 +284,7 @@ function WhatsInIt({
           <ListRow
             roomy
             key={group.key}
-            href={`${basePath}/${group.path}`}
+            href={keepCase(`${basePath}/${group.path}`)}
             title={group.title}
             detail={group.detail}
             meta={
@@ -386,6 +387,7 @@ function ExpertSoFar({
   /** Absent for a viewer who may not pause payouts. */
   onPause?: (pause: boolean) => void;
 }>) {
+  const keepCase = useCaseLink();
   const { expert } = payout;
   return (
     <Panel
@@ -407,7 +409,7 @@ function ExpertSoFar({
             "Person",
             <Link
               key="person"
-              href={`${basePath}/users/${expert.userId}`}
+              href={keepCase(`${basePath}/users/${expert.userId}`)}
               className="font-medium underline underline-offset-4"
             >
               Open their page
