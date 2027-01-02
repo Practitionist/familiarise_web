@@ -12,10 +12,10 @@ import type { Tx } from "@/lib/prisma";
  *   ACCRUED ──▶ PENDING                      (CHARGE_ORG: draft cancelled, or invoice voided to re-bill)
  *            ├─▶ CHARGED                     (CHARGE_MEMBER: gateway webhook)
  *            ├─▶ FAILED ──▶ PENDING          (CHARGE_MEMBER: abandon → retry)
- *            └─▶ REVERSED                     (booking refunded)
+ *            └─▶ REVERSED                     (booking refunded, or the member let off)
  *   FAILED ──▶ CHARGED                       (late capture webhook recovers a
  *                                             sweep-FAILed charge that was paid)
- *   ACCRUED / FAILED ──▶ REVERSED            (refund of an un-charged overage)
+ *   ACCRUED / FAILED ──▶ REVERSED            (refund or waiver of an un-charged overage)
  *   CHARGED ──▶ REVERSED                     (credit-back on full refund: the
  *                                             CHARGE_MEMBER side-payment is
  *                                             refunded / the CHARGE_ORG invoice
@@ -44,6 +44,19 @@ const ALLOWED_FROM: Record<OverageChargeStatus, OverageChargeStatus[]> = {
 
 /** Why an event is REVERSED when no session it charged was held before the plan closed; its assignment's count fell with it. */
 export const SESSIONS_REMOVED = "Its sessions were never held";
+/** The same of one its member had not paid when the whole booking was given back: nobody owes it. */
+export const WRITTEN_OFF =
+  "Written off: its booking was given back before the member paid";
+/** The reasons whose events are off their assignment's count already. */
+export const OFF_THE_COUNT = [SESSIONS_REMOVED, WRITTEN_OFF];
+
+/** Our team let the member off: the session stays past the limit, and the platform bears the member's part of its price. */
+export const WAIVED = "Waived by our team";
+/** The same once refunds had used that part up, so the organisation had none of it left to take off. */
+export const WAIVED_AFTER_REFUND =
+  "Waived by our team, after refunds had used its part of the price";
+/** The reasons whose events still count as past the limit, as long as their booking stands. */
+export const WAIVED_REASONS = [WAIVED, WAIVED_AFTER_REFUND];
 
 /**
  * Guarded chargeStatus transition. `where` selects the event(s) (by id,
@@ -62,7 +75,7 @@ export async function transitionOverage(
     settledAt?: Date | null;
     /** #715/#716 — stamped when a CHARGED overage is credited back on refund. */
     reversedAt?: Date | null;
-    /** #779 §A telemetry — why a FAILED write-off happened (sweep/timeout). */
+    /** Why it FAILED, or why it is REVERSED. */
     chargeFailureReason?: string | null;
   },
   opts?: {

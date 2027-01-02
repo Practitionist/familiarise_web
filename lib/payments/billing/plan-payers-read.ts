@@ -37,6 +37,7 @@ import {
   REFUNDABLE_BALANCE_SELECT,
   owedBalancePaise,
 } from "@/lib/payments/refundable-balance";
+import { WAIVED } from "@/lib/payments/billing/overage-transitions";
 import { prorate, sumPaise } from "@/lib/payments/utils/money";
 import type { Tx } from "@/lib/prisma";
 
@@ -113,6 +114,10 @@ function slotsOf(
   return slots;
 }
 
+/** Given back with its session. One our team waived is not: the platform pays the member's part, and the session stays sold. */
+const isGivenBack = (charge: Charge): boolean =>
+  charge.chargeStatus === "REVERSED" && charge.chargeFailureReason !== WAIVED;
+
 /** How a charge divides over its extra sessions, and how much of it was given back. */
 function dividedCharge(
   charge: Charge,
@@ -123,7 +128,7 @@ function dividedCharge(
   const total = (of: (e: SplitCharge) => number) =>
     sum([charge, ...parts].map(of));
   const givenBack = (whole: number, of: (e: SplitCharge) => number) =>
-    charge.chargeStatus === "REVERSED" ? whole : sum(parts.map(of));
+    isGivenBack(charge) ? whole : sum(parts.map(of));
   const basePaise = total((e) => e.basePaise);
   if (basePaise > 0) {
     return {
@@ -287,8 +292,8 @@ async function planCharge(
     sessions: number;
   },
 ): Promise<PlanCharge> {
-  const given = charge.chargeStatus === "REVERSED" ? [charge, ...parts] : parts;
-  const live = charge.chargeStatus === "REVERSED" ? [] : [charge];
+  const given = isGivenBack(charge) ? [charge, ...parts] : parts;
+  const live = isGivenBack(charge) ? [] : [charge];
   const isMembers = charge.overageBehavior === "CHARGE_MEMBER";
   const onBooking =
     !isMembers &&
@@ -339,7 +344,10 @@ async function planCharge(
             refundablePaise: owedBalancePaise(paid.amountPaise, paid),
           }
         : null,
-      memberUnpaid: isMembers && live.length > 0 && !paid ? member : null,
+      memberUnpaid:
+        isMembers && charge.chargeStatus !== "REVERSED" && !paid
+          ? member
+          : null,
     },
   };
 }

@@ -4,7 +4,7 @@ type: reference
 band: 50-b2b
 audience: sde3
 status: live
-last-reviewed: 2026-12-30
+last-reviewed: 2027-01-01
 ---
 
 # Unpaid member charges
@@ -117,7 +117,7 @@ A learner who cancels late gets a share of the price back. The member's own char
 | Paid                 | ₹300.00 goes back to their card                                      |
 | Not paid             | ₹300.00 is asked. An order already open for ₹600.00 is replaced      |
 | Failed or lapsed     | The sponsor bears ₹1,500.00 in all; the member may still pay ₹300.00 |
-| Nothing was refunded | It stays ₹600.00                                                     |
+| All was refunded     | [Written off](08-charges-we-give-up.md)                              |
 
 - This covers a single session, a webinar seat and a class seat. A class seat follows the share too, whichever of its sessions were held. A mentorship returns whole sessions, when it closes.
 - Goodwill never touches a charge.

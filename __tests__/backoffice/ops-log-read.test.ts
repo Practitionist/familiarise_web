@@ -135,6 +135,7 @@ describe("the staff-refunds preset", () => {
         action: {
           in: [
             "support.refund.review",
+            "support.charge.waive",
             "appointment.cancel.platform",
             "appointment.seat.remove",
           ],
