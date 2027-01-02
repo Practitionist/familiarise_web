@@ -25,6 +25,11 @@ import {
 import "../fixtures/no-open-dispute";
 const mockStageDates = vi.hoisted(() => vi.fn());
 const mockFinishDates = vi.hoisted(() => vi.fn());
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
 vi.mock("@/lib/booking/event-waitlist", () => ({
   stageClassDatesSetNotices: (...args: unknown[]) => mockStageDates(...args),
   finishSeatOpenedNotices: (...args: unknown[]) => mockFinishDates(...args),
@@ -4103,7 +4108,10 @@ describe("a class with saved sessions is scheduled in parts", () => {
     });
 
     it("leaves the numbers alone once a learner has held a seat", async () => {
-      mockTx.appointmentParticipant.count.mockResolvedValue(1);
+      // No live seat now, but a learner held one before.
+      mockTx.appointmentParticipant.count
+        .mockResolvedValueOnce(0)
+        .mockResolvedValue(1);
 
       const result = await save(["13"], { topUp: true, allowPartial: true });
 
@@ -4125,17 +4133,16 @@ describe("a class with saved sessions is scheduled in parts", () => {
     expect(mockTx.appointment.update).not.toHaveBeenCalled();
   });
 
-  it("once a seat is sold, only a request that asks for a top-up appends", async () => {
+  it("once a seat is sold nothing appends, whether or not the request asks for a top-up", async () => {
     mockTx.appointmentParticipant.count.mockResolvedValue(1);
 
-    const derived = await save(["20", "27"]);
-    expect(derived.success).toBe(false);
-    expect(derived.errorCode).toBe("USE_RETIME");
+    for (const topUp of [undefined, true]) {
+      expect(await save(["20", "27"], { topUp })).toMatchObject({
+        success: false,
+        errorCode: "USE_RETIME",
+      });
+    }
     expect(mockTx.appointment.update).not.toHaveBeenCalled();
-
-    const asked = await save(["20", "27"], { topUp: true });
-    expect(asked.success).toBe(true);
-    expect(mockTx.appointmentOccurrence.deleteMany).not.toHaveBeenCalled();
   });
 
   it("auto-schedule places what is missing around the saved sessions", async () => {
@@ -4172,12 +4179,12 @@ describe("a class with saved sessions is scheduled in parts", () => {
         topUp,
       });
 
-    expect(await auto()).toMatchObject({
-      success: false,
-      errorCode: "USE_RETIME",
-    });
-    // The hourly sweep asks for a top-up itself and still passes over it.
-    expect(await auto(true)).toMatchObject({ success: true, noChange: true });
+    for (const topUp of [undefined, true]) {
+      expect(await auto(topUp)).toMatchObject({
+        success: false,
+        errorCode: "USE_RETIME",
+      });
+    }
   });
 
   it("auto-schedule on a whole class answers that nothing changed", async () => {

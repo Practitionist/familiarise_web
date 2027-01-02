@@ -3,7 +3,7 @@
  * the learner who was already busy on one gives it back once, keeping the
  * place. The seat: ₹8,000 for eight ₹1,000 sessions, two delivered.
  */
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import "./harness-cancel-route";
 import "./harness-incident-walk";
 import prisma from "../../../lib/prisma";
@@ -28,7 +28,11 @@ vi.mock("../../../lib/payments/index", async () =>
 );
 
 import { addClassSessions } from "../../../lib/booking/class-session-add";
-import { giveUpMovedSession } from "../../../lib/booking/moved-session-share";
+import {
+  giveUpMovedSession,
+  readSeatAddedSessions,
+} from "../../../lib/booking/moved-session-share";
+import { readSeatOrder } from "../../../lib/booking/seat-session-refund";
 
 refundOnRowsEachTest();
 
@@ -131,6 +135,63 @@ it("gives back only the session the learner was already busy for, once, and keep
       where: { paymentId: world.seat.paymentId, status: "CONFIRMED" },
     }),
   ).toBe(1);
+});
+
+describe("a date outside the days the class promised", () => {
+  const DAY = 24;
+  /** The class promises the weekday twenty days ahead; its host adds that day and the next. */
+  async function outsideDateAdded() {
+    const world = await partDatedClass();
+    await prisma.class.update({
+      where: { id: world.cls.classId },
+      data: {
+        schedulingTimezone: "UTC",
+        promisedTimes: [world.at(0).getUTCDay() * 1440 + 9 * 60],
+      },
+    });
+    const answer = await world.add(world.at(0), world.at(DAY));
+    const [inside, outside] = answer!.added.map((s) => s.occurrenceId);
+    return { world, inside, outside };
+  }
+
+  it("is given back by a learner who is free then, once, for its share; the promised day is not", async () => {
+    const { world, inside, outside } = await outsideDateAdded();
+    const order = await readSeatOrder(
+      prisma,
+      world.cls.appointmentId,
+      world.seat.userId,
+    );
+    expect(
+      await readSeatAddedSessions(prisma, world.cls.appointmentId, order),
+    ).toMatchObject([
+      { occurrenceId: inside, outsideUsualDays: false, share: null },
+      {
+        occurrenceId: outside,
+        outsideUsualDays: true,
+        share: { amountPaise: UNIT, credit: false, taken: null },
+      },
+    ]);
+
+    await expect(giveBack(world, inside)).rejects.toMatchObject({
+      code: "MOVED_SHARE_UNAVAILABLE",
+    });
+    await giveBack(world, outside);
+    await giveBack(world, outside);
+    expect(await refundedPaise(world.seat.paymentId)).toBe(UNIT);
+  });
+
+  it("can no longer go back 48 hours after the notice", async () => {
+    const { world, outside } = await outsideDateAdded();
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.now() + 48 * HOUR_MS + 60_000,
+    });
+    await expect(giveBack(world, outside)).rejects.toMatchObject({
+      code: "MOVED_SHARE_UNAVAILABLE",
+    });
+    vi.useRealTimers();
+    expect(await refundedPaise(world.seat.paymentId)).toBe(0);
+  });
 });
 
 it("two hosts' requests at once cannot date more sessions than were sold", async () => {

@@ -120,16 +120,21 @@ describe("new dates of a sold class", () => {
   const plain = { planTitle: "Algebra 101", dates: "A; B" };
 
   it("the bell names a clash and its deadline only to the learner it hits", () => {
-    const bell = (clashes: string, giveBackBy: string) =>
+    const bell = (clashes: string, giveBackBy: string, outsideDays?: string) =>
       bodyOf(NOVU_WORKFLOWS.CLASS_DATES_ADDED, {
         ...plain,
         clashes,
         giveBackBy,
+        outsideDays,
       });
     expect(bell("", "")).toBe("New sessions of Algebra 101: A; B.");
     expect(bell("B", LEAVE_BY)).toBe(
-      `New sessions of Algebra 101: A; B. You already have a booking on B. You can give back a session you are busy for, with its refund, until ${LEAVE_BY}.`,
+      `New sessions of Algebra 101: A; B. You already have a booking on B. You can give such a session back, with its refund, until ${LEAVE_BY}.`,
     );
+    expect(bell("", LEAVE_BY, "B")).toBe(
+      `New sessions of Algebra 101: A; B. Not on the class's usual days: B. You can give such a session back, with its refund, until ${LEAVE_BY}.`,
+    );
+    expect(bell("", "", "")).toBe("New sessions of Algebra 101: A; B.");
   });
 
   it("the email marks the clashing date and offers it back until the deadline", () => {
@@ -141,6 +146,7 @@ describe("new dates of a sold class", () => {
           dates: [
             { text: "Date A", clash: false },
             { text: "Date B", clash: giveBackByText !== undefined },
+            { text: "Date C", clash: false, outsideDays: true },
           ],
           giveBackByText,
           dashboardUrl: "https://app.test/dashboard",
@@ -150,6 +156,9 @@ describe("new dates of a sold class", () => {
       "Date B (you already have a booking then)",
     );
     expect(email(LEAVE_BY)).not.toContain("Date A (you");
+    expect(email()).toContain(
+      "Date C (not one of the class&#x27;s usual days)",
+    );
     expect(email(LEAVE_BY)).toContain(`refunded until ${LEAVE_BY}`);
     expect(email()).not.toContain("refunded");
   });

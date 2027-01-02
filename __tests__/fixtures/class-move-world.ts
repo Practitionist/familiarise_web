@@ -4,6 +4,11 @@
  * doubles, the rows are real and every published hour is read from them.
  */
 import { expect, vi } from "vitest";
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
 vi.mock("../../lib/prisma", () => ({ __esModule: true, default: {} }));
 const passThroughLocks = vi.hoisted(() => {
   const withLock = (_scope: unknown, run: () => unknown) => run();

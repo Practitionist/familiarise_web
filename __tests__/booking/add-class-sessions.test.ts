@@ -68,6 +68,7 @@ function world(
     status: "SCHEDULED",
     schedulingTimezone: "Asia/Kolkata",
     schedulingPeriodEndsAt: week(6, 12),
+    promisedTimes: [] as number[],
     classPlan: { expertProfileId: HOST.profileId, organizationId: null },
     ...cls,
   };
@@ -225,6 +226,22 @@ describe("the notice", () => {
       }),
     );
   });
+});
+
+it("names a date outside the promised days, with its deadline, to every learner", async () => {
+  // The class promises Mondays; the date is a Wednesday.
+  world(6, { promisedTimes: [1440 + 600] }, ["learner", "other"]);
+  await add([FIFTH]);
+  const bell = bellPayloads().find((b) => b.recipients.includes("other"));
+  expect(bell?.payload).toMatchObject({
+    clashes: "",
+    outsideDays: expect.stringContaining("20 Jan 2027"),
+    giveBackBy: expect.stringContaining("23 Dec 2026"),
+  });
+  expect(stageClassDatesAddedEmails).toHaveBeenCalledWith(
+    expect.anything(),
+    expect.objectContaining({ clashes: [], outsideDays: [FIFTH] }),
+  );
 });
 
 it("tells a late joiner only of the sessions they bought", async () => {

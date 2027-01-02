@@ -1,7 +1,8 @@
 /**
  * A learner who bought before the host moved one session may take that
  * session's share back until it starts, and keeps the seat. A session the host
- * added at a time they were already busy may be given back for 48 hours. Only that share:
+ * added at a time they were already busy, or on a day the class had not promised,
+ * may be given back for 48 hours. Only that share:
  * the class stays on its normal leave terms. The refund carries the session's
  * own key, so a later cancel, make-up, settlement or class cancel never
  * returns the session number again.
@@ -19,7 +20,10 @@ import {
 } from "@/lib/payments/billing/paid-by-member";
 import prisma, { type PrismaLike } from "@/lib/prisma";
 import { BOOKING_FROZEN_DISPUTE_WHERE } from "@/lib/payments/dispute-status";
-import { isFreeCreditIntent } from "@/lib/payments/funding-rail";
+import {
+  isFreeCreditIntent,
+  isInternalFundedIntent,
+} from "@/lib/payments/funding-rail";
 import {
   REFUNDABLE_BALANCE_SELECT,
   refundableBalancePaise,
@@ -63,6 +67,8 @@ export interface MovedSession {
     /** What of their own charge for the seat, not paid yet, is cancelled instead. */
     cancelledPaise?: number;
     credit: boolean;
+    /** Set when the money goes back to the organisation that paid for the seat, not to the learner. */
+    toOrganisation?: true;
     /** Null while it may be taken; else where its refund stands. A credit a person returns reads owed. */
     taken: "refunded" | "pending" | "owed" | null;
   } | null;
@@ -200,6 +206,8 @@ async function seatShares<
     })),
   };
   const byMember = payment.paidByMember;
+  const toOrganisation =
+    !byMember && isInternalFundedIntent(payment.paymentIntent);
   /** A part of the price in the money of whoever paid it. */
   const inTheirMoney = (pricePaise: number) => {
     if (!byMember) return { amountPaise: pricePaise };
@@ -271,6 +279,7 @@ async function seatShares<
     if (!taken && !open) continue;
     shares.set(session.id, {
       credit,
+      ...(toOrganisation && { toOrganisation }),
       ...(taken
         ? returned(session.ordinal, ids)
         : { ...inTheirMoney(openPaise), pricePaise: openPaise, taken: null }),
@@ -309,7 +318,9 @@ export interface AddedSession {
   occurrenceId: string;
   ordinal: number;
   startsAt: Date;
-  /** Until when the viewer may give it back; null when it did not clash for them. */
+  /** On a day the class had not promised when it was added. */
+  outsideUsualDays: boolean;
+  /** Until when the viewer may give it back; null when it neither clashed for them nor fell outside the usual days. */
   giveBackUntil: Date | null;
   share: MovedSession["share"];
 }
@@ -334,8 +345,8 @@ export async function readAddedSessions(
 }
 
 /**
- * The sessions added after this seat was bought. One that clashed with a booking the learner already had may be
- * given back for 48 hours, while that other booking still stands.
+ * The sessions added after this seat was bought. For 48 hours one may be given back when it clashed with a booking
+ * the learner already had, while that booking still stands, or when its day is not one the class promised.
  */
 export const readSeatAddedSessions = async (
   ...args: Parameters<typeof sizedAddedSessions>
@@ -354,29 +365,34 @@ async function sizedAddedSessions(
     (session) => session.at > joinedAt,
   );
   const until = (session: (typeof added)[number]) =>
-    session.clashingSeatIds.has(seat.id)
+    session.outsidePromise || session.clashingSeatIds.has(seat.id)
       ? new Date(session.at.getTime() + GIVE_BACK_MS)
       : null;
   const now = new Date();
-  const stillBusy = new Set<string>();
+  const mayGoBack = new Set<string>();
   for (const session of added) {
     const deadline = until(session);
     if (!deadline || deadline <= now) continue;
+    if (session.outsidePromise) {
+      mayGoBack.add(session.id);
+      continue;
+    }
     const busy = await attendeeClashes(
       db,
       appointmentId,
       [seat.userId],
       session,
     );
-    if (busy.length > 0) stillBusy.add(session.id);
+    if (busy.length > 0) mayGoBack.add(session.id);
   }
   const shares = await seatShares(db, appointmentId, order, added, (session) =>
-    stillBusy.has(session.id),
+    mayGoBack.has(session.id),
   );
   return added.map((session) => ({
     occurrenceId: session.id,
     ordinal: session.ordinal,
     startsAt: session.startsAt,
+    outsideUsualDays: session.outsidePromise,
     giveBackUntil: until(session),
     share: shares.get(session.id) ?? null,
   }));
@@ -449,7 +465,7 @@ export async function seatsWithShareIn(
 const unavailable = (message: string) =>
   new BookingRuleError("MOVED_SHARE_UNAVAILABLE", message);
 
-/** Gives one moved or clashing added session up for the share its dialog showed; a repeat answers the first refund. */
+/** Gives one moved session, or an added one that may go back, up for the share its dialog showed; a repeat answers the first refund. */
 export async function giveUpMovedSession(args: {
   appointmentId: string;
   occurrenceId: string;
@@ -472,7 +488,7 @@ export async function giveUpMovedSession(args: {
     const share = session?.share;
     const why = moved
       ? "the host moved it"
-      : "the host added it when they were busy";
+      : "the host added it at a time that does not suit them";
     if (!session || !share || !seat || !payment) {
       throw unavailable(
         "This session's share can't be taken back. It may have started, the time to give it back may be over, or it was not part of your seat when it moved.",

@@ -120,8 +120,8 @@ export function mustBeUnscheduled(
 }
 
 /**
- * Refuses a webinar or class with a live seat, after the event's advisory lock: re-time owns that
- * move. Callers skip it only for a request that itself asks for a top-up.
+ * Refuses a webinar or class with a live seat, after the event's advisory lock: a move and a class's new
+ * dates have doors of their own, which tell the learners.
  */
 export async function assertGroupEventUnsoldInTx(
   tx: Tx,

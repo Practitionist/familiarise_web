@@ -12,8 +12,8 @@ import {
 export interface ClassDatesAddedEmailProps {
   recipientName: string;
   planTitle: string;
-  /** Every new date; `clash` marks one the learner already has a booking on. */
-  dates: { text: string; clash: boolean }[];
+  /** Every new date; `clash` marks one the learner already has a booking on, `outsideDays` one the class had not promised. */
+  dates: { text: string; clash: boolean; outsideDays?: boolean }[];
   giveBackByText?: string;
   calendarUrl?: string | null;
   dashboardUrl: string;
@@ -43,12 +43,13 @@ export default function ClassDatesAddedEmail({
         <Text key={date.text} style={paragraph}>
           {date.text}
           {date.clash ? " (you already have a booking then)" : ""}
+          {date.outsideDays ? " (not one of the class's usual days)" : ""}
         </Text>
       ))}
       {giveBackByText ? (
         <Text style={paragraph}>
-          You can give back a session you are busy for and get its share
-          refunded until {giveBackByText}. You keep your place in the class.
+          You can give back a session marked above and have its share refunded
+          until {giveBackByText}. You keep your place in the class.
         </Text>
       ) : null}
       {calendarUrl ? (

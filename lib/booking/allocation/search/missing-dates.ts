@@ -2,6 +2,8 @@
 
 import { SCHEDULING_INTERVAL_MS } from "@/lib/appointments/occurrences";
 import type { RowSpan } from "@/lib/booking/allocation/search/constants";
+import type { PatternRow } from "@/lib/booking/class-pattern";
+import { usualTimes, weeklyTimeOf } from "@/lib/booking/class-rhythm";
 import type { MissingClassDate } from "@/lib/scheduling/missing-dates";
 import { ATOM_MS, calendarDayOf, cellInstant } from "@/lib/time/grid-zone";
 import { ScheduleCalculationService } from "@/utils/scheduling-engine/ScheduleCalculationService";
@@ -28,44 +30,10 @@ interface ShortSearch {
   isBooked: (atomMs: number) => boolean;
 }
 
-interface Rhythm {
-  weekday: number;
-  minutes: number;
-}
-
 const dayKeyOf = (ms: number, zone: string) =>
   ScheduleCalculationService.dayKey(new Date(ms), zone);
 const weekKeyOf = (ms: number, zone: string) =>
   ScheduleCalculationService.weekKey(new Date(ms), zone);
-
-function rhythmOf(at: Date, zone: string): Rhythm {
-  const wall = ScheduleCalculationService.wallClock(at, zone);
-  return {
-    weekday: calendarDayOf(at, zone).getDay(),
-    minutes: wall.hour * 60 + wall.minute,
-  };
-}
-
-/** The weekday and time the class meets at most often, one row per weekday, as many as it meets a week. */
-function usualRows(search: ShortSearch): Rhythm[] {
-  const counts = new Map<string, Rhythm & { count: number }>();
-  for (const start of search.placed) {
-    const row = rhythmOf(start, search.timeZone);
-    const key = `${row.weekday}:${row.minutes}`;
-    const seen = counts.get(key);
-    counts.set(key, { ...row, count: (seen?.count ?? 0) + 1 });
-  }
-  const rows: Rhythm[] = [];
-  const byCount = [...counts.values()].sort(
-    (a, b) =>
-      b.count - a.count || a.weekday - b.weekday || a.minutes - b.minutes,
-  );
-  for (const row of byCount) {
-    if (rows.length >= search.sessionsPerWeek) break;
-    if (!rows.some((other) => other.weekday === row.weekday)) rows.push(row);
-  }
-  return rows;
-}
 
 const atomsFrom = (startMs: number, count: number) =>
   Array.from({ length: count }, (_, i) => startMs + i * ATOM_MS);
@@ -84,7 +52,7 @@ function reasonAt(
 /** The usual dates of the weeks that hold fewer sessions than the class meets a week, earliest first. */
 function failingDates(
   search: ShortSearch,
-  rows: readonly Rhythm[],
+  rows: readonly PatternRow[],
 ): { startMs: number; reason: MissingClassDate["reason"] }[] {
   const { timeZone } = search;
   const perWeek = new Map<string, number>();
@@ -105,8 +73,8 @@ function failingDates(
     if (row) {
       const startMs = cellInstant(
         day,
-        Math.floor(row.minutes / 60),
-        row.minutes % 60,
+        Math.floor(row.startMinutes / 60),
+        row.startMinutes % 60,
         timeZone,
       ).getTime();
       const week = weekKeyOf(startMs, timeZone);
@@ -137,7 +105,11 @@ function failingDates(
  */
 export function missingClassDates(search: ShortSearch): MissingClassDate[] {
   const { timeZone, slotsPerCall, maxPerDay } = search;
-  const rows = usualRows(search);
+  const rows = usualTimes(
+    search.placed,
+    search.timeZone,
+    search.sessionsPerWeek,
+  );
   if (rows.length === 0 || search.missing <= 0) return [];
 
   const perDay = new Map<string, number>();
@@ -157,14 +129,14 @@ export function missingClassDates(search: ShortSearch): MissingClassDate[] {
         at >= search.from.getTime() && at + lengthMs <= search.until.getTime();
       if (!inPeriod || seen.has(at) || reasonAt(at, search) !== null) continue;
       seen.add(at);
-      const { minutes } = rhythmOf(new Date(at), timeZone);
+      const { startMinutes: minutes } = weeklyTimeOf(new Date(at), timeZone);
       free.push({ at, day: dayKeyOf(at, timeZone), minutes });
     }
   }
 
   const offered = new Set<number>();
   return failingDates(search, rows).map(({ startMs, reason }) => {
-    const usual = rhythmOf(new Date(startMs), timeZone).minutes;
+    const usual = weeklyTimeOf(new Date(startMs), timeZone).startMinutes;
     // Each day's time nearest the usual one.
     const bestOfDay = new Map<string, { at: number; off: number }>();
     for (const { at, day, minutes } of free) {

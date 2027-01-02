@@ -32,6 +32,12 @@ import { allocate } from "@/lib/booking/allocation";
 import { groupAllocationTx, weeklyRow } from "../fixtures/group-allocation-tx";
 import { ScheduleType, DayOfWeek } from "@prisma/client";
 
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
+
 /** Monday 2025-01-06, the first Monday after the frozen clock. */
 const MON_0900 = "2025-01-06T09:00:00.000Z";
 const MON_0930 = "2025-01-06T09:30:00.000Z";

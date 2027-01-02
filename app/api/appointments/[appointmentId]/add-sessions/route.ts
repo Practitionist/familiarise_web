@@ -6,7 +6,10 @@ import {
   answerClassMove,
   hostedClassOrRefusal,
 } from "@/lib/booking/class-move-route";
-import { addClassSessions } from "@/lib/booking/class-session-add";
+import {
+  addClassSessions,
+  readClassDatesToAdd,
+} from "@/lib/booking/class-session-add";
 import { MOVES_SHOWN } from "@/lib/booking/session-moves";
 import { getViewerZone } from "@/lib/time/viewer-zone-server";
 
@@ -14,6 +17,19 @@ import { getViewerZone } from "@/lib/time/viewer-zone-server";
 const BodySchema = z.object({
   starts: z.array(z.string().datetime()).min(1).max(MOVES_SHOWN),
 });
+
+/** GET: what the host's "Add dates" opens with, for the same people who may add them. */
+export async function GET(
+  _request: Request,
+  { params }: { params: Promise<{ appointmentId: string }> },
+) {
+  const { appointmentId } = await params;
+  const gate = await hostedClassOrRefusal(appointmentId);
+  if ("refusal" in gate) return gate.refusal;
+  return NextResponse.json(await readClassDatesToAdd(gate.hosted), {
+    headers: { "Cache-Control": "private, no-store" },
+  });
+}
 
 /**
  * POST { starts: [ISO 8601] } — give sessions of a sold class that have no date

@@ -941,7 +941,9 @@ export interface ClassDatesAddedEmailArgs {
   dates: readonly Date[];
   /** The new dates these learners already have another booking on. */
   clashes: readonly Date[];
-  /** Until when a clashing session may be given back; absent when there is no money to return. */
+  /** The new dates on a day the class had not promised. */
+  outsideDays: readonly Date[];
+  /** Until when such a session may be given back; absent when there is no money to return. */
   giveBackBy?: Date;
   dashboardUrl: string;
 }
@@ -963,6 +965,9 @@ export const stageClassDatesAddedEmails =
           dates: args.dates.map((date) => ({
             text: whenText(date, r.zone),
             clash: args.clashes.some((c) => c.getTime() === date.getTime()),
+            outsideDays: args.outsideDays.some(
+              (d) => d.getTime() === date.getTime(),
+            ),
           })),
           giveBackByText: args.giveBackBy
             ? whenText(args.giveBackBy, r.zone)

@@ -1,6 +1,7 @@
 // The allocator's one entry point: routes by mode, turns a failure of the write into a
 // classified AllocationResult, and after commit attempts the staged notices, which never fail it.
 
+import { storeClassPromise } from "@/lib/booking/class-promise";
 import { scheduleReason } from "@/lib/booking/allocation/schedule-choice";
 import { reportSentryError } from "@/lib/observability/report";
 import {
@@ -346,7 +347,12 @@ export async function dispatch(
   const released = await releasedBefore(request);
   const txOptions: AllocationTxOptions = {
     approvableFrom: request.approvableFrom,
-    inTx: request.inTx,
+    inTx: async (tx, moved) => {
+      if (request.eventType === "class") {
+        await storeClassPromise(tx, request.eventId, request.weeklyPattern);
+      }
+      await request.inTx?.(tx, moved);
+    },
     actorUserId: request.actorUserId,
     checkOnly: request.checkOnly,
     deadline: request.deadline,

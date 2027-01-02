@@ -539,8 +539,8 @@ export async function manualAllocate(
         if (lockedReplay) return lockedReplay;
         // The plan row, before any read of the team (see autoAllocate).
         await lockPlanForAllocation(tx, eventType, planId, batchProfiles);
-        // A sold webinar or class takes only a top-up the request asks for.
-        if (!topUp) await assertGroupEventUnsoldInTx(tx, eventType, eventId);
+        // A sold webinar or class has its own doors for a move and for new dates.
+        await assertGroupEventUnsoldInTx(tx, eventType, eventId);
         // #1766 — see autoAllocate: a stale tab must not append twice.
         if (isTopUp) {
           await assertHeldSessionCountInTx(

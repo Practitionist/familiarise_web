@@ -7,6 +7,11 @@
  * moved session, in the move's own transaction, naming who moved it and why.
  */
 import { beforeEach, expect, it, vi, type Mock } from "vitest";
+// The promise is read from real rows in the database tier.
+vi.mock("../../lib/booking/class-promise", () => ({
+  storeClassPromise: async () => undefined,
+  promiseMovedSeries: async () => undefined,
+}));
 vi.mock("../../lib/prisma", () => ({
   __esModule: true,
   default: {

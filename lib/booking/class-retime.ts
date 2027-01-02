@@ -7,6 +7,7 @@
  * checks, locks and notices are `commitClassMove`'s, shared with the move of
  * chosen sessions.
  */
+import { promiseMovedSeries } from "@/lib/booking/class-promise";
 import type { Prisma } from "@prisma/client";
 
 import prisma, { type Tx } from "@/lib/prisma";
@@ -229,6 +230,8 @@ async function moveSeriesOnce(
     stampMovedAt: true,
     capAdvice: "Spread the sessions across more days.",
     offer: async (tx, _now, seatUserIds) => {
+      // Learners are told the new pattern and may leave over it, so it is the promise from here on.
+      await promiseMovedSeries(tx, hosted.cls.id, starts);
       const leaveBy = await extendRetimeLeave(
         tx,
         "class",

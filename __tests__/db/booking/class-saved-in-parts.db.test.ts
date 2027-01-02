@@ -51,6 +51,7 @@ vi.mock("../../../lib/auth-server", () => ({
 
 import { GET as readGrid } from "../../../app/api/scheduling/availability-with-allocation/[expertId]/route";
 import { allocate } from "../../../lib/booking/allocation";
+import type { AllocationRequest } from "../../../utils/scheduling-engine/types";
 import { keptByReplan } from "../../../lib/booking/kept-by-replan";
 import { byCodeUnit } from "../../../lib/scheduling/code-unit-order";
 
@@ -81,7 +82,12 @@ const sessionsOn = (days: number[], hourUtc = 10) =>
 function save(
   classId: string,
   slots: string[],
-  flags: { allowPartial?: boolean; idempotencyKey?: string } = {},
+  flags: Partial<
+    Pick<
+      AllocationRequest,
+      "allowPartial" | "idempotencyKey" | "topUp" | "mode" | "weeklyPattern"
+    >
+  > = {},
 ) {
   return allocate({
     eventType: "class",
@@ -305,22 +311,71 @@ describe("a class saved in parts", () => {
     expect(await sessionsOf(classId)).toEqual(whole);
   });
 
-  it("a class with a live seat refuses the add and keeps its sessions", async () => {
-    const { classId, saved, bookingId } = await classWithFourSaved();
-    const buyer = await seedSeatBuyer();
-    await prisma.appointmentParticipant.create({
-      data: {
-        appointmentId: bookingId,
-        userId: buyer.userId,
-        role: "LEARNER",
-        status: "CONFIRMED",
-      },
+  it.each([
+    ["by hand", {}],
+    ["by hand as a top-up", { topUp: true }],
+    ["by auto-schedule as a top-up", { topUp: true, mode: "auto" as const }],
+  ])(
+    "a class with a live seat refuses an add %s and keeps its sessions",
+    async (_how, flags) => {
+      const { host, classId, saved, bookingId } = await classWithFourSaved();
+      await publishEveryHour(host);
+      const buyer = await seedSeatBuyer();
+      await prisma.appointmentParticipant.create({
+        data: {
+          appointmentId: bookingId,
+          userId: buyer.userId,
+          role: "LEARNER",
+          status: "CONFIRMED",
+        },
+      });
+
+      const refused = await save(classId, sessionsOn([7, 8]), flags);
+
+      expect(refused).toMatchObject({
+        success: false,
+        errorCode: "USE_RETIME",
+      });
+      expect(await sessionsOf(classId)).toEqual(saved);
+    },
+  );
+});
+
+describe("the weekly times an unsold class promises", () => {
+  const minuteOf = (days: number) =>
+    futureAt(days, 10).getUTCDay() * 1440 + 600;
+  const promised = async (classId: string) =>
+    (
+      await prisma.class.findUniqueOrThrow({
+        where: { id: classId },
+        select: { promisedTimes: true },
+      })
+    ).promisedTimes;
+  const inOrder = (times: number[]) => [...times].sort((a, b) => a - b);
+
+  it("are the days of its sessions, and the pattern's own when one date was moved", async () => {
+    const classId = await seedDraftClass(await seedHost());
+    await save(classId, sessionsOn([3, 5, 7]), { allowPartial: true });
+    expect(await promised(classId)).toEqual(inOrder([3, 5, 7].map(minuteOf)));
+
+    // The second session of the second week is moved a day; Sundays are in no session, so are not promised.
+    const pattern = [3, 5, 7].map((day) => ({
+      weekday: futureAt(day, 10).getUTCDay(),
+      startMinutes: 600,
+    }));
+    await save(classId, sessionsOn([3, 5, 7, 10, 13, 14]), {
+      weeklyPattern: [
+        ...pattern,
+        { weekday: futureAt(8, 10).getUTCDay(), startMinutes: 600 },
+      ],
     });
+    expect(await promised(classId)).toEqual(inOrder([3, 5, 7].map(minuteOf)));
+  });
 
-    const refused = await save(classId, sessionsOn([7, 8]));
-
-    expect(refused).toMatchObject({ success: false, errorCode: "USE_RETIME" });
-    expect(await sessionsOf(classId)).toEqual(saved);
+  it("are none when its days follow no week", async () => {
+    const classId = await seedDraftClass(await seedHost());
+    await save(classId, sessionsOn([3, 4, 5, 6, 7, 8]));
+    expect(await promised(classId)).toEqual([]);
   });
 });
 
