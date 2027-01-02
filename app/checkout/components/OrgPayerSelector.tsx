@@ -261,6 +261,10 @@ export function OrgPayerSelector({
     (m) => m.organizationId === selectedOrganizationId,
   );
 
+  const orgPays =
+    !!selectedMembership?.fundingSource &&
+    selectedMembership.fundingSource !== "PERSONAL";
+
   return (
     <div className="space-y-3">
       <p className="text-sm font-medium text-muted-foreground">
@@ -350,10 +354,7 @@ export function OrgPayerSelector({
       {(!selectedMembership || selectedMembership.fundingSource !== null) && (
         <p className="text-xs text-muted-foreground">
           {payerSentence(
-            selectedMembership &&
-              selectedMembership.fundingSource !== "PERSONAL"
-              ? "ORG"
-              : "SELF",
+            orgPays ? "ORG" : "SELF",
             selectedMembership?.organizationName ?? null,
           )}
           .
@@ -391,7 +392,7 @@ export function OrgPayerSelector({
         <ConsentPreflightNotice organizationId={selectedOrganizationId} />
       )}
 
-      {selectedOrganizationId && (
+      {orgPays && (
         <p className="text-xs text-amber-600">
           Referral credits cannot be used for org-funded bookings.
         </p>

@@ -367,6 +367,7 @@ export async function calculateAmountAndValidate(
         }
         const classInstance = await tx.class.findUnique({
           where: { id: validatedData.eventId },
+          relationLoadStrategy: "join",
           include: {
             classPlan: {
               include: { expertProfile: true },

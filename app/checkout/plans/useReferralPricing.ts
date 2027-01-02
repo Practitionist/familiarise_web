@@ -1,18 +1,30 @@
 "use client";
 
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import {
   referralPricingSchema,
   type ReferralPricing,
 } from "@/lib/referrals/promo-math";
+import type { useCheckoutTaxContext } from "./useCheckoutTaxContext";
 
-/** Null until loaded, and on failure: the preview then shows no welcome discount and no credits. */
+export const REFERRAL_PRICING_QUERY = "checkout-referral-pricing";
+
+type LoadStatus = "loading" | "loaded" | "failed";
+
+export type ReferralPricingState = {
+  data: ReferralPricing | null;
+  status: LoadStatus;
+  retry: () => unknown;
+};
+
+/** The welcome discount and credit limits this buyer gets with this expert; an offering with no expert has none to read. */
 export function useReferralPricing(
   expertProfileId: string | null | undefined,
-): ReferralPricing | null {
-  const { data } = useQuery({
-    queryKey: ["checkout-referral-pricing", expertProfileId],
+): ReferralPricingState {
+  const { data, isError, refetch } = useQuery({
+    queryKey: [REFERRAL_PRICING_QUERY, expertProfileId],
     enabled: !!expertProfileId,
     queryFn: async () => {
       const res = await fetch(
@@ -23,5 +35,32 @@ export function useReferralPricing(
       return referralPricingSchema.parse(await res.json());
     },
   });
-  return data ?? null;
+  let status: LoadStatus = "loading";
+  if (data || !expertProfileId) status = "loaded";
+  else if (isError) status = "failed";
+  return { data: data ?? null, status, retry: refetch };
+}
+
+/**
+ * The tax context with the offers folded in: a total is shown, and can be paid, only
+ * once everything the server prices with has loaded; one retry asks again for what failed.
+ */
+export function usePriceTerms(
+  tax: ReturnType<typeof useCheckoutTaxContext>,
+  { status, retry }: ReferralPricingState,
+): ReturnType<typeof useCheckoutTaxContext> {
+  return useMemo(() => {
+    const parts = [tax.taxContextStatus, status];
+    let taxContextStatus: LoadStatus = "loaded";
+    if (parts.includes("failed")) taxContextStatus = "failed";
+    else if (parts.includes("loading")) taxContextStatus = "loading";
+    return {
+      ...tax,
+      taxContextStatus,
+      retryTaxContext: () => {
+        if (tax.taxContextStatus === "failed") tax.retryTaxContext();
+        if (status === "failed") retry();
+      },
+    };
+  }, [tax, status, retry]);
 }

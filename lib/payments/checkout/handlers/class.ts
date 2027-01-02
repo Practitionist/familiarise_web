@@ -50,6 +50,8 @@ export async function handleClassCheckout(
 ) {
   const classInstance = await tx.class.findUnique({
     where: { id: data.eventId },
+    // One joined statement inside the Serializable commit, not one per relation.
+    relationLoadStrategy: "join",
     include: {
       classPlan: {
         include: { expertProfile: true },

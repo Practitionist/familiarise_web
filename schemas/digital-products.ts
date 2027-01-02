@@ -120,7 +120,11 @@ export type AssetPlayback = z.infer<typeof assetPlaybackSchema>;
 
 /** A paid purchase carries the buyer's acknowledgement that first access ends the refund window. */
 export const purchaseDigitalProductSchema = z
-  .object({ refundWindowAcknowledged: z.literal(true) })
+  .object({
+    refundWindowAcknowledged: z.literal(true),
+    /** The total on the Buy button, in paise; a higher price is refused. A page opened before this was sent names none. */
+    shownTotalPaise: z.number().int().nonnegative().optional(),
+  })
   .strict();
 export type PurchaseDigitalProductBody = z.infer<
   typeof purchaseDigitalProductSchema

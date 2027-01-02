@@ -461,6 +461,7 @@ async function revalidateTx(
 
         const classInstance = await tx.class.findUnique({
           where: { id: data.eventId },
+          relationLoadStrategy: "join",
           include: {
             classPlan: {
               include: { expertProfile: true },

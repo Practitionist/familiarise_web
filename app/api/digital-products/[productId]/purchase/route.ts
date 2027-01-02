@@ -16,6 +16,7 @@ import {
 } from "@/lib/payments/core/razorpay";
 import { orderTimeoutAnswer } from "@/lib/payments/core/order-timeout-answer";
 import { savedCardCustomerId } from "@/lib/payments/core/saved-card-customer";
+import { exceedsShownTotal } from "@/lib/payments/checkout/shown-total";
 import { deriveDigitalProductCharge } from "@/lib/payments/pricing/digital-product-price";
 import type { digitalProductChargeNotesSchema } from "@/lib/payments/webhooks/digital-product-purchase";
 import { ownProductNotice } from "@/lib/digital-products/constants";
@@ -36,6 +37,7 @@ import {
   parseViaToken,
 } from "@/lib/referrals/attribution-token-shape";
 import { resolveExpertSource } from "@/lib/referrals/attribution";
+import { formatCurrencyAmount } from "@/utils/formatting";
 
 type RouteParams = { params: Promise<{ productId: string }> };
 
@@ -98,6 +100,16 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
           }).then((source) => source ?? "MARKETPLACE")
         : null,
     ]);
+
+    if (exceedsShownTotal(derived.amount, acknowledged.data.shownTotalPaise)) {
+      return NextResponse.json(
+        {
+          error: `The price is now ${formatCurrencyAmount(derived.amount, "INR")}. You have not been charged.`,
+          code: "PRICE_CHANGED",
+        },
+        { status: 409 },
+      );
+    }
 
     // Read, mint and create under one lock so a second caller resumes, never re-mints.
     const outcome = await lockDigitalProductPurchase(
@@ -239,7 +251,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
       return NextResponse.json(
         {
           error:
-            "The price of this product just changed. Reload the page to see the new price.",
+            "The price of this product just changed. You have not been charged. Check the new price and press Buy again.",
           code: "PRICE_CHANGED",
         },
         { status: 409 },

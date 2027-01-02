@@ -88,13 +88,15 @@ The redemption cap alone would have allowed ₹400.00 of credit. The platform ke
 
 ### The shown price is a ceiling
 
-The page sends the total it displayed as `shownTotalPaise`, and the buyer is never charged more without confirming.
+The page sends the total it displayed as `shownTotalPaise`, and the buyer is never charged more without confirming. It names a total only once the GST regime and the buyer's offers (`usePriceTerms`, the welcome discount and credit limits) have both loaded; a failed load shows a retry and no price. An organisation tagged only for its reports (`PERSONAL`) leaves those offers in place, because the buyer pays.
 
 - **Before any lock or order** (`assertShownTotalStillHolds`), checkout answers 409 `DISCOUNT_PRICE_CHANGED` with the new total when the code was disabled or expired, or when the fresh total is more than one paise above the shown one (the page keeps fractional paise). A lower total goes through. The body also carries `previousTotalPaise`, the total they last saw, so the page names both. An organisation-funded order skips the comparison. The page removes a dead code as it shows the new total, so the confirm starts a fresh checkout without it.
 - **Inside the commit** (`lockCodeStillPricingOrder`), the code row is locked and judged again. If it is unusable or now takes a different amount off, the commit writes nothing and answers the same 409. The comparison is on the total before credits, so it can refuse even when the cash total is unchanged. An order already created is not re-priced.
 - **On a retry** (`replayByIdempotencyKey`), an open order that charges more than the page now shows is not handed back; it is [replaced](06-holds-retries-and-deadlines.md#4-retries-reloads-and-second-tabs) at the shown price.
 
 For example, Charlotte sees ₹1,800.00 on a ₹2,000.00 consultation with 10 % off (GST unregistered). The code is disabled at 10:02 IST and she presses Pay at 10:05 IST. She reads "The price changed from ₹1,800.00 to ₹2,000.00." and nothing is charged until she confirms.
+
+A digital product follows the same rule on its own route: a price above the Buy button's answers 409 `PRICE_CHANGED` with the new total, before an order exists, and a lower one goes through.
 
 ### The platform fee is not a flat 20 %
 
