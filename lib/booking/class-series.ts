@@ -5,7 +5,8 @@
  * disagree about a unit.
  *
  * Definitions (decision 10):
- *   - N is ClassPlan.totalSessions.
+ *   - N is the class as sold (`soldClassSize`); the plan's total while no live
+ *     seat bought it.
  *   - A seat "holds" a session that starts after the seat was created, so a
  *     mid-series joiner never pays for, or is refunded for, sessions before it.
  *   - heldCount = the seat's stored sessionsPurchased (#1819); on a legacy
@@ -36,6 +37,7 @@ import {
   topUpDoorKey,
 } from "@/lib/payments/operations/top-up-record";
 import { BookingRuleError } from "./booking-rule-error";
+import { soldClassSize, soldSeatsRead } from "./class-sold";
 import { HOST_ATTRIBUTED_OUTCOMES } from "./session-outcome";
 import { INCIDENT_REFUND_KEY_PREFIX } from "./incident-keys";
 import { isNegativeMoneyOutcome, missedAt } from "./misses";
@@ -552,15 +554,17 @@ export function seriesLedgerFrom(args: {
   };
 }
 
-/** The class wrapper's live sessions and its plan size N, on the caller's client. */
+/** The class wrapper's live sessions and its size N, on the caller's client. */
 async function readSeries(
   db: Pick<Tx, "appointment" | "appointmentOccurrence">,
   appointmentId: string,
 ) {
   const appointment = await db.appointment.findUnique({
+    relationLoadStrategy: "join",
     where: { id: appointmentId },
     select: {
       class: { select: { classPlan: { select: { totalSessions: true } } } },
+      participants: soldSeatsRead(),
     },
   });
   const occurrences = await db.appointmentOccurrence.findMany({
@@ -568,12 +572,15 @@ async function readSeries(
     select: { ...LEDGER_OCCURRENCE_SELECT, id: true },
   });
   return {
-    N: appointment?.class?.classPlan?.totalSessions ?? occurrences.length,
+    N: soldClassSize(
+      appointment?.participants ?? [],
+      appointment?.class?.classPlan?.totalSessions ?? occurrences.length,
+    ),
     occurrences,
   };
 }
 
-/** Reads the class wrapper's sessions and plan size on the caller's client. */
+/** Reads the class wrapper's sessions and size on the caller's client. */
 export async function seriesLedger(
   db: Pick<Tx, "appointment" | "appointmentOccurrence">,
   appointmentId: string,

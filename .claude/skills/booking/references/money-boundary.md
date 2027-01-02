@@ -939,8 +939,9 @@ back while the session can still be re-booked; it waits for the plan end.
 ## 14. A class settles its never-placed sessions when it completes
 
 A class completes once every placed session has ended and been decided and the
-class is finished: every sold session is placed (counted by ordinal; a
-host-cancelled session counts as answered for), or its scheduling period has
+class is finished: every session number its live paid seats bought is placed
+(`lib/booking/class-sold.ts`, never the plan's current total; a host-cancelled
+session counts as answered for), or its scheduling period has
 ended (`classIsFinished` in `lib/booking/class-completion.ts`, checked inside
 the completing transaction after the status compare-and-set). A class between
 batches stays `SCHEDULED` and nothing is refunded

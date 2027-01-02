@@ -14,6 +14,7 @@ import {
   seriesLedgerFrom,
   type SessionRefund,
 } from "@/lib/booking/class-series";
+import { soldClassSize, soldSeatsRead } from "@/lib/booking/class-sold";
 import { sessionKeyOccurrence } from "@/lib/booking/session-number-refunds";
 import { fundingRailForIntent } from "@/lib/payments/funding-rail";
 import { isCancellableBooking } from "@/lib/booking/transitions";
@@ -44,12 +45,13 @@ export async function readClassSeries(
   classId: string,
 ): Promise<ClassSeriesView | null> {
   const cls = await prisma.class.findUnique({
+    relationLoadStrategy: "join",
     where: { id: classId },
     select: {
       id: true,
       status: true,
       classPlan: { select: { title: true, totalSessions: true } },
-      appointment: { select: { id: true } },
+      appointment: { select: { id: true, participants: soldSeatsRead() } },
     },
   });
   const appointmentId = cls?.appointment?.id;
@@ -61,7 +63,10 @@ export async function readClassSeries(
     select: OCC_SELECT,
   });
   const live = all.filter((o) => !o.deletedAt);
-  const N = cls.classPlan.totalSessions || live.length;
+  const N = soldClassSize(
+    cls.appointment?.participants ?? [],
+    cls.classPlan.totalSessions || live.length,
+  );
   const flag = await prisma.systemEvent.findFirst({
     where: { correlationId: reliabilityCorrelationId(classId) },
     orderBy: { createdAt: "desc" },

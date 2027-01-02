@@ -20,6 +20,7 @@ import {
 } from "@/lib/pdf/invoice-renderer";
 import { serveConsumerPdf } from "@/lib/pdf/serve-consumer-pdf";
 import { sessionsBoughtLabel } from "@/lib/booking/class-enrolment";
+import { soldClassSize } from "@/lib/booking/class-sold";
 
 export async function GET(
   _req: NextRequest,
@@ -147,5 +148,7 @@ function classLineDescription(payment: InvoicePaymentLine): string | null {
   const plan = payment.appointment?.class?.classPlan;
   const bought = payment.appointmentParticipants[0]?.sessionsSold;
   if (!plan || !bought?.length) return null;
-  return `${plan.title} — ${sessionsBoughtLabel(bought, plan.totalSessions)}`;
+  // The class as it was sold, which a later edit of its plan does not change.
+  const size = soldClassSize([{ sessionsSold: bought }], plan.totalSessions);
+  return `${plan.title} — ${sessionsBoughtLabel(bought, size)}`;
 }

@@ -101,6 +101,7 @@ import {
   isOccurrenceOver,
 } from "@/lib/appointments/occurrences";
 import { SERIES_MOVE_KEY } from "@/lib/appointments/adapter";
+import { soldClassSizeOf } from "@/lib/booking/class-sold";
 import { NeedsYouCallout } from "./NeedsYouCallout";
 import { TimelineStrip } from "./TimelineStrip";
 import { CountdownBadge } from "../CountdownBadge";
@@ -536,6 +537,10 @@ export function AppointmentDetailClient({
       ? planStatus === "APPROVED" || planStatus === "COMPLETED"
       : (vm.raw.liveSeats ?? 0) > 0);
   const classRow = detail.appointment.class;
+  const classSize = soldClassSizeOf(
+    detail.appointment.participants,
+    classRow?.classPlan?.totalSessions ?? 0,
+  );
   const heldNumbers = new Set(
     detail.appointment.occurrences
       .filter((o) => o.completionStatus === "COMPLETED")
@@ -1711,7 +1716,7 @@ export function AppointmentDetailClient({
             {classRow?.status === "COMPLETED" && (
               <ClassEndedEarly
                 held={heldNumbers}
-                sold={classRow.classPlan.totalSessions}
+                sold={classSize}
                 paid={role === "learner" && !!paidRow}
               />
             )}
@@ -1755,7 +1760,7 @@ export function AppointmentDetailClient({
               role === "expert" &&
               managesExtras &&
               heldNumbers > 0 &&
-              heldNumbers < classRow.classPlan.totalSessions && (
+              heldNumbers < classSize && (
                 <EndClassEarly
                   appointmentId={appointmentId}
                   expertProfileId={vm.expertProfileId}
