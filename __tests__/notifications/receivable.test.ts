@@ -63,7 +63,14 @@ describe("receivableSwitches", () => {
     );
   });
 
-  it("quiet hours follow the expert persona, never the role value", () => {
+  it("quiet hours follow the expert and the learner persona, never the role value", () => {
+    expect(
+      showsQuietHours({
+        role: "USER",
+        learnerProfileId: "lp1",
+        hasOrgMembership: false,
+      }),
+    ).toBe(true);
     expect(showsQuietHours({ role: "USER", hasOrgMembership: false })).toBe(
       false,
     );

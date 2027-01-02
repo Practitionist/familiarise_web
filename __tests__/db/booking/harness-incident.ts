@@ -66,17 +66,32 @@ export async function incidentOver(startsAt: Date, userId: string) {
 /** Declares an incident inside the minute after `startsAt` and walks it to completion. */
 export async function declareOver(startsAt: Date, userId: string) {
   const incident = await incidentOver(startsAt, userId);
-  const failures: unknown[] = [];
+  const failures: { id: string; error: unknown }[] = [];
   const complete = await enumerateIncident(
     incident,
     { limit: 10, pastDeadline: () => false, now: new Date() },
     {
       voided: 0,
       remediesCreated: 0,
-      failed: (_id, error) => failures.push(error),
+      failed: (id, error) => failures.push({ id, error }),
     },
   );
-  expect(failures).toEqual([]);
+  // Another suite's session can lie at the same minute; its failure is not this host's.
+  const host = await prisma.expertProfile.findUnique({
+    where: { userId },
+    select: { id: true },
+  });
+  const others = host
+    ? await prisma.appointmentOccurrence.findMany({
+        where: {
+          id: { in: failures.map(({ id }) => id) },
+          expertProfileId: { not: host.id },
+        },
+        select: { id: true },
+      })
+    : [];
+  const isOthers = new Set(others.map(({ id }) => id));
+  expect(failures.filter(({ id }) => !isOthers.has(id))).toEqual([]);
   expect(complete).toBe(true);
   return incident.id;
 }

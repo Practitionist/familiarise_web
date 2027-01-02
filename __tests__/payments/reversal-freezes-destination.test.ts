@@ -66,6 +66,8 @@ const mockDb = vi.hoisted(() =>
     }),
     // No refund left pay of these shares with the expert.
     ledgerTransaction: strict("prisma.ledgerTransaction", {
+      // No RazorpayX fee was booked on it.
+      findUnique: vi.fn(async () => null),
       findMany: vi.fn(async () => []),
     }),
     payoutAccount: strict("prisma.payoutAccount", {

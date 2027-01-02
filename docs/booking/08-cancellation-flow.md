@@ -30,11 +30,11 @@ This document is the definitive reference for how appointment cancellation works
 
 Cancellation is one of the most architecturally nuanced flows in the booking system. On the surface it seems simple -- "delete the appointment" -- but in practice it must coordinate across four concerns: database integrity, notification delivery, payment/refund tracking, and audit trail preservation. The cancellation endpoint is designed around three strict principles:
 
-1. **The cancellation itself must never fail because of a side effect.** If a notification or a refund fails, the user still gets a successful cancellation. This is the "fire-and-forget" philosophy, and it is why the refund runs after the cancellation transaction has already committed.
+1. **A cancel stands only with its notices, and never waits for anything outside.** The bells and emails are written in the cancel's own transaction, so one that is required and can't be written stops the cancel. Sending them, and refunding, come after the commit: a failure there is tried again and never undoes the cancel.
 2. **Nothing is deleted.** The appointment, its slots and its payment records are all preserved; the cancellation is a status change plus audit fields. `Payment.appointment` is `onDelete: Restrict`, so the database refuses to delete an appointment a payment points at; the app never tries, and the trail stays intact.
 3. **Refunds are automatic and policy-driven.** The cancellation flow computes a refund from the tiers frozen onto the booking at checkout and drives it through the payment operations, without an admin in the loop.
 
-> **Refreshed 2026-08-15 (#1013).** This chapter previously described an earlier design in which cancellation deleted the appointment, required no authentication and never touched money. All three statements were false against the route, and the walkthrough, the diagrams and the record tables below have now been rewritten against it: soft-cancel under a compare-and-set guard, participant/privileged/org-admin authorization, and automatic policy-driven refunds including the whole-event fan-out for webinars and classes (#1003). Learners leave group events via participant self-leave (#1005), not appointment cancel. The refund maths described here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
+> The refund maths here is per session: a plan refunds each undelivered session at its own notice tier, one unit being the price over the sessions sold (`sessionsTotal`); see "How the amount is computed" below.
 
 Here is the complete decision tree for the cancellation endpoint, from the moment a request arrives to the final response:
 
@@ -75,14 +75,15 @@ flowchart TD
     CAS -->|0| CAS409["409 NOT_CANCELLABLE"]
     CAS -->|1| U["updateMany AppointmentOccurrence:\ncompletionStatus = CANCELLED"]
     U --> U2["Close any open RescheduleRequest\n(status = DECLINED)"]
-    U2 --> W[Commit transaction]
+    U2 --> N1["stageCancelNotices()\n(bells and emails; a required one\nthat can't be written rolls back)"]
+    N1 --> W[Commit transaction]
     W --> RF{Paid 1:1 booking?}
     RF -->|Yes| RF1["Policy refund:\nprorated base x tier"]
     RF -->|No| Y
     RF1 --> Y{Webinar or Class?}
     Y -->|Yes| Z["refundWholeEventPayments()\n(webinar seats in full,\nclass seats their undelivered share)"]
     Y -->|No| X
-    Z --> X["void notifyAppointmentCancelled()\n(fire-and-forget)"]
+    Z --> X["Send the stored notices\n(a relay repeats what fails)"]
     X --> AA["Return 200\n(success, refund, eventRefund)"]
 
     style C fill:#f44336,color:#fff
@@ -322,7 +323,7 @@ That second read is not merely an optimization; it is a correctness requirement,
 
 **Phase 2 (Transaction)**: The transaction contains only fast write operations — a compare-and-set `updateMany` on the event row, an `updateMany` marking the slots `CANCELLED`, and an `updateMany` closing any open reschedule proposal, all on indexed columns. No joins, no nested includes, and no network calls. This keeps the transaction fast and reduces lock contention.
 
-**Phase 3 (Post-Transaction)**: The refund and the notifications happen after the transaction has committed, using the data gathered in Phase 1. The refund runs its own Serializable transaction, and the compare-and-set in Phase 2 is what guarantees this block runs at most once per appointment: a second cancel answers 409 before it ever gets here. Notifications are fault-tolerant and use `void` (fire-and-forget).
+**Phase 3 (Post-Transaction)**: The refund is made and the stored notices are sent after the transaction has committed. The refund runs its own Serializable transaction, and the compare-and-set in Phase 2 is what guarantees this block runs at most once per appointment: a second cancel answers 409 before it ever gets here. A notice that could not be sent waits for the relay.
 
 ### What Would Happen Without This Pattern
 
@@ -585,27 +586,9 @@ refundAmount      = min(floor(500000 x 100 / 100), refundablePaise)
 
 Had this been a four-session mentorship with one session already delivered, the base would have been prorated first — `floor(500000 x 3 / 4) = 375000` — and the tier applied to that. The next section works that case through in full.
 
-### Step 8: Fire-and-Forget Notification
+### Step 8: The Notices Are Sent
 
-After the refund settles, the notification fires using the data extracted in Step 4:
-
-```typescript
-void notifyAppointmentCancelled(
-  ["user_bob", "user_alice"], // Both parties receive notification
-  {
-    appointmentType: "CONSULTATION",
-    expertName: "Bob Smith",
-    learnerName: "Alice Johnson",
-    planTitle: "Career Strategy Session",
-    dateTime: "2025-06-17T10:00:00.000Z",
-    dashboardUrl: notificationHref(null, "appointments"),
-    reason: "SCHEDULE_CONFLICT",
-    cancelledBy: "learner", // Because user_alice !== user_bob (expert)
-  },
-);
-```
-
-The `void` keyword is critical here. It means "call this function but do not await it." The API response is sent to Alice immediately without waiting for Novu to deliver the notification. If Novu is down or slow, Alice still gets her 200 OK.
+Both parties' bells and emails were written with the cancel, before the refund ([Notification Delivery](#notification-delivery)). They are sent now, under a time limit, and a relay repeats one that fails. If Novu is down, Alice still gets her 200 OK, and her notice later.
 
 The `cancelledBy` label is three-way rather than two-way. Comparing only against the expert would have meant that any platform or organization actor was reported to both parties as "the learner", so an admin cancellation read as though Alice had walked away. A group event has no learner at all, which is the other reason the third value exists: `system` is what the payload carries when the canceller is neither party.
 
@@ -1100,41 +1083,28 @@ The user receives a 500 error, and the system state is as if the cancellation ne
 
 ## Post-Cancellation Cascade
 
-After the transaction commits successfully, three post-transaction effects fire: the refund, the notification fan-out, and the activity log. None of them can cause the cancellation to "fail" from the user's perspective, because the transaction has already committed — a refund that throws is reported and recorded, not rolled back into the booking.
+After the transaction commits successfully, three post-transaction effects fire: the refund, the sending of the notices, and the activity log. None of them can cause the cancellation to "fail" from the user's perspective, because the transaction has already committed — a refund that throws is reported and recorded, not rolled back into the booking.
 
 ### Notification Delivery
 
 ```mermaid
 sequenceDiagram
+    accTitle: How a cancel's notices reach both parties
+    accDescr: The notices are written in the cancel's transaction. After the commit they are sent once under a time limit, and a relay repeats what fails.
     participant API as Cancel API
-    participant Novu as Novu Service
-    participant Bob as Bob (Expert)
-    participant Alice as Alice (Learner)
+    participant DB as Outbox
+    participant Out as Novu and Resend
+    participant Relay
 
-    Note over API: Transaction committed successfully
-
-    API--)Novu: void notifyAppointmentCancelled()<br/>(fire-and-forget, not awaited)
-    Note over API: API continues immediately<br/>to build response
-
-    API-->>Alice: 200 OK (success: true)
-    Note over API: Response sent BEFORE<br/>notification is delivered
-
-    Novu->>Bob: Cancellation notification<br/>(email/in-app/push)
-    Novu->>Alice: Cancellation notification<br/>(email/in-app/push)
+    API->>DB: In the cancel's transaction: every bell and email
+    Note over API,DB: A required one that can't be written rolls the cancel back
+    API->>DB: COMMIT
+    API->>Out: Send once, under a time limit
+    API-->>API: 200 OK, whatever the send did
+    Relay->>Out: Repeat what failed
 ```
 
-**Mechanism**: Novu (`lib/novu/service.ts` -> `notifyAppointmentCancelled`)
-
-**Who receives notifications**: Both the expert and the learner. The user IDs are collected into an array and filtered to remove any `undefined` values (which can happen if relations are broken or missing):
-
-```typescript
-const userIds = [
-  notificationMeta.expertUserId,
-  notificationMeta.learnerUserId,
-].filter((id): id is string => !!id);
-```
-
-For webinars and classes the organiser is read off the plan and every paid attendee is gathered after the refund fan-out, so the `userIds` array carries the organiser plus the attendees. It was empty for group events before #1003, which is why cancelling a class used to tell nobody at all.
+**The notices commit with the cancel.** `stageCancelNotices` (`lib/booking/cancel-notice.ts`) writes every bell and email in the cancel's own transaction, and a required email that can't be written or rendered rolls the cancel back, so nobody is cancelled and left untold. An event's emails are rendered before the transaction, from the plan it is about to make (`prepareEventEmails`), so a full class can't use up its time. The refund is only owed then, so the email says where the money goes ("Your ₹590.00 refund goes back to the card, bank account or UPI you paid with"), and the receipt follows once it has gone. A seat whose payment dispute is open, or lost with no word yet of what the bank took, reads that its refund waits. For webinars and classes the organiser, the co-hosts and every seat holder are told.
 
 **Notification payload**:
 
@@ -1149,7 +1119,7 @@ For webinars and classes the organiser is read off the plan and every paid atten
 | `reason`          | e.g., `"SCHEDULE_CONFLICT"` or `undefined`                  | From validated body                                                                                                                                                                                                           |
 | `cancelledBy`     | `"expert"`, `"learner"`, or `"system"`                      | Three-way: the expert's user ID, then the learner's, then `system` for a platform or org actor and for group events, which have no learner                                                                                    |
 
-**Why fire-and-forget**: The notification is a courtesy, not a critical operation. If Novu is down for 5 minutes, the cancellation should still succeed. The user can always check their dashboard. Making the notification blocking would mean a Novu outage causes cancellation failures, which would be unacceptable.
+**Why sending waits for the commit**: Novu or Resend being down for five minutes must not stop a cancel. Only our own database decides whether it stands.
 
 ### Refund and Earnings
 
@@ -1336,7 +1306,7 @@ flowchart TD
 
 #### Post-Transaction Failures (Non-Blocking)
 
-**Notification failure**: If `notifyAppointmentCancelled` throws, the error is silently swallowed because of the `void` prefix. The function runs as an unhandled promise, but since it uses Novu's client (which has its own error handling), unhandled rejections are rare. The cancellation response has already been sent.
+**Sending failure**: The notice stays in the outbox and the relay repeats it. Writing one is part of the transaction: if that fails for a required recipient, the cancel rolls back and answers 500.
 
 ## Cancellation vs Reschedule Comparison
 
@@ -1446,6 +1416,7 @@ sequenceDiagram
         API->>DB: UPDATE AppointmentOccurrence SET completionStatus = CANCELLED<br/>WHERE appointmentId = ? AND status IN (SCHEDULED, RESCHEDULED)
         API->>DB: UPDATE RescheduleRequest SET status = DECLINED<br/>WHERE appointmentId = ? AND status IN (open)
         Note over API,DB: Webinar or class: stampWholeEventRefundsOwed owns every seat's marker,<br/>or throws 409 REFUND_IN_PROGRESS / REFUND_NEEDS_SUPPORT (rolls back)
+        API->>DB: stageCancelNotices: every bell and email<br/>(a required one that fails rolls back)
         DB-->>API: COMMIT<br/>(success, cancellationReason,<br/>cancelledAt, webinarId, classId)
     end
 
@@ -1464,10 +1435,8 @@ sequenceDiagram
             DB-->>API: attendee user IDs
         end
 
-        API--)Novu: void notifyAppointmentCancelled<br/>(both parties + any attendees)
-        Note over API: Not awaited (void prefix)
-        Novu->>Email: Deliver to every recipient
-        Email-->>Novu: Delivered
+        API->>Novu: Send the stored bells<br/>(both parties + any attendees)
+        API->>Email: Send the stored emails<br/>(a relay repeats what fails)
 
         API->>DB: logConsultationCancelled / logMentorshipCancelled
         Note over API,DB: Awaited — a dropped activity write<br/>is lost in serverless

@@ -12,6 +12,7 @@ import {
 } from "@/lib/maintenance-keys";
 import { captureThrottled } from "@/lib/observability/throttled-capture";
 import { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
+import { logMoneyFlags } from "@/lib/feature-flags";
 
 export { FINANCIAL_JOB_NAMES } from "@/lib/cron/financial-jobs";
 
@@ -253,4 +254,6 @@ export async function assertNotInMaintenance(jobName: string): Promise<void> {
   if (phase === null) throw new MaintenanceUnavailableError();
   const blocking = blockingPhaseFor(phase, jobName);
   if (blocking) throw new MaintenanceActiveError(jobName, blocking);
+  // A money job that may run says which money switches it sees, so a missing variable shows in its log.
+  if (FINANCIAL_JOB_NAMES.has(jobName)) logMoneyFlags(jobName);
 }

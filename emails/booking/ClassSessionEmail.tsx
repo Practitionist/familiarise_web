@@ -66,7 +66,7 @@ const ACTION_LABEL_BY_KIND: Record<ClassSessionEmailKind, string> = {
   SESSION_REFUNDED: "Open dashboard",
   EXIT_AVAILABLE: "Open dashboard",
   MISSED_RECORDING: "Open your booking",
-  COMPLETED: "Rate session",
+  COMPLETED: "Open your booking",
 };
 
 function resolveClassSessionActionHref(
@@ -173,8 +173,9 @@ function renderClassSessionBody(args: {
         </Text>
       ) : (
         <Text style={paragraph}>
-          Your {appointmentType} for <strong>{planTitle}</strong> has ended.
-          Open your dashboard to leave feedback or review shared materials.
+          Your {appointmentType} for <strong>{planTitle}</strong> has ended. Its
+          recording and shared materials, when there are any, stay on your
+          booking.
         </Text>
       );
   }

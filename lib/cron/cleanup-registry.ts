@@ -2513,6 +2513,42 @@ export const CLEANUP_JOB_BUILDERS: Record<string, CleanupJobEntry> = {
       }),
   },
 
+  // @cleanup-twin learner-follow-ups
+  "learner-follow-ups": {
+    meta: {
+      title: "Learner follow-ups",
+      description:
+        "Ask each learner once for a review after their last session, and tell them once, a week before, that a mentorship ends",
+      operatorDescription:
+        "Asks each learner once for a review after a booking, and tells them once that a mentorship ends in a week",
+      category: "Appointments",
+      manualRun: "inline",
+    },
+    idle: {
+      alwaysRun: "Hourly and bounded; its two first reads are the probe.",
+    },
+    build: () =>
+      cleanupRoute({
+        job: "learner-follow-ups",
+        run: async () => {
+          const { sendLearnerFollowUps } =
+            await import("@/lib/booking/learner-follow-ups");
+          return sendLearnerFollowUps();
+        },
+        summarize: (r) => ({
+          reviewsAsked: r.reviewsAsked,
+          endingsTold: r.endingsTold,
+          failed: r.failed,
+          hasMore: r.hasMore,
+        }),
+        items: (r) => ({
+          processed: r.reviewsAsked + r.endingsTold,
+          errors: r.failed,
+        }),
+        failureMessage: "Failed to send learner follow-ups",
+      }),
+  },
+
   // @cleanup-twin drain-email-outbox
   "drain-email-outbox": {
     meta: {
