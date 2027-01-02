@@ -134,7 +134,7 @@ import {
   retireSupersededPlaceholderTx,
   settleAdoptedLateSuccess,
 } from "./refund-placeholder";
-import { GOODWILL_OWED_FIRST, rupees } from "./owed-refund-failure";
+import { debtKeysOf, GOODWILL_OWED_FIRST, rupees } from "./owed-refund-failure";
 import {
   seatIntentOf,
   settleRefundSeatTx,
@@ -1358,7 +1358,7 @@ export async function applyRefundCascade(
     await clearOwedMarkerSettledBy(
       tx,
       payment.id,
-      refundRow?.dedupeKey ?? null,
+      refundRow ? debtKeysOf(refundRow) : [],
     );
   }
   const reversed = await reverseSettledRefund(tx, rawInput, payment, refundRow);

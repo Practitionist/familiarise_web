@@ -81,7 +81,9 @@ Razorpay promises 5 to 7 working days. Working days are Monday to Friday in Indi
 
 ## More refunded than is left
 
-Razorpay can report a refund for more than is left on the payment, for example one made in its dashboard after we paid by bank. Only what is left is booked, and the rest is reported once for a person. If ₹1,000 is left and ₹2,500 arrives, ₹1,000 is booked and the finding says ₹1,500.
+Razorpay can report a refund for more than is left on the payment, for example one made in its dashboard after we paid by bank. Only what is left is booked, and the rest is reported once for a person. If ₹1,000 is left and ₹2,500 arrives, ₹1,000 is booked and the finding says ₹1,500. The finding is written with the booking, so neither exists without the other.
+
+A refund that Razorpay reported as failed can also arrive after all. What the payment still owed for it is then settled. If we had already paid it by bank, a person is told that the payer may have it twice.
 
 ## Where in code
 

@@ -22,6 +22,7 @@ import {
 } from "@/schemas/refund-metadata";
 
 import {
+  FAILED_REFUND_KEY_PREFIX,
   goodwillOwedKey,
   MAX_REFUND_OWED_ATTEMPTS,
   owedKeyBase,
@@ -75,8 +76,6 @@ export type FailedRefundStep =
 
 const SILENT = { kind: "silent" } as const;
 const WAIT = { kind: "wait" } as const;
-
-const FAILED_REFUND_KEY_PREFIX = "refund-failed:";
 
 const factsOf = (metadata: unknown): RefundMetadata =>
   refundMetadataSchema.safeParse(metadata ?? {}).data ?? {};

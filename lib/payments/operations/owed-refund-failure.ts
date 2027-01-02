@@ -60,6 +60,19 @@ export const owedKeyBase = (owedKey: string) => owedKey.split(RESTORED)[0];
 export const goodwillOwedKey = (refundRowId: string) =>
   `${GOODWILL_OWED_KEY_PREFIX}${refundRowId}`;
 
+/** The key a failed refund is owed under when its own key names nothing it paid: `<prefix><refundRowId>`. */
+export const FAILED_REFUND_KEY_PREFIX = "refund-failed:";
+
+/** Every key a refund's own debt can be owed under, its give-backs aside. */
+export const debtKeysOf = (refund: {
+  id: string;
+  dedupeKey: string | null;
+}): string[] => [
+  ...(refund.dedupeKey ? [refund.dedupeKey] : []),
+  `${FAILED_REFUND_KEY_PREFIX}${refund.id}`,
+  goodwillOwedKey(refund.id),
+];
+
 /** The refusal of a hand refund that would send that money together with more. */
 export const GOODWILL_OWED_FIRST = "GOODWILL_OWED_FIRST";
 

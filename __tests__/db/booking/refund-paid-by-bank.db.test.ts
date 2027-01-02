@@ -239,6 +239,35 @@ describe("a refund nobody owed before it failed", () => {
     ).not.toMatchObject({ status: "REFUNDED" });
   });
 
+  it("is owed no more once the gateway sent it after all, and a second payment by bank is reported", async () => {
+    for (const byBankFirst of [false, true]) {
+      const { paymentId, gatewayPaymentId } = await paidDaysAgo(20);
+      gateway.answer = { status: "pending" };
+      await byHand(paymentId, OWED);
+      await failAtGateway(paymentId);
+      await reconcilePendingRefunds();
+      if (byBankFirst) expect((await send(paymentId)).status).toBe(200);
+      const failed = await prisma.refund.findFirstOrThrow({
+        where: { paymentId, status: "FAILED" },
+      });
+      await handleRefundCreated(
+        failed.refundId,
+        gatewayPaymentId,
+        OWED,
+        "INR",
+        "processed",
+        gatewayPaymentId,
+      );
+      expect((await markerOf(paymentId)).refundOwedKey).toBeNull();
+      expect(await listed(paymentId)).toEqual([]);
+      expect(
+        await prisma.systemEvent.count({
+          where: { message: { contains: `Refund ${failed.id} on payment` } },
+        }),
+      ).toBe(byBankFirst ? 1 : 0);
+    }
+  });
+
   it("is never more than the payment has left", async () => {
     const { paymentId, userId } = await paidDaysAgo(20);
     gateway.answer = { refuses: LOW_BALANCE };

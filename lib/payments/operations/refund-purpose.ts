@@ -10,7 +10,11 @@ import {
 } from "@/lib/booking/class-series";
 import { INCIDENT_REFUND_KEY_PREFIX } from "@/lib/booking/incident-keys";
 import { handRecordedPaise } from "./top-up-record";
-import { owedKeyBase, restoredOwedKeyOwner } from "./owed-refund-failure";
+import {
+  FAILED_REFUND_KEY_PREFIX,
+  owedKeyBase,
+  restoredOwedKeyOwner,
+} from "./owed-refund-failure";
 
 /** Ops items for a released seat whose refund waits for a person, keyed `<prefix><payment>`. */
 export const SEAT_SHARE_UNRECORDED_PREFIX = "seat-share-unrecorded:";
@@ -68,6 +72,8 @@ export const KNOWN_OBLIGATION_KEY_PREFIXES = [
   "plan-end:",
   "rejection:",
   "goodwill-owed:",
+  // A refund that failed for good, owed again.
+  FAILED_REFUND_KEY_PREFIX,
   // A support remedy: separate money by rule.
   SUPPORT_REMEDY_KEY_PREFIX,
   // The capture, expiry and no-show doors, each priced by its own rule.

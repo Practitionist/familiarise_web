@@ -386,6 +386,40 @@ async function settleProductSale(
   return { kind: "settled", paymentId: payment.id };
 }
 
+/** A capture whose purchase is gone goes back to the buyer its notes name; with nobody to name, a person finds them. */
+async function settleWithoutPurchase(
+  tx: Tx,
+  input: Parameters<typeof refundOrphanCapture>[1] & {
+    currency: string | undefined;
+  },
+): Promise<
+  CaptureOutcome | { kind: "parked"; outcome: ParkedCaptureOutcome } | null
+> {
+  const { orderId, gatewayPaymentId, capturedPaise, currency } = input;
+  Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
+    level: "error",
+    tags: { subsystem: "payments" },
+  });
+  const back = await refundOrphanCapture(tx, input);
+  if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
+  // An overlapping delivery recorded this capture first, and its refund has it.
+  const recorded = await tx.payment.findFirst({
+    where: { OR: [{ paymentIntent: orderId }, { gatewayPaymentId }] },
+    select: { id: true },
+  });
+  if (recorded) return null;
+  return {
+    kind: "parked",
+    outcome: await parkUnappliedCapture(tx, {
+      gatewayPaymentId,
+      orderId,
+      amount: capturedPaise,
+      currency: gatewayCurrencyCode(currency),
+      order: null,
+    }),
+  };
+}
+
 async function settleCapture(
   tx: Tx,
   orderId: string,
@@ -404,36 +438,15 @@ async function settleCapture(
       select: PURCHASE_SELECT,
     });
   if (!purchase) {
-    Sentry.captureMessage(`[${RAIL}] captured order without row: ${orderId}`, {
-      level: "error",
-      tags: { subsystem: "payments" },
-    });
-    const back = await refundOrphanCapture(tx, {
+    return settleWithoutPurchase(tx, {
       orderId,
       gatewayPaymentId,
       captureTime,
       notes,
       capturedPaise,
       method,
+      currency,
     });
-    if (back || !gatewayPaymentId || capturedPaise === undefined) return back;
-    // An overlapping delivery recorded this capture first, and its refund has it.
-    const recorded = await tx.payment.findFirst({
-      where: { OR: [{ paymentIntent: orderId }, { gatewayPaymentId }] },
-      select: { id: true },
-    });
-    if (recorded) return null;
-    // Nobody to send it back to, so a person finds the payer.
-    return {
-      kind: "parked",
-      outcome: await parkUnappliedCapture(tx, {
-        gatewayPaymentId,
-        orderId,
-        amount: capturedPaise,
-        currency: gatewayCurrencyCode(currency),
-        order: null,
-      }),
-    };
   }
 
   // Settle only on gateway truth; without a captured amount stay PENDING.

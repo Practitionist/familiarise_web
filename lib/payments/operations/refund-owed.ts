@@ -60,6 +60,8 @@ import {
   CLEARED_MARKER,
   bumpOwedAttempt,
   countOwedDriveFailure,
+  debtKeysOf,
+  owedKeyBase,
   reportFailedSessionRefund,
   FAILED_HAND_REFUND,
   MAX_REFUND_OWED_ATTEMPTS,
@@ -67,6 +69,7 @@ import {
   restoreOwedOnFailedRefund,
   rupees,
 } from "./owed-refund-failure";
+import { BANK_REFUND_PREFIX } from "@/lib/payments/refund-window";
 import { refundBookingPayment } from "./booking-refund";
 import {
   findDedupedRefund,
@@ -92,17 +95,17 @@ export type RefundOwedMarker = {
 export const REFUND_NEEDS_SUPPORT_PREFIX = "refund-needs-support:";
 
 /**
- * A refund that settles under its marker's own key clears the marker in the
- * settling transaction, by CAS on that key, so the payment's earnings hold lifts.
+ * A refund that settles the debt its marker names (`debtKeysOf`) clears the marker in the settling transaction, by CAS
+ * on that key, so the payment's earnings hold lifts.
  */
 export async function clearOwedMarkerSettledBy(
   tx: Pick<Tx, "payment">,
   paymentId: string,
-  dedupeKey: string | null,
+  keys: readonly string[],
 ): Promise<void> {
-  if (!dedupeKey) return;
+  if (keys.length === 0) return;
   await tx.payment.updateMany({
-    where: { id: paymentId, refundOwedKey: dedupeKey },
+    where: { id: paymentId, refundOwedKey: { in: [...keys] } },
     data: CLEARED_MARKER,
   });
 }
@@ -156,7 +159,7 @@ export async function refuseIfOwedAlreadySent(
     select: SENT_REFUND_SELECT,
   });
   if (own?.status !== RefundStatus.SUCCEEDED) return;
-  await clearOwedMarkerSettledBy(prisma, paymentId, key);
+  await clearOwedMarkerSettledBy(prisma, paymentId, [key]);
   throw owedAlreadySent(paymentId, key, own);
 }
 
@@ -543,6 +546,35 @@ export function failRefund(
   });
 }
 
+/** A refund that failed, was then paid by bank and arrives after all has paid the payer twice: a person is told. */
+async function reportPaidByBankToo(
+  tx: Tx,
+  refund: { id: string; paymentId: string; dedupeKey: string | null },
+): Promise<void> {
+  const byBank = await tx.refund.findMany({
+    where: {
+      paymentId: refund.paymentId,
+      refundId: { startsWith: BANK_REFUND_PREFIX },
+    },
+    select: { id: true, amountPaise: true, metadata: true },
+  });
+  const keys = debtKeysOf(refund);
+  const paid = byBank.find((r) => {
+    const settled = refundMetadataSchema.safeParse(r.metadata).data?.settledOwed
+      ?.key;
+    return settled !== undefined && keys.includes(owedKeyBase(settled));
+  });
+  if (!paid) return;
+  await recordSystemError({
+    organizationId: null,
+    category: "PAYMENT",
+    summary: `Refund ${refund.id} on payment ${refund.paymentId} arrived after all, and ${rupees(Number(paid.amountPaise))} of it was already paid by bank — the payer may have it twice`,
+    err: new Error("PAID_BY_BANK_AND_BY_GATEWAY"),
+    context: { refundRowId: refund.id, bankRefundRowId: paid.id },
+    db: tx,
+  });
+}
+
 /**
  * A failed hand refund that later succeeds moved the money after all, so the
  * owed refund it gave back is taken off the marker again by CAS, once.
@@ -553,8 +585,15 @@ export async function resettleOwedOnLateSuccess(
 ): Promise<void> {
   const refund = await tx.refund.findUnique({
     where: { id: refundRowId },
-    select: { paymentId: true, metadata: true, updatedAt: true },
+    select: {
+      id: true,
+      paymentId: true,
+      dedupeKey: true,
+      metadata: true,
+      updatedAt: true,
+    },
   });
+  if (refund) await reportPaidByBankToo(tx, refund);
   const meta = FAILED_HAND_REFUND.safeParse(refund?.metadata);
   if (!refund || !meta.success) return;
   const { settledOwedRestoredPaise: given, settledOwedRestoredKey: key } =

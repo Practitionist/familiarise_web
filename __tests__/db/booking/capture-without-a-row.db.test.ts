@@ -69,6 +69,30 @@ it("a product payment whose purchase is gone and whose buyer nobody can name is 
   });
 });
 
+it("a product payment taken in another currency is parked in that currency, never as rupees", async () => {
+  const { orderId, gatewayPaymentId } = order();
+  expect(
+    await routeCapturedPayment({
+      orderId,
+      gatewayPaymentId,
+      notes: { type: "digital_product_purchase" },
+      amountPaise: 4_900,
+      currency: "usd",
+    }),
+  ).toBe("parked_not_inr");
+  expect(
+    await prisma.parkedCapture.findUniqueOrThrow({
+      where: { gatewayPaymentId },
+      select: { currency: true, reason: true },
+    }),
+  ).toEqual({ currency: "USD", reason: "NOT_INR" });
+  expect(
+    await prisma.ledgerTransaction.count({
+      where: { idempotencyKey: `unapplied:${gatewayPaymentId}` },
+    }),
+  ).toBe(0);
+});
+
 it("a top-up's money that carries notes nobody can read is parked", async () => {
   const { orderId, gatewayPaymentId } = order();
   expect(
