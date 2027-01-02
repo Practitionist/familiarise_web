@@ -155,6 +155,10 @@ async function rebuyAfterSession1() {
   await checkout(cls, lapsed.userId);
   const rebought = await orderOf(cls, lapsed.userId);
   expect(Number(rebought.amountPaise)).toBe(PRICE / 2);
+  // The new order is dated by its own start, not the lapsed 09:30 attempt it re-uses the row of.
+  expect(rebought.createdAt.getTime()).toBeGreaterThan(
+    session1.endsAt.getTime(),
+  );
   await capture(cls, lapsed.userId, new Date());
   return { cls, first, session1, lapsed, control };
 }

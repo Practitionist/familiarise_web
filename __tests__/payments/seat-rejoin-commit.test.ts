@@ -26,6 +26,7 @@ const leftFreeSeat: PriorSeatPayment = {
   taxAmountPaise: 0,
   gstRegime: null,
   paymentGateway: "RAZORPAY",
+  paymentMethod: "NONE",
   paymentStatus: "SUCCEEDED",
   refunds: [],
   appointmentParticipants: [

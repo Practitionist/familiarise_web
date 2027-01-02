@@ -38,6 +38,7 @@ import {
   PaymentGateway,
   PaymentStatus,
   TrialStatus,
+  type PaymentMethod,
 } from "@prisma/client";
 import {
   lockApprovalPaymentMint,
@@ -1062,6 +1063,7 @@ export interface ExistingApprovalPayment {
   /** A checkout's code; a pay link applies none, so a re-mint drops it. */
   discountCodeId: string | null;
   paymentGateway: PaymentGateway;
+  paymentMethod: PaymentMethod;
   amountPaise: number;
   /** The frozen pricing state; a live row is reused only when all of it matches. */
   originalAmountPaise: number;
@@ -1115,6 +1117,7 @@ const EXISTING_PAYMENT_SELECT = {
   gatewayPaymentId: true,
   discountCodeId: true,
   paymentGateway: true,
+  paymentMethod: true,
   amountPaise: true,
   originalAmountPaise: true,
   taxAmountPaise: true,
@@ -1206,6 +1209,7 @@ export async function findExistingLivePayment(params: {
       gatewayPaymentId: payment.gatewayPaymentId,
       discountCodeId: payment.discountCodeId,
       paymentGateway: payment.paymentGateway,
+      paymentMethod: payment.paymentMethod,
       amountPaise: payment.amountPaise,
       originalAmountPaise: payment.originalAmountPaise,
       taxAmountPaise: payment.taxAmountPaise,

@@ -97,6 +97,11 @@ vi.mock(
       )
     ).sideModules.authHelpers,
 );
+// The open rooms have their own suite, __tests__/db/stream/ended-seats-in-open-rooms.db.test.ts.
+vi.mock("@/lib/stream/open-room-seats", () => ({
+  oweEndedSeatsInOpenRooms: async () => ({ owed: 0, failed: 0 }),
+  hasRoomWithEndedSeat: async () => false,
+}));
 
 import {
   reconcileChatChannels,

@@ -130,11 +130,11 @@ sequenceDiagram
 
 **When the original time has been taken**, the overlap constraint refuses the restore:
 
-| Ending   | What happens                                                                                          |
-| -------- | ----------------------------------------------------------------------------------------------------- |
-| Withdraw | Rolls back whole: 409 `ORIGINAL_TIME_TAKEN`, the proposal stays open                                  |
-| Decline  | `DECLINED` still commits, the answer reads `RELEASED`, and a system event asks for a person           |
-| Expiry   | `EXPIRED` commits without the restore (`proposalsExpiredUnrestored`); only the system event is raised |
+| Ending   | What happens                                                                                                                                              |
+| -------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Withdraw | Rolls back whole: 409 `ORIGINAL_TIME_TAKEN`, the proposal stays open                                                                                      |
+| Decline  | `DECLINED` still commits, the answer reads `RELEASED`, and a system event asks for a person                                                               |
+| Expiry   | `EXPIRED` commits without the restore (`proposalsExpiredUnrestored`), a system event asks for a person, and both sides get the required `RELEASED` notice |
 
 After a decline or expiry the booking is **parked**: the request goes back to its origin status, so it is not taken for a paid booking that was never scheduled, and the sessions stay released in the expert's queue. On an approved plan, a released session left for 30 days goes back to the plan (`staleRescheduledHoldWhere`). A paid consultation left parked is cancelled with a full refund 7 days after the park or 48 hours after the old start, whichever is first ([sweeps](./13-cron-jobs-and-background-tasks.md)), with a strike only if the expert started the move. A trial left parked ends 7 days after the park, under the same strike rule ([trials](./09-trials.md#6-moving-a-trial)).
 

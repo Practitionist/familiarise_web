@@ -143,7 +143,11 @@ export function formatNotificationAmountBare(
  */
 export function cancelledByLabel(
   cancelledBy: "expert" | "learner" | "system",
-  names: { expertName?: string | null; learnerName?: string | null },
+  names: {
+    expertName?: string | null;
+    learnerName?: string | null;
+    organizationName?: string | null;
+  },
 ): string {
   if (cancelledBy === "expert") {
     return names.expertName?.trim() || "Your expert";
@@ -151,7 +155,7 @@ export function cancelledByLabel(
   if (cancelledBy === "learner") {
     return names.learnerName?.trim() || "The participant";
   }
-  return "The platform";
+  return names.organizationName?.trim() || "The platform";
 }
 
 /**
@@ -428,6 +432,17 @@ export function appointmentTypeLabel(
   if (!raw) return "session";
   const key = raw.toUpperCase().replace(/[\s-]+/g, "_");
   return APPOINTMENT_TYPE_LABEL[key] ?? key.toLowerCase().replace(/_/g, " ");
+}
+
+/** What a trial left without a time is told: no one can place it again, so it ends after `PARKED_MAX_DAYS`. */
+export const TRIAL_WITHOUT_TIME_TEXT =
+  "No new time was agreed, so it ends in 7 days and anything paid is refunded in full.";
+
+/** How a released booking goes on, when it is not that the expert sets the new time. */
+export function releasedEndsText(appointmentType: string): string | undefined {
+  return appointmentType.toUpperCase() === "TRIAL"
+    ? TRIAL_WITHOUT_TIME_TEXT
+    : undefined;
 }
 
 /**
