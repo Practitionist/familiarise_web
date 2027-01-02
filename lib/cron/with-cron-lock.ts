@@ -176,7 +176,7 @@ async function recordJobFinish(
       data: {
         status: statusOfOutcome(outcome),
         outcome,
-        result: { ...(checkpoint ?? {}), ...tickOf(currentRun()) },
+        result: { ...checkpoint, ...tickOf(currentRun()) },
         endedAt: now,
         durationMs: Math.max(0, now.getTime() - acquiredAtMs),
         errorLog:

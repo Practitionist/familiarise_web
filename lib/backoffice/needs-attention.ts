@@ -322,6 +322,8 @@ const REFUNDED_LIVE_BOOKINGS = Prisma.sql`
   GROUP BY p.id
   HAVING sum(r."amountPaise") >= p."amountPaise"`;
 
+const OVER_CAPTURED_LIKE = `${MANUAL_RECOVERY_PREFIX} ${OVER_CAPTURE_NOTE}%`;
+
 /**
  * Captures left to a person, or whose own refund gave up, of which only part went back: the two lists above drop them
  * at the first refund. A capture above the price keeps its surplus even when the whole price went back.
@@ -343,7 +345,7 @@ const PARTLY_RETURNED = Prisma.sql`
   GROUP BY p.id
   HAVING sum(r."amountPaise") < p."amountPaise"
     OR (sum(r."amountPaise") = p."amountPaise"
-      AND p.description LIKE ${`${MANUAL_RECOVERY_PREFIX} ${OVER_CAPTURE_NOTE}%`})`;
+      AND p.description LIKE ${OVER_CAPTURED_LIKE})`;
 
 const partlyReturnedRowsSchema = z.array(
   z.object({
